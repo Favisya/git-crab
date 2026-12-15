@@ -1,0 +1,42 @@
+<!-- GitLab CE user_settings/ssh_keys/_form.html.haml -->
+<div>
+  <form id="new_key" class="new_key gl-show-field-errors" action="/-/user_settings/ssh_keys" method="post">
+    {error}
+    <div class="form-group">
+      <label for="key_key" class="label-bold">Key</label>
+      <textarea id="key_key" name="key[key]" class="form-control gl-form-input js-add-ssh-key-validation-input" rows="8" required data-supported-algorithms='["ssh-rsa","ecdsa-sha2-nistp256","ecdsa-sha2-nistp384","ecdsa-sha2-nistp521","ssh-ed25519"]' data-testid="key-public-key-field" aria-describedby="key_key_help">{public}</textarea>
+      <p class="form-text gl-text-subtle" id="key_key_help">Begins with &#39;ssh-rsa&#39;, &#39;ecdsa-sha2-nistp256&#39;, &#39;ecdsa-sha2-nistp384&#39;, &#39;ecdsa-sha2-nistp521&#39;, or &#39;ssh-ed25519&#39;.</p>
+    </div>
+    <div class="form-row"><div class="col form-group">
+      <label for="key_title" class="label-bold">Title</label>
+      <input id="key_title" name="key[title]" type="text" class="form-control gl-form-input input-lg" required placeholder="Example: MacBook key" data-testid="key-title-field" value="{title}" aria-describedby="key_title_help">
+      <p class="form-text gl-text-subtle" id="key_title_help">Key titles are publicly visible.</p>
+    </div></div>
+    <div class="form-row"><div class="col form-group">
+      <label for="key_usage_type">Usage type</label>
+      <div class="gl-md-form-input-lg">
+        <select id="key_usage_type" name="key[usage_type]" class="gl-form-select custom-select">
+          <option value="auth_and_signing" {both}>Authentication &amp; Signing</option>
+          <option value="auth" {auth}>Authentication</option>
+          <option value="signing" {signing}>Signing</option>
+        </select>
+      </div>
+    </div></div>
+    <div class="form-row"><div class="col form-group">
+      <div class="js-access-tokens-expires-at" data-min-date="{min_date}" data-default-date-offset="365" data-description="Optional but recommended. If set, key becomes invalid on the specified date.">
+        <label for="key_expires_at" class="label-bold">Expiration date</label>
+        <input id="key_expires_at" name="key[expires_at]" type="text" class="form-control gl-form-input" placeholder="YYYY-MM-DD" value="{expires}" data-js-name="expiresAt">
+        <p class="form-text gl-text-subtle">Optional but recommended. If set, key becomes invalid on the specified date.</p>
+      </div>
+    </div></div>
+    <div class="js-add-ssh-key-validation-warning hide">
+      <div class="gl-alert gl-alert-warning gl-mb-4" role="alert">
+        <h4 class="gl-alert-title">Are you sure?</h4>
+        <p>Publicly visible private SSH keys can compromise your system.</p>
+        <button type="button" class="btn btn-confirm btn-sm gl-button js-add-ssh-key-validation-confirm-submit">Yes, add it</button>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-confirm btn-md gl-button js-add-ssh-key-validation-original-submit" data-testid="add-key-button">Add key</button>
+    <button type="reset" class="btn btn-default btn-md gl-button js-add-ssh-key-validation-cancel gl-ml-2 js-toggle-button">Cancel</button>
+  </form>
+</div>

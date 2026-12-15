@@ -1,0 +1,42 @@
+<div class="profile-settings" id="js-personal-access-token-app" data-user-id="{id}">
+  <div class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3">
+    <h2>Personal access tokens</h2>
+    <div class="gl-flex gl-gap-2">
+      <a class="btn btn-confirm btn-md gl-button" href="/-/user_settings/personal_access_tokens/granular/new">Generate fine-grained token</a>
+      <a class="btn btn-default btn-md gl-button" href="/-/user_settings/personal_access_tokens/legacy/new">Generate legacy token</a>
+    </div>
+  </div>
+  <p id="token-notice" role="alert" hidden></p>
+  <section id="token-secret" hidden>
+    <h3>Your new personal access token</h3>
+    <label for="token-value">Copy this token before leaving this page.</label>
+    <input id="token-value" class="gl-form-input gl-max-w-80" readonly>
+    <button type="button" class="btn btn-default btn-md gl-button gl-mt-3" id="token-secret-dismiss">Dismiss</button>
+  </section>
+  <form id="token-filter" class="gl-flex gl-flex-wrap gl-items-end gl-gap-3 gl-my-4">
+    <div><label for="token-search">Search</label><input id="token-search" name="search" type="search" class="gl-form-input"></div>
+    <div><label for="token-state">State</label>
+      <select id="token-state" class="gl-form-select" name="state"><option value="active">Active</option><option value="inactive">Inactive</option><option value="all">All</option></select>
+    </div>
+    <div><label for="token-sort">Sort by</label>
+      <select id="token-sort" class="gl-form-select" name="sort">
+        <option value="expires_asc">Expiry date, ascending</option><option value="expires_desc">Expiry date, descending</option>
+        <option value="created_desc">Created date, descending</option><option value="created_asc">Created date, ascending</option>
+        <option value="last_used_desc">Last used, descending</option><option value="last_used_asc">Last used, ascending</option>
+        <option value="name_asc">Name, ascending</option><option value="name_desc">Name, descending</option>
+      </select>
+    </div>
+    <button class="btn btn-default btn-md gl-button">Filter</button>
+  </form>
+  <p id="token-count" role="status"></p>
+  <div class="gl-overflow-x-auto">
+    <table class="gl-table" id="js-tokens-app">
+      <thead><tr><th scope="col">Token name</th><th scope="col">Scopes</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <nav aria-label="Token pages" class="gl-flex gl-gap-3">
+    <button type="button" class="btn btn-default btn-md gl-button" id="token-previous" disabled>Previous</button>
+    <button type="button" class="btn btn-default btn-md gl-button" id="token-next" disabled>Next</button>
+  </nav>
+</div>

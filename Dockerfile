@@ -1,0 +1,37 @@
+# Match the compiler version in rust-toolchain.toml.
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS rust-build
+WORKDIR /src
+
+FROM rust-build AS build
+COPY . .
+RUN --mount=type=cache,id=forge-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=forge-release-target,target=/src/target,sharing=locked \
+    cargo clean --release --package forge-server \
+    && cargo build --release --locked -p forge-server \
+    && install -m 0755 target/release/forge-server /usr/local/bin/
+
+FROM rust-build AS ce-web-build
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY src/main.rs src/main.rs
+COPY interop/ce-web/ interop/ce-web/
+RUN --mount=type=cache,id=forge-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=forge-release-target,target=/src/target,sharing=locked \
+    cargo build --release --locked -p forge-ce-web \
+    && install -m 0755 target/release/forge-ce-web /usr/local/bin/
+
+FROM debian:trixie-slim AS ce-web
+COPY --from=ce-web-build /usr/local/bin/forge-ce-web /usr/local/bin/forge-ce-web
+USER 10001:10001
+ENTRYPOINT ["forge-ce-web"]
+
+FROM debian:trixie-slim AS native
+RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates postgresql-client-17 util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home /var/lib/forge forge \
+    && install -d -o forge -g forge -m 0700 /var/lib/forge/repositories
+COPY --from=build /usr/local/bin/forge-server /usr/local/bin/forge-server
+COPY --from=ce-web-build /usr/local/bin/forge-ce-web /usr/local/bin/forge-ce-web
+USER forge
+ENV FORGE_REPOS=/var/lib/forge/repositories
+ENTRYPOINT ["forge-server"]
+CMD ["serve","--listen","0.0.0.0:3030"]

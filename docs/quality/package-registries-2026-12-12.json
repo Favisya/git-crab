@@ -1,0 +1,169 @@
+{
+  "gitlab_ce_version": "19.6.2",
+  "gitlab_ce_source_commit": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "official_runner_binary_sha256": "295f0d264b540286e1d1ede2bd572f890269e2a4977c7a656a3f71280845bc2f",
+  "npm_version": "11.19.1",
+  "forge_sha256": "590dd18bbfc8253949e0f9d37cce05f6b7527087305214acf04e46fb27c4215c",
+  "replayed_ce": [
+    "deploy",
+    "group-upload",
+    "group-wget",
+    "npm-group",
+    "npm-instance",
+    "npm-job-publication",
+    "npm-job-revocation",
+    "npm-project",
+    "project-download",
+    "project-upload",
+    "visibility"
+  ],
+  "passed": [
+    "deploy",
+    "group-upload",
+    "group-wget",
+    "npm-actions",
+    "npm-forwarding-disabled",
+    "npm-group",
+    "npm-instance",
+    "npm-job-publication",
+    "npm-job-revocation",
+    "npm-project",
+    "project-download",
+    "project-upload",
+    "visibility"
+  ],
+  "comparisons": {
+    "deploy": {
+      "common_fields": 27,
+      "differences": {}
+    },
+    "npm-job-revocation": {
+      "common_fields": 4,
+      "differences": {}
+    },
+    "npm-job-publication": {
+      "common_fields": 5,
+      "differences": {}
+    },
+    "npm-project": {
+      "common_fields": 15,
+      "differences": {
+        "catalog_sha256": {
+          "ce": "absent",
+          "forge": "matched"
+        },
+        "sha512_integrity_returned": {
+          "ce": false,
+          "forge": true
+        }
+      }
+    },
+    "npm-group": {
+      "common_fields": 7,
+      "differences": {}
+    },
+    "npm-instance": {
+      "common_fields": 14,
+      "differences": {}
+    },
+    "group-wget": {
+      "matching_transitions": 9
+    },
+    "group-upload": {
+      "matching_transitions": 10
+    },
+    "project-download": {
+      "matching_transitions": 7
+    },
+    "project-upload": {
+      "matching_transitions": 8
+    }
+  },
+  "forge_source_commit": "31e919cbd93eb9cea1dbcb52357df707b3ed9875",
+  "npm_job_publication": {
+    "official_runner_completed": true,
+    "each_install_used_empty_cache": true,
+    "same_running_job_for_all_steps": true,
+    "observations": {
+      "before-link": {
+        "http_status": 403,
+        "tarball_status": 403,
+        "package_installed": false,
+        "npm_publish_version": "2.0.1",
+        "npm_publish_status": "E403"
+      },
+      "allowed": {
+        "http_status": 200,
+        "tarball_status": 200,
+        "package_installed": true,
+        "npm_publish_version": "2.0.2",
+        "npm_publish_status": "success"
+      },
+      "no-membership": {
+        "http_status": 404,
+        "tarball_status": 404,
+        "package_installed": false,
+        "npm_publish_version": "2.0.3",
+        "npm_publish_status": "E404"
+      },
+      "membership-restored": {
+        "http_status": 200,
+        "tarball_status": 200,
+        "package_installed": true,
+        "npm_publish_version": "2.0.4",
+        "npm_publish_status": "success"
+      },
+      "link-removed": {
+        "http_status": 403,
+        "tarball_status": 403,
+        "package_installed": false,
+        "npm_publish_version": "2.0.5",
+        "npm_publish_status": "E403"
+      }
+    },
+    "published_versions_after_revocation": [
+      "2.0.2",
+      "2.0.4"
+    ]
+  },
+  "matched_registry_access_statuses": {
+    "default": 47,
+    "protected_delete": 9,
+    "personal_tokens_and_membership": 103,
+    "runner_catalog": 24,
+    "runner_visibility": 33,
+    "runner_group": 10
+  },
+  "group_settings": {
+    "group_forwarding_inheritance": true,
+    "parent_lock_denies_override": true,
+    "parent_lock_replaces_existing_child_lock": true,
+    "unlocked_child_overrides": true,
+    "generic_duplicate_patterns_full_match": true,
+    "duplicate_policy_inverts_exception": true,
+    "distinct_file_still_uploads": true
+  },
+  "generic_catalog": {
+    "ce_real_snapshot_and_null_deploy_creator": true,
+    "immutable_files_and_metadata_preserved": true,
+    "import_retry_and_corruption_rejection": true,
+    "project_group_descendant_visibility_and_filters": true,
+    "archived_keeps_reads_and_denies_writes_like_ce": true,
+    "metadata_and_file_sha256": true,
+    "curl_and_wget_same_payload": true,
+    "file_tombstone_and_previous_duplicate": true,
+    "package_tombstone_and_republish_unique_id": true,
+    "hourly_minute_20_and_gc_preserve_republished_package": true,
+    "absent_generic_group_instance_protocol_and_global_catalog": true
+  },
+  "matched_forwarding_requests": 170,
+  "npm_duplicate_publication": {
+    "concurrent_group_and_nested_project": [
+      200,
+      409
+    ],
+    "unrelated_root_allows": true,
+    "personal_namespace_conflict": true,
+    "distinct_personal_version": true
+  }
+}

@@ -1,0 +1,23 @@
+<div id="granular-scopes"></div>
+<button type="button" class="btn btn-default btn-md gl-button gl-mb-4" id="add-resource-permissions">Add resource permissions</button>
+<template id="granular-scope-template">
+  <fieldset class="form-group" data-grant>
+    <legend class="col-form-label">Resource permissions</legend>
+    <label class="gl-block">Access
+      <select class="gl-form-select" name="access">
+        <option value="PERSONAL_PROJECTS">Personal projects</option>
+        <option value="ALL_MEMBERSHIPS">All memberships</option>
+        <option value="SELECTED_MEMBERSHIPS">Selected groups and projects</option>
+        <option value="USER">User</option>
+        <option value="INSTANCE">Instance</option>
+      </select>
+    </label>
+    <label class="gl-block">Groups and projects
+      <select class="gl-form-select" name="resourceIds" multiple>{resource_options}</select>
+    </label>
+    <label class="gl-block">Permissions
+      <select class="gl-form-select" name="permissions" multiple required>{permission_options}</select>
+    </label>
+    <button type="button" class="btn btn-default btn-sm gl-button" data-remove-scope>Remove permissions</button>
+  </fieldset>
+</template>

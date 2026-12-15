@@ -1,0 +1,87 @@
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use sqlx::PgConnection;
+use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+pub(super) struct Exported {
+    user_id: i64,
+    created_at: DateTime<Utc>,
+    merge_request_id: Option<i64>,
+}
+
+pub(super) struct Vote {
+    source_user: i64,
+    username: String,
+    date: DateTime<Utc>,
+}
+
+pub(super) fn mapped(
+    votes: Vec<Exported>,
+    review: i64,
+    users: &BTreeMap<i64, String>,
+    skipped: &mut usize,
+) -> Result<Vec<Vote>> {
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut mapped = Vec::new();
+    for vote in votes {
+        ensure!(
+            vote.user_id > 0
+                && vote.merge_request_id.is_none_or(|r| r == review)
+                && ids.insert(vote.user_id),
+            "invalid or duplicate GitLab approval identity"
+        );
+        let Some(username) = users.get(&vote.user_id) else {
+            *skipped += 1;
+            continue;
+        };
+        ensure!(
+            names.insert(username),
+            "two approving GitLab users map to the same local identity"
+        );
+        mapped.push(Vote {
+            source_user: vote.user_id,
+            username: username.clone(),
+            date: vote.created_at,
+        });
+    }
+    Ok(mapped)
+}
+
+pub(super) async fn store(db: &mut PgConnection, review: Uuid, votes: &[Vote]) -> Result<u64> {
+    let mut inserted = 0;
+    for v in votes {
+        let result = sqlx::query(
+            "INSERT INTO gitlab_review_approvals(review_id,source_user,username,approved_at)
+            VALUES($1,$2,$3,$4) ON CONFLICT(review_id,source_user) DO NOTHING",
+        )
+        .bind(review)
+        .bind(v.source_user)
+        .bind(&v.username)
+        .bind(v.date)
+        .execute(&mut *db)
+        .await
+        .context("store GitLab approval with its mapped user")?;
+        if result.rows_affected() == 0 {
+            let unchanged: bool = sqlx::query_scalar(
+                "SELECT username=$3 AND approved_at=$4 FROM gitlab_review_approvals
+                WHERE review_id=$1 AND source_user=$2",
+            )
+            .bind(review)
+            .bind(v.source_user)
+            .bind(&v.username)
+            .bind(v.date)
+            .fetch_one(&mut *db)
+            .await?;
+            ensure!(
+                unchanged,
+                "GitLab approval or user mapping changed since import"
+            );
+        }
+        inserted += result.rows_affected();
+    }
+    Ok(inserted)
+}

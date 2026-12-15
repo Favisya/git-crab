@@ -1,0 +1,191 @@
+"""Exercise the native profile form on disposable Forge PostgreSQL and Chromium."""
+
+import os
+from pathlib import Path
+import re
+import tempfile
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+import smoke
+import work_item_session
+
+SETTINGS = "/-/user_settings/profile"
+CHANGE = {
+    "name": "Forge Example & QA",
+    "pronouns": "they/them",
+    "pronunciation": "FORJ ig-ZAM-puhl",
+    "website_url": "https://example.test/forge",
+    "location": "City, country",
+    "job_title": "Profile tester",
+    "company": "Forge Labs",
+    "bio": "Test bio with ampersand & newline.\nSecond line.",
+    "linkedin": "forge-example",
+    "twitter": "@forgeexample",
+    "discord": str(123_456_789_012_345_678),
+    "bluesky": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    "mastodon": "@forge@social.example.test",
+    "github": "forge-example",
+    "orcid": "0000-0000-0000-0001",
+}
+
+
+def session(browser, base, viewport, external, mobile=False):
+    context = browser.new_context(locale="en-US", timezone_id="UTC", viewport=viewport,
+                                  color_scheme="light", reduced_motion="reduce",
+                                  is_mobile=mobile, has_touch=mobile)
+
+    def only_forge(route):
+        url = route.request.url
+        if url.startswith(base + "/"):
+            route.continue_()
+        else:
+            parsed = urlsplit(url)
+            external.add((parsed.scheme, parsed.hostname))
+            route.abort()
+
+    context.route("**/*", only_forge)
+    return context
+
+
+def open_form(page, base):
+    assert page.goto(base + SETTINGS).status == 200
+    form = page.get_by_test_id("form-ready")
+    expect(form.get_by_role("heading", name="Main settings")).to_be_visible()
+    return form
+
+
+def field(form, name):
+    return form.locator(f'[name="user[{name}]"]')
+
+
+def save(page, form, base):
+    with page.expect_response(lambda response: urlsplit(response.url).path == SETTINGS and
+                             response.request.method == "POST") as result:
+        form.get_by_role("button", name="Update profile settings").press("Enter")
+    response = result.value
+    assert response.status == 200 and page.url == base + SETTINGS
+    return response.json()
+
+
+def capture(page, form, name):
+    if output := os.environ.get("FORGE_PROFILE_ARTIFACTS"):
+        destination = Path(output)
+        destination.mkdir(parents=True, exist_ok=True)
+        page.evaluate("document.fonts.ready")
+        page.screenshot(path=destination / f"forge-profile-{name}.png",
+                        mask=[form.locator("input:not([type=hidden]), textarea, .avatar-image")])
+
+
+def exercise(root, env):
+    with smoke.cluster(root, env) as dsn:
+        env = env | {"DATABASE_URL": dsn}
+        smoke.run(smoke.BINARY, "create-user", "alice", env=env)
+        smoke.run(smoke.BINARY, "create-user", "peer", env=env)
+        password = work_item_session.password(env, "alice")
+        peer_password = work_item_session.password(env, "peer")
+        external = set()
+        large = {"width": 1440, "height": 1000}
+        small = {"width": 390, "height": 844}
+        with smoke.application(root, env) as base, sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=env.get("CHROMIUM"))
+            with session(browser, base, large, external) as owner, session(browser, base, large, external) as peer:
+                page = owner.new_page()
+                work_item_session.sign_in(page, base, "alice", password)
+                form = open_form(page, base)
+                capture(page, form, "desktop")
+                assert field(form, "name").input_value() == "alice"
+                assert not field(form, "id").is_editable()
+                identifier = int(field(form, "id").input_value())
+                expect(form.get_by_role("heading", name="Public avatar")).to_be_visible()
+                expect(form.locator(".avatar-image img")).to_have_js_property("complete", True)
+                expect(field(form, "avatar")).to_be_visible()
+                form.get_by_label("Time zone",exact=True).select_option("America/New_York")
+                form.get_by_label("Include private contributions on your profile").check()
+                form.get_by_label("Notify me when I am awarded an achievement").uncheck()
+                status_message = "Reviewing the profile form"
+                form.get_by_role("textbox", name="Status message").fill(status_message)
+
+                field(form, "discord").fill("123")
+                expect(form.get_by_text("Discord ID is too short", exact=False)).to_be_visible()
+                for name, value in CHANGE.items():
+                    field(form, name).fill(value)
+                private = form.get_by_role("checkbox", name=re.compile("Don't display activity"))
+                private.press("Space")
+                expect(private).to_be_checked()
+                assert save(page, form, base)["message"] == "Profile was successfully updated"
+                expect(page.get_by_role("status").filter(has_text="Profile was successfully updated")).to_be_visible()
+                own = owner.request.get(base + "/api/v4/user").json()
+                for name in ("name", "pronouns", "website_url", "location", "job_title", "bio", "discord"):
+                    assert own[name] == CHANGE[name], name
+                assert own["organization"] == CHANGE["company"]
+                assert own["private_profile"] is True
+
+                form = open_form(page, base)
+                expect(form.get_by_role("textbox", name="Status message")).to_have_value(status_message)
+                for name, value in CHANGE.items():
+                    expect(field(form, name)).to_have_value(value)
+                expect(form.get_by_role("checkbox", name=re.compile("Don't display activity"))).to_be_checked()
+                field(form, "bio").fill("Do not store this if Discord is invalid")
+                field(form, "discord").fill("invaliddiscordidabc")
+                rejected = save(page, form, base)
+                assert rejected["status"] == "error" and "discord" in rejected["message"].lower()
+                expect(page.get_by_role("alert")).to_contain_text(re.compile("discord", re.IGNORECASE))
+                assert owner.request.get(base + "/api/v4/user").json()["bio"] == CHANGE["bio"]
+                partial = owner.request.put(base + SETTINGS, form={"user[location]": "Updated city"},
+                                            headers={"Origin": base, "Accept": "application/json"})
+                assert partial.status == 200 and partial.json()["message"] == "Profile was successfully updated"
+                reread = owner.request.get(base + "/api/v4/user").json()
+                assert reread["location"] == "Updated city"
+                assert (reread["name"], reread["bio"], reread["organization"], reread["private_profile"]) == (
+                    CHANGE["name"], CHANGE["bio"], CHANGE["company"], True,
+                )
+
+                other_page = peer.new_page()
+                work_item_session.sign_in(other_page, base, "peer", peer_password)
+                public = peer.request.get(base + f"/api/v4/users/{identifier}").json()
+                assert public["name"] == CHANGE["name"] and public["bio"] == CHANGE["bio"]
+                assert "private_profile" not in public
+                peer_body = {"_method": "put", "user[id]": str(identifier), "user[bio]": "Peer's own settings"}
+                posted = peer.request.post(base + SETTINGS, form=peer_body,
+                                           headers={"Origin": base, "Accept": "application/json"})
+                assert posted.status == 200 and posted.json()["message"] == "Profile was successfully updated"
+                assert peer.request.get(base + "/api/v4/user").json()["bio"] == peer_body["user[bio]"]
+                assert owner.request.get(base + "/api/v4/user").json()["bio"] == CHANGE["bio"]
+                assert owner.request.post(base + SETTINGS, form=peer_body, headers={"Origin": "https://other.test"}).status == 403
+                with session(browser, base, large, external) as anonymous:
+                    guest = anonymous.request.get(base + SETTINGS, headers={"Accept": "text/html"}, max_redirects=0)
+                    assert guest.status == 302 and guest.headers["location"] == "/users/sign_in"
+                    assert anonymous.request.post(base + SETTINGS, form=peer_body, headers={"Origin": base}).status == 401
+
+            with session(browser, base, small, external, mobile=True) as mobile:
+                page = mobile.new_page()
+                work_item_session.sign_in(page, base, "alice", password)
+                form = open_form(page, base)
+                expect(field(form, "bio")).to_have_value(CHANGE["bio"])
+                capture(page, form, "mobile")
+                for name in ("bio", "location", "github", "discord"):
+                    field(form, name).fill("")
+                control = form.get_by_role("checkbox", name=re.compile("Don't display activity"))
+                control.press("Space")
+                expect(control).not_to_be_checked()
+                form.get_by_role("button", name="Clear status", exact=True).press("Enter")
+                assert save(page, form, base)["message"] == "Profile was successfully updated"
+                view = open_form(page, base)
+                expect(view.get_by_label("Time zone",exact=True)).to_have_value("America/New_York")
+                expect(view.get_by_label("Include private contributions on your profile")).to_be_checked()
+                expect(view.get_by_label("Notify me when I am awarded an achievement")).not_to_be_checked()
+                expect(view.get_by_role("textbox", name="Status message")).to_have_value("")
+                for name in ("bio", "location", "github", "discord"):
+                    expect(field(view, name)).to_have_value("")
+                expect(view.get_by_role("checkbox", name=re.compile("Don't display activity"))).not_to_be_checked()
+                assert page.locator(".profile-settings").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            assert not external, external
+            browser.close()
+    print("PASS: native profile form desktop/mobile, keyboard/status, profile persistence and clearing, public API, validation and account isolation")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="forge-profile-browser-") as directory:
+        exercise(Path(directory), os.environ.copy())

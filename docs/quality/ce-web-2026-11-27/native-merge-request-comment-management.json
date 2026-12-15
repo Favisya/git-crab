@@ -1,0 +1,41 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Chromium compares the original Overview forms for an existing ordinary comment and an existing reply in one private merge request. A second account is a Reporter and can see both notes. Stock CE REST seeds notes and independently verifies the changed and deleted rows.",
+  "reproduce": "python3 tests/visual/ce_merge_request_comment_management.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce AUTHOR_JSON --peer-ce REPORTER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Use two independent accounts and a disposable CE container. The author account needs permission to create a private project. The test adds the second account as Reporter in that project. Each private JSON file contains base, username, password and token. Set CHROMIUM and RUBY if needed and GITALY_STORAGE_ROOT for a non-default storage path. Use json_schemer 2.4.0.",
+  "checks": {
+    "original_overview_forms_edit_and_delete_existing_notes_and_replies": true,
+    "markdown_editor_identity_and_original_rest_schema_match": true,
+    "reporter_cannot_edit_or_delete_another_author_note": true,
+    "rest_and_reload_confirm_deletion_and_leave_parent_and_sibling_intact": true,
+    "update_and_delete_roll_back_with_the_postgresql_savepoint": true,
+    "fixture_marked_for_deletion": true
+  },
+  "rust_checks": {
+    "unit_tests_passed": 6,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "remaining": [
+    "Rust edits and deletes ordinary notes by the configured author in the configured merge request. Rails still handles sessions, authorization, validation, Markdown, and notifications.",
+    "Separate scenarios are needed for moderation, internal notes, draft and diff notes, and thread resolution."
+  ],
+  "create_regression": {
+    "original_comment_thread_reply_forms_write_through_rust": true,
+    "markdown_rendering_and_thread_identity_match_after_reload": true,
+    "independent_rest_reads_match_and_pass_stock_schema": true,
+    "invalid_comment_and_nonmember_refusals_match": true,
+    "outer_rails_transaction_rolls_back_rust_insert": true,
+    "fixture_marked_for_deletion": true
+  },
+  "issue_regression": {
+    "original_comment_editor_and_delete_modal_persist_via_rust_for_selected_author": true,
+    "markdown_editor_identity_and_original_rest_schema_match": true,
+    "existing_note_updated_in_place_and_deleted_only_from_selected_issue": true,
+    "reporter_reads_the_comment_but_cannot_edit_or_delete_it": true,
+    "sibling_comment_survives_and_original_rendering_matches_after_reload": true,
+    "editing_and_deleting_reply_preserves_its_original_discussion_parent": true,
+    "rust_edit_and_delete_rolled_back_with_rails_savepoints": true,
+    "fixture_notes_and_membership_removed": true
+  },
+  "harness_note": "One relay connection reached its existing 60-second lifetime limit during the work-item regression. All assertions and the test exit status passed."
+}

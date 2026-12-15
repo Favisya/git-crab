@@ -1,0 +1,56 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "rust_baseline": "9058483 rejected the valid configuration in CI Lint because rules was an unknown input field.",
+  "scope": "One disposable private project per server. CI Lint parses the same root input definitions as eight real Git refs. API-created pipelines run on the official Runner, which verifies the value interpolated into each job's shell script.",
+  "paired_checks": {
+    "lint_name_instantiated": "size-development-primary-small",
+    "invalid_lint_definitions_rejected": 5,
+    "inactive_option_rejected_without_pipeline": true,
+    "official_runner_successful_jobs": {
+      "defaults": "size-development-primary-small",
+      "production": "size-production-primary-xlarge",
+      "first-match": "size-production-primary-large",
+      "second-match": "size-production-secondary-medium",
+      "flag-disabled": "size-production-primary-medium",
+      "fallback": "size-staging-primary-custom",
+      "empty-fallback": "size-staging-primary-",
+      "empty-uses-default": "size-production-primary-large"
+    }
+  },
+  "reproduce": [
+    "python3 tests/compat/ci_conditional_inputs.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<owner-token> python3 tests/compat/ci_conditional_inputs.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "forge_regressions": {
+    "workflow_and_job_rules": "CI Lint validates rule syntax and simulates branch rules. Push and API pipelines produce the expected manual jobs, and Runner receives the workflow variable.",
+    "root_pipeline_and_schedule_inputs": "Eight Runner jobs passed. REST input checks, schedule updates, access controls and timed dispatch passed.",
+    "include_inputs": "Runner executed seven parent jobs and one child job. Local and private-project inputs, typed interpolation and invalid configurations passed."
+  },
+  "remaining": [
+    "The upstream 19.6 feature flag ci_validate_spec_input_rules defaults to false. Flag-enabled validation of undefined references and circular dependencies is outside this comparison.",
+    "The input rule interpreter covers grouped comparisons, boolean literals and literal regular expressions. Unary negation and regular expressions supplied by another operand are pending.",
+    "The pipeline form, GraphQL and conditional rules in other types of included configurations still need paired coverage."
+  ],
+  "conditional_private_project_include": {
+    "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+    "forge_server_source": "09429fe",
+    "paired_results": {
+      "local_and_private_project_inputs_match": true,
+      "repeated_includes_have_independent_parameters": true,
+      "nested_interpolation_and_typed_defaults_match": true,
+      "boolean_whole_node_number_string_and_array_splicing_match": true,
+      "rejects_seven_invalid_input_configurations": true,
+      "official_runner_parent_jobs": 7,
+      "official_runner_runs_static_child_with_inputs": true,
+      "conditional_default_and_explicit_option_match_ci_lint_and_runner": true,
+      "inactive_conditional_option_is_rejected_without_api_pipeline": true
+    },
+    "reproduce": [
+      "python3 tests/compat/ci_include_inputs.py --conditional --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+      "QA_USERNAME=<owner> QA_TOKEN=<token> python3 tests/compat/ci_include_inputs.py --conditional --upstream <ce-checkout> --runner <gitlab-runner> --base <disposable-ce> --output ce.json",
+      "cmp forge.json ce.json"
+    ]
+  }
+}

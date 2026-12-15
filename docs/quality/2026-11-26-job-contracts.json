@@ -1,0 +1,111 @@
+{
+  "forge": "cd5bed9",
+  "reference": "GitLab FOSS CE 19.6.2 @ 1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "test": "tests/compat/runner_execution.py",
+  "client": "official Runner 19.6.0, shell executor",
+  "paired": [
+    "same private clone and SHA, stages, result and trace",
+    "GET /projects/:id/jobs/:job, both assigned and unassigned (skipped) jobs",
+    "identical top-level property names on the two successful jobs, failed job and skipped job",
+    "equivalent property names for nested runner, manager, pipeline, project and commit in all four responses",
+    "commit trailers omitted as empty maps in job and commit detail on both; history with trailers=true retains repeated and Unicode entries",
+    "last_pipeline and commit status matched both successful and failed actual pipelines; branch, job and commit detail expose empty trailer maps by default."
+  ],
+  "forge_chromium": "followed pipeline to job and saw its real trace, then followed the return link to the pipeline",
+  "schemas": [
+    {
+      "route": "/projects/:id/jobs/:job (success)",
+      "schema": "public_api/v4/job.json",
+      "forge_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property"
+      ],
+      "ce_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property"
+      ]
+    },
+    {
+      "route": "/projects/:id/jobs/:job (success)",
+      "schema": "public_api/v4/job.json",
+      "forge_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property"
+      ],
+      "ce_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property"
+      ]
+    },
+    {
+      "route": "/projects/:id/jobs/:job (failed)",
+      "schema": "public_api/v4/job.json",
+      "forge_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property",
+        "object property at `/failure_reason` is a disallowed additional property"
+      ],
+      "ce_errors": [
+        "value at `/runner_manager` is not null",
+        "object property at `/runner_manager/job_execution_status` is a disallowed additional property",
+        "value at `/runner` is not null",
+        "value at `/runner/description` is not a string",
+        "value at `/runner/ip_address` is not a string",
+        "object property at `/runner/paused` is a disallowed additional property",
+        "object property at `/runner/runner_type` is a disallowed additional property",
+        "object property at `/runner/created_by` is a disallowed additional property",
+        "object property at `/runner/created_at` is a disallowed additional property",
+        "object property at `/runner/job_execution_status` is a disallowed additional property",
+        "object property at `/failure_reason` is a disallowed additional property"
+      ]
+    },
+    {
+      "route": "/projects/:id/jobs/:job (skipped)",
+      "schema": "public_api/v4/job.json",
+      "forge_errors": [],
+      "ce_errors": []
+    }
+  ],
+  "notes": "This is a single unmodified schema across four actual job responses. The matched error sets include additional runner fields, deprecated nullable fields, and failure_reason for a failed job. Passing a selected schema does not establish CE feature parity.",
+  "linked_commit_followup": "0c11b23"
+}

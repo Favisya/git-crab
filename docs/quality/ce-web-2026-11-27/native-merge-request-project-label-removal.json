@@ -1,0 +1,29 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "active_record": "8.0.5.2",
+  "rust_candidate": "805476a813cb27b31b1e98641af778fc31d16edb",
+  "work_item_library_sha256": "4efc2f2534dc9f7ceed4b87038f9f14580cb92a08c68291c1c1f302b2fdeb595",
+  "paired_test": "tests/visual/ce_merge_request_project_label.py",
+  "paired_results": {
+    "original_sidebar_creates_project_label_links_through_rust": true,
+    "adding_another_project_label_preserves_the_previous_label": true,
+    "original_label_chip_removes_only_the_selected_project_label_through_rust": true,
+    "original_sidebar_replacement_removes_and_inserts_project_label_links_through_rust": true,
+    "reporter_cannot_edit_or_remove_labels": true,
+    "graphql_independent_rest_and_reloaded_sidebar_match": true,
+    "link_fields_verified_and_rolled_back_in_postgresql": true,
+    "deletion_rollback_restores_exact_label_link_and_preserves_extra_predicates": true,
+    "private_fixture_projects_removed": true
+  },
+  "regressions": {
+    "rust_unit_tests_passed": 20,
+    "strict_clippy": "passed",
+    "native_merge_request_project_label_insert": "Verified in the extended project-label fixture",
+    "native_merge_request_assignee": "Matched the previously accepted paired result byte for byte"
+  },
+  "scope": "Original CE Chromium interface, disposable private projects, selected merge request and owner. Rust adds project-owned label links and removes the selected label through typed target, label and namespace bindings in the Rails PostgreSQL transaction. Rails retains authorization, filtering, association handling and background side effects. Inherited labels, bulk removals and other relation shapes continue through ActiveRecord. The hybrid test uses stock CE Gitaly.",
+  "reproduce": [
+    "cargo build --manifest-path interop/ce-work-items/Cargo.toml --locked",
+    "CHROMIUM=<chromium> GITALY_STORAGE_ROOT=<ce-storage-root> python3 tests/visual/ce_merge_request_project_label.py --gateway <gateway> --gitaly <gitaly> --ce <owner-fixture> --peer-ce <reporter-fixture> --work-item-library <rust-library> --upstream <pinned-ce-checkout> --container <disposable-ce-container>"
+  ]
+}

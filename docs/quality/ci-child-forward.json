@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_child_forward.py",
+  "scope": "Literal YAML, API and schedule variables in a local child of the same project",
+  "same_results": {
+    "default_yaml_forwarding_and_api_exclusion": true,
+    "inherit_allowlist_keeps_only_selected_globals": true,
+    "api_overrides_yaml_and_can_disable_yaml_forwarding": true,
+    "schedule_overrides_yaml_with_inherit_disabled": true,
+    "child_rules_rest_and_official_runner_agree": true
+  },
+  "forge_checks": {
+    "child_pipeline_variables_encrypted_in_postgresql": true,
+    "pipeline_variable_api_roles_and_runner": "passed",
+    "default_child_strategy": "passed",
+    "mirror_strategy": "passed"
+  },
+  "open": [
+    "Expansion of upstream variable references and file dependencies",
+    "Dotenv forwarding and configured raw YAML variables",
+    "Authorization and precedence beyond same-project local triggers"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_artifact_refs.py",
+  "scope": "ZIP archives and files selected by job name on a branch or tag in a private project.",
+  "same_results": {
+    "slash_branch_and_tag_support_archive_raw_and_etags": true,
+    "latest_failed_pipeline_is_ignored": true,
+    "latest_successful_pipeline_does_not_fall_back_without_opt_in": true,
+    "recent_option_finds_archive_in_older_successful_pipeline": true,
+    "default_parent_job_precedes_child_with_same_name": true,
+    "default_lookup_finds_child_only_job": true,
+    "recent_option_prefers_newer_successful_child": true,
+    "missing_files_refs_and_unauthenticated_private_requests_are_hidden": true
+  },
+  "forge_regressions": [
+    "Archive and member downloads by job ID, tree, permissions, and deletion",
+    "Clippy with warnings denied"
+  ],
+  "remaining": [
+    "The 100-pipeline boundary and sibling ordering in larger fixture histories",
+    "Merge request refs, per-artifact access, anonymous public builds, and object storage redirects"
+  ]
+}

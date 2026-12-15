@@ -1,0 +1,314 @@
+{
+  "apple-app-store": {
+    "title": "Apple App Store Connect",
+    "required": ["app_store_issuer_id", "app_store_key_id", "app_store_private_key_file_name", "app_store_private_key"],
+    "text": [],
+    "booleans": ["app_store_protected_refs"],
+    "public": ["app_store_issuer_id", "app_store_key_id", "app_store_private_key_file_name", "app_store_protected_refs"]
+  },
+  "asana": {
+    "title": "Asana",
+    "required": ["api_key"],
+    "text": ["restrict_to_branch"],
+    "booleans": ["push_events"],
+    "public": ["restrict_to_branch"]
+  },
+  "assembla": {
+    "title": "Assembla",
+    "required": ["token"],
+    "text": ["subdomain"],
+    "booleans": ["push_events"],
+    "public": ["subdomain"]
+  },
+  "bamboo": {
+    "title": "Atlassian Bamboo",
+    "required": ["bamboo_url", "build_key", "username", "password"],
+    "text": [],
+    "booleans": ["enable_ssl_verification", "push_events"],
+    "public": ["bamboo_url", "enable_ssl_verification", "username"]
+  },
+  "bugzilla": {
+    "title": "Bugzilla",
+    "required": ["project_url", "issues_url", "new_issue_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "new_issue_url", "project_url"]
+  },
+  "buildkite": {
+    "title": "Buildkite",
+    "required": ["project_url", "token"],
+    "text": [],
+    "booleans": ["enable_ssl_verification", "push_events", "merge_requests_events", "tag_push_events"],
+    "public": ["enable_ssl_verification", "project_url"]
+  },
+  "campfire": {
+    "title": "Campfire",
+    "required": ["token"],
+    "text": ["subdomain", "room"],
+    "booleans": ["push_events"],
+    "public": ["subdomain", "room"]
+  },
+  "clickup": {
+    "title": "ClickUp",
+    "required": ["project_url", "issues_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "project_url"]
+  },
+  "confluence": {
+    "title": "Confluence Workspace",
+    "required": ["confluence_url"],
+    "text": [],
+    "booleans": [],
+    "public": ["confluence_url"]
+  },
+  "custom-issue-tracker": {
+    "title": "Custom issue tracker",
+    "required": ["project_url", "issues_url", "new_issue_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "new_issue_url", "project_url"]
+  },
+  "datadog": {
+    "title": "Datadog",
+    "required": ["api_key"],
+    "text": ["datadog_site", "api_url", "datadog_service", "datadog_env", "datadog_tags"],
+    "booleans": ["datadog_ci_visibility", "archive_trace_events", "pipeline_events", "build_events", "push_events", "merge_requests_events", "note_events", "tag_push_events", "subgroup_events", "project_events"],
+    "public": ["datadog_site", "api_url", "datadog_ci_visibility", "archive_trace_events", "datadog_service", "datadog_env", "datadog_tags"]
+  },
+  "diffblue-cover": {
+    "title": "Diffblue Cover",
+    "required": ["diffblue_license_key", "diffblue_access_token_name", "diffblue_access_token_secret"],
+    "text": [],
+    "booleans": [],
+    "public": ["diffblue_access_token_name"]
+  },
+  "discord": {
+    "title": "Discord Notifications",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified", "push_channel", "issue_channel", "incident_channel", "alert_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "deployment_channel", "pipeline_channel", "wiki_page_channel"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "deployment_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "drone-ci": {
+    "title": "Drone",
+    "required": ["drone_url", "token"],
+    "text": [],
+    "booleans": ["enable_ssl_verification", "push_events", "merge_requests_events", "tag_push_events"],
+    "public": ["drone_url", "enable_ssl_verification"]
+  },
+  "emails-on-push": {
+    "title": "Emails on push",
+    "required": ["recipients"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["send_from_committer_email", "disable_diffs", "push_events", "tag_push_events"],
+    "public": ["send_from_committer_email", "disable_diffs", "branches_to_be_notified", "recipients"]
+  },
+  "ewm": {
+    "title": "EWM",
+    "required": ["project_url", "issues_url", "new_issue_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "new_issue_url", "project_url"]
+  },
+  "external-wiki": {
+    "title": "External wiki",
+    "required": ["external_wiki_url"],
+    "text": [],
+    "booleans": [],
+    "public": ["external_wiki_url"]
+  },
+  "gitlab-slack-application": {
+    "title": "GitLab for Slack app",
+    "required": [],
+    "text": ["channel", "branches_to_be_notified", "labels_to_be_notified", "labels_to_be_notified_behavior", "push_channel", "issue_channel", "incident_channel", "alert_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "deployment_channel", "pipeline_channel", "wiki_page_channel"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "deployment_events", "incident_events", "work_item_events", "confidential_work_item_events", "alert_events"]
+  },
+  "google-play": {
+    "title": "Google Play",
+    "required": ["package_name", "service_account_key_file_name", "service_account_key"],
+    "text": [],
+    "booleans": ["google_play_protected_refs"],
+    "public": ["package_name", "service_account_key_file_name", "google_play_protected_refs"]
+  },
+  "hangouts-chat": {
+    "title": "Google Chat",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "harbor": {
+    "title": "Harbor",
+    "required": ["url", "project_name", "username", "password"],
+    "text": [],
+    "booleans": [],
+    "public": ["url", "project_name", "username"]
+  },
+  "irker": {
+    "title": "irker (IRC gateway)",
+    "required": ["recipients"],
+    "text": ["server_host", "server_port", "default_irc_uri"],
+    "booleans": ["colorize_messages", "push_events"],
+    "public": ["server_host", "server_port", "default_irc_uri", "recipients", "colorize_messages"]
+  },
+  "jenkins": {
+    "title": "Jenkins",
+    "required": ["jenkins_url", "project_name"],
+    "text": ["username", "password"],
+    "booleans": ["enable_ssl_verification", "push_events", "merge_requests_events", "tag_push_events"],
+    "public": ["enable_ssl_verification", "jenkins_url", "project_name", "username"]
+  },
+  "jira": {
+    "title": "Jira issues",
+    "required": ["url", "password"],
+    "text": ["api_url", "jira_auth_type", "username", "jira_issue_regex", "jira_issue_prefix", "jira_issue_transition_id", "issues_enabled", "project_keys"],
+    "booleans": ["comment_on_event_enabled", "commit_events", "merge_requests_events"],
+    "public": ["url", "api_url", "jira_auth_type", "username", "jira_issue_regex", "jira_issue_prefix", "jira_issue_transition_id", "issues_enabled", "project_keys"]
+  },
+  "jira-cloud-app": {
+    "title": "GitLab for Jira Cloud app",
+    "required": [],
+    "text": ["jira_cloud_app_service_ids", "jira_cloud_app_deployment_gating_environments"],
+    "booleans": ["jira_cloud_app_enable_deployment_gating"]
+  },
+  "linear": {
+    "title": "Linear",
+    "required": ["workspace_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["workspace_url"]
+  },
+  "matrix": {
+    "title": "Matrix notifications",
+    "required": ["token", "room"],
+    "text": ["hostname", "branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "incident_events", "work_item_events", "confidential_work_item_events"],
+    "public": ["hostname", "room", "notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "mattermost": {
+    "title": "Mattermost notifications",
+    "required": ["webhook"],
+    "text": ["username", "channel", "branches_to_be_notified", "labels_to_be_notified", "labels_to_be_notified_behavior", "push_channel", "issue_channel", "incident_channel", "alert_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "deployment_channel", "pipeline_channel", "wiki_page_channel"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "deployment_events", "incident_events", "work_item_events", "confidential_work_item_events"],
+    "public": ["username", "channel", "notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified", "labels_to_be_notified", "labels_to_be_notified_behavior", "push_channel", "issue_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "pipeline_channel", "wiki_page_channel", "deployment_channel", "incident_channel", "work_item_channel", "confidential_work_item_channel"]
+  },
+  "mattermost-slash-commands": {
+    "title": "Mattermost slash commands",
+    "required": ["token"],
+    "text": [],
+    "booleans": []
+  },
+  "microsoft-teams": {
+    "title": "Microsoft Teams notifications",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "packagist": {
+    "title": "Packagist",
+    "required": ["username", "token"],
+    "text": ["server"],
+    "booleans": ["push_events", "merge_requests_events", "tag_push_events"],
+    "public": ["server", "username"]
+  },
+  "phorge": {
+    "title": "Phorge",
+    "required": ["project_url", "issues_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "project_url"]
+  },
+  "pipelines-email": {
+    "title": "Pipeline status emails",
+    "required": ["recipients"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "notify_only_default_branch", "notify_child_pipelines", "pipeline_events"],
+    "public": ["recipients", "notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "notify_only_default_branch", "branches_to_be_notified"]
+  },
+  "pivotaltracker": {
+    "title": "Pivotal Tracker",
+    "required": ["token"],
+    "text": ["restrict_to_branch"],
+    "booleans": ["push_events"],
+    "public": ["restrict_to_branch"]
+  },
+  "pumble": {
+    "title": "Pumble",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "pushover": {
+    "title": "Pushover",
+    "required": ["api_key", "user_key", "priority"],
+    "text": ["device", "sound"],
+    "booleans": ["push_events"],
+    "public": ["device", "priority", "sound"]
+  },
+  "redmine": {
+    "title": "Redmine",
+    "required": ["project_url", "issues_url", "new_issue_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "new_issue_url", "project_url"]
+  },
+  "slack": {
+    "title": "Slack notifications",
+    "required": ["webhook"],
+    "text": ["username", "channel", "branches_to_be_notified", "labels_to_be_notified", "labels_to_be_notified_behavior", "push_channel", "issue_channel", "incident_channel", "alert_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "deployment_channel", "pipeline_channel", "wiki_page_channel"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "deployment_events", "incident_events", "work_item_events", "confidential_work_item_events", "alert_events"],
+    "public": ["username", "channel", "notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified", "labels_to_be_notified", "labels_to_be_notified_behavior", "push_channel", "issue_channel", "confidential_issue_channel", "merge_request_channel", "note_channel", "confidential_note_channel", "tag_push_channel", "pipeline_channel", "wiki_page_channel", "deployment_channel", "incident_channel", "work_item_channel", "confidential_work_item_channel", "alert_channel"]
+  },
+  "squash-tm": {
+    "title": "Squash TM",
+    "required": ["url"],
+    "text": ["token"],
+    "booleans": ["issues_events", "confidential_issues_events"],
+    "public": ["url"]
+  },
+  "teamcity": {
+    "title": "JetBrains TeamCity",
+    "required": ["teamcity_url", "build_type", "username", "password"],
+    "text": [],
+    "booleans": ["enable_ssl_verification", "push_events", "merge_requests_events"],
+    "public": ["teamcity_url", "enable_ssl_verification", "build_type", "username"]
+  },
+  "telegram": {
+    "title": "Telegram",
+    "required": ["token", "room"],
+    "text": ["hostname", "thread", "branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events", "incident_events", "work_item_events", "confidential_work_item_events"],
+    "public": ["hostname", "room", "thread", "notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "unify-circuit": {
+    "title": "Unify Circuit",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "webex-teams": {
+    "title": "Webex Teams",
+    "required": ["webhook"],
+    "text": ["branches_to_be_notified"],
+    "booleans": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "push_events", "issues_events", "confidential_issues_events", "work_item_events", "confidential_work_item_events", "merge_requests_events", "note_events", "confidential_note_events", "tag_push_events", "pipeline_events", "wiki_page_events"],
+    "public": ["notify_only_broken_pipelines", "notify_only_when_pipeline_status_changes", "branches_to_be_notified"]
+  },
+  "youtrack": {
+    "title": "JetBrains YouTrack",
+    "required": ["project_url", "issues_url"],
+    "text": [],
+    "booleans": ["push_events"],
+    "public": ["issues_url", "project_url"]
+  },
+  "zentao": {
+    "title": "ZenTao",
+    "required": ["url", "api_token", "zentao_product_xid"],
+    "text": ["api_url"],
+    "booleans": [],
+    "public": ["url", "api_url", "zentao_product_xid"]
+  }
+}

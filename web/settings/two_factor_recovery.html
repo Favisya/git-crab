@@ -1,0 +1,14 @@
+<section class="profile-settings" data-recovery-code-page>
+  <h1 class="gl-heading-1">Two-factor Authentication Recovery codes</h1>
+  <p>Each of these recovery codes can be used once to regain access to your account if you lose access to your authenticator.</p>
+  <p role="status">Please copy, download, or print your recovery codes before proceeding.</p>
+  <div class="gl-border gl-rounded-base gl-my-5 gl-p-4" data-testid="recovery-codes">
+    <ul class="gl-font-monospace">{codes}</ul>
+  </div>
+  <div class="gl-flex gl-flex-wrap gl-gap-3">
+    <button type="button" class="btn btn-default btn-md gl-button" data-testid="copy-button">Copy codes</button>
+    <button type="button" class="btn btn-default btn-md gl-button" data-download-codes>Download codes</button>
+    <button type="button" class="btn btn-default btn-md gl-button" data-print-codes>Print codes</button>
+    <a class="btn btn-confirm btn-md gl-button" href="{proceed}" data-testid="proceed-button">Proceed</a>
+  </div>
+</section>

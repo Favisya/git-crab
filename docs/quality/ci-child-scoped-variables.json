@@ -1,0 +1,50 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-01",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "baseline": "Rust 17c9d1c resolved direct inherited references. A YAML alias in the trigger job caused downstream_pipeline_creation_failed.",
+  "paired_checks": {
+    "direct": {
+      "nearest_group_overrides_parent_group_and_instance": true,
+      "project_overrides_group_and_instance": true,
+      "instance_variable_resolves_nested_child_include": true,
+      "protected_instance_variable_reaches_only_protected_child_job": true
+    },
+    "bridge_alias": {
+      "nearest_group_overrides_parent_group_and_instance": true,
+      "project_overrides_group_and_instance": true,
+      "instance_variable_resolves_nested_child_include": true,
+      "protected_instance_variable_reaches_only_protected_child_job": true,
+      "bridge_alias_expands_inherited_variable_before_child_include": true,
+      "parent_override_expands_alias_when_pipeline_forwarding_is_disabled": true
+    }
+  },
+  "official_runner_jobs_per_target": {
+    "direct": [
+      "group_child",
+      "project_child"
+    ],
+    "bridge_alias": [
+      "group_child",
+      "project_child",
+      "pipeline_child"
+    ]
+  },
+  "setup": "For Rust use a fresh PostgreSQL cluster and set FORGE_BIN and the PostgreSQL tools. For CE add --base <disposable-ce> --group-id <private-qa-child-scopes-group> and set QA_USERNAME, QA_TOKEN and QA_ADMIN_TOKEN. The fixture creates temporary group and project CI variables with unique keys and removes them after each run.",
+  "reproduce": [
+    "python3 tests/compat/ci_child_scoped_variables.py --upstream <ce-checkout> --runner <gitlab-runner> --output direct.json",
+    "python3 tests/compat/ci_child_scoped_variables.py --bridge-alias --upstream <ce-checkout> --runner <gitlab-runner> --output alias.json",
+    "cmp direct.ce.json direct.forge.json && cmp alias.ce.json alias.forge.json"
+  ],
+  "rust_regressions": [
+    "36 Rust unit tests",
+    "Clippy with warnings denied",
+    "Git, SSH, PostgreSQL and python-gitlab smoke",
+    "Child variable forwarding and parent artifact dependencies with official Runner"
+  ],
+  "remaining": [
+    "Bridge alias references to masked, hidden, file, undefined, or nested values",
+    "Multi-project downstream configuration and nonpinned external refs moved during configuration",
+    "Instance variable count limit and original administration UI"
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "fixture_source": "3c21d56a567ec5d00d7c0bdb41ff8930ea92384c",
+  "gateway_source": "df8be6fbe99ff20783dd78ad69348c02702c3a76",
+  "gateway_sha256": "f6de7817204f9cf58bbc2ec56294eb829a13a4df1cd4b6b6d9cc66e00da08288",
+  "forge_binary_sha256": "eaf02057368bbb1c0cbb497b0a7419f2144a8c19f57a4fafd6bbbecfd95a90e0",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "chromium": "156.0.8078.79",
+  "paired_browser_report_sha256": "82ef62afb0df77db8e767f4d95812a0c31bceaf5ac73e115dc929670ab7c94aa",
+  "browser_form_both_backends": {
+    "content_type": "application/x-www-form-urlencoded",
+    "cookie_present": true,
+    "csrf_form_value_present": true,
+    "csrf_header_present": false,
+    "form_fields": [
+      "_method",
+      "authenticity_token"
+    ],
+    "method": "POST",
+    "navigation_request": true,
+    "origin_same_as_ce": true,
+    "referer_same_as_job": true,
+    "status": 302
+  },
+  "verified": {
+    "original_retry_control": "Retry",
+    "first_status_after_302_redirect": {
+      "ce": "pending",
+      "forge": "pending"
+    },
+    "successful_official_runner_jobs": {
+      "ce": 2,
+      "forge": 3
+    },
+    "new_attempt_rendered_with_same_pipeline_and_new_id": true,
+    "original_raw_log_unchanged_per_backend": true,
+    "signed_out_post_left_attempt_count_unchanged": true,
+    "signed_in_wrong_origin_post_left_attempt_count_unchanged": true,
+    "currently_protected_ce_branch_post_left_attempt_count_unchanged": true,
+    "ordinary_ce_pipeline_had_only_its_own_retry": true
+  },
+  "scope": "Scoped retry opt-in on one named unprotected branch. The original CE form retried a successful regular job on each backend. The fixture verified a new pending page, real Runner completion, both attempt IDs, and stability of the original raw log. Each declined request returned HTTP 403 before a new attempt appeared.",
+  "reproduce": "FORGE_BIN=<forge-server> CHROMIUM=<chromium> python3 tests/visual/ce_forge_job_retry.py --gateway <forge-ce-web> --ce <disposable-ce-owner-json> --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output paired.json"
+}

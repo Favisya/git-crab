@@ -1,0 +1,17 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "rust_main": "1e268c83bb5b2934c1e4f24e2262b47bea3445b1",
+  "gateway_sha256": "222377aa0c578cfcd9cd97ce2e89ca0e5edb9367cc4db15bf42ff7e8c5ab7c13",
+  "forge_sha256": "b90e9adbc68b95d9c037c0ed215ecee632d04bf9e4ef7e7e0a13eedb70b0692d",
+  "browser_output_sha256": "20bc7a5322084f3d2c2e1531e39a2efbeaa16b04b711eaaabda197e32e33048f",
+  "browser": "Headless Chromium 156.0.8078.79",
+  "scope": "Two valid CE browser sessions for the same non-owner Developer, one direct and one through the Rust gateway. Both load the original Run pipeline page. The bound private project has the same Git commit in CE and Forge. A separate owner removes the Developer membership only in CE.",
+  "before_revocation": "The unchanged CI input query returned the same conditional definitions in both sessions after the native reactive cache populated. The gateway added standard GraphQL __typename fields.",
+  "first_requests_after_ce_member_delete_204": {
+    "stock_ce": "HTTP 200 with data.project null",
+    "rust_gateway": "HTTP 403 with no project data or CE fallback",
+    "forge": "Developer access level 30 retained",
+    "unbound_private_ce_project": "The same input query passed through the gateway to CE and matched the direct response."
+  },
+  "reproduce": "CHROMIUM=<chromium> FORGE_BIN=<forge-server> python3 tests/visual/ce_pipeline_gateway_membership.py --gateway <forge-ce-web> --ce <private-owner-and-developer-credentials.json> --upstream <ce-checkout> --output membership.json"
+}

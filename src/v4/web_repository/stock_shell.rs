@@ -1,0 +1,842 @@
+use crate::{
+    App,
+    access::{WebResult, internal},
+    navigation::read_current_pins,
+    v4::{Project, personal},
+    web::escape,
+};
+use axum::{
+    http::{HeaderValue, header},
+    response::{Html, IntoResponse, Response},
+};
+use serde_json::{Value, json};
+use url::Url;
+
+const ASSET_TAGS: &str = include_str!("stock_blob_assets.html");
+pub(super) const SPRITE_ICONS: &str =
+    "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg";
+pub(super) const ILLUSTRATIONS: &str =
+    "/assets/illustrations-abf0747f9891deb08a469a5f72715538ac6f7b700051333c9c5d86bffcbd1fc3.svg";
+// Inline styles emitted by the pinned webpack chunks for the stock pages.
+// The loader inserts an empty style element before applying the bundled CSS.
+const STOCK_STYLE_HASHES: &str = concat!(
+    "'sha256-0m4RDH5XAiSphI+u4vFSHwQBIbu74TRmLDPrl2D8El0=' ",
+    "'sha256-2nUuXX2BnQCRjv+IUNqLJLY1SPI9QujJPYPUbWcXuH8=' ",
+    "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' ",
+    "'sha256-6ssuG+3b9wLA8AJrn6XaN9iBEKA10o/aE2b1Q3OEt+E=' ",
+    "'sha256-CR975iMXo9JWOs8MqDFmBhjkMoXt7KBOk9VlhTezp5U=' ",
+    "'sha256-Cnc/UUSAlBmxyRTdfDz539KJ2dYQeR/PVB0O4VOV7Rg=' ",
+    "'sha256-iIwbLiDxQlZE/Ggec11mzphZTLE5ie9M3fY9+lr+u4E=' ",
+    "'sha256-IqkAwhawGVlrH1gwqwjD3ALJcaa/tzeHf9qLXCeNyts=' ",
+    "'sha256-iQi8HnDMYhR/rg/stOXBtxyJeqmkqxpSKKGnAlAKC1w=' ",
+    "'sha256-idfRp7D3sRe86Pj6u7dPQaRs9ovplJNd0OZ7jAltTho=' ",
+    "'sha256-lXlJYeyC1JKGGk/TTSt/C8jVtWRiZYKKEtI5WT9Jtg8=' ",
+    "'sha256-U5z6lPSkjoPaEuFHlUzQKYvdWcpUyVv5MCpZw9gvzCs=' ",
+    "'sha256-zisRE3ufxWo5wCyGP6QFuJ7bRaalgv8sGEe8iTW9yRU='",
+);
+
+pub(in crate::v4) struct Page<'a> {
+    pub lang: &'static str,
+    pub active: &'a str,
+    pub body: &'a str,
+    pub assets: &'a str,
+    pub id: &'a str,
+    pub type_id: &'a str,
+    pub title: &'a str,
+    pub reference: Option<(&'a str, &'a str)>,
+    pub globals: Option<Value>,
+}
+
+pub(in crate::v4) fn enabled(app: &App) -> bool {
+    app.stock_ce_assets
+        .as_ref()
+        .is_some_and(|assets| assets.repository_pages && assets.project_overview)
+}
+
+pub(in crate::v4) async fn render(
+    app: &App,
+    project: &Project,
+    actor: &str,
+    page: Page<'_>,
+) -> WebResult<Response> {
+    render_with_actions(app, project, actor, page, "").await
+}
+
+pub(in crate::v4) async fn render_with_actions(
+    app: &App,
+    project: &Project,
+    actor: &str,
+    page: Page<'_>,
+    actions: &str,
+) -> WebResult<Response> {
+    let project_path = format!("{}/{}", project.owner, project.name);
+    let shell = if enabled(app) {
+        let root = with_path(&app.origin, project_path.split('/'))?;
+        let branch = with_path(&app.origin, project.default_branch.split('/'))?;
+        Some(
+            self::project(
+                app,
+                project,
+                actor,
+                &root,
+                branch.path().trim_start_matches('/'),
+                &page,
+                actions,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let Page {
+        lang,
+        body,
+        assets,
+        id,
+        type_id,
+        title,
+        globals,
+        ..
+    } = page;
+    let mut bootstrap = json!({
+        "revision": "1d622aeef06",
+        "api_version": "v4",
+        "relative_url_root": "",
+        "asset_host": null,
+        "webpack_public_path": "/assets/webpack/",
+        "features": {},
+        "locale": lang,
+        "gitlab_url": app.origin.origin().ascii_serialization(),
+        "secure": app.origin.scheme() == "https",
+        "sprite_icons": SPRITE_ICONS,
+        "sprite_file_icons": "/assets/file_icons/file_icons-90de312d3dbe794a19dee8aee171f184ff69ca9c9cf9fe37e8b254e84c3a1543.svg",
+    });
+    if app
+        .stock_ce_assets
+        .as_ref()
+        .is_some_and(|assets| assets.contains(ILLUSTRATIONS))
+    {
+        bootstrap["illustrations_path"] = json!(ILLUSTRATIONS);
+    }
+    if id.starts_with("projects:work_items:") {
+        bootstrap["features"] = json!({
+            "workItemRestApiFrontendUsers": true,
+            "workItemFeaturesField": true,
+            "useWorkItemUrl": true,
+        });
+    }
+    if id == "projects:merge_requests:show" {
+        bootstrap["features"]["mrPipelinesGraphql"] = json!(true);
+    }
+    if matches!(
+        id,
+        "projects:environments:new" | "projects:environments:edit"
+    ) {
+        bootstrap["text_editor"] = json!("rich_text_editor");
+    }
+    if let Some(viewer) = shell
+        .as_ref()
+        .map(|shell| &shell.viewer)
+        .filter(|v| !v.is_null())
+    {
+        bootstrap["current_user_id"] = viewer["id"].clone();
+        bootstrap["current_username"] = viewer["username"].clone();
+        bootstrap["current_user_fullname"] = viewer["name"].clone();
+        bootstrap["current_user_avatar_url"] = viewer["avatar_url"].clone();
+    }
+    let bootstrap = bootstrap.to_string().replace('<', "\\u003c");
+    let mut globals = globals.unwrap_or_else(|| json!({}));
+    globals["onlySendDuoEvents"] = json!(true);
+    globals["duoEvents"] = json!([]);
+    let globals = globals.to_string().replace('<', "\\u003c");
+    let nonce = uuid::Uuid::new_v4().simple();
+    let policy = HeaderValue::from_str(&format!(
+        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STOCK_STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ))
+    .map_err(internal)?;
+    let locale_tag = app
+        .stock_ce_assets
+        .as_ref()
+        .and_then(|assets| assets.locale(lang))
+        .map_or_else(String::new, |source| {
+            format!(r#"<script defer src="{}"></script>"#, escape(source))
+        });
+    let (shell_start, shell_end) = shell.as_ref().map_or(("", ""), |shell| {
+        (shell.before_content.as_str(), shell.after_content)
+    });
+    let layout = match (shell.is_some(), actor.is_empty()) {
+        (true, false) => {
+            r#" class="gl-system ui-neutral with-top-bar with-header page-with-panels user-logged-in""#
+        }
+        (true, true) => {
+            r#" class="gl-system ui-neutral with-top-bar with-header page-with-panels user-logged-out""#
+        }
+        (false, _) => "",
+    };
+    let group_data = if project.namespace_kind == "group" {
+        format!(
+            r#" data-group="{}" data-group-full-path="{}""#,
+            escape(&project.namespace_path),
+            escape(&project.owner),
+        )
+    } else {
+        String::new()
+    };
+    let html = format!(
+        r#"<!doctype html>
+<html lang="{lang}"{layout}><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};</script>
+{locale_tag}
+{ASSET_TAGS}
+{assets}
+</head><body data-page="{id}" data-page-type-id="{type_id}"
+{group_data} data-namespace-id="{namespace_id}"
+ data-project="{project_name}" data-project-full-path="{project_path}" data-project-id="{project_id}">
+{shell_start}
+<div class="container-fluid repository-max-width">
+<main id="content-body" class="content gl-@container/panel" tabindex="-1">
+<div id="js-drawer-container"></div>
+{body}
+</main></div>
+{shell_end}
+</body></html>"#,
+        title = escape(title),
+        id = escape(id),
+        type_id = escape(type_id),
+        namespace_id = project.namespace_id,
+        project_name = escape(&project.name),
+        project_path = escape(&project_path),
+        project_id = project.api_id,
+    );
+    Ok((
+        [
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (header::CONTENT_SECURITY_POLICY, policy),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        Html(crate::web::brand::current().page(html, true)),
+    )
+        .into_response())
+}
+
+pub(in crate::v4) fn with_path<'a>(
+    origin: &Url,
+    parts: impl IntoIterator<Item = &'a str>,
+) -> WebResult<Url> {
+    let mut url = origin.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+    url.path_segments_mut()
+        .map_err(|_| internal("Invalid project URL"))?
+        .clear()
+        .extend(parts);
+    Ok(url)
+}
+
+pub(in crate::v4) fn download_links(
+    root: &Url,
+    project_id: i64,
+    name: &str,
+    kind: Option<&str>,
+) -> String {
+    let mut links = Vec::new();
+    for ext in ["zip", "tar.gz", "tar.bz2", "tar"] {
+        let mut path = root.clone();
+        path.set_path(&format!(
+            "/api/v4/projects/{project_id}/repository/archive.{ext}"
+        ));
+        path.query_pairs_mut().append_pair("sha", name);
+        if let Some(kind) = kind {
+            path.query_pairs_mut().append_pair("ref_type", kind);
+        }
+        links.push(json!({"text":ext,"path":&path[url::Position::BeforePath..]}));
+    }
+    escape(&json!(links).to_string())
+}
+
+struct Shell {
+    before_content: String,
+    after_content: &'static str,
+    viewer: Value,
+}
+
+#[derive(sqlx::FromRow)]
+struct SidebarViewer {
+    id: i64,
+    name: String,
+    has_avatar: bool,
+    can_create_project: bool,
+    can_create_group: bool,
+    project_writable: bool,
+    snippets_enabled: bool,
+}
+
+async fn project(
+    app: &App,
+    project: &Project,
+    actor: &str,
+    root: &Url,
+    branch: &str,
+    page: &Page<'_>,
+    actions: &str,
+) -> WebResult<Shell> {
+    let Page {
+        lang,
+        reference,
+        active,
+        ..
+    } = *page;
+    let path = root.path();
+    let (reference, kind) = reference.unwrap_or((branch, "heads"));
+    let query = match kind {
+        "heads" => "?ref_type=heads",
+        "tags" => "?ref_type=tags",
+        _ => "",
+    };
+    let file_root = format!("{path}/-/tree/{reference}{query}");
+    let history = format!("{path}/-/commits/{reference}{query}");
+    let work_items = format!("{path}/-/work_items");
+    let full_path = format!("{}/{}", project.owner, project.name);
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let repository = text("Repository", "Репозиторий");
+    let repository_visible = project.code_visible()
+        && (matches!(page.reference, Some((_, "heads")))
+            || has_branches(app, project, actor).await?);
+    let mut code = if repository_visible {
+        vec![
+            item("files", repository, &file_root, active),
+            item(
+                "branches",
+                text("Branches", "Ветки"),
+                &format!("{path}/-/branches"),
+                active,
+            ),
+            item("commits", text("Commits", "Коммиты"), &history, active),
+            item(
+                "tags",
+                text("Tags", "Теги"),
+                &format!("{path}/-/tags"),
+                active,
+            ),
+        ]
+    } else {
+        Vec::new()
+    };
+    let merge_requests: bool = sqlx::query_scalar("SELECT forge_merge_requests_available($1,$2)")
+        .bind(project.id)
+        .bind(actor)
+        .fetch_one(&app.db)
+        .await
+        .map_err(internal)?;
+    if merge_requests && project.code_visible() {
+        let mut link = item(
+            "project_merge_request_list",
+            text("Merge requests", "Запросы на слияние"),
+            &format!("{path}/-/merge_requests"),
+            active,
+        );
+        link["pill_count_field"] = json!("openMergeRequestsCount");
+        code.insert(0, link);
+    }
+    let mut issues = item("project_issue_list", "Work items", &work_items, active);
+    issues["pill_count_field"] = json!("openWorkItemsCount");
+    let mut builds = vec![
+        item(
+            "pipelines",
+            text("Pipelines", "Конвейеры"),
+            &format!("{path}/-/pipelines"),
+            active,
+        ),
+        item(
+            "pipeline_schedules",
+            text("Pipeline schedules", "Расписания конвейеров"),
+            &format!("{path}/-/pipeline_schedules"),
+            active,
+        ),
+    ];
+    let level = project
+        .direct_level
+        .max(project.group_level)
+        .unwrap_or_default();
+    if super::stock_artifacts::enabled(app) && level >= 20 {
+        builds.push(item(
+            "project_artifacts",
+            text("Artifacts", "Артефакты"),
+            &format!("{path}/-/artifacts"),
+            active,
+        ));
+    }
+    let wiki = crate::v4::integrations::wiki::links(app, project, actor).await?;
+    let mut plan = vec![
+        issues,
+        item(
+            "boards",
+            text("Issue boards", "Доски задач"),
+            &format!("{path}/-/boards"),
+            active,
+        ),
+    ];
+    if !wiki.issues {
+        plan.clear();
+    }
+    if let Some(tracker) = &wiki.tracker {
+        let mut link = item(
+            "external_issue_tracker",
+            &tracker.title,
+            &tracker.link,
+            active,
+        );
+        link["link_classes"] = json!("shortcuts-external_tracker");
+        link["description"] = json!(text(
+            "View issues in your external issue tracker",
+            "Просмотр задач во внешнем трекере"
+        ));
+        link["library_icon"] = json!("external-link");
+        plan.insert(1.min(plan.len()), link);
+    }
+    if wiki.confluence.is_some() {
+        let mut link = item(
+            "confluence",
+            "Confluence",
+            &format!("{path}/-/wikis/-/confluence"),
+            active,
+        );
+        link["link_classes"] = json!("shortcuts-confluence");
+        plan.push(link);
+    } else if wiki.builtin {
+        plan.push(item(
+            "project_wiki",
+            text("Wiki", "Вики"),
+            &format!("{path}/-/wikis"),
+            active,
+        ));
+    }
+    if let Some(url) = &wiki.external {
+        let mut link = item(
+            "external_wiki",
+            text("External wiki", "Внешняя вики"),
+            url,
+            active,
+        );
+        link["link_classes"] = json!("shortcuts-external_wiki");
+        plan.push(link);
+    }
+    let mut deploy = Vec::new();
+    if project.code_visible() {
+        if crate::v4::releases::check_read(app, project).await? {
+            deploy.push(item(
+                "releases",
+                text("Releases", "Релизы"),
+                &format!("{path}/-/releases"),
+                active,
+            ));
+        }
+        deploy.push(item(
+            "packages_registry",
+            text("Package registry", "Реестр пакетов"),
+            &format!("{path}/-/packages"),
+            active,
+        ));
+    }
+    if wiki.pages {
+        deploy.push(item("pages", "Pages", &format!("{path}/-/pages"), active));
+    }
+    let mut overview = item("project_overview", &project.display_name, path, active);
+    overview["entity_id"] = json!(project.api_id);
+    overview["avatar"] = Value::Null;
+    let mut menu = vec![
+        overview,
+        group("plan_menu", text("Plan", "План"), "planning", plan),
+        group("build_menu", text("Build", "Сборка"), "rocket", builds),
+    ];
+    if !deploy.is_empty() {
+        menu.push(group(
+            "deploy_menu",
+            text("Deploy", "Развёртывание"),
+            "deployments",
+            deploy,
+        ));
+    }
+    if super::stock_environment::enabled(app)
+        && crate::v4::environments::permission(project, crate::access::Permission::Read).is_ok()
+        && !crate::v4::ci_visibility::stored(&app.db, project)
+            .await?
+            .is_some_and(|settings| {
+                settings.builds_access_level == crate::v4::ci_visibility::Level::Disabled
+            })
+    {
+        let mut environments = item(
+            "environments",
+            text("Environments", "Окружения"),
+            &format!("{path}/-/environments"),
+            active,
+        );
+        environments["icon"] = json!("environment");
+        menu.push(group(
+            "operations_menu",
+            text("Operate", "Эксплуатация"),
+            "cloud-pod",
+            vec![environments],
+        ));
+    }
+    if wiki.issues && super::stock_lists::incidents_available(app) {
+        let mut incidents = item(
+            "incidents",
+            text("Incidents", "Инциденты"),
+            &format!("{path}/-/incidents"),
+            active,
+        );
+        incidents["description"] = json!("Manage incident response and resolution");
+        incidents["library_icon"] = json!("work-item-incident");
+        menu.push(group(
+            "monitor_menu",
+            text("Monitor", "Мониторинг"),
+            "monitor",
+            vec![incidents],
+        ));
+    }
+    if project.code_visible() {
+        menu.insert(
+            1,
+            group(
+                "manage_menu",
+                text("Manage", "Управление"),
+                "users",
+                vec![item(
+                    "members",
+                    text("Members", "Участники"),
+                    &format!("{path}?view=settings#members-view"),
+                    active,
+                )],
+            ),
+        );
+        if !code.is_empty() {
+            menu.insert(3, group("code_menu", text("Code", "Код"), "code", code));
+        }
+    }
+    if crate::access::Permission::from_role(&project.role)
+        .is_ok_and(|permission| permission >= crate::access::Permission::Maintain)
+    {
+        menu.push(group(
+            "settings_menu",
+            text("Settings", "Настройки"),
+            "settings",
+            vec![
+                item(
+                    "general",
+                    text("General", "Общие"),
+                    &format!("{path}?view=settings"),
+                    active,
+                ),
+                item(
+                    "repository",
+                    repository,
+                    &format!("{path}/-/settings/repository"),
+                    active,
+                ),
+                item(
+                    "integrations",
+                    text("Integrations", "Интеграции"),
+                    &format!("{path}/-/settings/integrations"),
+                    active,
+                ),
+                item(
+                    "webhooks",
+                    text("Webhooks", "Вебхуки"),
+                    &format!("{path}/-/hooks"),
+                    active,
+                ),
+            ],
+        ));
+    }
+    let mut breadcrumbs = Vec::new();
+    let mut names = project.namespace_full_name.split(" / ");
+    let mut namespace = String::new();
+    for slug in project.owner.split('/') {
+        namespace.push_str(slug);
+        let href = crate::v4::groups::web_url(app, &project.namespace_kind, &namespace);
+        breadcrumbs
+            .push(json!({"text":names.next().unwrap_or(slug),"href":href,"avatarPath":null}));
+        namespace.push('/');
+    }
+    breadcrumbs.push(json!({"text":project.display_name,"href":path,"avatarPath":null}));
+    if active == "files" {
+        breadcrumbs.push(json!({"text":repository,"href":file_root,"avatarPath":null}));
+    } else if active != "project_overview"
+        && let Some(link) = menu
+            .iter()
+            .filter_map(|group| group.get("items")?.as_array())
+            .flatten()
+            .find(|link| link["id"] == active)
+    {
+        breadcrumbs.push(json!({"text":link["title"],"href":link["link"],"avatarPath":null}));
+    }
+    if page.id == "projects:merge_requests:show" {
+        let iid = page.type_id;
+        breadcrumbs.push(json!({"text":format!("!{iid}"),"href":format!("{path}/-/merge_requests/{iid}"),"avatarPath":null}));
+    }
+    let mut sidebar = json!({
+        "logo_url": crate::web::brand::current().logo_url(),
+        "panel_type": "project",
+        "current_context_header": text("Project", "Проект"),
+        "current_menu_items": menu,
+        "is_logged_in": !actor.is_empty(),
+        "create_new_menu_groups": [],
+        "search": {"search_context": {"project": {"id":project.api_id,"name":project.display_name}}},
+        "work_items": {"full_path": full_path},
+        "pinned_items": read_current_pins(app, actor, "project").await?,
+    });
+    let mut viewer = Value::Null;
+    if !actor.is_empty() {
+        let account: SidebarViewer = sqlx::query_as(
+            "SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,
+                EXISTS(SELECT FROM account_avatars WHERE username=$1) AS has_avatar,
+                forge_personal_project_allowed(a.username) AS can_create_project,
+                a.instance_admin OR (a.can_create_group AND s.top_level_group_creation_enabled) AS can_create_group,
+                NOT p.archived AND p.deletion_marked_at IS NULL AND NOT forge_group_pending_deletion(p.namespace_id)
+                    AND NOT forge_group_archived(p.namespace_id) AS project_writable,
+                p.snippets_access_level<>'disabled' AS snippets_enabled
+             FROM accounts a CROSS JOIN instance_settings s CROSS JOIN projects p WHERE a.username=$1 AND p.id=$2",
+        )
+        .bind(actor)
+        .bind(project.id)
+        .fetch_one(&app.db)
+        .await
+        .map_err(internal)?;
+        sidebar["create_new_menu_groups"] = create_menu(
+            &account,
+            path,
+            lang,
+            level,
+            &wiki,
+            merge_requests && repository_visible,
+            project.code_visible(),
+        );
+        let SidebarViewer {
+            id,
+            name,
+            has_avatar,
+            ..
+        } = account;
+        let avatar_path = has_avatar.then(|| format!("/api/v4/users/{id}/avatar"));
+        viewer = json!({"id":id,"username":actor,"name":name,"avatar_url":avatar_path});
+        sidebar["name"] = json!(name);
+        sidebar["username"] = json!(actor);
+        sidebar["avatar_url"] = json!(avatar_path);
+        sidebar["admin_mode"] = json!({"user_is_admin": false});
+        sidebar["status"] = json!({"can_update":false});
+        sidebar["user_counts"] = personal::navigation_counts(app, actor).await?;
+        sidebar["current_context"] = json!({
+            "namespace": "projects",
+            "item": {"id":project.api_id,"name":project.display_name,
+                "namespace":project.namespace_full_name,"fullPath":full_path,"webUrl":path,"avatarUrl":null},
+        });
+    }
+    let command_palette = if repository_visible {
+        json!({"project_blob_url":format!("{path}/-/blob/{reference}")})
+    } else {
+        json!({})
+    };
+    let sidebar = escape(&sidebar.to_string());
+    let command_palette = escape(&command_palette.to_string());
+    let breadcrumbs = escape(&json!(breadcrumbs).to_string());
+    let before_content = format!(
+        r#"
+<header class="super-topbar js-super-topbar"></header>
+<div class="layout-page js-page-layout page-with-super-sidebar">
+<aside class="js-super-sidebar super-sidebar super-sidebar-loading" data-sidebar="{sidebar}"
+ data-command-palette="{command_palette}" data-is-saas="false"></aside>
+<div class="broadcast-wrapper gl-rounded-lg gl-overflow-hidden"></div>
+<div class="panels-container gl-flex gl-gap-3">
+<div class="content-panels gl-flex-1 gl-w-full gl-flex gl-relative js-content-panels">
+<div class="paneled-view static-panel js-static-panel js-paneled-view content-wrapper">
+<div class="panel-header gl-@container/panel"><div class="panel-header-inner js-panel-header-inner">
+<div id="js-vue-page-breadcrumbs-wrapper" data-testid="breadcrumb-links">
+<div id="js-vue-page-breadcrumbs" data-breadcrumbs-json="{breadcrumbs}"></div>
+<div id="js-injected-page-breadcrumbs"></div></div>
+<div class="panel-header-inner-actions">{actions}<div class="panel-header-inner-actions-portal-target js-panel-actions-portal-target"></div></div>
+</div></div>
+<div class="panel-content"><div class="panel-content-inner js-static-panel-inner">
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div></div>"#
+    );
+    Ok(Shell {
+        before_content,
+        after_content: "</div></div></div><div id=\"contextual-panel-portal\" class=\"paneled-view-portal\"></div></div></div></div>",
+        viewer,
+    })
+}
+
+async fn has_branches(app: &App, project: &Project, actor: &str) -> WebResult<bool> {
+    let (_, repo) = crate::v4::open_repository(app, actor.to_owned(), project.clone())?;
+    let refs = repo
+        .read(
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(objectname)",
+                "refs/heads",
+            ],
+            128,
+        )
+        .await?;
+    Ok(!refs.is_empty())
+}
+
+fn item(id: &str, title: &str, link: &str, active: &str) -> Value {
+    json!({"id":id,"title":title,"link":link,"is_active":id == active})
+}
+
+fn group(id: &str, title: &str, icon: &str, items: Vec<Value>) -> Value {
+    let active = items.iter().any(|item| item["is_active"] == true);
+    json!({"id":id,"title":title,"icon":icon,"is_active":active,"items":items})
+}
+
+// The CE dropdown accepts links as well as modal components. Use the existing
+// creation forms for actions whose CE dialogs aren't shipped with the shell.
+fn create_link(id: &str, text: &str, href: &str) -> Value {
+    let mut attrs = json!({
+        "data-track-label": id,
+        "data-track-action": "click_link",
+        "data-track-property": "nav_create_menu",
+        "data-testid": "create_menu_item",
+        "data-qa-create-menu-item": id,
+    });
+    if id == "new_wiki_page" {
+        attrs["data-event-tracking"] = json!("click_new_wiki_page_in_create_menu");
+        attrs["data-event-label"] = json!("project");
+    }
+    json!({"text":text,"href":href,"component":null,"extraAttrs":attrs})
+}
+
+fn create_menu(
+    account: &SidebarViewer,
+    path: &str,
+    lang: &str,
+    level: i32,
+    wiki: &crate::v4::integrations::wiki::Links,
+    merge_requests: bool,
+    code_visible: bool,
+) -> Value {
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let snippet = text("New snippet", "Новый сниппет");
+    let mut project = Vec::new();
+    if account.project_writable {
+        if wiki.issues {
+            project.push(create_link(
+                "new_work_item",
+                text("New work item", "Новый рабочий элемент"),
+                &format!("{path}/-/work_items/new"),
+            ));
+        }
+        if level >= 30 && merge_requests {
+            project.push(create_link(
+                "new_mr",
+                text("New merge request", "Новый запрос на слияние"),
+                &format!("{path}/-/merge_requests/new"),
+            ));
+        }
+        if level >= 30 && wiki.builtin && wiki.confluence.is_none() {
+            project.push(create_link(
+                "new_wiki_page",
+                "New wiki page",
+                &format!("{path}/-/wikis?new_wiki_page=1"),
+            ));
+        }
+        if level >= 20 && account.snippets_enabled {
+            project.push(create_link(
+                "new_snippet",
+                snippet,
+                &format!("{path}/-/snippets/new"),
+            ));
+        }
+        if level >= 40 && code_visible {
+            project.push(create_link(
+                "invite",
+                text("Invite members", "Пригласить участников"),
+                &format!("{path}?view=settings#members-view"),
+            ));
+        }
+    }
+    let mut general = Vec::new();
+    if account.can_create_project {
+        general.push(create_link(
+            "general_new_project",
+            text("New project/repository", "Новый проект или репозиторий"),
+            "/projects/new",
+        ));
+    }
+    if account.can_create_group {
+        general.push(create_link(
+            "general_new_group",
+            text("New group", "Новая группа"),
+            "/groups/new",
+        ));
+    }
+    general.push(create_link(
+        "general_new_snippet",
+        snippet,
+        "/-/snippets/new",
+    ));
+    if project.is_empty() {
+        return json!([{"name":"","items":general}]);
+    }
+    json!([
+        {"name":text("In this project", "В этом проекте"),"items":project},
+        {"name":text("In GitLab", "В GitLab"),"items":general},
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::v4::integrations::wiki::Links;
+
+    #[test]
+    fn create_menu_respects_roles_features_and_creation_limits() {
+        let mut viewer = SidebarViewer {
+            id: 1,
+            name: "Reader".into(),
+            has_avatar: false,
+            can_create_project: false,
+            can_create_group: false,
+            project_writable: true,
+            snippets_enabled: true,
+        };
+        let mut features = Links {
+            issues: true,
+            builtin: true,
+            ..Links::default()
+        };
+        let menu = |viewer: &SidebarViewer, features: &Links, level| {
+            create_menu(viewer, "/g/p", "en", level, features, true, true)
+        };
+        for (level, count) in [(0, 1), (10, 1), (20, 2), (30, 4), (40, 5)] {
+            let groups = menu(&viewer, &features, level);
+            assert_eq!(groups[0]["items"].as_array().unwrap().len(), count);
+            assert_eq!(groups[1]["items"].as_array().unwrap().len(), 1);
+            assert_eq!(groups[1]["items"][0]["href"], "/-/snippets/new");
+        }
+        let ru = create_menu(&viewer, "/g/p", "ru", 30, &features, true, true);
+        assert_eq!(ru[0]["name"], "В этом проекте");
+        assert_eq!(ru[0]["items"][1]["text"], "Новый запрос на слияние");
+        // The CE 19.6.2 Russian catalog leaves this message untranslated.
+        assert_eq!(ru[0]["items"][2]["text"], "New wiki page");
+        viewer.snippets_enabled = false;
+        features.issues = false;
+        features.confluence = Some("https://wiki.example.test".into());
+        let groups = menu(&viewer, &features, 30);
+        assert_eq!(groups[0]["items"].as_array().unwrap().len(), 1);
+        assert_eq!(groups[0]["items"][0]["href"], "/g/p/-/merge_requests/new");
+        viewer.project_writable = false;
+        let groups = menu(&viewer, &features, 50);
+        assert_eq!(groups.as_array().unwrap().len(), 1);
+        assert_eq!(groups[0]["name"], "");
+        assert_eq!(groups[0]["items"][0]["href"], "/-/snippets/new");
+    }
+}

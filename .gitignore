@@ -1,0 +1,6 @@
+/target/
+/repositories/
+.env
+__pycache__/
+forge-local-ca.crt
+/frontend/node_modules/

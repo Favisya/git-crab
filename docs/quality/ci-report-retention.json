@@ -1,0 +1,51 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reference_image": "gitlab/gitlab-ce:19.6.2-ce.0@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba",
+  "forge": "d31c7453e869cf7dc8480a4e184636f66eb1c77c",
+  "forge_binary_sha256": "6585cd7b620faa4e5e69f9346d308c57f9af5c6ed97a33ee90787089635d3c77",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50, shell executor)",
+  "runner_image": "gitlab/gitlab-runner:v19.6.0@sha256:fb454a097fd26ea329b0234d6d82b53ae25f672bd625c278eaaee683a00f2507",
+  "scope": "Owner downloads of expired ZIP, JUnit and dotenv artifacts from successive pipelines on one private branch",
+  "scenario": [
+    "Run a successful job with an archive path, JUnit and dotenv reports, and artifacts:expire_in of 3 seconds. Wait for its expiry timestamp and download each type.",
+    "Push a successor whose job exits nonzero. After the pipeline fails, check that all three artifacts of the previous success remain available.",
+    "Push a successful successor with the same three artifact types and a 10-minute expiry. Wait for cleanup and check that all three older artifact records disappear from the job list and their downloads return 404.",
+    "Verify that all three artifacts of the newest success remain listed and downloadable. Compare hashes of the extracted ZIP payload and both decompressed reports from the two successful jobs."
+  ],
+  "cleanup": {
+    "ce": "Run the stock unlock-selection and artifact-batch deletion services scoped to the expired fixture job.",
+    "forge": "Wait for the normal periodic worker on a disposable PostgreSQL cluster."
+  },
+  "paired_output_sha256": "bc5bfb8252abea5ed805996aef1af0beb26aab6bc7194835b11a2885218a16f8",
+  "same_results": {
+    "newest_content_sha256": {
+      "archive": "a4d74bc79f4622574760e06c6f6df3546a96428e1a38dd5b756efeaca9d01db2",
+      "dotenv": "4901914912bfb430f822a2035ff2221549401793bfd3d6b45129c95c8ebcbede",
+      "junit": "6c7f463da3cd09e59159d320bd711ae5d4a6ee1e370d8b92cd2fde3710b56ca5"
+    },
+    "older_content_sha256": {
+      "archive": "08c38f70499ebef18802f6131afbb82b25bf5debfa0e829b0baec7a604a532a9",
+      "dotenv": "7e9d88fad44caec842b5adeeae16c1899a7a4f5081375870cac669a756d0cf5e",
+      "junit": "e9d6e137b292a95ae532df061b0cb0ea4142274761e16331135c58aa3b6907db"
+    },
+    "older_deleted_after_success": {
+      "archive": 404,
+      "dotenv": 404,
+      "junit": 404
+    },
+    "retained_after_deadline": {
+      "archive": 200,
+      "dotenv": 200,
+      "junit": 200
+    },
+    "retained_after_failed_successor": {
+      "archive": 200,
+      "dotenv": 200,
+      "junit": 200
+    }
+  },
+  "remaining": [
+    "Compare cron scheduling and protection of the latest completed non-successful pipeline for reports.",
+    "Check additional report formats, public access, ref deletion and cross-project or child-pipeline artifact transfer."
+  ]
+}

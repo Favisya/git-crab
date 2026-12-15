@@ -1,0 +1,31 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "comparison": "Two Chromium runs with the same private merge request and account roles. The first uses stock CE. The second uses the original CE application with the scoped Rust note writer and the existing Rust Gitaly bridge.",
+  "reproduce": "python3 tests/visual/ce_merge_request_comments.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce OWNER_JSON --peer-ce OUTSIDER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Use a disposable CE container and two independent accounts. The owner needs permission to create a private project. Each private JSON file contains base, username, password and token. Set CHROMIUM and RUBY if necessary, and GITALY_STORAGE_ROOT to the storage path inside the CE container when it uses a non-default path. Install the pinned json_schemer 2.4.0.",
+  "checks": {
+    "original_comment_thread_reply_forms_write_through_rust": true,
+    "markdown_rendering_and_thread_identity_match_after_reload": true,
+    "independent_rest_reads_match_and_pass_stock_schema": true,
+    "invalid_comment_and_nonmember_refusals_match": true,
+    "outer_rails_transaction_rolls_back_rust_insert": true,
+    "fixture_marked_for_deletion": true
+  },
+  "rust_checks": {
+    "unit_tests_passed": 5,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "remaining": [
+    "The Rust writer handles three ordinary write actions for the selected actor and merge request. Rails still handles sessions, authorization, validation, Markdown, callbacks, and discussion side effects.",
+    "Internal notes, editing and deletion, resolve and reopen, draft reviews, and diff positions need separate paired scenarios."
+  ],
+  "work_item_comment_regression": {
+    "original_comment_and_reply_forms_write_through_rust_for_selected_actor": true,
+    "comment_and_reply_keep_their_discussion_after_reload": true,
+    "rest_note_list_passes_original_ce_schema": true,
+    "guest_comments_and_outsider_refusal_match_ce": true,
+    "blank_body_refusal_matches_ce": true,
+    "rust_insert_rolled_back_with_outer_rails_transaction": true,
+    "fixture_notes_and_membership_removed": true
+  }
+}

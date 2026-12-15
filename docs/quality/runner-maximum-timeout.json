@@ -1,0 +1,37 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "cfeb46893f526f8c0758fe811054eb2607bc814d",
+  "baseline_binary_source": "a0cdf41ffb808111c241f80cfa3248f8778bfd59",
+  "runner_config_source": "68b391aa3aab7a8852a12a6db2fcd8444136fb3e",
+  "tested_rust": "97860f05322cc5a0e293c7b8072ad7eb69e0417f",
+  "forge_binary_sha256": "1d9a3f0e71be475c248c55d932a7ef4c9df9e665ebd679d1c7bc1f88dec62d45",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "baseline_difference": "The prior Forge Runner creation endpoint rejected a valid 900-second cap with HTTP 422. Stock CE accepted the cap, exposed it in Runner details and applied it to assignments.",
+  "paired_report_sha256": "239b5d0c2c983dc5d0bdcb52a5e6430e68293667a0b29b5c9a02e2f1977ee0f2",
+  "paired_checks": {
+    "assignment_and_step_timeouts_seconds": {
+      "shorter_job": 720,
+      "longer_job": 900,
+      "default_job": 900,
+      "after_update": 1200,
+      "after_clear": 1800
+    },
+    "rest_create_and_read_cap_seconds": 900,
+    "invalid_minimum_and_empty_update_rejected": true,
+    "developer_cannot_read_or_update": true,
+    "maintainer_can_read_update_and_clear": true,
+    "official_runner_job_environment_timeout_seconds": 600
+  },
+  "rust_only": "The PostgreSQL deadline matched the assigned execution timeout in all five claims.",
+  "regressions": [
+    "The explicit job-timeout fixture matched its prior CE report byte for byte, including timeout after eight seconds and deadline retention on retry.",
+    "The Runner registration fixture verified registration, project association, credential privacy and revocation."
+  ],
+  "scope": "The fixture covers the maximum_timeout setting on a single project Runner. Other Runner settings and scopes, project timeout configuration and executors besides shell remain outside this check.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/runner_maximum_timeout.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<fixture-admin> QA_TOKEN=<fixture-admin-token> python3 tests/compat/runner_maximum_timeout.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp ce.json forge.json"
+  ]
+}

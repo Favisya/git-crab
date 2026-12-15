@@ -1,0 +1,12 @@
+{
+  "four_jobs_passed": true,
+  "ci_lint_environment_matches": true,
+  "scope_precedence": [
+    "global",
+    "wildcard",
+    "exact"
+  ],
+  "dynamic_env_and_retry_match": true,
+  "ordinary_job_has_no_environment": true,
+  "protected_variable_excluded_on_this_ref": true
+}

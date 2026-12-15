@@ -1,0 +1,26 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Project-level hooks for ordinary and confidential issues changed through REST in disposable private projects. Maintainers configure hooks and developers perform issue edits and transitions.",
+  "paired_checks": {
+    "create_edit_close_and_reopen_for_both_visibility_levels": true,
+    "separate_hook_flags_dispatch_to_the_correct_recipient_and_set_the_correct_event_header": true,
+    "actor_issue_project_and_state_fields_match_the_same_instance_rest_response": true,
+    "edited_title_description_labels_assignee_and_due_date_match": true,
+    "event_history_redacts_legacy_secret_and_manual_resend_returns_receiver_status": true,
+    "disabling_both_flags_stops_new_notifications": true
+  },
+  "forge_checks": {
+    "direct_background_delivery_from_committed_issue_changes": true,
+    "publishing_a_confidential_issue_omits_prior_confidential_values": true,
+    "rust_unit_tests_passed": 34,
+    "clippy_with_warnings_denied": true,
+    "git_and_postgresql_smoke": true,
+    "pipeline_webhook_redelivery_with_official_runner": true
+  },
+  "reference_transport": "The stock background worker recorded notifications from the original REST issue mutations. Its local destination policy rejected both direct and relayed callbacks. The stock REST resend route then delivered the saved events to a scoped loopback relay. The replay fixture uses one project per visibility level to respect the native quota. Direct stock background delivery remains unverified.",
+  "remaining": [
+    "Automatic closure notifications from Git pushes and merge requests are covered in issue-auto-close-webhooks.json. Verify mixed state and metadata updates, group hooks, and issue mutations reached through the original browser.",
+    "Compare precise historical edit attribution, label timestamps, Markdown image links and unsupported work item attributes."
+  ],
+  "reproduce": "Run tests/compat/issue_webhooks.py --upstream PINNED_CHECKOUT --output REPORT. For the stock reference add --base CE_URL --container CE_CONTAINER --callback-host CALLBACK_BIND_IPV4 --ce-inline --ce-history and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN to disposable CE credentials."
+}

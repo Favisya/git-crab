@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "active_record": "8.0.5.2",
+  "rust_candidate": "6dcef738e68e5fc595d2404bc755c9b9a71e536b",
+  "work_item_library_sha256": "5149f84193e6179fc0d16127baf749a8db44037ed3ec55716f03957bfc669345",
+  "paired_test": "tests/visual/ce_merge_request_reviewer.py",
+  "paired_results": {
+    "original_reviewer_picker_inserts_valid_reviewer_through_rust": true,
+    "original_replacement_removes_old_reviewer_and_inserts_new_one_through_rust": true,
+    "original_reset_removes_the_reviewer_through_rust": true,
+    "same_reviewer_set_remains_unchanged": true,
+    "reporter_cannot_assign_or_remove_reviewers": true,
+    "owner_cannot_assign_a_user_without_merge_request_read_access": true,
+    "graphql_independent_rest_and_reloaded_sidebar_match": true,
+    "postgresql_verifies_initial_state_target_and_rollback": true,
+    "postgresql_rollback_restores_exact_reviewed_row_and_preserves_extra_predicates": true,
+    "non_initial_state_inserts_remain_in_rails": true,
+    "private_fixture_projects_removed": true
+  },
+  "regressions": {
+    "rust_unit_tests_passed": 23,
+    "strict_clippy": "passed",
+    "native_merge_request_assignees": "Matched the previously accepted paired result byte for byte"
+  },
+  "scope": "Original CE Chromium sidebar for a selected owner and merge request in a disposable private project. Rust inserts or removes a single reviewer association inside each existing Rails PostgreSQL transaction. The native delete requires the exact reviewer, target merge request and project, and a live target-project match. Rails retains authorization, candidate checks, hooks, review-state updates, and fallback for unsupported relation shapes. The hybrid test uses stock CE Gitaly.",
+  "reproduce": [
+    "cargo build --manifest-path interop/ce-work-items/Cargo.toml --locked",
+    "CHROMIUM=<chromium> GITALY_STORAGE_ROOT=<ce-storage-root> python3 tests/visual/ce_merge_request_reviewer.py --gateway <gateway> --gitaly <gitaly> --ce <owner-fixture> --peer-ce <reporter-fixture> --outsider-ce <outsider-fixture> --work-item-library <rust-library> --upstream <pinned-ce-checkout> --container <disposable-ce-container>"
+  ]
+}

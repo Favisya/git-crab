@@ -1,0 +1,35 @@
+{
+  "date_utc": "2026-11-28",
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_base": "eabcf6c",
+  "runner": "Official GitLab Runner 19.6.0, shell executor with real Git checkout",
+  "scenario": "A running job in a private subgroup uses its original CI_JOB_TOKEN for every request to a binary package in another private project. Its parent group, an unrelated group and the source project are added and removed through REST.",
+  "matching_download_statuses": {
+    "before-link": 404,
+    "unrelated": 404,
+    "allowed": 200,
+    "no-membership": 404,
+    "membership-restored": 200,
+    "group-removed": 404,
+    "group-restored": 200,
+    "group-removed-with-project": 200,
+    "all-links-removed": 404
+  },
+  "checks": [
+    "Adding a parent group authorizes a source project in its subgroup. An authorized unrelated group supplies no access.",
+    "All successful responses contain the original bytes and SHA-256. Both Basic authentication and the JOB-TOKEN header work.",
+    "Removing membership of the job's actor immediately prevents downloads. A valid project link keeps access when the group link is removed.",
+    "The groups API paginates links and rejects Developer edits, unreadable private groups, personal namespace IDs, duplicates and removal of absent links.",
+    "The previous project-only allowlist scenario passes on the updated Forge build."
+  ],
+  "remaining": [
+    "Fine-grained package permissions and GitLab's original settings UI.",
+    "Migration of legacy allowlists and public-package fallback outside an allowlist."
+  ],
+  "follow_up": "ci-cross-project-package-publication.json",
+  "reproduce": {
+    "forge": "FORGE_BIN=FORGE_SERVER python3 tests/compat/package_job_token_scope.py --runner RUNNER_19_6_0 --group",
+    "ce": "QA_USERNAME=OWNER QA_TOKEN=OWNER_PAT QA_PEER_TOKEN=PEER_PAT python3 tests/compat/package_job_token_scope.py --runner RUNNER_19_6_0 --group --base CE_LAB",
+    "fixture": "Set PostgreSQL binary and shared-data paths for Forge. Use disposable CE users with api-scope credentials and the ability to create groups. The CE lab must enforce the inbound job token allowlist."
+  }
+}

@@ -1,0 +1,1532 @@
+{
+  "meta": {
+    "issue": 46,
+    "gitlab_ce": "19.6.2",
+    "gitlab_revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "forge": "18387feeb27f39d8e48b3bec86bfce32abd6b09c",
+    "release_sha256": "3e681a8d5867d59c4cf5ca789df36366920bfb1234dd1fe1ec88cfa9730a5cdf",
+    "driver_sha256": "72635b400c66591b167355e060b4c167011d9b77c86f6105606772d35517cc47",
+    "runner": "19.6.0 (9e4c6b50)",
+    "registry": "v4.43.0-gitlab",
+    "shared_cpu_max": "400000 100000",
+    "shared_memory_max": 34359738368,
+    "host": "linux-amd64",
+    "stamp": "2026-12-12"
+  },
+  "load": {
+    "ce": {
+      "api.history.c1": {
+        "active_ms": 9918.817153999998,
+        "errors": 0,
+        "n": 80,
+        "ops_per_second": 8.065477844577273,
+        "p50_ms": 103.138514,
+        "p95_ms": 220.586412
+      },
+      "api.history.c4": {
+        "active_ms": 3452.847778,
+        "errors": 0,
+        "n": 80,
+        "ops_per_second": 23.16928087873557,
+        "p50_ms": 148.64902899999998,
+        "p95_ms": 316.647464
+      },
+      "ci.pipeline": {
+        "active_ms": 121066.02799999998,
+        "consumer_queue_ms": {
+          "p50_ms": 957.063,
+          "p95_ms": 2155.544
+        },
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 0.16519910936534568,
+        "p50_ms": 5320.852,
+        "p95_ms": 8324.86,
+        "producer_queue_ms": {
+          "p50_ms": 591.424,
+          "p95_ms": 1171.247
+        },
+        "queue_ms": {
+          "p50_ms": 1600.132,
+          "p95_ms": 2650.172
+        },
+        "submit_ms": {
+          "p50_ms": 229.939,
+          "p95_ms": 337.349
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 7168.183000000001,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 2.7901073396145155,
+        "p50_ms": 284.475,
+        "p95_ms": 770.629
+      },
+      "git.https.push": {
+        "active_ms": 10417.879,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 1.9197765687238255,
+        "p50_ms": 423.285,
+        "p95_ms": 1037.626
+      },
+      "git.ssh.clone": {
+        "active_ms": 7779.5289999999995,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 2.5708497262494943,
+        "p50_ms": 329.938,
+        "p95_ms": 669.23
+      },
+      "git.ssh.push": {
+        "active_ms": 13832.674,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 1.445852045670996,
+        "p50_ms": 639.451,
+        "p95_ms": 997.01
+      },
+      "registry.generic.download": {
+        "active_ms": 3767.2929999999997,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 10.617703480987544,
+        "p50_ms": 83.042,
+        "p95_ms": 150.009
+      },
+      "registry.generic.publish": {
+        "active_ms": 7989.125999999999,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 5.006805500376387,
+        "p50_ms": 170.992,
+        "p95_ms": 338.202
+      },
+      "registry.oci.pull": {
+        "active_ms": 6590.899,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 6.068974809051086,
+        "p50_ms": 149.35,
+        "p95_ms": 226.392
+      },
+      "registry.oci.push": {
+        "active_ms": 8994.144999999999,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 4.447337684682647,
+        "p50_ms": 202.918,
+        "p95_ms": 370.9
+      },
+      "ui.issue.close": {
+        "active_ms": 30328.863526999976,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 0.6594378316284484,
+        "p50_ms": 1274.0277500000084,
+        "p95_ms": 2332.4387969999952
+      },
+      "ui.issue.denied": {
+        "active_ms": 6206.455083000028,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 3.2224514207444415,
+        "p50_ms": 249.71210600000632,
+        "p95_ms": 581.8604440000054
+      },
+      "ui.issue.open": {
+        "active_ms": 68265.84893900002,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 0.2929722593484672,
+        "p50_ms": 3203.1175159999984,
+        "p95_ms": 4807.559194999998
+      },
+      "ui.issue.reopen": {
+        "active_ms": 11804.314791999961,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 1.6942957174908986,
+        "p50_ms": 542.1206989999991,
+        "p95_ms": 811.9754979999998
+      }
+    },
+    "forge": {
+      "api.history.c1": {
+        "active_ms": 6738.253044,
+        "errors": 0,
+        "n": 80,
+        "ops_per_second": 11.872513465672691,
+        "p50_ms": 76.847256,
+        "p95_ms": 112.274836
+      },
+      "api.history.c4": {
+        "active_ms": 2241.345067,
+        "errors": 0,
+        "n": 80,
+        "ops_per_second": 35.69285300057726,
+        "p50_ms": 91.164051,
+        "p95_ms": 177.607636
+      },
+      "ci.pipeline": {
+        "active_ms": 60604.91799999999,
+        "consumer_queue_ms": {
+          "p50_ms": 379,
+          "p95_ms": 502.553
+        },
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 0.33000622160729604,
+        "p50_ms": 2933.801,
+        "p95_ms": 3218.259,
+        "producer_queue_ms": {
+          "p50_ms": 663.95,
+          "p95_ms": 1080.172
+        },
+        "queue_ms": {
+          "p50_ms": 1103.961,
+          "p95_ms": 1371.167
+        },
+        "submit_ms": {
+          "p50_ms": 138.112,
+          "p95_ms": 227.664
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 5237.411000000001,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 3.8186806420195007,
+        "p50_ms": 231.592,
+        "p95_ms": 430.692
+      },
+      "git.https.push": {
+        "active_ms": 3572.053,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 5.5990210671566185,
+        "p50_ms": 131.486,
+        "p95_ms": 335.22
+      },
+      "git.ssh.clone": {
+        "active_ms": 4988.368,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 4.00932729902846,
+        "p50_ms": 230.644,
+        "p95_ms": 372.26
+      },
+      "git.ssh.push": {
+        "active_ms": 5837.902000000001,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 3.4258882728761115,
+        "p50_ms": 266.491,
+        "p95_ms": 425.639
+      },
+      "registry.generic.download": {
+        "active_ms": 1122.7410000000002,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 35.62709476183732,
+        "p50_ms": 24.891,
+        "p95_ms": 42.543
+      },
+      "registry.generic.publish": {
+        "active_ms": 1425.3990000000001,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 28.06231798955941,
+        "p50_ms": 31.32,
+        "p95_ms": 56.682
+      },
+      "registry.oci.pull": {
+        "active_ms": 4771.927,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 8.38235790279273,
+        "p50_ms": 87.535,
+        "p95_ms": 410.897
+      },
+      "registry.oci.push": {
+        "active_ms": 6497.3730000000005,
+        "errors": 0,
+        "n": 40,
+        "ops_per_second": 6.156334260015547,
+        "p50_ms": 146.542,
+        "p95_ms": 258.304
+      },
+      "ui.issue.close": {
+        "active_ms": 10353.243657999988,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 1.9317617416012351,
+        "p50_ms": 454.00184199999785,
+        "p95_ms": 929.6341380000011
+      },
+      "ui.issue.denied": {
+        "active_ms": 3743.4873369999896,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 5.3426119015612565,
+        "p50_ms": 145.255314,
+        "p95_ms": 526.7049850000003
+      },
+      "ui.issue.open": {
+        "active_ms": 50529.51807300003,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 0.39580824758918115,
+        "p50_ms": 2419.328314999999,
+        "p95_ms": 3230.0947640000013
+      },
+      "ui.issue.reopen": {
+        "active_ms": 7358.454885999996,
+        "errors": 0,
+        "n": 20,
+        "ops_per_second": 2.7179618968720565,
+        "p50_ms": 343.04431099999056,
+        "p95_ms": 593.0743559999974
+      }
+    }
+  },
+  "misses": [
+    "registry.oci.pull.p95_ms"
+  ],
+  "passed": false,
+  "resources": {
+    "idle": {
+      "ce": {
+        "clock_ticks_per_second": 100,
+        "elapsed_ms": 60000,
+        "samples": 61,
+        "services": {
+          "ce-gitaly": {
+            "cpu_cores": 0.002167,
+            "cpu_ms": 130,
+            "disk_read_bytes": 20480,
+            "disk_write_bytes": 32768,
+            "mean_pss_bytes": 209536033,
+            "peak_pss_bytes": 214047744,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-gitlab-kas": {
+            "cpu_cores": 0.003333,
+            "cpu_ms": 200,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 42580135,
+            "peak_pss_bytes": 42603520,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-gitlab-workhorse": {
+            "cpu_cores": 0.001833,
+            "cpu_ms": 110,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 36864,
+            "mean_pss_bytes": 54051134,
+            "peak_pss_bytes": 54057984,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-logrotate": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 673019,
+            "peak_pss_bytes": 676864,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-nginx": {
+            "cpu_cores": 0.000667,
+            "cpu_ms": 40,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288,
+            "mean_pss_bytes": 31456927,
+            "peak_pss_bytes": 31457280,
+            "tcp_rx_bytes": 91968,
+            "tcp_tx_bytes": 42969
+          },
+          "ce-postgresql": {
+            "cpu_cores": 0.010833,
+            "cpu_ms": 650,
+            "disk_read_bytes": 24576,
+            "disk_write_bytes": 3108864,
+            "mean_pss_bytes": 379232507,
+            "peak_pss_bytes": 380441600,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-puma": {
+            "cpu_cores": 0.009833,
+            "cpu_ms": 590,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 45056,
+            "mean_pss_bytes": 2714588495,
+            "peak_pss_bytes": 2714818560,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-redis": {
+            "cpu_cores": 0.007333,
+            "cpu_ms": 440,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 21691727,
+            "peak_pss_bytes": 22060032,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-registry": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 30269440,
+            "peak_pss_bytes": 30269440,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-sidekiq": {
+            "cpu_cores": 0.1385,
+            "cpu_ms": 8310,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 737280,
+            "mean_pss_bytes": 1289543646,
+            "peak_pss_bytes": 1298139136,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-sshd": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 3009586,
+            "peak_pss_bytes": 3010560,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "omnibus": {
+            "cpu_cores": 0.000167,
+            "cpu_ms": 10,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 30287955,
+            "peak_pss_bytes": 30288896,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "proxy": {
+            "cpu_cores": 0.003833,
+            "cpu_ms": 230,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 323584,
+            "mean_pss_bytes": 41340424,
+            "peak_pss_bytes": 41349120,
+            "tcp_rx_bytes": 83520,
+            "tcp_tx_bytes": 16440
+          },
+          "registry": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 41130655,
+            "peak_pss_bytes": 41131008,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "runner": {
+            "cpu_cores": 0.002,
+            "cpu_ms": 120,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 56227873,
+            "peak_pss_bytes": 56283136,
+            "tcp_rx_bytes": 16440,
+            "tcp_tx_bytes": 83520
+          },
+          "ssh-forward": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 1114112,
+            "peak_pss_bytes": 1114112,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "tcp": {
+            "cpu_cores": 0.000167,
+            "cpu_ms": 10,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 436207,
+            "peak_pss_bytes": 436224,
+            "tcp_rx_bytes": 83520,
+            "tcp_tx_bytes": 16440
+          }
+        },
+        "total": {
+          "cpu_cores": 0.180667,
+          "cpu_ms": 10840,
+          "disk_read_bytes": 45056,
+          "disk_write_bytes": 4296704,
+          "mean_pss_bytes": 4947169884,
+          "peak_pss_bytes": 4956454912,
+          "tcp_rx_bytes": 275448,
+          "tcp_tx_bytes": 159369
+        }
+      },
+      "forge": {
+        "clock_ticks_per_second": 100,
+        "elapsed_ms": 60000,
+        "samples": 61,
+        "services": {
+          "forge": {
+            "cpu_cores": 0.0115,
+            "cpu_ms": 690,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 271941632,
+            "peak_pss_bytes": 271941632,
+            "tcp_rx_bytes": 89400,
+            "tcp_tx_bytes": 7680
+          },
+          "postgres": {
+            "cpu_cores": 0.0155,
+            "cpu_ms": 930,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 20946944,
+            "mean_pss_bytes": 263197544,
+            "peak_pss_bytes": 263634944,
+            "tcp_rx_bytes": 146223,
+            "tcp_tx_bytes": 114954
+          },
+          "proxy": {
+            "cpu_cores": 0.0035,
+            "cpu_ms": 210,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 339968,
+            "mean_pss_bytes": 43201687,
+            "peak_pss_bytes": 43276288,
+            "tcp_rx_bytes": 81120,
+            "tcp_tx_bytes": 11820
+          },
+          "registry": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 40638111,
+            "peak_pss_bytes": 40638464,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "runner": {
+            "cpu_cores": 0.002167,
+            "cpu_ms": 130,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 54358754,
+            "peak_pss_bytes": 54380544,
+            "tcp_rx_bytes": 11820,
+            "tcp_tx_bytes": 81120
+          },
+          "tcp": {
+            "cpu_cores": 0.004167,
+            "cpu_ms": 250,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 1385455,
+            "peak_pss_bytes": 1385472,
+            "tcp_rx_bytes": 227343,
+            "tcp_tx_bytes": 126774
+          }
+        },
+        "total": {
+          "cpu_cores": 0.036833,
+          "cpu_ms": 2210,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 21286912,
+          "mean_pss_bytes": 674723185,
+          "peak_pss_bytes": 675230720,
+          "tcp_rx_bytes": 555906,
+          "tcp_tx_bytes": 342348
+        }
+      }
+    },
+    "load": {
+      "ce": {
+        "clock_ticks_per_second": 100,
+        "elapsed_ms": 346568,
+        "samples": 347,
+        "services": {
+          "ce-gitaly": {
+            "cpu_cores": 0.056814,
+            "cpu_ms": 19690,
+            "disk_read_bytes": 2576384,
+            "disk_write_bytes": 6979584,
+            "mean_pss_bytes": 229231589,
+            "peak_pss_bytes": 268689408,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-gitlab-kas": {
+            "cpu_cores": 0.006233,
+            "cpu_ms": 2160,
+            "disk_read_bytes": 6569984,
+            "disk_write_bytes": 4096,
+            "mean_pss_bytes": 42806030,
+            "peak_pss_bytes": 43084800,
+            "tcp_rx_bytes": 17930,
+            "tcp_tx_bytes": 3402
+          },
+          "ce-gitlab-workhorse": {
+            "cpu_cores": 0.022593,
+            "cpu_ms": 7830,
+            "disk_read_bytes": 3248128,
+            "disk_write_bytes": 7712768,
+            "mean_pss_bytes": 54395992,
+            "peak_pss_bytes": 58859520,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-logrotate": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 661902,
+            "peak_pss_bytes": 676864,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-nginx": {
+            "cpu_cores": 0.005511,
+            "cpu_ms": 1910,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 3694592,
+            "mean_pss_bytes": 31434749,
+            "peak_pss_bytes": 31467520,
+            "tcp_rx_bytes": 9806804,
+            "tcp_tx_bytes": 101428559
+          },
+          "ce-postgresql": {
+            "cpu_cores": 0.075252,
+            "cpu_ms": 26080,
+            "disk_read_bytes": 352256,
+            "disk_write_bytes": 19517440,
+            "mean_pss_bytes": 382982421,
+            "peak_pss_bytes": 393989120,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-puma": {
+            "cpu_cores": 0.584936,
+            "cpu_ms": 202720,
+            "disk_read_bytes": 77824,
+            "disk_write_bytes": 14630912,
+            "mean_pss_bytes": 2742821684,
+            "peak_pss_bytes": 2815823872,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-redis": {
+            "cpu_cores": 0.016303,
+            "cpu_ms": 5650,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 22122496,
+            "mean_pss_bytes": 21974671,
+            "peak_pss_bytes": 22288384,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-registry": {
+            "cpu_cores": 0.000115,
+            "cpu_ms": 40,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288,
+            "mean_pss_bytes": 30207840,
+            "peak_pss_bytes": 30285824,
+            "tcp_rx_bytes": 2438,
+            "tcp_tx_bytes": 318
+          },
+          "ce-sidekiq": {
+            "cpu_cores": 0.265114,
+            "cpu_ms": 91880,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 9871360,
+            "mean_pss_bytes": 1291861912,
+            "peak_pss_bytes": 1301406720,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "ce-sshd": {
+            "cpu_cores": 0.003549,
+            "cpu_ms": 1230,
+            "disk_read_bytes": 143360,
+            "disk_write_bytes": 20480,
+            "mean_pss_bytes": 3938513,
+            "peak_pss_bytes": 37421056,
+            "tcp_rx_bytes": 376064,
+            "tcp_tx_bytes": 15165288
+          },
+          "omnibus": {
+            "cpu_cores": 0.006694,
+            "cpu_ms": 2320,
+            "disk_read_bytes": 643072,
+            "disk_write_bytes": 77824,
+            "mean_pss_bytes": 30287880,
+            "peak_pss_bytes": 30288896,
+            "tcp_rx_bytes": 0,
+            "tcp_tx_bytes": 0
+          },
+          "proxy": {
+            "cpu_cores": 0.027931,
+            "cpu_ms": 9680,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1843200,
+            "mean_pss_bytes": 41814800,
+            "peak_pss_bytes": 45840384,
+            "tcp_rx_bytes": 15586063,
+            "tcp_tx_bytes": 123345046
+          },
+          "registry": {
+            "cpu_cores": 0.004213,
+            "cpu_ms": 1460,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 7708672,
+            "mean_pss_bytes": 45815315,
+            "peak_pss_bytes": 54650880,
+            "tcp_rx_bytes": 3736884,
+            "tcp_tx_bytes": 2787782
+          },
+          "runner": {
+            "cpu_cores": 0.064778,
+            "cpu_ms": 22450,
+            "disk_read_bytes": 151552,
+            "disk_write_bytes": 8404992,
+            "mean_pss_bytes": 58167703,
+            "peak_pss_bytes": 92087296,
+            "tcp_rx_bytes": 2359590,
+            "tcp_tx_bytes": 2282367
+          },
+          "ssh-forward": {
+            "cpu_cores": 0,
+            "cpu_ms": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 1151766,
+            "peak_pss_bytes": 1318912,
+            "tcp_rx_bytes": 376064,
+            "tcp_tx_bytes": 15167688
+          },
+          "tcp": {
+            "cpu_cores": 0.000548,
+            "cpu_ms": 190,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 431343,
+            "peak_pss_bytes": 465920,
+            "tcp_rx_bytes": 2282367,
+            "tcp_tx_bytes": 2359590
+          }
+        },
+        "total": {
+          "cpu_cores": 1.140584,
+          "cpu_ms": 395290,
+          "disk_read_bytes": 13762560,
+          "disk_write_bytes": 102600704,
+          "mean_pss_bytes": 5009986117,
+          "peak_pss_bytes": 5094268928,
+          "tcp_rx_bytes": 34544204,
+          "tcp_tx_bytes": 262540040
+        }
+      },
+      "forge": {
+        "clock_ticks_per_second": 100,
+        "elapsed_ms": 346571,
+        "samples": 347,
+        "services": {
+          "forge": {
+            "cpu_cores": 0.095478,
+            "cpu_ms": 33090,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 2789376,
+            "mean_pss_bytes": 285307467,
+            "peak_pss_bytes": 294008832,
+            "tcp_rx_bytes": 8706578,
+            "tcp_tx_bytes": 212369364
+          },
+          "postgres": {
+            "cpu_cores": 0.092968,
+            "cpu_ms": 32220,
+            "disk_read_bytes": 155648,
+            "disk_write_bytes": 288395264,
+            "mean_pss_bytes": 371034746,
+            "peak_pss_bytes": 423560192,
+            "tcp_rx_bytes": 6943952,
+            "tcp_tx_bytes": 8016231
+          },
+          "proxy": {
+            "cpu_cores": 0.027931,
+            "cpu_ms": 9680,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1814528,
+            "mean_pss_bytes": 44739802,
+            "peak_pss_bytes": 50176000,
+            "tcp_rx_bytes": 13224385,
+            "tcp_tx_bytes": 219042946
+          },
+          "registry": {
+            "cpu_cores": 0.004242,
+            "cpu_ms": 1470,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 7675904,
+            "mean_pss_bytes": 47192391,
+            "peak_pss_bytes": 54221824,
+            "tcp_rx_bytes": 3135198,
+            "tcp_tx_bytes": 2787776
+          },
+          "runner": {
+            "cpu_cores": 0.066076,
+            "cpu_ms": 22900,
+            "disk_read_bytes": 40960,
+            "disk_write_bytes": 8310784,
+            "mean_pss_bytes": 56157936,
+            "peak_pss_bytes": 90308608,
+            "tcp_rx_bytes": 1921985,
+            "tcp_tx_bytes": 2282725
+          },
+          "tcp": {
+            "cpu_cores": 0.009897,
+            "cpu_ms": 3430,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0,
+            "mean_pss_bytes": 1382698,
+            "peak_pss_bytes": 1416192,
+            "tcp_rx_bytes": 9226677,
+            "tcp_tx_bytes": 9938216
+          }
+        },
+        "total": {
+          "cpu_cores": 0.296591,
+          "cpu_ms": 102790,
+          "disk_read_bytes": 196608,
+          "disk_write_bytes": 308985856,
+          "mean_pss_bytes": 805815042,
+          "peak_pss_bytes": 902888448,
+          "tcp_rx_bytes": 43158775,
+          "tcp_tx_bytes": 454437258
+        }
+      }
+    }
+  },
+  "state": {
+    "api": {
+      "paired": {
+        "head": "5d315ceedc2468d4ca66eed631e2f6dbe8d57004",
+        "outsider": 404,
+        "verified": 20
+      },
+      "switched": {
+        "head": "5d315ceedc2468d4ca66eed631e2f6dbe8d57004",
+        "outsider": 404,
+        "verified": 20
+      }
+    },
+    "ci": {
+      "paired": {
+        "artifact_verified": true,
+        "jobs": [
+          "producer",
+          "consumer"
+        ],
+        "op": "ci",
+        "outsider": 404,
+        "sha": "ddc39b8cd0bb586479cfcbc4f061f32d89c7780f",
+        "status": "success"
+      },
+      "switched": {
+        "artifact_verified": true,
+        "jobs": [
+          "producer",
+          "consumer"
+        ],
+        "op": "ci",
+        "outsider": 404,
+        "sha": "ddc39b8cd0bb586479cfcbc4f061f32d89c7780f",
+        "status": "success"
+      }
+    },
+    "git": {
+      "paired": {
+        "branches": 32,
+        "developer": "write",
+        "main": "5d315ceedc2468d4ca66eed631e2f6dbe8d57004",
+        "outsider": "denied",
+        "refs": "a8e4c2302976afd87dd0f236946f56af6f97b285454bbe217d96d97656b7a590",
+        "reporter": "read-only"
+      },
+      "switched": {
+        "branches": 32,
+        "developer": "write",
+        "main": "5d315ceedc2468d4ca66eed631e2f6dbe8d57004",
+        "outsider": "denied",
+        "refs": "71170275ffef78267f8667b8c0658788b34a5b349fcb8cb6603931fa25aa0bd5",
+        "reporter": "read-only"
+      }
+    },
+    "registry": {
+      "paired": {
+        "file": "sha256:9d82685766d986c80e8d26a37e63c62edb48a1c59e16d7e19b26a2ebfb206bd4",
+        "first_release_verified": true,
+        "manifest": "sha256:fceaf973e743aa3a550a1adddb1b07b93ddbf6421951c3dde7a8f05c8588ddb9",
+        "op": "registry",
+        "outsider_read": {
+          "generic": 404,
+          "oci": 401
+        },
+        "reporter_publish": {
+          "generic": 403,
+          "oci": 401
+        },
+        "tag": "1.0.40"
+      },
+      "switched": {
+        "file": "sha256:1a78cc2b20c100d15531bb75c835be61436e9eff6845db916d08ab09d5123e17",
+        "first_release_verified": true,
+        "manifest": "sha256:6603dd4cb162a7c6226b1292d012c52e4ce999f6a909027763677d564b85ece1",
+        "op": "registry",
+        "outsider_read": {
+          "generic": 404,
+          "oci": 401
+        },
+        "reporter_publish": {
+          "generic": 403,
+          "oci": 401
+        },
+        "tag": "2.0.2"
+      }
+    },
+    "ui": {
+      "paired": {
+        "description": "Review **release**",
+        "outsider": 404,
+        "state": "opened",
+        "title": "E7 work item e78f95ad61"
+      },
+      "switched": {
+        "description": "Review **release**",
+        "outsider": 404,
+        "state": "opened",
+        "title": "E7 work item e78f95ad61"
+      }
+    }
+  },
+  "switch": {
+    "forge": {
+      "api.history.c1": {
+        "active_ms": 518.254097,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 15.436443332159515,
+        "p50_ms": 62.153977999999995,
+        "p95_ms": 78.89146099999999
+      },
+      "api.history.c4": {
+        "active_ms": 229.308813,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 34.88745109853235,
+        "p50_ms": 108.265149,
+        "p95_ms": 134.925926
+      },
+      "ci.pipeline": {
+        "active_ms": 4943.721,
+        "consumer_queue_ms": {
+          "p50_ms": 38.47,
+          "p95_ms": 623.176
+        },
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.40455357411957515,
+        "p50_ms": 2259.662,
+        "p95_ms": 2684.059,
+        "producer_queue_ms": {
+          "p50_ms": 319.294,
+          "p95_ms": 1035.944
+        },
+        "queue_ms": {
+          "p50_ms": 942.47,
+          "p95_ms": 1074.414
+        },
+        "submit_ms": {
+          "p50_ms": 92.882,
+          "p95_ms": 112.766
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 562.617,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.5548161537955663,
+        "p50_ms": 226.215,
+        "p95_ms": 336.402
+      },
+      "git.https.push": {
+        "active_ms": 426.134,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 4.693359365833282,
+        "p50_ms": 114.341,
+        "p95_ms": 311.793
+      },
+      "git.ssh.clone": {
+        "active_ms": 559.44,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.5750035750035747,
+        "p50_ms": 217.546,
+        "p95_ms": 341.894
+      },
+      "git.ssh.push": {
+        "active_ms": 532.9300000000001,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.752838083800874,
+        "p50_ms": 258.563,
+        "p95_ms": 274.367
+      },
+      "registry.generic.download": {
+        "active_ms": 56.498,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 35.39948316754575,
+        "p50_ms": 22.198,
+        "p95_ms": 34.3
+      },
+      "registry.generic.publish": {
+        "active_ms": 60.454,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 33.08300526019784,
+        "p50_ms": 28.997,
+        "p95_ms": 31.457
+      },
+      "registry.oci.pull": {
+        "active_ms": 157.08499999999998,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 12.731960403603146,
+        "p50_ms": 76.964,
+        "p95_ms": 80.121
+      },
+      "registry.oci.push": {
+        "active_ms": 237.575,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 8.418394191308009,
+        "p50_ms": 110.298,
+        "p95_ms": 127.277
+      },
+      "ui.issue.close": {
+        "active_ms": 856.0295150000003,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.3363680398332987,
+        "p50_ms": 391.9433690000006,
+        "p95_ms": 464.0861459999997
+      },
+      "ui.issue.denied": {
+        "active_ms": 247.65310799999952,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 8.075812236525632,
+        "p50_ms": 85.02788199999941,
+        "p95_ms": 162.6252260000001
+      },
+      "ui.issue.open": {
+        "active_ms": 3524.0484240000005,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.5675290913652893,
+        "p50_ms": 1439.1538040000005,
+        "p95_ms": 2084.89462
+      },
+      "ui.issue.reopen": {
+        "active_ms": 506.07467200000065,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.9519859630517082,
+        "p50_ms": 233.14332099999956,
+        "p95_ms": 272.9313510000011
+      }
+    },
+    "reference": {
+      "api.history.c1": {
+        "active_ms": 614.7021129999999,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 13.014433870995983,
+        "p50_ms": 72.815861,
+        "p95_ms": 87.806529
+      },
+      "api.history.c4": {
+        "active_ms": 338.787679,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 23.61360963188983,
+        "p50_ms": 145.674305,
+        "p95_ms": 192.820551
+      },
+      "ci.pipeline": {
+        "active_ms": 10028.150000000001,
+        "consumer_queue_ms": {
+          "p50_ms": 988.673,
+          "p95_ms": 989.039
+        },
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.1994385803961847,
+        "p50_ms": 4152.225,
+        "p95_ms": 5875.925,
+        "producer_queue_ms": {
+          "p50_ms": 338.489,
+          "p95_ms": 534.793
+        },
+        "queue_ms": {
+          "p50_ms": 1327.528,
+          "p95_ms": 1523.466
+        },
+        "submit_ms": {
+          "p50_ms": 181.336,
+          "p95_ms": 232.607
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 524.0450000000001,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.816466143174727,
+        "p50_ms": 242.043,
+        "p95_ms": 282.002
+      },
+      "git.https.push": {
+        "active_ms": 1078.434,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.8545409362093555,
+        "p50_ms": 393.665,
+        "p95_ms": 684.769
+      },
+      "git.ssh.clone": {
+        "active_ms": 883.5250000000001,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.2636597719362777,
+        "p50_ms": 347.732,
+        "p95_ms": 535.793
+      },
+      "git.ssh.push": {
+        "active_ms": 1446.676,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.3824795600397048,
+        "p50_ms": 597.231,
+        "p95_ms": 849.445
+      },
+      "registry.generic.download": {
+        "active_ms": 147.475,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 13.561620613663333,
+        "p50_ms": 70.25,
+        "p95_ms": 77.225
+      },
+      "registry.generic.publish": {
+        "active_ms": 285.25,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 7.011393514460999,
+        "p50_ms": 137.654,
+        "p95_ms": 147.596
+      },
+      "registry.oci.pull": {
+        "active_ms": 331.398,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 6.035039438982733,
+        "p50_ms": 127.076,
+        "p95_ms": 204.322
+      },
+      "registry.oci.push": {
+        "active_ms": 427.65600000000006,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 4.676656003890977,
+        "p50_ms": 169.205,
+        "p95_ms": 258.451
+      },
+      "ui.issue.close": {
+        "active_ms": 1370.905725999999,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.4588895225024403,
+        "p50_ms": 586.479530999999,
+        "p95_ms": 784.426195
+      },
+      "ui.issue.denied": {
+        "active_ms": 818.1207280000008,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.444626974418864,
+        "p50_ms": 205.46044100000108,
+        "p95_ms": 612.6602869999997
+      },
+      "ui.issue.open": {
+        "active_ms": 4256.024745000002,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.4699220798350877,
+        "p50_ms": 2031.6873000000016,
+        "p95_ms": 2224.337445000001
+      },
+      "ui.issue.reopen": {
+        "active_ms": 785.0336189999998,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.547661592566777,
+        "p50_ms": 358.7145500000006,
+        "p95_ms": 426.3190689999992
+      }
+    }
+  },
+  "warm": {
+    "ce": {
+      "api.history.c1": {
+        "active_ms": 1074.609145,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 7.4445672058746535,
+        "p50_ms": 93.858748,
+        "p95_ms": 320.64993400000003
+      },
+      "api.history.c4": {
+        "active_ms": 355.70745900000003,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 22.49039146519556,
+        "p50_ms": 96.055218,
+        "p95_ms": 278.30913499999997
+      },
+      "ci.pipeline": {
+        "active_ms": 13635.144,
+        "consumer_queue_ms": {
+          "p50_ms": 962.909,
+          "p95_ms": 1130.057
+        },
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.14667978570670026,
+        "p50_ms": 6748.697,
+        "p95_ms": 6886.447,
+        "producer_queue_ms": {
+          "p50_ms": 715.422,
+          "p95_ms": 1978.729
+        },
+        "queue_ms": {
+          "p50_ms": 1678.331,
+          "p95_ms": 3108.786
+        },
+        "submit_ms": {
+          "p50_ms": 230.725,
+          "p95_ms": 314.942
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 623.328,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.208583602854356,
+        "p50_ms": 256.244,
+        "p95_ms": 367.084
+      },
+      "git.https.push": {
+        "active_ms": 846.824,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.3617658450870547,
+        "p50_ms": 402.335,
+        "p95_ms": 444.489
+      },
+      "git.ssh.clone": {
+        "active_ms": 750.499,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.6648936241087595,
+        "p50_ms": 325.063,
+        "p95_ms": 425.436
+      },
+      "git.ssh.push": {
+        "active_ms": 1617.167,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.2367306530494377,
+        "p50_ms": 615.097,
+        "p95_ms": 1002.07
+      },
+      "registry.generic.download": {
+        "active_ms": 152.32999999999998,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 13.129390139828006,
+        "p50_ms": 68.247,
+        "p95_ms": 84.083
+      },
+      "registry.generic.publish": {
+        "active_ms": 301.78999999999996,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 6.627124821896021,
+        "p50_ms": 140.619,
+        "p95_ms": 161.171
+      },
+      "registry.oci.pull": {
+        "active_ms": 425.10799999999995,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 4.704686808999125,
+        "p50_ms": 143.518,
+        "p95_ms": 281.59
+      },
+      "registry.oci.push": {
+        "active_ms": 362.517,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 5.516982651848052,
+        "p50_ms": 155.438,
+        "p95_ms": 207.079
+      },
+      "ui.issue.close": {
+        "active_ms": 1258.2344449999982,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.5895288894272823,
+        "p50_ms": 401.8759250000003,
+        "p95_ms": 856.358519999998
+      },
+      "ui.issue.denied": {
+        "active_ms": 1011.7193580000003,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 1.9768327888414283,
+        "p50_ms": 224.1846060000007,
+        "p95_ms": 787.5347519999996
+      },
+      "ui.issue.open": {
+        "active_ms": 6356.4770069999995,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.3146396970833879,
+        "p50_ms": 2328.8348079999996,
+        "p95_ms": 4027.642199
+      },
+      "ui.issue.reopen": {
+        "active_ms": 868.3746719999999,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.3031533098422754,
+        "p50_ms": 328.18412999999964,
+        "p95_ms": 540.1905420000003
+      }
+    },
+    "forge": {
+      "api.history.c1": {
+        "active_ms": 735.869513,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 10.871492647365594,
+        "p50_ms": 67.07544299999999,
+        "p95_ms": 172.674941
+      },
+      "api.history.c4": {
+        "active_ms": 210.779762,
+        "errors": 0,
+        "n": 8,
+        "ops_per_second": 37.95430796624583,
+        "p50_ms": 99.739631,
+        "p95_ms": 115.534979
+      },
+      "ci.pipeline": {
+        "active_ms": 6426.013000000001,
+        "consumer_queue_ms": {
+          "p50_ms": 67.183,
+          "p95_ms": 566.411
+        },
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.3112349757151129,
+        "p50_ms": 3135.483,
+        "p95_ms": 3290.53,
+        "producer_queue_ms": {
+          "p50_ms": 786.71,
+          "p95_ms": 985.866
+        },
+        "queue_ms": {
+          "p50_ms": 1053.049,
+          "p95_ms": 1353.121
+        },
+        "submit_ms": {
+          "p50_ms": 102.844,
+          "p95_ms": 117.89
+        }
+      },
+      "git.https.clone": {
+        "active_ms": 418.517,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 4.778778400877384,
+        "p50_ms": 196.261,
+        "p95_ms": 222.256
+      },
+      "git.https.push": {
+        "active_ms": 240.066,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 8.33104229670174,
+        "p50_ms": 113.953,
+        "p95_ms": 126.113
+      },
+      "git.ssh.clone": {
+        "active_ms": 345.99800000000005,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 5.780380233411753,
+        "p50_ms": 157.025,
+        "p95_ms": 188.973
+      },
+      "git.ssh.push": {
+        "active_ms": 653.6020000000001,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.0599661567743057,
+        "p50_ms": 311.439,
+        "p95_ms": 342.163
+      },
+      "registry.generic.download": {
+        "active_ms": 47.902,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 41.751910149889355,
+        "p50_ms": 23.294,
+        "p95_ms": 24.608
+      },
+      "registry.generic.publish": {
+        "active_ms": 66.793,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 29.943257526986358,
+        "p50_ms": 31.961,
+        "p95_ms": 34.832
+      },
+      "registry.oci.pull": {
+        "active_ms": 154.385,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 12.954626420960587,
+        "p50_ms": 72.951,
+        "p95_ms": 81.434
+      },
+      "registry.oci.push": {
+        "active_ms": 247.745,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 8.072816807604593,
+        "p50_ms": 118.01,
+        "p95_ms": 129.735
+      },
+      "ui.issue.close": {
+        "active_ms": 701.7553310000003,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 2.849996161981417,
+        "p50_ms": 301.59258000000045,
+        "p95_ms": 400.16275099999984
+      },
+      "ui.issue.denied": {
+        "active_ms": 578.3811960000003,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.4579270796348625,
+        "p50_ms": 275.08912000000055,
+        "p95_ms": 303.2920759999997
+      },
+      "ui.issue.open": {
+        "active_ms": 5549.091849,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 0.36041933606855314,
+        "p50_ms": 2232.048981,
+        "p95_ms": 3317.0428680000005
+      },
+      "ui.issue.reopen": {
+        "active_ms": 581.975636000001,
+        "errors": 0,
+        "n": 2,
+        "ops_per_second": 3.4365699803969054,
+        "p50_ms": 202.17585800000052,
+        "p95_ms": 379.7997780000005
+      }
+    }
+  },
+  "observations": {"ce":{"api.history.c1":{"ms":[138.301062,170.089921,277.986083,121.397143,99.06036399999999,118.28399300000001,173.738641,114.690348,123.548631,116.06521000000001,140.225029,173.19970600000002,144.781989,116.999008,105.760614,150.12071699999998,118.186233,102.459516,117.023503,386.14711800000003,116.82421,106.186142,91.685543,88.582837,102.794966,83.480083,81.452157,88.189372,90.583383,85.077553,109.90280299999999,96.72708200000001,86.956925,91.041478,90.605204,88.33451600000001,91.771534,89.353559,110.74898599999999,95.90696799999999,104.090767,133.626713,94.296573,409.271069,96.995168,103.919731,102.184844,102.20061199999999,108.291163,89.301264,89.49874,103.138514,90.83794,96.763288,86.899271,116.508422,142.051895,164.61125900000002,169.582675,179.55216800000002,220.586412,518.630195,155.141359,112.17775900000001,136.18972100000002,107.407319,130.582236,104.683213,92.319365,85.33308600000001,78.955011,80.685398,76.768602,79.673696,80.19638599999999,78.807839,82.97685200000001,75.104588,69.964202,67.411758],
+    "wall_ms":9918.817153999998},
+   "api.history.c4":{"ms":[580.1192040000001,116.612199,94.29703,123.461149,156.249052,205.688851,171.865412,149.03250500000001,134.409791,132.467492,195.734872,151.938546,158.517473,128.17721,274.925125,106.114949,139.32655699999998,217.919103,134.15753899999999,79.81618,261.16988000000003,321.492679,123.78047000000001,148.64902899999998,122.024511,148.927175,169.32548599999998,89.936961,115.703003,123.928088,109.738838,131.14729499999999,169.14519,155.182008,179.803453,128.726019,316.647464,158.352038,111.621154,124.490668,508.197309,172.347267,149.872188,140.815888,178.921211,152.731275,169.45704,143.253698,103.65951299999999,129.78157000000002,185.493449,141.04555599999998,130.631574,116.63169900000001,138.771908,213.86201,165.429205,139.12708700000002,191.31232,135.79850399999998,534.5297919999999,152.302332,161.10813800000003,134.95880499999998,163.121147,156.170637,172.590781,122.828247,147.938787,146.34820100000002,81.675228,109.10268500000001,195.942688,151.126252,132.380589,282.320601,107.28339700000001,169.102332,169.04501299999998,118.157628],
+    "wall_ms":3452.847778},
+   "ci.pipeline":{"ms":[14260.35,6975.303,8324.86,6064.884,6046.143,5320.852,5779.008,5139.268,7107.021,4129.413,5632.997,4383.065,4798.279,4611.995,5651.685,4900.38,5304.383,4975.686,4732.991,6927.465],
+    "queue_ms":[1761.464,2288.585,2650.172,1344.384,2156.288,1524.417,1974.971,1267.042,2857.655,1093.948,1600.132,1218.628,1166.601,1119.633,2453.917,1716.196,1503.885,1755.922,1134.567,2337.437],
+    "producer_queue_ms":[904.939,1171.247,1698.497,388.657,1095.289,434.022,827.432,345.591,635.253,225.043,801.791,279.464,195.463,160.755,1144.662,837.942,591.424,798.859,160.345,181.893],
+    "consumer_queue_ms":[856.525,1117.338,951.675,955.727,1060.999,1090.395,1147.539,921.451,2222.402,868.905,798.341,939.164,971.138,958.878,1309.255,878.254,912.461,957.063,974.222,2155.544],
+    "submit_ms":[337.349,307.804,321.34,221.524,212.063,229.939,233.531,274.396,307.992,207.61,206.141,179.979,245.951,217.3,200.855,468.978,243.193,247.513,228.98,200.029]},
+   "git.https.clone":{"ms":[770.629,287.724,317.432,315.306,389.799,263.011,290.076,284.475,279.877,1045.505,536.417,245.379,234.428,276.247,296.964,292.056,270.833,271.031,261.27,239.724]},
+   "git.https.push":{"ms":[507.855,396.496,427.396,371.362,474.202,480.485,392.61,404.197,388.686,506.323,414.655,761.514,403.041,445.794,1037.626,599.422,423.285,385.6,386.496,1210.834]},
+   "git.ssh.clone":{"ms":[381.882,488.994,391.194,308.993,316.664,870.262,318.094,382.236,345.249,369.97,300.075,320.96,293.528,350.348,327.065,299.215,669.23,329.938,300.416,415.216]},
+   "git.ssh.push":{"ms":[659.233,641.765,688.073,568.186,624.616,662.255,997.01,979.454,557.18,745.763,572.3,561.896,802.755,497.48,621.395,558.775,821.822,1022.986,639.451,610.279]},
+   "registry.generic.publish":{"ms":[170.992,197.273,236.892,236.399,199.998,180.2,180.716,196.844,289.359,190.536,176.304,308.956,190.105,263.64,703.362,167.695,211.063,185.571,173.351,168.657,136.792,153.486,185.25,137.875,338.202,136.093,140.082,140.444,136.978,154.543,144.396,147.427,143.556,142.58,146.271,156.331,367.39,145.019,137.605,170.893]},
+   "registry.generic.download":{"ms":[76.356,116.406,85.153,97.613,129.209,104.271,106.357,150.009,79.267,76.836,97.83,184.373,95.663,123.122,151.658,114.073,87.347,90.887,80.908,76.958,143.776,88.404,98.75,66.733,74.542,74.753,74.336,71.034,69.392,75.621,72.927,71.2,75.2,114.232,82.08,89.107,83.042,74.485,71.545,71.838]},
+   "registry.oci.push":{"ms":[204.248,226.864,362.346,222.673,223.953,579.154,256.369,219.528,201.602,178.957,241.929,230.953,202.918,235.526,235.954,236.961,325.216,221.283,165.082,154.922,241.962,199.869,171.719,181.029,169.409,173.979,168.213,193.146,156.944,167.879,158.635,173.632,388.489,165.716,172.931,241.104,186.871,164.11,221.17,370.9]},
+   "registry.oci.pull":{"ms":[160.356,167.192,487.996,173.275,195.665,226.392,187.453,170.351,150.791,139.25,156.026,157.408,153.866,184.812,189.519,155.357,193.683,144.758,122.894,128.387,142.482,128.078,123.402,118.348,123.131,132.354,122.734,127.082,371.547,127.974,165.236,124.268,132.511,159.023,135.427,149.35,144.549,122.545,130.07,165.357]},
+   "ui.issue.denied":{"ms":[804.495105,301.02470900000117,459.8809349999974,380.62355899999966,283.0908769999951,233.1527270000006,235.60129400000005,265.1556980000023,295.3719290000008,249.71210600000632,232.4213000000018,188.04326000000583,210.88007800000196,581.8604440000054,276.331818000006,220.79594400001224,268.81364599999506,244.84610499998962,233.19400800000585,241.1595410000009]},
+   "ui.issue.open":{"ms":[5013.382909999998,3802.0236330000007,4807.559194999998,4764.921975999998,4011.952218000006,4493.090081000002,4278.168002999999,3693.999772999996,3364.6308030000073,3662.5727909999987,2377.931647000005,2181.187269000002,2937.0997089999873,2594.1149889999942,3094.128217000005,2358.4509839999955,2302.882002000013,2504.843703999999,2819.791519000006,3203.1175159999984]},
+   "ui.issue.close":{"ms":[1655.1522089999999,2210.393967,2209.8652169999987,2834.3582719999977,2209.0460479999965,1762.134066999999,918.2073399999936,2028.0372419999912,1480.3764329999976,2332.4387969999952,2113.632062000004,1206.717611,585.7839349999995,816.1777440000005,1052.5856559999957,1274.0277500000084,897.4745109999931,844.791631,849.9925349999976,1047.6705000000075]},
+   "ui.issue.reopen":{"ms":[603.6010569999999,699.2183000000005,755.3409329999995,612.460278999999,542.1206989999991,500.14873799999623,781.4639930000048,811.9754979999998,529.4358890000003,360.10108199999377,354.82740099998773,805.0063660000014,396.7794670000003,569.3428439999989,397.8929419999913,493.4998420000047,562.7124940000067,1121.3273839999893,454.2505289999972,452.8090549999906]}},
+   "forge":{"api.history.c1":{"ms":[112.27483600000001,91.80592,100.32303099999999,101.76792599999999,227.174688,89.20658200000001,97.700118,109.91680299999999,92.284882,115.96226399999999,108.301111,101.32477300000001,95.814327,89.962982,85.010645,106.73851099999999,111.44293900000001,83.07392399999999,82.68352800000001,105.48287,104.82537,94.174593,79.014027,69.635802,100.797364,79.38849300000001,376.026278,91.419135,96.091466,70.501948,79.27437499999999,82.544027,77.06689999999999,74.377284,56.195591,71.67660500000001,76.508476,76.847256,66.206684,105.58159500000001,92.826521,69.40953800000001,77.03337,75.48994400000001,58.620928,62.530768,62.083604,72.392161,59.038089,52.758512,56.106094,72.342123,55.350856,51.954507,59.221388,78.065458,74.100686,61.238282999999996,80.148104,120.61431400000001,93.833165,98.873923,74.302784,59.397297,62.603982,61.725372,63.93663300000001,52.96967,69.024055,80.00576500000001,57.771491000000005,57.800039,54.267469,68.600766,55.259221999999994,51.303123,65.254486,66.014713,54.195913,56.257384],
+    "wall_ms":6738.253044},
+   "api.history.c4":{"ms":[88.354693,89.557166,97.640551,130.84286600000001,123.404877,112.70224800000001,104.766431,73.85197000000001,376.04667,132.858418,124.61476,88.785844,82.692442,84.974813,75.237052,81.47359999999999,88.270999,85.156536,103.117339,77.56159099999999,100.748895,99.462934,103.86885699999999,126.655696,119.73270099999999,98.202085,111.321116,91.164051,346.70497,118.41338599999999,136.785123,96.072739,76.055439,91.846052,85.76607999999999,72.170842,85.633204,79.302719,77.945391,61.603723,107.988613,96.643701,133.21077300000002,133.504581,99.095136,110.64685300000001,115.740583,159.33378100000002,337.459686,144.66607100000002,88.17326,83.07073500000001,101.848838,90.794866,71.402167,76.613864,83.615784,74.466141,69.302361,61.566593000000005,106.27901200000001,81.748546,85.35435299999999,177.607636,99.400477,85.399259,88.365128,87.37028600000001,132.238258,349.55942400000004,133.297425,100.108551,98.151765,89.738448,72.144982,80.96633200000001,76.737265,89.173029,74.021565,71.96668000000001],
+    "wall_ms":2241.345067},
+   "ci.pipeline":{"ms":[4900.998,3054.772,3105.352,3170.42,2827.326,3080.022,2942.002,3000.992,3218.259,2839.837,2748.934,2847.538,2933.801,2991.801,2573.138,2854.549,2876.904,2898.437,2805.585,2934.251],
+    "queue_ms":[679.697,748.64,1104.144,1091.081,1039.445,1219.224,1003.915,968.952,1131.579,1103.961,1134.908,1183.805,1330.99,1076.276,1093.273,960.067,1115.202,1371.167,1509.69,1163.167],
+    "producer_queue_ms":[573.712,642.189,737.72,618.982,660.445,687.28,553.926,608.586,653.765,643.84,659.817,823.729,843.805,753.21,663.95,934.844,1080.172,1144.869,1007.137,709.528],
+    "consumer_queue_ms":[105.985,106.451,366.424,472.099,379,531.944,449.989,360.366,477.814,460.121,475.091,360.076,487.185,323.066,429.323,25.223,35.03,226.298,502.553,453.639],
+    "submit_ms":[191.042,227.664,133.297,153.923,124.807,152.854,169.929,152.698,90.172,140.924,177.262,133.529,132.223,160.551,109.588,138.112,108.596,116.675,129.656,382.537]},
+   "git.https.clone":{"ms":[522.219,229.973,214.692,430.692,251.005,236.707,244.675,230.616,258.405,225.002,232.888,228.071,229.157,234.945,221.734,231.592,236.362,318.412,229.714,230.55]},
+   "git.https.push":{"ms":[156.637,151.961,149.253,106.631,128.84,110.49,113.009,122.403,129.819,121.224,220.814,135.075,131.486,123.865,140.646,160.236,143.688,770.49,120.266,335.22]},
+   "git.ssh.clone":{"ms":[174.9,206.118,253.678,210.4,206.661,372.26,210.749,266.649,215.922,254.856,415.662,238.432,237.77,291.632,227.016,230.644,229.977,222.937,248.011,274.094]},
+   "git.ssh.push":{"ms":[266.491,226.769,256.753,271.331,270.951,277.341,261.167,473.485,241.193,270.244,280.003,254.886,423.915,261.782,425.639,248.747,259.802,321.08,285.979,260.344]},
+   "registry.generic.publish":{"ms":[28.542,30.635,52.912,38.779,36.85,39.803,47.135,34.676,30.337,32.99,24.648,24.906,68.418,33.522,33.07,30.463,41.781,109.03,27.287,24.152,38.748,29.053,24.52,22.95,31.586,31.32,30.015,22.976,56.682,33.494,36.201,51.554,31.59,24.585,35.656,25.5,31.025,24.436,26.634,26.938]},
+   "registry.generic.download":{"ms":[26.732,27.028,42.543,21.553,37.297,26.756,25.807,26.332,25.641,19.289,30.459,20.059,38.983,26.056,24.891,26.454,19.795,84.959,18.623,20.027,18.198,20.975,22.053,18.155,78.745,33.036,20.504,21.515,22.292,26.264,25.331,29.587,30.891,23.124,32.071,21.332,23.154,22.162,20.372,23.696]},
+   "registry.oci.push":{"ms":[128.457,117.585,139.5,158.403,157.902,150.558,156.297,147.105,148.414,160.329,207.629,137.64,177.034,146.542,133.486,138.017,137.647,225.722,131.604,142.665,164.246,136.787,137.443,148.829,380.496,144.272,126.796,129.993,168.766,188.633,344.259,153.277,143.19,153.097,124.734,138.509,258.304,128.584,155.29,129.332]},
+   "registry.oci.pull":{"ms":[74.4,82.348,86.683,81.894,90.132,492.947,110.321,92.824,81.233,106.495,87.535,541.475,95.976,100.133,82.684,88.958,106.655,94.484,79.353,79.862,78.284,75.381,82.57,86.75,104.293,93.903,86.628,81.533,86.61,101.451,410.897,91.712,90.219,81.893,79.54,80.917,133.522,78.021,90.123,101.288]},
+   "ui.issue.denied":{"ms":[526.7049850000003,228.94320499999958,145.255314,153.04257399999915,153.5253509999966,136.7914270000001,175.10827400000198,125.25180900000123,121.19215799999802,144.53602799999499,105.82149600000412,110.45838000000367,88.1587440000003,136.40971799999534,561.9109549999994,216.52001400000154,170.39317999999912,187.93192400000407,89.04446699999971,166.48733399999037]},
+   "ui.issue.open":{"ms":[3424.681801999999,2310.0886020000016,2678.829221,2539.0527309999998,3008.390496,2831.9715990000004,3230.0947640000013,2200.4341540000023,2904.1398000000045,2225.3226089999953,2366.3628190000018,2196.646096000004,2419.328314999999,2591.0534259999986,2457.2042620000066,2350.282576999998,2114.995194999996,2427.3622120000073,1849.4751740000065,2403.8022190000047]},
+   "ui.issue.close":{"ms":[644.4608910000006,370.402415999999,380.5911159999996,589.7525200000018,511.6553329999988,714.8983320000007,365.35423699999956,355.3282959999997,485.5051769999991,323.37291099999857,1076.1786290000018,424.8969090000028,929.6341380000013,454.00184199999785,419.9796490000008,401.98519099999976,483.14061899999797,379.04161499999464,547.911208999998,495.1526279999962]},
+   "ui.issue.reopen":{"ms":[525.7090669999998,401.7956919999997,250.7733679999983,349.83910299999843,289.66309900000124,332.93576400000165,233.15227099999902,593.0743559999974,490.3783240000048,387.4084240000011,386.0100670000029,271.95274100000097,331.14281499999925,277.7510309999998,318.70611700000154,605.8839020000014,343.04431099999056,383.2842329999985,354.41828800000076,231.5319129999989]}}}
+}

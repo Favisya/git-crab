@@ -1,0 +1,25 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0, shell executor and private Git checkout",
+  "reproduce": "python3 tests/compat/ci_environment_expiry.py --upstream PATH --runner RUNNER --output REPORT",
+  "ce_options": "--base http://127.0.0.1:29841 --ce-container forge-ce-1962-lab using QA_USERNAME and QA_TOKEN",
+  "scope": "Disposable private project and environments with no configured stop action. The stock test invokes the unmodified AutoStopWorker for the fixture after its deadline. Forge uses its automatic worker.",
+  "same_results": {
+    "expanded_initial_timer_and_deploy_refresh_match": true,
+    "verify_explicit_duration_match": true,
+    "access_inherits_duration_of_last_successful_deployment": true,
+    "never_clears_timer": true,
+    "due_environment_stops_and_preserves_last_deployment": true
+  },
+  "forge_regressions": {
+    "runner_deployment_lifecycle_and_rest_schemas": true,
+    "manual_environment_rest_and_original_schemas": true,
+    "server_unit_tests_passed": 21,
+    "clippy_with_warnings_denied": true
+  },
+  "remaining": [
+    "Compare additional ChronicDuration forms and timers based on variables available only at execution time.",
+    "Verify automatic stopping across restarts and when roles, refs or environment configuration change."
+  ],
+  "related_check": "ci-environment-stop-jobs.json"
+}

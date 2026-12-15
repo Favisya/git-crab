@@ -1,0 +1,16 @@
+{
+  "examples": [
+    "Software Supply Chain Security basic user login user logs in using basic credentials and logs out"
+  ],
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "target": "forge:b1e5724",
+  "runner": "bin/qa Test::Instance::All",
+  "specs": [
+    "qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_spec.rb"
+  ],
+  "group_visibility": "public",
+  "exit": 0,
+  "rspec": [
+    "1 example, 0 failures"
+  ]
+}

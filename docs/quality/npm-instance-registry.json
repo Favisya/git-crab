@@ -1,0 +1,33 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reference_configuration": "npm_allow_packages_in_multiple_projects disabled, the stock default",
+  "clients": {
+    "npm": "11.19.1",
+    "node": "24.22.3",
+    "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+    "git": "2.56.1"
+  },
+  "paired_checks": {
+    "derives_the_top_level_namespace_from_package_scope": true,
+    "ignores_a_newer_publication_in_an_unrelated_subgroup_with_the_same_short_name": true,
+    "selects_one_project_and_does_not_fall_back_when_that_project_is_private": true,
+    "npm_installs_from_the_selected_numeric_project_tarball_urls": true,
+    "npm_installs_a_private_personal_package_only_for_an_authorized_user": true,
+    "instance_dist_tags_use_the_selected_project_and_enforce_project_roles": true,
+    "official_runner_installs_with_a_same_project_job_token": true
+  },
+  "forge_checks": {
+    "archived_project_denies_tag_writes_and_preserves_metadata_reads": true,
+    "project_and_group_registry_regressions_with_the_official_runner": true,
+    "rust_unit_tests_passed": 34,
+    "clippy_with_warnings_denied": true
+  },
+  "observed_differences": [
+    "For the unscoped fixture, the stock instance returned 302 with forwarding enabled. Forge returned 404. The test did not follow the redirect."
+  ],
+  "remaining": [
+    "Forwarding settings, aggregation across projects with the alternate CE feature flag, and exact error contracts.",
+    "Package protections, deprecation, audit, deploy tokens and cross-project job-token access through the instance address."
+  ],
+  "reproduce": "Run tests/compat/npm_group_registry.py --instance --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT with npm and Node in PATH. For stock CE add --base CE_URL and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for disposable accounts."
+}

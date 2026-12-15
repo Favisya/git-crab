@@ -1,0 +1,232 @@
+use super::{
+    ApiRequest, PipelineUser, Time, TodoConnection, TodoState, WidgetType, graphql_error, internal,
+    resources::page,
+};
+use crate::v4::graphql::mr_list::Pagination;
+use async_graphql::{
+    Context, Enum, ID, InputValueError, InputValueResult, Object, Result, Scalar, ScalarType,
+    SimpleObject, Value,
+    connection::{Connection, OpaqueCursor},
+};
+
+#[derive(Clone, Copy)]
+pub(super) struct WorkItemWidgetDesigns {
+    pub project: uuid::Uuid,
+    pub issue: i64,
+}
+
+#[Object]
+impl WorkItemWidgetDesigns {
+    #[graphql(name = "type")]
+    pub(super) async fn kind(&self) -> WidgetType {
+        WidgetType::Designs
+    }
+
+    async fn design_collection(&self) -> Option<DesignCollection> {
+        Some(DesignCollection(*self))
+    }
+}
+
+struct VersionId(i64);
+
+#[Scalar(name = "DesignManagementVersionID")]
+impl ScalarType for VersionId {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        let Value::String(value) = value else {
+            return Err(InputValueError::expected_type(value));
+        };
+        value
+            .strip_prefix("gid://gitlab/DesignManagement::Version/")
+            .and_then(|id| id.parse().ok())
+            .map(Self)
+            .ok_or_else(|| InputValueError::custom("Invalid design version ID"))
+    }
+
+    fn to_value(&self) -> Value {
+        Value::String(format!("gid://gitlab/DesignManagement::Version/{}", self.0))
+    }
+}
+
+#[derive(Enum, Clone, Copy, Eq, PartialEq)]
+enum DesignCollectionCopyState {
+    Ready,
+    InProgress,
+    Error,
+}
+
+#[derive(Enum, Clone, Copy, Eq, PartialEq)]
+enum DesignVersionEvent {
+    None,
+    Creation,
+    Modification,
+    Deletion,
+}
+
+#[derive(SimpleObject)]
+struct DesignVersion {
+    id: ID,
+    sha: ID,
+    created_at: Time,
+    author: PipelineUser,
+}
+
+#[derive(SimpleObject)]
+struct DiffRefs {
+    base_sha: Option<String>,
+    head_sha: String,
+    start_sha: String,
+}
+
+#[derive(SimpleObject)]
+#[graphql(complex)]
+struct Design {
+    id: ID,
+    event: DesignVersionEvent,
+    filename: String,
+    notes_count: i32,
+    image: String,
+    #[graphql(name = "imageV432x230")]
+    image_v432x230: Option<String>,
+    description: Option<String>,
+    description_html: Option<String>,
+    full_path: ID,
+    diff_refs: DiffRefs,
+}
+
+#[async_graphql::ComplexObject]
+impl Design {
+    async fn current_user_todos(
+        &self,
+        #[graphql(name = "state")] _state: Option<TodoState>,
+    ) -> TodoConnection {
+        TodoConnection::new(Vec::new())
+    }
+}
+
+struct DesignCollection(WorkItemWidgetDesigns);
+
+#[derive(sqlx::FromRow)]
+struct DesignRow {
+    design_id: i64,
+    filename: String,
+    iid: i64,
+    event: String,
+    sha: String,
+    base_sha: String,
+    path: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct VersionRow {
+    id: i64,
+    sha: String,
+    created_at: chrono::DateTime<chrono::Utc>,
+    api_id: i64,
+    username: String,
+    name: String,
+}
+
+#[Object]
+impl DesignCollection {
+    async fn copy_state(&self) -> Option<DesignCollectionCopyState> {
+        Some(DesignCollectionCopyState::Ready)
+    }
+
+    async fn designs(
+        &self,
+        ctx: &Context<'_>,
+        at_version: Option<VersionId>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Connection<OpaqueCursor<i64>, Design>> {
+        let request = ctx.data::<ApiRequest>()?;
+        let rows: Vec<DesignRow> = sqlx::query_as(
+            "SELECT d.*,p.owner||'/'||p.name AS path
+            FROM forge_issue_designs($1,$2,$3,$4) d JOIN projects p ON p.id=$2
+            ORDER BY d.position_value,d.design_id",
+        )
+        .bind(&request.actor)
+        .bind(self.0.project)
+        .bind(self.0.issue)
+        .bind(at_version.map(|id| id.0))
+        .fetch_all(&request.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        let origin = request.app.origin.origin().ascii_serialization();
+        let designs = rows
+            .into_iter()
+            .map(|row| Design {
+                id: ID(format!(
+                    "gid://gitlab/DesignManagement::Design/{}",
+                    row.design_id
+                )),
+                event: match row.event.as_str() {
+                    "creation" => DesignVersionEvent::Creation,
+                    "modification" => DesignVersionEvent::Modification,
+                    _ => DesignVersionEvent::None,
+                },
+                full_path: ID(format!("designs/issue-{}/{}", row.iid, row.filename)),
+                image: format!(
+                    "{origin}/{}/-/design_management/designs/{}/{}/raw_image",
+                    row.path, row.design_id, row.sha
+                ),
+                filename: row.filename,
+                notes_count: 0,
+                image_v432x230: None,
+                description: None,
+                description_html: None,
+                diff_refs: DiffRefs {
+                    base_sha: Some(row.base_sha.clone()),
+                    start_sha: row.base_sha,
+                    head_sha: row.sha,
+                },
+            })
+            .collect();
+        page(
+            designs,
+            Pagination {
+                after,
+                before,
+                first,
+                last,
+            },
+        )
+    }
+
+    async fn versions(
+        &self,
+        ctx: &Context<'_>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Connection<OpaqueCursor<i64>, DesignVersion>> {
+        let request = ctx.data::<ApiRequest>()?;
+        let rows:Vec<VersionRow>=sqlx::query_as("SELECT v.id,v.sha,v.created_at,a.api_id,a.username,coalesce(a.display_name,a.username) AS name
+            FROM forge_readable_issues($1,$2) i JOIN issue_design_versions v ON v.issue_id=i.id
+            JOIN accounts a ON a.username=v.author WHERE i.id=$3 ORDER BY v.id DESC")
+            .bind(&request.actor).bind(self.0.project).bind(self.0.issue)
+            .fetch_all(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
+        let versions = rows
+            .into_iter()
+            .map(|row| DesignVersion {
+                id: ID(format!("gid://gitlab/DesignManagement::Version/{}", row.id)),
+                sha: ID(row.sha),
+                created_at: Time(row.created_at, chrono::SecondsFormat::Secs),
+                author: PipelineUser::account(&request.app, row.api_id, row.username, row.name),
+            })
+            .collect();
+        page(
+            versions,
+            Pagination {
+                after,
+                before,
+                first,
+                last,
+            },
+        )
+    }
+}

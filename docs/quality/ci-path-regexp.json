@@ -1,0 +1,128 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "Two private Git repositories. CI exercises regexp in includes, workflow and jobs, an explicit comparison base, push changes and a nested file at a pinned external library SHA.",
+  "reproduce": "python3 tests/compat/ci_path_regexp.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT --lint-samples 20",
+  "ce_options": "Add --base STOCK_CE_URL with QA_USERNAME and QA_TOKEN for a disposable account.",
+  "same_results": {
+    "lookahead_lookbehind_unicode_and_line_anchors": true,
+    "whole_path_anchors_distinguish_filenames_that_contain_newlines": true,
+    "exists_regexp_excludes_directories_and_matches_a_pinned_external_repository": true,
+    "changes_regexp_uses_comparison_and_push_diffs": true,
+    "workflow_variables_are_available_to_job_regexp": true,
+    "static_validation_rejects_mixed_malformed_large_and_oversized_rules": true,
+    "invalid_include_regexp_is_rejected_even_when_if_would_skip_it": true,
+    "expanded_length_limit_is_reported": true,
+    "official_runner_successful_api_pipeline_jobs": [
+      "changed_job",
+      "include_changes_job",
+      "include_exists_job",
+      "line_anchor_job",
+      "present_job",
+      "root_job"
+    ]
+  },
+  "latency": {
+    "conditions": "Sequential localhost HTTP CI Lint simulations on the same x86_64 VM with 5 vCPUs (Intel Xeon Platinum 8573C), three warmups and 20 samples per target. Packaged CE with Gitaly first, then the unoptimized Forge debug build with native Git and temporary PostgreSQL. Small fixture, no TLS or concurrent test workload.",
+    "ce": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 214.47,
+      "p95_ms": 530.66
+    },
+    "forge": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 90.19,
+      "p95_ms": 112.46
+    }
+  },
+  "forge_regressions": {
+    "external_project_exists": {
+      "pinned_and_default_refs_read_the_library_tree": true,
+      "static_lint_lists_jobs_before_workflow_and_job_evaluation": true,
+      "workflow_variable_project_and_ref_choose_jobs": true,
+      "missing_ref_errors_and_original_clause_order": true,
+      "explicit_ref_requires_project": true,
+      "private_library_denies_outsider_and_revoked_reporter": true,
+      "include_workflow_and_job_rules_check_actor_access_independently": true,
+      "private_library_reachable_by_reporter": true,
+      "direct_guest_membership_http_status": 400,
+      "direct_guest_cannot_read_the_library_on_ce": null,
+      "invalid_ref_diagnostics_do_not_reveal_masked_value": true,
+      "official_runner_successful_api_pipeline_jobs": [
+        "default_job",
+        "external_job",
+        "pinned_job",
+        "root_job"
+      ]
+    },
+    "job_and_workflow_compare_to": {
+      "static_lint_lists_all_jobs_dry_run_selects_matching_jobs": true,
+      "workflow_rule_variables_participate_in_job_comparison": true,
+      "workflow_filters_pipeline_before_job_ref_resolution": true,
+      "first_matching_rule_skips_later_ref_resolution": true,
+      "branch_variable_and_immutable_sha_select_comparison_base": true,
+      "same_tip_and_base_side_only_changes_do_not_include_files": true,
+      "invalid_ref_error_depends_on_original_clause_order": true,
+      "official_runner_successful_api_pipeline_jobs": 3,
+      "invalid_ref_is_a_nonretryable_failed_job_in_an_otherwise_empty_stage": true,
+      "invalid_rule_blocks_required_need_but_allows_optional_need_in_lint": true
+    },
+    "conditional_includes": {
+      "first_matching_rule_filters_before_fetch": true,
+      "exists_uses_the_containing_repository_and_pinned_commit": true,
+      "changes_compares_the_previous_git_push": true,
+      "pipeline_source_and_project_variables_select_files": true,
+      "api_overrides_take_precedence_over_project_variables": true,
+      "nested_fully_filtered_file_is_a_noop": true,
+      "all_filtered_creates_no_pipeline_and_lint_reports_empty": true,
+      "lint_reports_selected_sources_and_rejects_invalid_when": true,
+      "official_runner_jobs": {
+        "push_with_changes": 4,
+        "push_without_changes": 3,
+        "api": 2
+      }
+    },
+    "repository_path_globs": {
+      "code_push": [
+        "code",
+        "directory",
+        "ordinary",
+        "path_and_source"
+      ],
+      "docs_push": [
+        "docs",
+        "ordinary"
+      ],
+      "lint": [
+        "code",
+        "directory",
+        "docs",
+        "ordinary",
+        "path_and_source"
+      ],
+      "manual_without_diff": [
+        "code",
+        "directory",
+        "docs",
+        "ordinary"
+      ],
+      "new_branch": [
+        "code",
+        "docs",
+        "ordinary"
+      ]
+    }
+  },
+  "rust_checks": {
+    "unit_tests_passed": 30,
+    "clippy_warnings_denied": true,
+    "smoke_checks_with_python_gitlab": 18
+  },
+  "remaining": [
+    "Fancy-regex uses a bounded Rust engine. Ruby-specific inline flags such as dotall m and other Onigmo features outside the supported syntax remain open. Compiled-size and execution-time diagnostics differ.",
+    "During development, the stock CE API returned HTTP 500 with Encoding::CompatibilityError for a Unicode property against a path marked ASCII-8BIT. The paired fixture uses an ASCII pattern against the same Unicode filename, while Forge verifies Unicode properties separately in its Rust unit tests.",
+    "Non-UTF-8 filename behavior and further Unicode folding cases have not been compared end to end."
+  ]
+}

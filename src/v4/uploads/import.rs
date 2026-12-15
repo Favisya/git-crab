@@ -1,0 +1,156 @@
+mod metadata;
+
+use super::storage::{LIMIT, Writer};
+use anyhow::{Context, Result, ensure};
+use rustix::fs::{Dir, Mode, OFlags, openat};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use std::{collections::BTreeSet, fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::PathBuf};
+use uuid::Uuid;
+
+#[derive(clap::Args)]
+pub(crate) struct Options {
+    #[arg(long)]
+    owner: String,
+    #[arg(long)]
+    name: String,
+    /// Extracted uploads/ directory from the CE project export.
+    #[arg(long)]
+    source: PathBuf,
+    /// Optional scoped NDJSON with the original upload IDs and owners.
+    #[arg(long, requires_all = ["source_project", "users"])]
+    metadata: Option<PathBuf>,
+    #[arg(long, requires = "metadata")]
+    source_project: Option<i64>,
+    /// TSV mapping source numeric user IDs to Forge usernames.
+    #[arg(long, requires = "metadata")]
+    users: Option<PathBuf>,
+}
+fn entries(dir: &File) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in Dir::read_from(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_str()?;
+        if name != "." && name != ".." {
+            names.push(name.to_owned())
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+fn child(parent: &File, name: &str, kind: OFlags) -> Result<File> {
+    Ok(File::from(openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | kind,
+        Mode::empty(),
+    )?))
+}
+
+pub(crate) async fn run(db: &PgPool, opts: Options) -> Result<()> {
+    let root = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(opts.source)?;
+    let mut tx = db.begin().await?;
+    let project: Uuid = sqlx::query_scalar(
+        "SELECT id FROM projects WHERE ready AND owner=$1 AND name=$2 FOR UPDATE",
+    )
+    .bind(opts.owner)
+    .bind(opts.name)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("Ready target project not found")?;
+    let mut imported = 0;
+    let mut matched = 0;
+    let mut deleted = 0;
+    let mut buffer = vec![0; 256 * 1024];
+    let mut verified = BTreeSet::new();
+    let metadata = if let Some(path) = opts.metadata {
+        sqlx::query("LOCK TABLE project_uploads IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
+        Some(
+            metadata::read(
+                &mut tx,
+                opts.source_project
+                    .context("missing source upload project")?,
+                &path,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    for secret in entries(&root)? {
+        ensure!(
+            secret.len() == 32
+                && secret
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "Invalid upload directory"
+        );
+        let dir = child(&root, &secret, OFlags::DIRECTORY)?;
+        for name in entries(&dir)? {
+            ensure!(
+                name.len() <= 255 && !name.chars().any(|c| c.is_control() || c == '\\'),
+                "Invalid upload filename"
+            );
+            let mut file = child(&dir, &name, OFlags::empty())?;
+            let meta = file.metadata()?;
+            ensure!(
+                meta.is_file() && meta.len() <= LIMIT as u64,
+                "Expected a regular upload of at most 100 MiB"
+            );
+            if metadata.is_some() {
+                verified.insert((secret.clone(), name.clone()));
+            }
+            let previous:Option<(Vec<u8>,Option<i64>)>=sqlx::query_as("SELECT sha256,upload_id FROM gitlab_upload_imports WHERE project_id=$1 AND secret=$2 AND filename=$3")
+                .bind(project).bind(&secret).bind(&name).fetch_optional(&mut *tx).await?;
+            if let Some((expected, id)) = previous {
+                let mut hash = Sha256::new();
+                let count = std::io::copy(&mut file.take((LIMIT + 1) as u64), &mut hash)?;
+                ensure!(
+                    count <= LIMIT as u64 && hash.finalize().as_slice() == expected,
+                    "Previously imported attachment differs from export"
+                );
+                if id.is_some() {
+                    matched += 1
+                } else {
+                    deleted += 1
+                }
+                continue;
+            }
+            let mut writer = Writer::new(&mut tx, project, &secret, &name, None).await?;
+            let id = writer.id;
+            loop {
+                let n = file.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                ensure!(writer.fits(n), "Upload exceeds 100 MiB");
+                writer.write(&mut tx, &buffer[..n]).await?;
+            }
+            writer.finish(&mut tx).await?;
+            sqlx::query("INSERT INTO gitlab_upload_imports(project_id,secret,filename,sha256,upload_id) SELECT project_id,secret,filename,sha256,id FROM project_uploads WHERE id=$1")
+                .bind(id).execute(&mut *tx).await?;
+            imported += 1;
+        }
+    }
+    if let Some(metadata) = metadata {
+        metadata::apply(
+            &mut tx,
+            project,
+            metadata,
+            &opts.users.context("missing upload user mapping")?,
+            &verified,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    println!(
+        "{}",
+        serde_json::json!({"imported":imported,"matched":matched,"locally_deleted":deleted})
+    );
+    Ok(())
+}

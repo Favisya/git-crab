@@ -1,0 +1,27 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "rust_baseline": "efa67bc8a6f595543c12d16cb4ff881f95251dd5 returned Unknown field ciPipelineCreationInputs on type Project.",
+  "rust_candidate": "d15b0d20a9e4c4ba13f87a821e0c4cc0dd4b5e77",
+  "forge_server_sha256": "1b9e6121514dfc117155fd88a970599f762bb26d4f018913b4eea58423095b7b",
+  "query": "app/assets/javascripts/ci/common/pipeline_inputs/graphql/queries/pipeline_creation_inputs.query.graphql",
+  "paired_output_sha256": "b267abba09f406451d5052cdbdd3741c2a16f45c02453bc59711e74ac0b930a3",
+  "paired_checks": [
+    "The project owner got matching ordered input definitions, defaults, options, Boolean values, descriptions, regular expressions and required flags.",
+    "The same YAML on a branch and tag yielded identical AND/OR trees, comparisons and fallback rule. A ref without YAML returned an empty list. A missing ref returned an error."
+  ],
+  "forge_regressions": [
+    "Eight conditional-input jobs completed with official Runner 19.6.0 (9e4c6b50).",
+    "Workflow and job rules, manual jobs, source and ref conditions and CI Lint passed."
+  ],
+  "reproduce": [
+    "python3 tests/compat/ci_conditional_input_query.py --upstream <ce-checkout> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<owner-token> python3 tests/compat/ci_conditional_input_query.py --base <disposable-ce> --upstream <ce-checkout> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "remaining": [
+    "Connect conditional inputs to the Rust-backed Run pipeline form and verify browser interactions and submission.",
+    "Verify the permission gate with Guest, Reporter and Developer membership against stock CE.",
+    "GitLab can read a configurable root CI file and merge spec:include definitions. The Rust query currently reads .gitlab-ci.yml from the selected ref.",
+    "GitLab can return null while filling its reactive cache, or error on a miss with failOnCacheMiss. The Rust query reads synchronously."
+  ]
+}

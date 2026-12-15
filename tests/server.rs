@@ -1,0 +1,546 @@
+#[path = "server/admin_instance.rs"]
+mod admin_instance;
+#[path = "server/migration_rehearsal.rs"]
+mod migration_rehearsal;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rand::{Rng, SeedableRng, rngs::StdRng};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    str, thread,
+    time::{Duration, Instant},
+};
+
+#[path = "server/autocomplete.rs"]
+mod autocomplete;
+#[path = "server/ci_dotenv_artifacts.rs"]
+mod ci_dotenv_artifacts;
+#[path = "server/ci_environment_stop.rs"]
+mod ci_environment_stop;
+#[path = "server/ci_forward_deployments.rs"]
+mod ci_forward_deployments;
+#[path = "server/ci_history_import.rs"]
+mod ci_history_import;
+#[path = "server/ci_include_rules.rs"]
+mod ci_include_rules;
+#[path = "server/ci_junit_artifacts.rs"]
+mod ci_junit_artifacts;
+#[path = "server/ci_key_rotation.rs"]
+mod ci_key_rotation;
+#[path = "server/ci_spec_include.rs"]
+mod ci_spec_include;
+#[path = "server/ci_visibility.rs"]
+mod ci_visibility;
+#[path = "server/commit_statuses.rs"]
+mod commit_statuses;
+#[path = "server/compare_export.rs"]
+mod compare_export;
+#[path = "server/deploy_keys.rs"]
+mod deploy_keys;
+#[path = "server/external_accounts.rs"]
+mod external_accounts;
+#[path = "server/graphql_blobs.rs"]
+mod graphql_blobs;
+#[path = "server/graphql_browser.rs"]
+mod graphql_browser;
+#[path = "server/graphql_projects.rs"]
+mod graphql_projects;
+#[path = "server/group_lifecycle.rs"]
+mod group_lifecycle;
+#[path = "server/group_membership.rs"]
+mod group_membership;
+#[path = "server/guest_membership.rs"]
+mod guest_membership;
+#[path = "server/import_file_discussions.rs"]
+mod import_file_discussions;
+#[path = "server/import_merge_settings.rs"]
+mod import_merge_settings;
+#[path = "server/import_npm_packages.rs"]
+mod import_npm_packages;
+#[path = "server/import_project_webhooks.rs"]
+mod import_project_webhooks;
+#[path = "server/integration_commands.rs"]
+mod integration_commands;
+#[path = "server/integration_datadog.rs"]
+mod integration_datadog;
+#[path = "server/integration_delivery.rs"]
+mod integration_delivery;
+#[path = "server/integration_history.rs"]
+mod integration_history;
+#[path = "server/integration_irker.rs"]
+mod integration_irker;
+#[path = "server/integration_jira.rs"]
+mod integration_jira;
+#[path = "server/integration_mail.rs"]
+mod integration_mail;
+#[path = "server/integration_mobile.rs"]
+mod integration_mobile;
+#[path = "server/integration_services.rs"]
+mod integration_services;
+#[path = "server/integration_settings.rs"]
+mod integration_settings;
+#[path = "server/integration_tasks.rs"]
+mod integration_tasks;
+#[path = "server/integration_trackers.rs"]
+mod integration_trackers;
+#[path = "server/integrations.rs"]
+mod integrations;
+#[path = "server/pages.rs"]
+mod pages;
+#[path = "server/portable_export.rs"]
+mod portable_export;
+#[path = "server/portable_resources.rs"]
+mod portable_resources;
+
+#[path = "server/registry_repositories.rs"]
+mod registry_repositories;
+
+#[path = "server/internal_issue_notes.rs"]
+mod internal_issue_notes;
+#[path = "server/issue_discussions.rs"]
+mod issue_discussions;
+#[path = "server/issues_access.rs"]
+mod issues_access;
+#[path = "server/login_locks.rs"]
+mod login_locks;
+#[path = "server/membership_invitations.rs"]
+mod membership_invitations;
+#[path = "server/merge_request_versions.rs"]
+mod merge_request_versions;
+#[path = "server/merge_request_visibility.rs"]
+mod merge_request_visibility;
+#[path = "server/mfa_session.rs"]
+mod mfa_session;
+#[path = "server/milestones.rs"]
+mod milestones;
+#[path = "server/mr_work_item_relations.rs"]
+mod mr_work_item_relations;
+#[path = "server/notification_mail.rs"]
+mod notification_mail;
+#[path = "server/notification_settings.rs"]
+mod notification_settings;
+#[path = "server/package_conan.rs"]
+mod package_conan;
+#[path = "server/package_helm.rs"]
+mod package_helm;
+#[path = "server/package_maven.rs"]
+mod package_maven;
+#[path = "server/package_nuget.rs"]
+mod package_nuget;
+#[path = "server/package_pypi.rs"]
+mod package_pypi;
+#[path = "server/package_registry.rs"]
+mod package_registry;
+#[path = "server/package_settings.rs"]
+mod package_settings;
+#[path = "server/paired.rs"]
+mod paired;
+#[path = "server/personal_access_tokens.rs"]
+mod personal_access_tokens;
+#[path = "server/preserve_project_id.rs"]
+mod preserve_project_id;
+#[path = "server/profile_public_email.rs"]
+mod profile_public_email;
+#[path = "server/project_lifecycle.rs"]
+mod project_lifecycle;
+
+#[path = "server/lfs_policy.rs"]
+mod lfs_policy;
+
+#[path = "server/project_users.rs"]
+mod project_users;
+#[path = "server/project_visibility.rs"]
+mod project_visibility;
+#[path = "server/push_receipts.rs"]
+mod push_receipts;
+#[path = "server/repository_access.rs"]
+mod repository_access;
+#[path = "server/resource_credentials.rs"]
+mod resource_credentials;
+#[path = "server/rich_markdown_viewer.rs"]
+mod rich_markdown_viewer;
+#[path = "server/work_item_routes.rs"]
+mod work_item_routes;
+#[path = "server/work_item_widgets.rs"]
+mod work_item_widgets;
+#[path = "server/work_items_native.rs"]
+mod work_items_native;
+
+#[path = "server/project_boards.rs"]
+mod project_boards;
+#[path = "server/release_assets.rs"]
+mod release_assets;
+#[path = "server/snippets.rs"]
+mod snippets;
+#[path = "server/time_tracking.rs"]
+mod time_tracking;
+#[path = "server/webhook_queue.rs"]
+mod webhook_queue;
+
+fn checked(command: &mut Command) -> Vec<u8> {
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("{command:?}: {error}"));
+    assert!(
+        output.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn wait_for<T>(seconds: u64, description: &str, mut observe: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        if let Some(value) = observe() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {description}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct TestProcess(Child);
+
+impl TestProcess {
+    fn start(command: &mut Command, log: &Path) -> Self {
+        let output = fs::File::create(log).unwrap();
+        let child = command
+            .stdin(Stdio::null())
+            .stdout(output.try_clone().unwrap())
+            .stderr(output)
+            .spawn()
+            .unwrap_or_else(|error| panic!("{command:?}: {error}"));
+        Self(child)
+    }
+}
+
+impl Drop for TestProcess {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Postgres {
+    process: TestProcess,
+    data: PathBuf,
+    dsn: url::Url,
+}
+
+impl Postgres {
+    fn start(root: &Path) -> Self {
+        let data = root.join("pg");
+        let socket = root.join("socket");
+        fs::create_dir(&socket).unwrap();
+        let mut init = Command::new("initdb");
+        init.arg("-D").arg(&data).args([
+            "-A",
+            "trust",
+            "-E",
+            "UTF8",
+            "--no-locale",
+            "--username=forge_test",
+        ]);
+        if let Some(share) = env::var_os("PGSHAREDIR") {
+            init.arg("-L").arg(share);
+        }
+        checked(&mut init);
+        let pg_log = root.join("pg.log");
+        let mut dsn = url::Url::parse("postgresql://forge_test@localhost:5432/postgres").unwrap();
+        dsn.query_pairs_mut()
+            .append_pair("host", socket.to_str().unwrap());
+        let mut postgres = Self {
+            process: TestProcess::start(
+                Command::new("postgres")
+                    .arg("-D")
+                    .arg(&data)
+                    .arg("-k")
+                    .arg(&socket)
+                    .args(["-p", "5432", "-c", "listen_addresses="]),
+                &pg_log,
+            ),
+            data,
+            dsn,
+        };
+        wait_for(15, "the disposable PostgreSQL instance", || {
+            assert!(
+                postgres.process.0.try_wait().unwrap().is_none(),
+                "{}",
+                fs::read_to_string(&pg_log).unwrap()
+            );
+            Command::new("pg_isready")
+                .args(["-d", postgres.dsn.as_str(), "-t", "1"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+                .then_some(())
+        });
+        postgres
+    }
+
+    fn forge(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_forge-server"));
+        command.env("DATABASE_URL", self.dsn.as_str());
+        command
+    }
+
+    fn stop_command(&self) -> Command {
+        let mut command = Command::new("pg_ctl");
+        command
+            .arg("-D")
+            .arg(&self.data)
+            .args(["-m", "fast", "-t", "10", "-w", "stop"]);
+        command
+    }
+}
+
+impl Drop for Postgres {
+    fn drop(&mut self) {
+        if matches!(self.process.0.try_wait(), Ok(None)) {
+            let _ = self.stop_command().output();
+        }
+    }
+}
+
+fn serve(mut command: Command, root: &Path) -> (TestProcess, String) {
+    let app_log = root.join("app.log");
+    let mut app = TestProcess::start(
+        command
+            .env_remove("FORGE_SSH_LISTEN")
+            .args(["serve", "--listen", "127.0.0.1:0", "--repos"])
+            .arg(root.join("repos")),
+        &app_log,
+    );
+    let address = wait_for(15, "the HTTP listener", || {
+        let log = fs::read_to_string(&app_log).unwrap();
+        assert!(app.0.try_wait().unwrap().is_none(), "{log}");
+        log.split_inclusive('\n').find_map(|line| {
+            line.strip_suffix('\n')?
+                .strip_prefix("Listening on ")
+                .map(str::to_owned)
+        })
+    });
+    (app, format!("http://{address}"))
+}
+
+fn request(base: &str, path: &str, options: &[&str]) -> (u16, String) {
+    let bytes = checked(
+        Command::new("curl")
+            .args([
+                "--silent",
+                "--show-error",
+                "--noproxy",
+                "*",
+                "--max-time",
+                "5",
+                "--write-out",
+                "\n%{http_code}",
+            ])
+            .args(options)
+            .arg(format!("{base}{path}")),
+    );
+    let response = String::from_utf8(bytes).unwrap();
+    let (body, status) = response.rsplit_once('\n').unwrap();
+    (status.parse().unwrap(), body.to_owned())
+}
+
+fn assert_ready(base: &str, status: u16, expected: &Value) {
+    wait_for(4, &format!("readiness {status} {expected}"), || {
+        let (actual, body) = request(base, "/health/ready", &[]);
+        (actual == status && serde_json::from_str::<Value>(&body).ok().as_ref() == Some(expected))
+            .then_some(())
+    });
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn reports_independent_readiness_failures_and_exits_when_database_lease_is_lost() {
+    let root = tempfile::Builder::new()
+        .prefix("forge-ready-")
+        .tempdir()
+        .unwrap();
+    let postgres = Postgres::start(root.path());
+    let repos = root.path().join("repos");
+    let (mut app, base) = serve(postgres.forge(), root.path());
+    let healthy = json!({"database": true, "storage": true});
+    assert_ready(&base, 200, &healthy);
+    let (status, body) = request(&base, "/-/readiness", &[]);
+    assert_eq!(status, 200);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), healthy);
+
+    let hidden = root.path().join("moved-repositories");
+    fs::rename(&repos, &hidden).unwrap();
+    assert_ready(&base, 503, &json!({"database": true, "storage": false}));
+    assert_eq!(request(&base, "/health", &[]).0, 200);
+    assert_eq!(request(&base, "/-/liveness", &[]).0, 200);
+    fs::rename(hidden, repos).unwrap();
+    assert_ready(&base, 200, &healthy);
+
+    // Break the catalog query while PostgreSQL and the lease connection remain up.
+    let sql = |statement| {
+        checked(Command::new("psql").args([
+            "-Xq",
+            postgres.dsn.as_str(),
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            statement,
+        ]));
+    };
+    sql("ALTER TABLE projects RENAME TO offline_projects");
+    assert_ready(&base, 503, &json!({"database": false, "storage": true}));
+    assert_eq!(
+        request(&base, "/-/health", &["--header", "Cookie: ignored=fixture"]),
+        (200, "GitLab OK".to_owned())
+    );
+    sql("ALTER TABLE offline_projects RENAME TO projects");
+    assert_ready(&base, 200, &healthy);
+
+    checked(&mut postgres.stop_command());
+    let exit = wait_for(12, "Forge to exit after the loss of its lease", || {
+        app.0.try_wait().unwrap()
+    });
+    assert!(!exit.success());
+    assert!(
+        fs::read_to_string(root.path().join("app.log"))
+            .unwrap()
+            .contains("maintenance connection")
+    );
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn rejects_fixed_and_chunked_pushes_over_the_wire_limit_and_allows_retry() {
+    let root = tempfile::Builder::new()
+        .prefix("forge-git-size-")
+        .tempdir()
+        .unwrap();
+    let postgres = Postgres::start(root.path());
+    let token = checked(postgres.forge().args(["create-user", "tester"]));
+    let token = str::from_utf8(&token).unwrap().trim();
+    let authorization = format!(
+        "Authorization: Basic {}",
+        STANDARD.encode(format!("tester:{token}"))
+    );
+    let header = root.path().join("authorization");
+    fs::write(&header, format!("{authorization}\n")).unwrap();
+    let header = format!("@{}", header.display());
+    let config = root.path().join("gitconfig");
+    fs::write(
+        &config,
+        format!("[http]\n    extraHeader = {authorization}\n"),
+    )
+    .unwrap();
+    let git = |directory: &Path| {
+        let mut command = Command::new("git");
+        command
+            .current_dir(directory)
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        command
+    };
+
+    let seed = root.path().join("seed");
+    checked(git(root.path()).args(["init", "-b", "main"]).arg(&seed));
+    let mut sample = vec![0; 192 * 1024];
+    StdRng::seed_from_u64(1962).fill_bytes(&mut sample);
+    fs::write(seed.join("sample.bin"), sample).unwrap();
+    checked(git(&seed).args(["add", "sample.bin"]));
+    checked(git(&seed).args([
+        "-c",
+        "user.name=Load Test",
+        "-c",
+        "user.email=load@example.invalid",
+        "commit",
+        "-m",
+        "binary fixture",
+    ]));
+    let sha = checked(git(&seed).args(["rev-parse", "HEAD"]));
+    let expected_ref = format!(
+        "{}\trefs/heads/main\n",
+        str::from_utf8(&sha).unwrap().trim()
+    );
+    let clients = [("fixed", "1048576"), ("chunked", "4096")];
+    for (name, _) in clients {
+        checked(
+            git(root.path())
+                .args(["clone", "--quiet"])
+                .arg(&seed)
+                .arg(name),
+        );
+    }
+
+    for (limit, accept) in [(32_768, false), (524_288, true)] {
+        let mut forge = postgres.forge();
+        forge.env("FORGE_MAX_GIT_REQUEST_BYTES", limit.to_string());
+        let (_app, base) = serve(forge, root.path());
+        for (name, buffer) in clients {
+            if !accept {
+                let (status, body) = request(
+                    &base,
+                    "/api/v4/projects",
+                    &[
+                        "--header",
+                        &header,
+                        "--json",
+                        &json!({"name": name}).to_string(),
+                    ],
+                );
+                assert_eq!(status, 201, "{body}");
+            }
+            let client = root.path().join(name);
+            let url = format!("{base}/tester/{name}.git");
+            let trace = root.path().join(format!("{name}-{limit}-http.log"));
+            let push = git(&client)
+                .env("GIT_TRACE_CURL", &trace)
+                .env("GIT_TRACE_CURL_NO_DATA", "1")
+                .env("GIT_TRACE_REDACT", "1")
+                .args([
+                    "-c",
+                    &format!("http.postBuffer={buffer}"),
+                    "push",
+                    &url,
+                    "HEAD:refs/heads/main",
+                ])
+                .output()
+                .unwrap();
+            let trace = fs::read_to_string(trace).unwrap();
+            assert_eq!(
+                trace.contains("=> Send header: Transfer-Encoding: chunked"),
+                name == "chunked",
+                "unexpected request framing for {name}"
+            );
+            let fixed_length = trace.lines().any(|line| {
+                line.split_once("=> Send header: Content-Length: ")
+                    .and_then(|(_, length)| length.parse::<usize>().ok())
+                    .is_some_and(|length| length > 32_768)
+            });
+            assert_eq!(
+                fixed_length,
+                name == "fixed",
+                "unexpected length for {name}"
+            );
+            let refs = checked(git(&client).args(["ls-remote", "--heads", &url]));
+            let stderr = String::from_utf8_lossy(&push.stderr);
+            if accept {
+                assert!(push.status.success(), "{name}: {stderr}");
+                assert_eq!(refs.as_slice(), expected_ref.as_bytes(), "{name}");
+            } else {
+                assert!(
+                    !push.status.success() && stderr.contains("413"),
+                    "{name}: {stderr}"
+                );
+                assert!(refs.is_empty(), "{name} unexpectedly published refs");
+            }
+        }
+    }
+}

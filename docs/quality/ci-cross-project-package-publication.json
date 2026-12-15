@@ -1,0 +1,43 @@
+{
+  "date_utc": "2026-11-28",
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_base": "d755b5a",
+  "runner": "Official GitLab Runner 19.6.0, shell executor with real Git checkout",
+  "scope": "An official Runner in one private project publishes Generic Packages into another private project. The test changes roles and allowlists while the same job and CI_JOB_TOKEN stay active.",
+  "matching_project_allowlist_statuses": {
+    "before-link": 404,
+    "allowed": 201,
+    "reporter": 403,
+    "no-membership": 404,
+    "membership-restored": 201,
+    "link-removed": 404,
+    "disable-refused": 404,
+    "scope-reenabled": 404
+  },
+  "matching_group_allowlist_statuses": {
+    "before-link": 404,
+    "unrelated": 404,
+    "allowed": 201,
+    "reporter": 403,
+    "no-membership": 404,
+    "membership-restored": 201,
+    "group-removed": 404,
+    "group-restored": 201,
+    "group-removed-with-project": 201,
+    "all-links-removed": 404
+  },
+  "checks": [
+    "Basic authentication and JOB-TOKEN both publish. Only successful requests create versions.",
+    "Package lists, details, version history and files expose the actual source project, pipeline ID, commit SHA and pipeline user to an account with access to both projects.",
+    "Revoking either direct or inherited membership in the private source hides its pipeline in all four responses. The destination owner can still download the original binary, and package file digests match SHA-256."
+  ],
+  "remaining": [
+    "Fine-grained package scopes, provenance for public projects or catalog requests using job tokens, and package formats beyond Generic Packages.",
+    "Group and project scope migration and the original settings UI."
+  ],
+  "reproduce": {
+    "forge": "FORGE_BIN=FORGE_SERVER python3 tests/compat/package_job_token_scope.py --runner RUNNER_19_6_0 --publish",
+    "ce": "QA_USERNAME=OWNER QA_TOKEN=OWNER_PAT QA_PEER_TOKEN=PEER_PAT python3 tests/compat/package_job_token_scope.py --runner RUNNER_19_6_0 --publish --base CE_LAB",
+    "group_variant": "Add --group to both commands. The CE fixture needs disposable users with api-scope credentials and permission to create groups. The server must enforce the inbound allowlist."
+  }
+}

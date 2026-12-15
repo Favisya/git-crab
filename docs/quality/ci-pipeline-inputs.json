@@ -1,0 +1,62 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "Disposable private projects use root spec:inputs. Exercise JSON and URL-encoded REST pipeline creation, JSON schedule input changes and permission checks, and manual and due runs. Each mode checks the input-derived job name, typed allow_failure, dependencies, source and actual shell script result. Schedule history is checked in both default ascending and explicit descending order.",
+  "reproduce": "python3 tests/compat/ci_pipeline_inputs.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+  "ce_options": "Add --base STOCK_CE_URL --ce OWNER_JSON --peer-ce DEVELOPER_JSON --ce-container DEDICATED_CE_CONTAINER. Configure both disposable users with private JSON containing username and token.",
+  "timed_runs": "Move one disposable schedule to a due time without changing system clocks. Forge runs its ordinary background loop. Stock CE calls the original RunPipelineScheduleWorker with scheduling enabled for that row.",
+  "rest_contract_observed": {
+    "create_and_update_responses_omit_inputs": true,
+    "schedule_read_keeps_numbers_and_booleans_as_strings_and_arrays_as_arrays": true,
+    "last_assignment_wins_for_an_existing_input_and_duplicate_new_names_fail": true,
+    "invalid_pipeline_inputs_report_message_base_with_no_partial_pipeline": true
+  },
+  "same_results": {
+    "rest_pipeline_json_and_urlencoded_inputs": true,
+    "invalid_root_inputs_are_rejected_without_creating_a_pipeline": 4,
+    "schedule_inputs_create_list_read_update_delete_and_rollback": true,
+    "other_developer_cannot_read_or_modify_schedule_inputs": true,
+    "maintainer_can_read_but_cannot_modify_owner_inputs": true,
+    "manual_schedule_play_uses_updated_inputs_and_rest_history": true,
+    "official_runner_successful_jobs": 8,
+    "due_schedule_used_inputs_and_advanced_once": true
+  },
+  "forge_only": {
+    "schedule_input_values_encrypted_at_rest": true,
+    "rust_server_unit_tests_passed": 24,
+    "clippy_warnings_denied": true
+  },
+  "forge_regressions": {
+    "schedules": {
+      "timezone_and_full_ref": true,
+      "active_filter_and_update": true,
+      "play_keeps_next_run": true,
+      "play_rate_limited": true,
+      "official_runner_completed_schedule": true,
+      "automatic_occurrence_commits_once": true,
+      "invalid_config_remains_visible_as_failed": true,
+      "workflow_filter_prevents_scheduled_pipeline": true
+    },
+    "schedule_variables": {
+      "crud_and_duplicate_rejection": true,
+      "developer_cannot_read_or_change_owner_variables": true,
+      "variables_select_job_at_creation": true,
+      "runner_uses_current_text_and_file": true,
+      "unchanged_ce_variable_schema": 4,
+      "value_encrypted_at_rest": true
+    },
+    "include_inputs": {
+      "local_and_private_project_inputs_match": true,
+      "repeated_includes_have_independent_parameters": true,
+      "nested_interpolation_and_typed_defaults_match": true,
+      "boolean_whole_node_number_string_and_array_splicing_match": true,
+      "rejects_seven_invalid_input_configurations": true,
+      "official_runner_parent_jobs": 7,
+      "official_runner_runs_static_child_with_inputs": true
+    }
+  },
+  "remaining": [
+    "UI and GraphQL pipeline input submission, token triggers, and the complete schedule response schema and filters are outside this run.",
+    "CI components, spec:include, conditional spec inputs, and interpolation functions still require coverage."
+  ]
+}

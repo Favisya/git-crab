@@ -1,0 +1,66 @@
+{
+  "side": "forge",
+  "chromium": "156.0.8078.79",
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "results": [
+    {
+      "viewport": "desktop",
+      "flow": "browse-source",
+      "entry": "/uiparity/interface-parity",
+      "clicks": [],
+      "result": "missing-link-or-content",
+      "failed_step": "click src",
+      "destination": "/uiparity/interface-parity"
+    },
+    {
+      "viewport": "desktop",
+      "flow": "open-issue",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "clicks": [],
+      "result": "missing-link-or-content",
+      "failed_step": "click Improve the installation guide",
+      "destination": "/uiparity/interface-parity?view=issues&state=opened"
+    },
+    {
+      "viewport": "desktop",
+      "flow": "open-merge-request",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "clicks": [],
+      "result": "no-browser-document",
+      "status": 404
+    },
+    {
+      "viewport": "mobile",
+      "flow": "browse-source",
+      "entry": "/uiparity/interface-parity",
+      "clicks": [],
+      "result": "missing-link-or-content",
+      "failed_step": "click src",
+      "destination": "/uiparity/interface-parity"
+    },
+    {
+      "viewport": "mobile",
+      "flow": "open-issue",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "clicks": [],
+      "result": "missing-link-or-content",
+      "failed_step": "click Improve the installation guide",
+      "destination": "/uiparity/interface-parity?view=issues&state=opened"
+    },
+    {
+      "viewport": "mobile",
+      "flow": "open-merge-request",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "clicks": [],
+      "result": "no-browser-document",
+      "status": 404
+    }
+  ]
+}

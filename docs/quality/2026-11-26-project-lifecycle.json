@@ -1,0 +1,65 @@
+{
+  "release": "GitLab FOSS CE 19.6.2",
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "stock": {
+    "ce": {
+      "examples": [
+        "Create API basics user creates a project with a file and deletes them afterwards",
+        "Create API basics raw file access sets no-cache headers as expected"
+      ],
+      "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+      "target": "ce",
+      "runner": "bin/qa Test::Instance::All",
+      "specs": [
+        "qa/specs/features/api/3_create/repository/files_spec.rb"
+      ],
+      "group_visibility": "public",
+      "exit": 0,
+      "rspec": [
+        "2 examples, 0 failures"
+      ]
+    },
+    "forge": {
+      "examples": [
+        "Create API basics user creates a project with a file and deletes them afterwards",
+        "Create API basics raw file access sets no-cache headers as expected"
+      ],
+      "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+      "target": "forge",
+      "runner": "bin/qa Test::Instance::All",
+      "specs": [
+        "qa/specs/features/api/3_create/repository/files_spec.rb"
+      ],
+      "group_visibility": "public",
+      "exit": 0,
+      "rspec": [
+        "2 examples, 0 failures"
+      ]
+    }
+  },
+  "both_systems": {
+    "command": "python3 tests/compat/project_lifecycle.py [--base URL]",
+    "verified": [
+      "archive and unarchive",
+      "read Git and files while rejecting pushes, branch creation and issues",
+      "mark, rename and resolve old path, repeat mark and restore",
+      "replacement can take old route; restore preserves both projects and original repository contents"
+    ]
+  },
+  "forge_only": {
+    "command": "python3 tests/project_state_restore.py",
+    "verified": [
+      "owner controls in Chromium",
+      "developer cannot archive; outside private caller receives 404",
+      "SSH reads and rejected push",
+      "merge request into archived fork target denied",
+      "six simultaneous deletion marks give one 202",
+      "backup and restore to empty database and repositories preserve deletion marker, permissions and Git"
+    ]
+  },
+  "limits": [
+    "no scheduled permanent reclamation or permanent removal",
+    "active running CI jobs are not terminated by archiving",
+    "instance retention configuration and bulk administration are outstanding"
+  ]
+}

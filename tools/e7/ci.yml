@@ -1,0 +1,23 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "api"'
+
+default:
+  tags: [paired-ci-benchmark]
+
+stages: [build, test]
+
+producer:
+  stage: build
+  script:
+    - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+    - cp payload.bin assembled.bin
+    - echo "$CI_PIPELINE_ID-$CI_COMMIT_SHA" >> assembled.bin
+  artifacts:
+    paths: [assembled.bin]
+
+consumer:
+  stage: test
+  script:
+    - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+    - sha256sum assembled.bin

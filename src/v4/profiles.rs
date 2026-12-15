@@ -1,0 +1,429 @@
+use super::{Pagination, bad_request, issues};
+use crate::{
+    App,
+    access::{WebResult, identify_v4, internal, missing},
+    import_accounts::Profile,
+};
+use axum::{
+    Json,
+    extract::{OriginalUri, Path, Query, State},
+    http::{HeaderMap, header},
+    response::{IntoResponse, Response},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{FromRow, types::Json as SqlJson};
+
+pub(super) const PUBLIC_EMAIL: &str =
+    "CASE WHEN u.public_email = '' OR u.public_email = u.primary_email
+        OR EXISTS(SELECT FROM account_secondary_emails e
+                  WHERE e.username=u.username AND e.email=u.public_email AND e.confirmed_at IS NOT NULL)
+     THEN u.public_email END";
+
+pub(super) fn basic(app: &App, id: i64, username: &str) -> Value {
+    json!({"id":id,"name":username,"username":username,"public_email":null,"state":"active","locked":false,
+        "avatar_url":format!("{}api/v4/users/{id}/avatar",app.origin),"web_url":format!("{}?profile={id}",app.origin)})
+}
+
+fn public_account(
+    app: &App,
+    id: i64,
+    username: &str,
+    name: String,
+    public_email: Option<String>,
+    blocked: bool,
+) -> Value {
+    let mut user = basic(app, id, username);
+    user["name"] = Value::String(name);
+    user["public_email"] = json!(public_email);
+    if blocked {
+        user["state"] = json!("blocked");
+    }
+    user
+}
+
+#[derive(Deserialize)]
+pub(super) struct ProjectUsers {
+    #[serde(flatten)]
+    paging: Pagination,
+    search: Option<String>,
+}
+
+// CE treats quoted phrases as one term, skips short words and falls back to
+// an exact match when none of the terms have at least three characters.
+fn name_patterns(query: &str) -> Vec<String> {
+    static TERMS: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r#""[^"]+"|\S+"#).unwrap());
+    let escape = |term: &str| {
+        term.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    };
+    let query = query.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut patterns: Vec<_> = TERMS
+        .find_iter(&query)
+        .map(|term| term.as_str().trim_matches('"'))
+        .filter(|term| term.chars().count() >= 3)
+        .map(|term| format!("%{}%", escape(term)))
+        .collect();
+    if patterns.is_empty() {
+        patterns.push(escape(&query));
+    }
+    patterns
+}
+
+pub(super) async fn project_users(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path(id): Path<String>,
+    Query(query): Query<ProjectUsers>,
+) -> WebResult<Response> {
+    let actor = super::viewer(&app, &headers)
+        .await
+        .map_err(super::project_error)?;
+    let page = query.paging.validate()?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let project = super::find_from_connection(&mut *tx, &actor, &id, super::VISIBLE_PROJECTS)
+        .await
+        .map_err(super::project_error)?;
+    let mut skip = Vec::new();
+    for (field, ids) in url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()) {
+        if matches!(field.as_ref(), "skip_users" | "skip_users[]") {
+            skip.extend(
+                ids.split(',')
+                    .filter_map(|id| id.trim().parse::<i64>().ok()),
+            );
+        }
+    }
+    let search = query
+        .search
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.strip_prefix('@').unwrap_or(s).to_lowercase());
+    let patterns = search.as_deref().map(name_patterns);
+    let filter = format!(
+        "FROM (SELECT u.api_id,u.username,
+                      CASE WHEN u.resource_bot AND $5 THEN '****'
+                           ELSE coalesce(u.display_name,u.username) END AS name,
+                      {PUBLIC_EMAIL} AS public_email,u.blocked,
+                      coalesce(u.login_locked_until>statement_timestamp(),false) AS locked
+               FROM project_membership p JOIN accounts u ON u.username=p.actor
+               WHERE p.id=$1 AND u.api_id<>ALL($2)) team
+         WHERE $3::text IS NULL OR ($3<>'' AND
+             (lower(public_email)=$3 OR username ILIKE ALL($4) OR name ILIKE ALL($4)))"
+    );
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(project.id)
+        .bind(&skip)
+        .bind(&search)
+        .bind(&patterns)
+        .bind(actor.is_empty())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    type Entry = (i64, String, String, Option<String>, bool, bool);
+    let rows: Vec<Entry> = sqlx::query_as(&format!(
+        "SELECT * {filter}
+         ORDER BY CASE WHEN lower(public_email)=$3 THEN 0 WHEN lower(username)=$3 THEN 1
+                       WHEN lower(name)=$3 THEN 2 ELSE 3 END,
+                  CASE WHEN $3 IS NOT NULL THEN name END, api_id
+         LIMIT $6 OFFSET $7"
+    ))
+    .bind(project.id)
+    .bind(&skip)
+    .bind(&search)
+    .bind(&patterns)
+    .bind(actor.is_empty())
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    let users = rows
+        .into_iter()
+        .map(|(id, username, name, email, blocked, locked)| {
+            let mut user = public_account(&app, id, &username, name, email, blocked);
+            user["locked"] = Value::Bool(locked);
+            user
+        })
+        .collect();
+    page.response(&app.origin, &uri, users, total as u64)
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct Directory {
+    #[serde(flatten)]
+    paging: Pagination,
+    username: Option<String>,
+    search: Option<String>,
+    public_email: Option<String>,
+    order_by: Option<String>,
+    sort: Option<String>,
+    #[serde(default, deserialize_with = "super::boolean")]
+    blocked: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    active: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    external: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    exclude_external: bool,
+}
+
+pub(super) async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Query(query): Query<Directory>,
+) -> WebResult<Response> {
+    if !headers.contains_key("private-token") && !headers.contains_key(header::AUTHORIZATION) {
+        return Err(issues::forbidden());
+    }
+    let actor = identify_v4(&app.db, &headers).await?;
+    let page = query.paging.validate()?;
+    let order = match query.order_by.as_deref().unwrap_or("id") {
+        "id" => "api_id",
+        "name" => "coalesce(display_name,username)",
+        "username" => "username",
+        _ => return Err(bad_request("Unsupported account sort field")),
+    };
+    let direction = issues::direction(query.sort.as_deref())?;
+    let term = query.search.as_deref().filter(|s| !s.is_empty());
+    // CE ranks a matching username first for a search without an explicit order.
+    let rank = if term.is_some() && query.sort.is_none() && query.order_by.is_none() {
+        "(lower(username)=lower($2)) DESC, strpos(lower(username),lower($2)),"
+    } else {
+        ""
+    };
+    let filter = format!(
+        "FROM accounts u WHERE ($1::text IS NULL OR lower(username)=lower($1))
+         AND ($2::text IS NULL OR strpos(lower(username),lower($2))>0 OR strpos(lower(display_name),lower($2))>0)
+         AND (NOT $3 OR blocked) AND (NOT $7 OR NOT blocked) AND ($4::text IS NULL OR {PUBLIC_EMAIL}=$4)
+         AND (NOT $5 OR external IS TRUE) AND (NOT $6 OR external IS FALSE)"
+    );
+    let public_email = query
+        .public_email
+        .as_deref()
+        .filter(|email| !email.is_empty());
+    let mut tx = issues::snapshot(&app.db).await?;
+    let admin: bool = sqlx::query_scalar("SELECT instance_admin FROM accounts WHERE username=$1")
+        .bind(&actor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(&query.username)
+        .bind(term)
+        .bind(query.blocked)
+        .bind(public_email)
+        .bind(query.external)
+        .bind(query.exclude_external)
+        .bind(query.active)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let statement = format!(
+        "SELECT api_id, username, coalesce(display_name,username), {PUBLIC_EMAIL}, external,blocked {filter}
+         ORDER BY {rank}{order} {direction}, api_id {direction}
+         LIMIT $8 OFFSET $9"
+    );
+    type Entry = (i64, String, String, Option<String>, Option<bool>, bool);
+    let rows: Vec<Entry> = sqlx::query_as(&statement)
+        .bind(&query.username)
+        .bind(term)
+        .bind(query.blocked)
+        .bind(public_email)
+        .bind(query.external)
+        .bind(query.exclude_external)
+        .bind(query.active)
+        .bind(i64::from(page.size))
+        .bind(page.offset() as i64)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    let users = rows
+        .into_iter()
+        .map(|(id, username, name, public_email, external, blocked)| {
+            let mut user = public_account(&app, id, &username, name, public_email, blocked);
+            if admin {
+                user["external"] = json!(external);
+            }
+            user
+        })
+        .collect();
+    page.response(&app.origin, &uri, users, total as u64)
+}
+
+#[derive(FromRow)]
+struct CurrentAccount {
+    api_id: i64,
+    name: String,
+    primary_email: Option<String>,
+    selected_commit_email: Option<String>,
+    public_email: Option<String>,
+    instance_admin: bool,
+    resource_bot: bool,
+    projects_limit: i32,
+    can_create_group: bool,
+    can_create_project: bool,
+    external: Option<bool>,
+    use_primary_commit_email: bool,
+    profile_details: Option<SqlJson<Profile>>,
+}
+
+pub(super) async fn current(State(app): State<App>, headers: HeaderMap) -> WebResult<Json<Value>> {
+    let actor = crate::access::profile_actor(&app.db, &headers).await?;
+    let account: CurrentAccount = sqlx::query_as(&format!(
+        "SELECT api_id,coalesce(display_name,username) AS name,primary_email,selected_commit_email,
+                {PUBLIC_EMAIL} AS public_email,instance_admin,resource_bot,projects_limit,can_create_group,forge_personal_project_allowed(username) AS can_create_project,external,use_primary_commit_email,profile_details
+         FROM accounts u WHERE username=$1"
+    ))
+    .bind(&actor)
+    .fetch_one(&app.db)
+    .await
+    .map_err(internal)?;
+    let mut user = basic(&app, account.api_id, &actor);
+    user["is_admin"] = Value::Bool(account.instance_admin);
+    user["bot"] = Value::Bool(account.resource_bot);
+    user["projects_limit"] = json!(account.projects_limit);
+    user["can_create_group"] = json!(account.can_create_group);
+    user["can_create_project"] = json!(account.can_create_project);
+    user["external"] = json!(account.external);
+    user["name"] = Value::String(account.name);
+    user["public_email"] = json!(account.public_email);
+    user["commit_email"] = Value::String(crate::commit_identity::effective_email(
+        &actor,
+        account
+            .selected_commit_email
+            .as_deref()
+            .or(account.primary_email.as_deref()),
+        account.use_primary_commit_email,
+    ));
+    if let Some(email) = account.primary_email {
+        user["email"] = Value::String(email);
+    }
+    if let Some(profile) = account.profile_details {
+        profile.fill_entity(&mut user, true);
+    }
+    Ok(Json(user))
+}
+
+#[derive(FromRow)]
+struct VisibleAccount {
+    username: String,
+    name: String,
+    email: Option<String>,
+    public_email: Option<String>,
+    admin: Option<bool>,
+    blocked: bool,
+    projects_limit: i32,
+    can_create_group: bool,
+    can_create_project: bool,
+    external: Option<bool>,
+    profile_details: Option<SqlJson<Profile>>,
+}
+
+pub(super) async fn get(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> WebResult<Json<Value>> {
+    let viewer = identify_v4(&app.db, &headers).await?;
+    let account: VisibleAccount = sqlx::query_as(&format!(
+        "SELECT u.username,coalesce(u.display_name,u.username) AS name,
+         CASE WHEN me.instance_admin THEN u.primary_email END AS email,
+         {PUBLIC_EMAIL} AS public_email,
+         CASE WHEN me.instance_admin THEN u.instance_admin END AS admin,u.blocked,u.projects_limit,u.can_create_group,forge_personal_project_allowed(u.username) AS can_create_project,u.external,u.profile_details
+         FROM accounts u JOIN accounts me ON me.username=$2 WHERE u.api_id=$1"
+    ))
+    .bind(id)
+    .bind(&viewer)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    Ok(Json(visible_account(&app, id, account)))
+}
+
+pub(super) async fn admin_account(
+    app: &App,
+    db: &mut sqlx::PgConnection,
+    id: i64,
+) -> WebResult<Value> {
+    let account: VisibleAccount = sqlx::query_as(&format!(
+        "SELECT username,coalesce(display_name,username) AS name,primary_email AS email,
+                   {PUBLIC_EMAIL} AS public_email,instance_admin AS admin,external,profile_details,blocked,
+                   projects_limit,can_create_group,forge_personal_project_allowed(username) AS can_create_project
+         FROM accounts u WHERE api_id=$1"
+    )).bind(id).fetch_optional(db).await.map_err(internal)?.ok_or_else(missing)?;
+    Ok(visible_account(app, id, account))
+}
+
+fn visible_account(app: &App, id: i64, account: VisibleAccount) -> Value {
+    let mut user = public_account(
+        app,
+        id,
+        &account.username,
+        account.name,
+        account.public_email,
+        account.blocked,
+    );
+    if let Some(email) = account.email {
+        user["email"] = Value::String(email);
+    }
+    if let Some(admin) = account.admin {
+        user["is_admin"] = Value::Bool(admin);
+        user["projects_limit"] = json!(account.projects_limit);
+        user["can_create_group"] = json!(account.can_create_group);
+        user["can_create_project"] = json!(account.can_create_project);
+        user["external"] = json!(account.external);
+    }
+    if let Some(profile) = account.profile_details {
+        profile.fill_entity(&mut user, account.admin.is_some());
+    }
+    user
+}
+
+pub(super) async fn avatar(State(app): State<App>, Path(id): Path<i64>) -> WebResult<Response> {
+    let (name, content_type, content): (String, Option<String>, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT a.username,v.content_type,v.content FROM accounts a
+         LEFT JOIN account_avatars v USING(username) WHERE a.api_id=$1",
+    )
+    .bind(id)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    if let (Some(content_type), Some(content)) = (content_type, content) {
+        return Ok(avatar_response(content_type.as_str(), content));
+    }
+    let initial = name
+        .chars()
+        .next()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .unwrap_or('?');
+    const COLORS: [&str; 6] = [
+        "#31544b", "#354c72", "#76512e", "#685077", "#3b6470", "#784657",
+    ];
+    let color = COLORS[id.rem_euclid(COLORS.len() as i64) as usize];
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" rx="16" fill="{color}"/><text x="40" y="54" text-anchor="middle" fill="white" font-family="sans-serif" font-size="40">{initial}</text></svg>"#
+    );
+    Ok(avatar_response("image/svg+xml", svg))
+}
+
+fn avatar_response(content_type: &str, body: impl IntoResponse) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, no-cache"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
+        ],
+        body,
+    )
+        .into_response()
+}

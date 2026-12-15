@@ -1,0 +1,18 @@
+<div class="form-group gl-form-group">
+  <label for="user_email">Email</label>
+  <input id="user_email" name="user[email]" type="email" autocomplete="email" value="{email}" maxlength="254" class="gl-form-input gl-md-form-input-lg">
+  {pending}
+</div>
+<div class="form-group gl-form-group">
+  <label for="user_validation_password">Enter your password to confirm the email change</label>
+  <input id="user_validation_password" name="user[validation_password]" type="password" maxlength="1024" autocomplete="current-password" class="gl-form-input gl-md-form-input-lg">
+</div>
+{public_email}
+<div class="form-group gl-form-group">
+  <label for="user_commit_email">Commit email</label>
+  <select id="user_commit_email" name="user[commit_email]" class="gl-form-select gl-md-form-input-lg">
+    <option value="_private"{private_selected}>Use a private email</option>
+    {commit_options}
+  </select>
+  <p class="form-text gl-text-subtle">This email is used for web-based operations, such as edits and merges.</p>
+</div>

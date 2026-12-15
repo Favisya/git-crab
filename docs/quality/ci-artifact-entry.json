@@ -1,0 +1,45 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": [
+    "tests/compat/ci_artifact_delete.py",
+    "tests/compat/ci_artifact_retention.py"
+  ],
+  "scope": "Member downloads and tree listings by job ID in a private project.",
+  "download_and_tree": {
+    "runner_upload_content_verified": true,
+    "archive_etag_matches_sha256": true,
+    "conditional_get_distinguishes_matching_and_stale_tags": true,
+    "conditional_get_checks_access_and_archive_existence": true,
+    "nested_file_bytes_and_headers_match": true,
+    "distinct_member_etag_and_conditional_get": true,
+    "missing_private_and_erased_members_return_404": true,
+    "literal_keep_file_and_keep_action_share_route": true,
+    "archive_tree_matches_order_modes_and_pagination": true,
+    "archive_tree_respects_access_path_and_deletion": true,
+    "anonymous_and_developer_cannot_remove_archive": true,
+    "unknown_job_returns_404": true,
+    "maintainer_removes_archive_and_job_metadata": true,
+    "job_response_passes_original_ce_schema": true,
+    "job_status_and_trace_preserved": true,
+    "repeated_delete_returns_204": true
+  },
+  "retention": {
+    "latest_success_remains_downloadable_after_expiry_and_failed_successor": true,
+    "expired_archive_cannot_be_kept": true,
+    "expired_superseded_archive_deleted": true,
+    "member_download_respects_expiry_and_root_retention": true,
+    "configured_and_default_retention_timestamp_verified": true,
+    "never_and_kept_archives_survive_supersession": true,
+    "reporter_denied_and_developer_can_keep": true
+  },
+  "upstream_recursive_behavior": "In this release recursive=true returns immediate children sorted by path. The default groups directories before files.",
+  "forge_server_unit_tests": 21,
+  "clippy": "passed with warnings denied",
+  "limits": "ZIP member downloads support regular enclosed files up to 16 MiB. Four concurrent archive readers are allowed.",
+  "remaining": [
+    "Public builds settings and per-artifact access controls",
+    "Artifact lookup and raw download by ref",
+    "Large member streaming and wider archive compatibility"
+  ]
+}

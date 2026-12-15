@@ -1,0 +1,31 @@
+{
+  "issue": 273,
+  "reference": "GitLab CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Same-project Git comparison diff and patch through canonical query-format web routes. The original HTML comparison and cross-project selection remain outside this change.",
+  "route": "/-/compare/<from>...<to>?format=diff or patch. The two-dot separator uses the direct left tip. The three-dot separator uses its merge base with the right tip.",
+  "stock_fixture": {
+    "base": "cf7442c488e93414d8f3b266842635f87cac040c",
+    "from": "ed2827048d0eca9373a1c5b0e6d2610924708596",
+    "to": "47d53ebeae205752f7db14c7f534f0c1cd77578d",
+    "three_dot_diff_sha256": "f3e9b0b6b353022387181c601fbb83646107c09ebd4fcc34756e7df0b4ecf4d1",
+    "two_dot_diff_sha256": "7ce972b2a3a69c2a423806f6982307e317c4544070441a7a3e2e8db90bd60185",
+    "patch_sha256_for_either_separator": "5a792987c55d181d80fed71c29c1b7f4427591f1616418c554e25ac7c3430e66",
+    "headers": "text/plain; charset=utf-8, Content-Disposition inline, X-Content-Type-Options nosniff",
+    "same_ref": "200 with an empty body",
+    "unknown_ref": "404 after project access succeeds",
+    "caller_order": ["owner", "reporter", "outsider", "anonymous"],
+    "public": [200, 200, 200, 200],
+    "private": [200, 200, 404, 302]
+  },
+  "baseline": "Forge afb6aab REST compare returned the same story.txt and commit. The web export returned 404 to signed callers and 401 to anonymous callers. Suffix-only CE routes returned HTML in this fixture, so the candidate covers the confirmed query-format routes.",
+  "repository_access_level": "CE private code within a public project returned 200 for Owner and Reporter and 404 for the others. Disabled code returned 404 for all four. Forge has no independent repository feature visibility setting in this base. The candidate uses existing repository visibility and membership authority. Independent feature-level repository restrictions are tracked in #274.",
+  "evidence": "/workspace/scratch/compare-export.jdpqML/",
+  "regression": "tests/server/compare_export.rs",
+  "forge_source": "2eb82b5377cbfa9e5f6a5c6e455cba7c14215742",
+  "forge_server_sha256": "36d3e39a86fd3e5a33852ae8df60c6f43883e035e042e62bbe237c9972b53f2a",
+  "forge_query_evidence_sha256": "95277516e312e00158995dafb4de8f6f96d0f6c9835c4be0fcc8cdab02a218f7",
+  "forge_edge_evidence_sha256": "28b2ad95efbdaa380ee8b479f1829cd00d74d4b813b9eed46466ea510189dfbc",
+  "postgresql_compare_tests_passed": 1,
+  "postgresql_server_tests_passed": 12,
+  "paired_result": "All 96 public or private role, ref and format responses and all 32 edge responses matched CE statuses and accepted export bytes and headers. The focused regression matched the three stock payload digests and verified unchanged Git refs."
+}

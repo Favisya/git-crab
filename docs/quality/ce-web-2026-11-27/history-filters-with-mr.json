@@ -1,0 +1,150 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge_revision": "worktree-history-and-tag",
+  "forge_binary_sha256": "df13ca96d2b63dd78409a7c457b54c6f49c2d19e48257c80885704da9179ce41",
+  "project": "uiparity/interface-parity",
+  "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+  "visible_refs_match": true,
+  "cloned_through_rust_web": true,
+  "destination_acl_checked": true,
+  "normalizations": [
+    "absolute web_url origin",
+    "numeric project_id of fixture"
+  ],
+  "checks": [
+    {
+      "case": "list",
+      "route": "/commits?ref_name=main",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-other-branch",
+      "route": "/commits?ref_name=docs-update",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-stats",
+      "route": "/commits?ref_name=main&with_stats=true",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-all",
+      "route": "/commits?all=true&ref_name=ignored-invalid-name",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": false,
+      "differences": [
+        {
+          "path": "$",
+          "reference_count": 3,
+          "candidate_count": 2
+        }
+      ]
+    },
+    {
+      "case": "list-range",
+      "route": "/commits?ref_name=main..docs-update",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-topo-order",
+      "route": "/commits?ref_name=docs-update&order=topo",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-author",
+      "route": "/commits?ref_name=docs-update&author=UI%20Parity",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-author-no-match",
+      "route": "/commits?ref_name=docs-update&author=absent-author",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-since",
+      "route": "/commits?ref_name=docs-update&since=2026-01-14T15%3A00%3A00%2B03%3A00",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-until",
+      "route": "/commits?ref_name=docs-update&until=2026-01-14T11%3A59%3A59Z",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "list-file-leading-slash",
+      "route": "/commits?ref_name=docs-update&path=%2Fsrc%2Fmain.rs",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "detail",
+      "route": "/commits/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "diff",
+      "route": "/commits/93758524b905bb3afa5d56045453a5cb65b2fb81/diff",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "refs",
+      "route": "/commits/93758524b905bb3afa5d56045453a5cb65b2fb81/refs?type=branch",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "sequence",
+      "route": "/commits/93758524b905bb3afa5d56045453a5cb65b2fb81/sequence",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    },
+    {
+      "case": "branch",
+      "route": "/branches/main",
+      "ce_http": 200,
+      "forge_http": 200,
+      "matches": true,
+      "differences": []
+    }
+  ]
+}

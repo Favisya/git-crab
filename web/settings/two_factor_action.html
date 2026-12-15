@@ -1,0 +1,15 @@
+<button type="button" class="btn btn-default btn-sm gl-button" data-testid="2fa-action-button" data-factor-action="{id}">{title}</button>
+<dialog id="{id}" aria-labelledby="{id}-title">
+  <h3 id="{id}-title">{title}</h3>
+  <p>{description}</p>
+  <form action="{path}" method="post">
+    <input type="hidden" name="authenticity_token" value="{authenticity_token}">
+    <input type="hidden" name="_method" value="{method}">
+    <div class="form-group group">
+      <label class="label-bold" for="{id}-password">Current password</label>
+      <input class="form-control gl-form-input" id="{id}-password" name="current_password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="button" class="btn btn-default btn-md gl-button" data-close-factor-action>Cancel</button>
+    <button type="submit" class="btn btn-{variant} btn-md gl-button" data-testid="2fa-action-primary">{title}</button>
+  </form>
+</dialog>

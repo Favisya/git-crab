@@ -1,0 +1,29 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "active_record": "8.0.5.2",
+  "rust_candidate": "60502c6f6fb3f4015ab445b2bb3215157bb45ac2",
+  "work_item_library_sha256": "5b9685be421f04d2e32b621b4de4108d57b03a7f309f1a1bc0a0402dbfed0d37",
+  "paired_test": "tests/visual/ce_merge_request_assignee.py",
+  "paired_results": {
+    "original_assignee_picker_inserts_new_assignee_through_rust": true,
+    "replacement_inserts_and_removes_association_rows_through_rust": true,
+    "original_unassign_removes_association_row_through_rust": true,
+    "reporter_cannot_assign_or_clear_assignees": true,
+    "owner_cannot_assign_user_without_read_access": true,
+    "graphql_independent_rest_and_reloaded_sidebar_match": true,
+    "assignee_insert_and_project_id_verified_in_rolled_back_transaction": true,
+    "assignee_removal_rolls_back_and_preserves_unrecognized_scopes": true,
+    "private_fixture_projects_removed": true
+  },
+  "regressions": {
+    "rust_unit_tests_passed": 18,
+    "strict_clippy": "passed",
+    "native_merge_request_assignee_insert": "Verified in the extended assignment fixture",
+    "native_merge_request_subscription": "Matched the previously accepted paired result byte for byte"
+  },
+  "scope": "Original CE Chromium interface, disposable private projects, selected merge request and owner. Rust adds and removes the exact assignee link within the Rails PostgreSQL transaction. Rails retains GraphQL authorization, through-association semantics and background side effects. Other relation shapes retain ActiveRecord deletion. The hybrid test uses stock CE Gitaly.",
+  "reproduce": [
+    "cargo build --manifest-path interop/ce-work-items/Cargo.toml --locked",
+    "CHROMIUM=<chromium> GITALY_STORAGE_ROOT=<ce-storage-root> python3 tests/visual/ce_merge_request_assignee.py --gateway <gateway> --gitaly <gitaly> --ce <owner-fixture> --peer-ce <reporter-fixture> --outsider-ce <outsider-fixture> --work-item-library <rust-library> --upstream <pinned-ce-checkout> --container <disposable-ce-container>"
+  ]
+}

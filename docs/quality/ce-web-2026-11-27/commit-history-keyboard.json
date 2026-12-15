@@ -1,0 +1,42 @@
+{
+  "version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "kas": {
+      "enabled": false,
+      "externalUrl": null,
+      "externalK8sProxyUrl": null,
+      "version": null
+    },
+    "enterprise": false,
+    "plan": "free"
+  },
+  "project": "uiparity/interface-parity",
+  "browser": "156.0.8078.79",
+  "commit_history_actions": {
+    "desktop": {
+      "first": "/uiparity/interface-parity/-/commit/d1ad5bdae997fdc3fd457149ae0bbb9143d167c7",
+      "second": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "keyboard_navigation": true,
+      "empty_search_and_clear": true
+    },
+    "mobile": {
+      "first": "/uiparity/interface-parity/-/commit/d1ad5bdae997fdc3fd457149ae0bbb9143d167c7",
+      "second": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "keyboard_navigation": true,
+      "empty_search_and_clear": true
+    }
+  },
+  "write_flow": {
+    "project": "uiparity/commit-migration-44142168",
+    "branch": "ce-gateway-write-df05f22b",
+    "sha": "841e29473f09051ad33e36e41733d6f9d82feaf9",
+    "visible_in_original_commit_history": true
+  },
+  "profile_write": {
+    "original_settings_saved_by_keyboard": true,
+    "name_visible_on_original_profile": true,
+    "verified_by_direct_ce_and_restored": true
+  },
+  "page_viewport_observations": 24
+}

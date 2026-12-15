@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reproduce": "python3 tests/compat/ci_environment_lifecycle.py --upstream PATH --output REPORT --samples 40",
+  "ce_options": "--base http://127.0.0.1:29841 with QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for two non-admin fixture accounts",
+  "scope": "Manual REST lifecycle in a private project with no deployments, cluster agents or job token",
+  "paired_contract": {
+    "responses_per_server_checked_with_original_json_schemas": 21,
+    "reporter_read_and_developer_writes": true,
+    "private_outsider_and_anonymous_rejected": true,
+    "same_slug_name_tier_list_search_state_and_pages": true,
+    "partial_update_can_clear_url_and_description": true,
+    "only_stopped_environment_can_be_deleted": true,
+    "missing_stop_action_requires_force_when_with_action": true
+  },
+  "latency": {
+    "conditions": "Serial loopback HTTP from Python urllib, two environments, identical API token role, no TLS, five warmups plus 40 measured requests per endpoint, shared host limited to four vCPUs and 16 GiB. CE packaged Rails and Forge unoptimized Cargo dev build with PostgreSQL 17.12.",
+    "list_two_environments_ms": {"ce": {"p50": 51.22, "p95": 79.21}, "forge": {"p50": 10.71, "p95": 14.56}},
+    "detail_without_deployment_ms": {"ce": {"p50": 43.77, "p95": 61.28}, "forge": {"p50": 2.3, "p95": 2.92}}
+  },
+  "forge_regressions": {
+    "official_runner_19_6_0_environment_scoped_variables_and_retry": true,
+    "server_unit_tests_passed": 21,
+    "clippy_with_warnings_denied": true
+  },
+  "remaining": [
+    "CE accepts granting a direct Guest membership and denies environment reads for this role. Forge currently rejects direct Guest membership.",
+    "Connect environments and deployments to job creation and completion, on_stop, and automatic stopping.",
+    "Check public visibility, Kubernetes and CI job token behavior, GraphQL mutations and original CE browser flows."
+  ]
+}

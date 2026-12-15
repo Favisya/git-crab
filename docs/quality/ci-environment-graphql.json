@@ -1,0 +1,58 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "reference_query": "app/assets/javascripts/environments/graphql/queries/environment.query.graphql",
+  "reproduce": "python3 tests/compat/ci_environment_graphql.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT --query-samples 20",
+  "ce_options": "Add --base STOCK_CE_URL with QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for two disposable accounts.",
+  "paired_checks": {
+    "unchanged_ce_query_reads_native_environment": true,
+    "invalid_environment_and_private_project_not_disclosed": true,
+    "reporter_reads_but_cannot_stop": true,
+    "normal_and_forced_stop_match_rest": true,
+    "official_runner_finishes_only_the_normal_stop_as_pipeline_author": true,
+    "denial_message": "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+  },
+  "latency": {
+    "conditions": "Sequential measurements on the same Xeon Platinum 8573C VM with 5 visible CPUs, a 4 CPU cgroup quota and a 16 GiB cgroup memory limit. HTTP loopback, no TLS, one client with a new connection per request and three warmups. Packaged CE with Gitaly was measured first, then a Forge debug build with temporary PostgreSQL. p95 is interpolated.",
+    "ce": {
+      "samples": 20,
+      "warmups": 3,
+      "p50": 52.38,
+      "p95": 60.13
+    },
+    "forge": {
+      "samples": 20,
+      "warmups": 3,
+      "p50": 4.45,
+      "p95": 6.53
+    }
+  },
+  "remaining": [
+    "The native GraphQL schema covers individual environments, the environment connection and environmentStop. Deployment details, environment editing, Kubernetes associations and remaining GitLab GraphQL types need separate coverage.",
+    "The paired requests use personal API tokens. The unchanged CE query is exercised over HTTP independently of the browser."
+  ],
+  "forge_rest_regression": {
+    "lint_rejects_undefined_mismatched_or_non_stop_job": true,
+    "rest_stop_queues_action_and_preserves_pipeline_actor": true,
+    "with_action_and_repeated_stop_do_not_queue_duplicate": true,
+    "force_stops_without_executing_cleanup": true,
+    "expiration_queues_action_and_runner_finishes_it": true,
+    "reporter_and_private_outsider_denied": true,
+    "developer_cannot_queue_stop_job_on_maintainer_only_ref": true
+  },
+  "forge_server_clippy_all_targets_warnings_denied": true,
+  "connection": {
+    "reproduce": "python3 tests/compat/ci_environment_graphql.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT --list-environments",
+    "reference_query": "app/assets/javascripts/ci/ci_environments_dropdown/graphql/queries/project_environments.query.graphql",
+    "paired_checks": {
+      "unchanged_ce_query_reads_native_environment": true,
+      "invalid_environment_and_private_project_not_disclosed": true,
+      "reporter_reads_but_cannot_stop": true,
+      "normal_and_forced_stop_match_rest": true,
+      "official_runner_finishes_only_the_normal_stop_as_pipeline_author": true,
+      "denial_message": "The resource that you are attempting to access does not exist or you don't have permission to perform this action",
+      "unchanged_dropdown_query_and_cursor_filters": true
+    },
+    "rows_and_cursors": "Descending environment IDs, identical opaque cursor encoding, forward and backwards pages, case-insensitive folder search and state filters."
+  }
+}

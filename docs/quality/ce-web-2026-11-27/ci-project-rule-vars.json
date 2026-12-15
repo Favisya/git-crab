@@ -1,0 +1,20 @@
+{
+  "api_override": [
+    "ordinary",
+    "override_value"
+  ],
+  "lint": [
+    "ordinary",
+    "project_value",
+    "protected_value"
+  ],
+  "protected_push": [
+    "ordinary",
+    "project_value",
+    "protected_value"
+  ],
+  "unprotected_push": [
+    "ordinary",
+    "project_value"
+  ]
+}

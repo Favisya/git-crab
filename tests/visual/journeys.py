@@ -1,0 +1,133 @@
+"""Exercise user-visible links on the same paired, read-only GitLab fixture."""
+import argparse
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import Error, TimeoutError, sync_playwright
+
+from capture import SIZES, authenticate, context, relative, restrict_network
+from fixture import ISSUE, MERGE_REQUEST
+
+
+def flow(ctx, base, project, name, path, labels, expected):
+    page = ctx.new_page()
+    page.set_default_timeout(30000)
+    row = {'flow': name, 'entry': project + path, 'clicks': [], 'result': 'passed'}
+    step = 'open-entry'
+    try:
+        response = page.goto(base + project + path, wait_until='domcontentloaded')
+        if response.status >= 400:
+            row.update(result='http-error', status=response.status)
+            return row
+        for label in labels:
+            step = 'click ' + label
+            link = page.get_by_role('link', name=label, exact=True).first
+            link.wait_for(state='visible')
+            link.click()
+            row['clicks'].append(label)
+        step = 'read destination content'
+        page.wait_for_function('(text) => document.body.innerText.includes(text)', arg=expected)
+        row['destination'] = relative(page.url)
+        # A deep link copied from this view must work in a fresh tab with the same session.
+        step = 'reopen copied URL'
+        target = ctx.new_page()
+        try:
+            navigated = target.goto(page.url, wait_until='domcontentloaded')
+            if navigated.status >= 400:
+                row.update(result='deep-link-http-error', status=navigated.status)
+            else:
+                target.wait_for_function('(text) => document.body.innerText.includes(text)', arg=expected, timeout=30000)
+                row['deep_link_destination'] = relative(target.url)
+        finally:
+            target.close()
+    except TimeoutError:
+        row.update(result='missing-link-or-content', failed_step=step, destination=relative(page.url))
+    except Error as exc:
+        if 'ERR_HTTP_RESPONSE_CODE_FAILURE' not in str(exc):
+            raise
+        probe = ctx.request.get(base + project + path, fail_on_status_code=False)
+        row.update(result='no-browser-document', status=probe.status)
+    finally:
+        page.close()
+    return row
+
+
+def stock_navigation(ctx, base, project):
+    page = ctx.new_page()
+    step = 'open project'
+    row = {'flow': 'stock-navigation', 'result': 'passed'}
+    try:
+        page.goto(base + project, wait_until='domcontentloaded')
+        page.get_by_test_id('user-menu-toggle').wait_for()
+        step = 'open Code menu'
+        toggle = page.get_by_test_id('super-sidebar-toggle-button')
+        if toggle.is_visible():
+            toggle.click()
+        menu = page.get_by_test_id('super-sidebar')
+        menu.locator('[data-testid="menu-section-button"][aria-label="Code"]').click()
+        step = 'open Repository from Code'
+        menu.get_by_role('link', name='Repository', exact=True).first.click()
+        page.wait_for_url(lambda url: '/-/tree/' in urlsplit(url).path)
+        page.get_by_role('link', name='README.md', exact=True).first.wait_for()
+        step = 'sign out from original user menu'
+        page.get_by_test_id('user-menu-toggle').click()
+        page.get_by_test_id('sign-out-link').click()
+        page.wait_for_url(lambda url: urlsplit(url).path == '/users/sign_in')
+        if ctx.request.get(base + '/api/v4/user').status != 401:
+            row.update(result='session-active-after-sign-out', failed_step=step)
+    except TimeoutError:
+        row.update(result='missing-link-or-content', failed_step=step, destination=relative(page.url))
+    finally:
+        page.close()
+    return row
+
+
+def run(cfg, fixture, side, local_only=False, stock_shell=False):
+    project = '/' + fixture['path']
+    checks = [('browse-source', '', ['src', 'main.rs'], 'Hello, world!'),
+              ('open-issue', '/-/issues', [ISSUE], 'Add a setup example for local development.'),
+              ('open-merge-request', '/-/merge_requests', [MERGE_REQUEST], 'Describe how to configure a local instance.')]
+    result = []
+    blocked = set()
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=os.environ.get('CHROMIUM') or None)
+        version = browser.version
+        for size in SIZES:
+            ctx = context(browser, size, local_only)
+            if local_only:
+                restrict_network(ctx, cfg['base'], blocked)
+            authenticate(ctx, cfg)
+            for name, path, labels, expected in checks:
+                item = flow(ctx, cfg['base'], project, name, path, labels, expected)
+                result.append({'viewport': size, **item})
+                print(size, name, item['result'], flush=True)
+            if stock_shell:
+                item = stock_navigation(ctx, cfg['base'], project)
+                result.append({'viewport': size, **item})
+                print(size, item['flow'], item['result'], flush=True)
+            ctx.close()
+        browser.close()
+    report = {'side': side, 'chromium': version, 'fixture': fixture, 'results': result}
+    if local_only:
+        report['blocked_origins'] = sorted(blocked, key=str)
+    return report
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--side', choices=['ce', 'forge'], required=True)
+    parser.add_argument('--config', type=Path, required=True)
+    parser.add_argument('--fixture', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--require-pass', action='store_true')
+    parser.add_argument('--local-origin-only', action='store_true')
+    parser.add_argument('--stock-shell', action='store_true')
+    args = parser.parse_args()
+    report = run(json.loads(args.config.read_text()), json.loads(args.fixture.read_text())[args.side],
+                 args.side, args.local_origin_only, args.stock_shell)
+    args.output.write_text(json.dumps(report, indent=2) + '\n')
+    if report.get('blocked_origins'):
+        raise SystemExit('Chromium requested another origin: see ' + str(args.output))
+    if args.require_pass and any(row['result'] != 'passed' for row in report['results']):
+        raise SystemExit(1)

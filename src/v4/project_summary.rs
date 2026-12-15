@@ -1,0 +1,306 @@
+use super::{Project, bad_request};
+use crate::{
+    App,
+    access::{Permission, WebResult, identify_v4, internal, missing},
+    repository::Repo,
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/projects/{id}/star", post(star).layer(Extension(true)))
+        .route("/projects/{id}/unstar", post(star).layer(Extension(false)))
+}
+
+pub(super) fn topics(input: Vec<String>) -> WebResult<Vec<String>> {
+    let mut result = Vec::new();
+    for topic in input {
+        let name = topic.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name.chars().any(char::is_control) || name.chars().count() > 255 {
+            return Err(bad_request("Invalid project topic"));
+        }
+        result.push(name.to_owned());
+    }
+    result.sort();
+    result.dedup();
+    if result.len() > 128 {
+        return Err(bad_request("Too many project topics"));
+    }
+    Ok(result)
+}
+
+#[derive(sqlx::FromRow)]
+struct Meta {
+    description: Option<String>,
+    issues_access_level: super::ci_visibility::Level,
+    open_issues_count: Option<i64>,
+    wiki_level: super::wiki::Level,
+    pages_access_level: crate::package_policy::Level,
+    snippets_level: super::wiki::Level,
+    archived: bool,
+    deletion_date: Option<chrono::NaiveDate>,
+    lfs_enabled: bool,
+    packages_enabled: bool,
+    package_registry_level: crate::package_policy::Level,
+    container_expiration_policy: Option<Value>,
+    container_registry_access_level: super::ci_visibility::Level,
+    pipeline_variable_role: crate::ci::OverrideRole,
+    ci_allow_fork_pipelines_to_run_in_parent_project: bool,
+    ci_forward_deployment_enabled: bool,
+    ci_forward_deployment_rollback_allowed: bool,
+    build_timeout: Option<i32>,
+    ci_separated_caches: bool,
+    keep_latest_artifact: bool,
+    public_jobs: Option<bool>,
+    builds_access_level: Option<super::ci_visibility::Level>,
+    merge_requests_access_level: Option<super::ci_visibility::Level>,
+    repository_access_level: Option<super::ci_visibility::Level>,
+    releases_access_level: super::ci_visibility::Level,
+    id: Uuid,
+    topics: Vec<String>,
+    created_at: DateTime<Utc>,
+    last_activity_at: DateTime<Utc>,
+    star_count: i64,
+    forks_count: i64,
+}
+
+impl Meta {
+    fn add(self, value: &mut Value) {
+        value["description"] = json!(self.description);
+        value["topics"] = json!(self.topics);
+        value["tag_list"] = json!(self.topics);
+        value["created_at"] = json!(self.created_at);
+        value["last_activity_at"] = json!(self.last_activity_at);
+        value["star_count"] = json!(self.star_count);
+        value["forks_count"] = json!(self.forks_count);
+        value["avatar_url"] = Value::Null;
+    }
+}
+
+fn readme_rank(name: &str) -> Option<u8> {
+    let name = name.to_ascii_lowercase();
+    let (stem, suffix) = name.split_once('.').unwrap_or((&name, ""));
+    if !matches!(stem, "readme" | "index" | "_index") {
+        return None;
+    }
+    match suffix {
+        "mdown" | "mkd" | "mkdn" | "md" | "markdown" | "rmd" | "adoc" | "ad" | "asciidoc"
+        | "org" | "textile" | "rdoc" | "creole" | "wiki" | "mediawiki" | "rst" => Some(0),
+        "" | "txt" => Some(1),
+        _ => None,
+    }
+}
+
+async fn readme(app: &App, p: &Project, viewer: &str) -> WebResult<Option<String>> {
+    let repo = Repo::authorized(app, viewer.to_owned(), p.id, Permission::Read)?;
+    let Some(raw) = repo
+        .output(
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{}^{{commit}}", p.default_branch),
+            ],
+            128,
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    let sha = std::str::from_utf8(&raw).map_err(internal)?.trim();
+    let files = crate::repository::tree_entries(&repo, sha, "", false).await?;
+    let name = files
+        .iter()
+        .filter(|e| e.kind == "blob" && e.mode.starts_with("100"))
+        .filter_map(|e| readme_rank(&e.name).map(|rank| (rank, &e.name)))
+        .min();
+    if let Some((_, name)) = name {
+        let mut url = app
+            .origin
+            .join(&format!("{}/{}", p.owner, p.name))
+            .map_err(internal)?;
+        url.path_segments_mut()
+            .map_err(|_| internal("invalid web origin"))?
+            .extend(["-", "blob", &p.default_branch, name]);
+        Ok(Some(url.into()))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(super) async fn page(
+    app: &App,
+    viewer: &str,
+    projects: &[Project],
+    simple: bool,
+) -> WebResult<Vec<Value>> {
+    let ids: Vec<_> = projects.iter().map(|p| p.id).collect();
+    let metadata:Vec<Meta>=sqlx::query_as("SELECT p.id,p.wiki_access_level AS wiki_level,p.pages_access_level,p.snippets_access_level AS snippets_level,p.archived,(p.deletion_marked_at AT TIME ZONE 'UTC')::date deletion_date,p.topics,p.pipeline_variable_role,p.build_timeout,p.ci_separated_caches,p.public_jobs,p.builds_access_level,p.merge_requests_access_level,p.repository_access_level,p.releases_access_level,p.packages_enabled,p.package_registry_level,p.created_at,p.last_activity_at,
+        p.issues_access_level,coalesce(p.lfs_enabled,n.lfs_enabled) AS lfs_enabled,
+        CASE WHEN $2<>'' THEN forge_project_open_issues_count(p.id,$2) END AS open_issues_count,
+        CASE WHEN NOT p.description_is_null THEN p.description END AS description,
+        (SELECT count(*) FROM project_stars s WHERE s.project_id=p.id) AS star_count,
+        (SELECT count(*) FROM project_forks f JOIN forge_readable_projects($2) child ON child.id=f.project_id
+         WHERE f.parent_id=p.id) AS forks_count,
+        p.container_registry_access_level,p.ci_allow_fork_pipelines_to_run_in_parent_project,
+        p.ci_forward_deployment_enabled,p.ci_forward_deployment_rollback_allowed,
+        p.keep_latest_artifact AND (SELECT keep_latest_artifact FROM ci_artifact_settings WHERE singleton) AS keep_latest_artifact,
+        coalesce(reg.settings || jsonb_build_object('next_run_at',reg.next_run_at), receipt.container_expiration_policy) AS container_expiration_policy
+        FROM projects p JOIN namespaces n ON n.id=p.namespace_id
+        LEFT JOIN gitlab_project_policy_imports receipt ON receipt.target_project=p.id
+        LEFT JOIN container_registry_expiration_policies reg ON reg.project_id=p.id
+        WHERE p.id=ANY($1)")
+        .bind(&ids).bind(viewer).fetch_all(&app.db).await.map_err(internal)?;
+    let mut by_id: HashMap<_, _> = metadata.into_iter().map(|m| (m.id, m)).collect();
+    let mut rows = Vec::with_capacity(projects.len());
+    for p in projects {
+        let mut row = p.json(app);
+        let meta = by_id.remove(&p.id).ok_or_else(missing)?;
+        if !simple {
+            row["lfs_enabled"] = json!(meta.lfs_enabled);
+            row["archived"] = json!(meta.archived);
+            row["marked_for_deletion_at"] = json!(meta.deletion_date);
+            row["marked_for_deletion_on"] = json!(meta.deletion_date);
+            row["wiki_enabled"] = json!(meta.wiki_level != super::wiki::Level::Disabled);
+            row["wiki_access_level"] = json!(meta.wiki_level);
+            row["pages_access_level"] = json!(meta.pages_access_level);
+            if !viewer.is_empty() {
+                row["issues_access_level"] = json!(meta.issues_access_level);
+                row["issues_enabled"] = json!(meta.open_issues_count.is_some());
+                if let Some(count) = meta.open_issues_count {
+                    row["open_issues_count"] = json!(count);
+                }
+            }
+            row["snippets_enabled"] = json!(meta.snippets_level != super::wiki::Level::Disabled);
+            row["snippets_access_level"] = json!(meta.snippets_level);
+            if !viewer.is_empty() {
+                row["releases_access_level"] = json!(meta.releases_access_level);
+            }
+            if !viewer.is_empty()
+                && let Some(level) = meta.repository_access_level
+            {
+                row["repository_access_level"] = json!(level);
+            }
+            if !viewer.is_empty()
+                && let Some((public_jobs, builds_access_level)) =
+                    meta.public_jobs.zip(meta.builds_access_level)
+            {
+                row["public_jobs"] = json!(public_jobs);
+                row["builds_access_level"] = json!(builds_access_level);
+            }
+            if !viewer.is_empty()
+                && let Some(level) = meta.merge_requests_access_level
+            {
+                row["merge_requests_access_level"] = json!(level);
+                row["merge_requests_enabled"] = json!(super::merge_request_access::permits(
+                    level,
+                    p.direct_level.max(p.group_level)
+                ));
+            }
+        }
+        if !simple && matches!(p.role.as_str(), "owner" | "maintainer") {
+            row["ci_allow_fork_pipelines_to_run_in_parent_project"] =
+                json!(meta.ci_allow_fork_pipelines_to_run_in_parent_project);
+            row["ci_forward_deployment_enabled"] = json!(meta.ci_forward_deployment_enabled);
+            row["ci_forward_deployment_rollback_allowed"] =
+                json!(meta.ci_forward_deployment_rollback_allowed);
+            row["packages_enabled"] = json!(meta.packages_enabled);
+            row["package_registry_access_level"] = json!(meta.package_registry_level);
+            row["ci_pipeline_variables_minimum_override_role"] = json!(meta.pipeline_variable_role);
+            row["build_timeout"] =
+                json!(meta.build_timeout.unwrap_or(crate::ci::DEFAULT_JOB_TIMEOUT));
+            row["ci_separated_caches"] = json!(meta.ci_separated_caches);
+            row["keep_latest_artifact"] = json!(meta.keep_latest_artifact);
+        }
+        if !simple && !viewer.is_empty() {
+            if let Some(policy) = &meta.container_expiration_policy {
+                row["container_expiration_policy"] = policy.clone();
+            } else if app.registry_signer.is_some() {
+                row["container_expiration_policy"] =
+                    super::registry_repositories::cleanup::default_policy(meta.created_at);
+            }
+            if app.registry_signer.is_some() {
+                row["container_registry_access_level"] =
+                    json!(meta.container_registry_access_level);
+            }
+        }
+        meta.add(&mut row);
+        if simple {
+            let object = row.as_object_mut().expect("project is an object");
+            for extra in [
+                "merge_method",
+                "squash_option",
+                "only_allow_merge_if_all_discussions_are_resolved",
+                "permissions",
+            ] {
+                object.remove(extra);
+            }
+            if p.code_visible() {
+                row["readme_url"] = json!(readme(app, p, viewer).await?);
+            }
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+pub(super) async fn full(app: &App, viewer: &str, project: &Project) -> WebResult<Value> {
+    let mut rows = page(app, viewer, std::slice::from_ref(project), false).await?;
+    rows.pop().ok_or_else(missing)
+}
+
+async fn star(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Extension(add): Extension<bool>,
+) -> WebResult<Response> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let p = super::find_from(&app, &actor, &id, super::READABLE_PROJECTS).await?;
+    if !set_star(&app, &actor, p.id, add).await? {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
+    }
+    Ok((StatusCode::CREATED, Json(full(&app, &actor, &p).await?)).into_response())
+}
+
+pub(super) async fn set_star(app: &App, actor: &str, project: Uuid, add: bool) -> WebResult<bool> {
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock(&mut tx).await?;
+    let accessible: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT FROM forge_readable_projects($1) WHERE id=$2)")
+            .bind(actor)
+            .bind(project)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+    if !accessible {
+        return Err(missing());
+    }
+    let query = if add {
+        "INSERT INTO project_stars(project_id,username) VALUES($1,$2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM project_stars WHERE project_id=$1 AND username=$2"
+    };
+    let updated = sqlx::query(query)
+        .bind(project)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?
+        .rows_affected();
+    tx.commit().await.map_err(internal)?;
+    Ok(updated != 0)
+}

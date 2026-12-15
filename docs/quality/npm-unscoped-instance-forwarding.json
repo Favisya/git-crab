@@ -1,0 +1,45 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_source": "2eab0612e02e69d11049bb2ea1755f0146b64926",
+  "forge_binary_sha256": "42930765921b5ceb90f0a8d4fe664bc53a3feac3a02b416b51e98e9e3c68ce7c",
+  "clients": {
+    "npm": "11.19.1",
+    "node": "24.22.3",
+    "forge_database": "Disposable PostgreSQL 17"
+  },
+  "paired_runtime": {
+    "get_unscoped": 302,
+    "head_unscoped": 303,
+    "unscoped_dist_tags": 404,
+    "missing_and_locally_published_unscoped_names_match": true,
+    "anonymous_valid_and_unknown_bearer_tokens_receive_the_same_get_response": true,
+    "fixed_location_excludes_query_and_credentials": true,
+    "get_response_message_and_content_type_match": true,
+    "scoped_npm_publish_install_tarballs_and_project_roles_pass": true,
+    "private_scoped_packages_do_not_fall_back": true
+  },
+  "forge_disabled": {
+    "configuration": "FORGE_NPM_PACKAGE_REQUESTS_FORWARDING=false",
+    "get_unscoped": 404,
+    "head_unscoped": 404,
+    "location_present": false,
+    "scoped_npm_publish_install_tarballs_and_project_roles_pass": true
+  },
+  "forge_regression": {
+    "archived_project_denies_instance_dist_tag_mutations_with_forwarding_enabled": true,
+    "archived_project_denies_instance_dist_tag_mutations_with_forwarding_disabled": true,
+    "focused_rust_unit_tests_passed": 1,
+    "forge_server_clippy_with_warnings_denied": true
+  },
+  "scope": [
+    "The startup option controls single-segment unscoped metadata at the instance registry address.",
+    "The fixture stops redirects at the response and uses npm only for local packages.",
+    "The stock server used its default settings. Its disabled behavior is covered by upstream spec/requests/api/npm_instance_packages_spec.rb and was not rerun here.",
+    "Scoped misses, group and project forwarding, registry audit and the GitLab settings API remain outside this check. This run did not use GitLab Runner or the full upstream QA suite."
+  ],
+  "reproduce": [
+    "With npm, Node and PostgreSQL 17 available, set FORGE_BIN to the tested binary and run python3 tests/compat/npm_group_registry.py --instance --upstream PINNED_CHECKOUT --output FORGE_REPORT.",
+    "Repeat the Forge command with --forwarding-disabled to test the explicit opt-out in a fresh database.",
+    "Add --base CE_URL and supply QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for disposable stock CE users to verify the default behavior against the reference."
+  ]
+}

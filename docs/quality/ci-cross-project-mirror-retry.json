@@ -1,0 +1,94 @@
+{
+  "issue": 180,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "fixture_and_core_change": "1b80fdea9d76a47fad46460330f99d9f57e7f783",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "red_baseline": {
+    "binary_sha256": "024296b87888176b3a92009162272fec99c6ccdcc8d9d292311624bf1614739a",
+    "failure": "The upstream bridge/pipeline did not reopen while the second downstream job was held running."
+  },
+  "tested_forge_binary_sha256": "176381479320575a27f36bc5314d3854fb336468b00bcdb48c9d32a50594f2c0",
+  "authorized_actor": {
+    "failed_both": {
+      "bridge": "failed",
+      "source_after": "skipped",
+      "source_pipeline": "failed",
+      "target_job": "failed",
+      "target_pipeline": "failed"
+    },
+    "held_retry_both": {
+      "bridge": "pending",
+      "source_after": "created",
+      "source_pipeline": "running",
+      "target_job": "running",
+      "target_pipeline": "running"
+    },
+    "finished_both": {
+      "bridge": "success",
+      "source_after": "success",
+      "source_pipeline": "success",
+      "target_job": "success",
+      "target_pipeline": "success"
+    },
+    "transition_snapshot_differences": {
+      "unclaimed_retry": {
+        "source_pipeline": {
+          "ce": "failed",
+          "forge": "running"
+        },
+        "target_pipeline": {
+          "ce": "running",
+          "forge": "pending"
+        }
+      },
+      "after_target_success": {
+        "source_pipeline": {
+          "ce": "running",
+          "forge": "pending"
+        }
+      }
+    }
+  },
+  "target_only_developer": {
+    "failed_both": {
+      "bridge": "failed",
+      "source_after": "skipped",
+      "source_pipeline": "failed",
+      "target_job": "failed",
+      "target_pipeline": "failed"
+    },
+    "held_retry_both": {
+      "bridge": "failed",
+      "source_after": "skipped",
+      "source_pipeline": "failed",
+      "target_job": "running",
+      "target_pipeline": "running"
+    },
+    "finished_both": {
+      "bridge": "success",
+      "source_after": "skipped",
+      "source_pipeline": "success",
+      "target_job": "success",
+      "target_pipeline": "success"
+    },
+    "transition_snapshot_differences": {
+      "unclaimed_retry": {
+        "target_pipeline": {
+          "ce": "running",
+          "forge": "pending"
+        }
+      }
+    }
+  },
+  "bridge_and_downstream_pipeline_ids_preserved": true,
+  "target_pipeline_count": 1,
+  "old_failed_and_new_successful_job_attempts_preserved": true,
+  "fixture_report_sha256": {
+    "stock": "f980c0c2979efb1a0c7eaf1e4f764dc5e6638933c4f9b7e972d622799d1d994b",
+    "stock-peer": "235354477b253a41056c6de08b0d2a9d09585cbf5d5ce48ec7c0624e556d7527",
+    "forge": "eff1cb4e72e77cfc2a14d9dd6029996d140c6a917c2664dd156da704345f1b0f",
+    "forge-peer": "1c48621bbdfb6616d8f50e3ee58e328b7646afb2a773d237e1a92273bfc7fda2"
+  },
+  "scope": "One existing failed, linked cross-project mirror, retried through the pipeline REST endpoint. Intermediate aggregate status snapshots are recorded separately from the held and final states.",
+  "reproduce": "python3 tests/compat/ci_cross_project_mirror_retry.py --upstream <pinned-ce> --runner <official-runner> --output <report.json>. For stock add --ce <fixture.json> and optional --ce-url. Use --target-only and, on stock, --peer-ce <peer-fixture.json> for the permissions control."
+}

@@ -1,0 +1,55 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "feature_commit": "2f27b1e",
+  "tests": {
+    "original_api_and_browser_runner": "unmodified bin/qa Test::Instance::All",
+    "original_spec": "qa/specs/features/browser_ui/5_package/package_registry/generic_repository_spec.rb",
+    "targets": [
+      {
+        "examples": [
+          "Package Generic Repository uploads a generic package and downloads it"
+        ],
+        "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+        "target": "ce",
+        "runner": "bin/qa Test::Instance::All",
+        "specs": [
+          "qa/specs/features/browser_ui/5_package/package_registry/generic_repository_spec.rb"
+        ],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "1 example, 0 failures"
+        ]
+      },
+      {
+        "examples": [
+          "Package Generic Repository uploads a generic package and downloads it"
+        ],
+        "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+        "target": "forge",
+        "runner": "bin/qa Test::Instance::All",
+        "specs": [
+          "qa/specs/features/browser_ui/5_package/package_registry/generic_repository_spec.rb"
+        ],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "1 example, 0 failures"
+        ]
+      }
+    ],
+    "enumerated_in_reference_dry_run": true,
+    "coordinator": "tests/compat/job_images.py passed on both systems; input default and override, empty entrypoint, multiple pull policies, retry preserved image without merging",
+    "unit": "8 passed"
+  },
+  "containers": {
+    "gitlab-runner": "registry.gitlab.com/gitlab-org/gitlab-runner@sha256:706bd19098657ab25d1e3a1be532a1255ce4d3134c74ddfe340804c3cd22eb79",
+    "runner-helper": "x86_64-v19.6.0, sha256:41cd8d2b71d8bd25bb4e3ecd05d866da987cd2c969107a18b48538d697e6356a",
+    "job": "curlimages/curl:latest, resolved sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93",
+    "network": "host on a dedicated disposable test machine, URLs reachable by browser and executor"
+  },
+  "limitations": [
+    "services, image executor-specific docker/kubernetes settings, private registry credentials",
+    "only the original generic browser example recorded here"
+  ]
+}

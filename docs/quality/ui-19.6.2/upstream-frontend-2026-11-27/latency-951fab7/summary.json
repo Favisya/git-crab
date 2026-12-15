@@ -1,0 +1,373 @@
+{
+  "revisions": {
+    "ce": "19.6.2",
+    "forge": "951fab7c33c386cc3921eda8a91e8e3810232ee3"
+  },
+  "started_at": "2026-11-27T09:56:31.321375+00:00",
+  "completed_at": "2026-11-27T10:06:38.946694+00:00",
+  "chromium": "156.0.8078.79",
+  "environment": "Single loopback HTTP Chromium client, warm services and OS caches, private matched two-commit fixture. Both Git data stores on overlay and both PostgreSQL on tmpfs. Common 4 CPU quota/16 GiB host, CE container 10 GiB cap, Forge app and DB share host quota. See environment, per-round load and stack profile.",
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "ce_version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "enterprise": false
+  },
+  "forge_executable_sha256": "e295a04fd6307b85894ad56eb142d283a5f9e3002c13606dfffafa96f9128f9d",
+  "cpu_quota": "400000 100000",
+  "memory_limit": "17179869184",
+  "samples_per_case": 30,
+  "warmup_failures": 0,
+  "cases": [
+    {
+      "page": "sign-in",
+      "cache": "cold",
+      "ce": {
+        "page": "sign-in",
+        "cache": "cold",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 634.552,
+          "p95": 764.805
+        },
+        "ttfb_ms": {
+          "p50": 101.3,
+          "p95": 241.3
+        },
+        "dcl_ms": {
+          "p50": 578.2,
+          "p95": 696.5
+        },
+        "transfer_bytes_at_read": {
+          "p50": 2135566.0,
+          "p95": 2135566
+        }
+      },
+      "forge": {
+        "page": "sign-in",
+        "cache": "cold",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 285.642,
+          "p95": 559.095
+        },
+        "ttfb_ms": {
+          "p50": 3.9,
+          "p95": 10.4
+        },
+        "dcl_ms": {
+          "p50": 266.45,
+          "p95": 518.9
+        },
+        "transfer_bytes_at_read": {
+          "p50": 898408.0,
+          "p95": 898408
+        }
+      }
+    },
+    {
+      "page": "sign-in",
+      "cache": "warm",
+      "ce": {
+        "page": "sign-in",
+        "cache": "warm",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 581.132,
+          "p95": 682.469
+        },
+        "ttfb_ms": {
+          "p50": 101.45,
+          "p95": 175
+        },
+        "dcl_ms": {
+          "p50": 530.25,
+          "p95": 632
+        },
+        "transfer_bytes_at_read": {
+          "p50": 300.0,
+          "p95": 300
+        }
+      },
+      "forge": {
+        "page": "sign-in",
+        "cache": "warm",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 261.05,
+          "p95": 386.934
+        },
+        "ttfb_ms": {
+          "p50": 3.45,
+          "p95": 9.2
+        },
+        "dcl_ms": {
+          "p50": 242.25,
+          "p95": 357.2
+        },
+        "transfer_bytes_at_read": {
+          "p50": 656974.0,
+          "p95": 656974
+        }
+      }
+    },
+    {
+      "page": "project",
+      "cache": "cold",
+      "ce": {
+        "page": "project",
+        "cache": "cold",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 1788.151,
+          "p95": 2120.045
+        },
+        "ttfb_ms": {
+          "p50": 353.8,
+          "p95": 502.6
+        },
+        "dcl_ms": {
+          "p50": 1234.95,
+          "p95": 1451
+        },
+        "transfer_bytes_at_read": {
+          "p50": 2224303.0,
+          "p95": 2224303
+        }
+      },
+      "forge": {
+        "page": "project",
+        "cache": "cold",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 672.277,
+          "p95": 843.586
+        },
+        "ttfb_ms": {
+          "p50": 7.6,
+          "p95": 18.1
+        },
+        "dcl_ms": {
+          "p50": 177.2,
+          "p95": 321.3
+        },
+        "transfer_bytes_at_read": {
+          "p50": 1692649.0,
+          "p95": 1693609
+        }
+      }
+    },
+    {
+      "page": "project",
+      "cache": "warm",
+      "ce": {
+        "page": "project",
+        "cache": "warm",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 1768.466,
+          "p95": 2055.987
+        },
+        "ttfb_ms": {
+          "p50": 367.1,
+          "p95": 512.4
+        },
+        "dcl_ms": {
+          "p50": 1148.8,
+          "p95": 1412.7
+        },
+        "transfer_bytes_at_read": {
+          "p50": 6792.0,
+          "p95": 6792
+        }
+      },
+      "forge": {
+        "page": "project",
+        "cache": "warm",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 651.595,
+          "p95": 886.793
+        },
+        "ttfb_ms": {
+          "p50": 9.1,
+          "p95": 20.5
+        },
+        "dcl_ms": {
+          "p50": 183.4,
+          "p95": 343.5
+        },
+        "transfer_bytes_at_read": {
+          "p50": 1409046.0,
+          "p95": 1410006
+        }
+      }
+    },
+    {
+      "page": "issue",
+      "cache": "cold",
+      "ce": {
+        "page": "issue",
+        "cache": "cold",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 3202.244,
+          "p95": 4207.622
+        },
+        "ttfb_ms": {
+          "p50": 309.75,
+          "p95": 515.7
+        },
+        "dcl_ms": {
+          "p50": 1270.05,
+          "p95": 1728
+        },
+        "transfer_bytes_at_read": {
+          "p50": 2940678.0,
+          "p95": 2940706
+        }
+      },
+      "forge": {
+        "page": "issue",
+        "cache": "cold",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 610.856,
+          "p95": 752.988
+        },
+        "ttfb_ms": {
+          "p50": 28.95,
+          "p95": 64.3
+        },
+        "dcl_ms": {
+          "p50": 200.75,
+          "p95": 329.8
+        },
+        "transfer_bytes_at_read": {
+          "p50": 1267485.0,
+          "p95": 1267485
+        }
+      }
+    },
+    {
+      "page": "issue",
+      "cache": "warm",
+      "ce": {
+        "page": "issue",
+        "cache": "warm",
+        "side": "ce",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 3398.772,
+          "p95": 4365.887
+        },
+        "ttfb_ms": {
+          "p50": 365.95,
+          "p95": 518.7
+        },
+        "dcl_ms": {
+          "p50": 1357.85,
+          "p95": 1558.8
+        },
+        "transfer_bytes_at_read": {
+          "p50": 19433.0,
+          "p95": 19518
+        }
+      },
+      "forge": {
+        "page": "issue",
+        "cache": "warm",
+        "side": "forge",
+        "attempted": 30,
+        "completed": 30,
+        "failed": 0,
+        "ready_ms": {
+          "p50": 571.135,
+          "p95": 709.252
+        },
+        "ttfb_ms": {
+          "p50": 33.0,
+          "p95": 74.4
+        },
+        "dcl_ms": {
+          "p50": 216.75,
+          "p95": 369.3
+        },
+        "transfer_bytes_at_read": {
+          "p50": 1061560.0,
+          "p95": 1061560
+        }
+      }
+    }
+  ],
+  "stack_profile": {
+    "interval_s": 3.0,
+    "wall_s": 613.761,
+    "workload_exit": 0,
+    "ce": {
+      "containers": [
+        "forge-ce-1962-lab"
+      ],
+      "cpu_seconds_over_entire_run": 372.02,
+      "summed_rss_mib": {
+        "p50": 4152.9,
+        "p95": 4256.91,
+        "peak_sample": 4262.45
+      }
+    },
+    "forge": {
+      "containers": [
+        "forge-day-bench-app-1",
+        "forge-day-bench-db-1"
+      ],
+      "cpu_seconds_over_entire_run": 28.56,
+      "summed_rss_mib": {
+        "p50": 437.78,
+        "p95": 456.51,
+        "peak_sample": 456.51
+      }
+    },
+    "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks."
+  },
+  "measurement_sha256": "26113f2f89f40f518f50a09544c9209da67eef54bf5e8cacd6ff49306374be3c",
+  "profile_sha256": "b2b4b94b2535e9c9ff8c3c3c8cc1c8b1bd190cee7130cfee3a0080878219b953"
+}

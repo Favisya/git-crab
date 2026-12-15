@@ -1,0 +1,343 @@
+use crate::diff_position::{ExportedDiff, Position};
+use crate::{access, import_export::read_rows, v4::metadata::Kind};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::PgConnection;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+use uuid::Uuid;
+
+pub(crate) async fn advance_identity_sequence(
+    db: &mut PgConnection,
+    sequence: &str,
+    largest: i64,
+) -> Result<()> {
+    let (last, called): (i64, bool) =
+        sqlx::query_as(&format!("SELECT last_value,is_called FROM {sequence}"))
+            .fetch_one(&mut *db)
+            .await?;
+    let next = last
+        .checked_add(i64::from(called))
+        .context("ID sequence exhausted")?;
+    if next <= largest {
+        let restart = largest
+            .checked_add(1)
+            .context("source ID leaves no next ID")?;
+        sqlx::query(&format!("ALTER SEQUENCE {sequence} RESTART WITH {restart}"))
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Related {
+    id: Option<i64>,
+    project_id: Option<i64>,
+    group_id: Option<i64>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+#[derive(Deserialize)]
+pub(crate) struct LabelLink {
+    target_id: Option<i64>,
+    target_type: Option<String>,
+    label_id: Option<i64>,
+    label: Option<Related>,
+}
+#[derive(Deserialize)]
+struct NoteScope {
+    project_id: Option<i64>,
+    noteable_type: String,
+    noteable_id: Option<i64>,
+    confidential: Option<bool>,
+    internal: Option<bool>,
+    system: bool,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+#[derive(Deserialize)]
+struct ExportedNote {
+    id: i64,
+    note: String,
+    author_id: i64,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Note {
+    #[serde(skip)]
+    pub thread: Option<SourceThread>,
+    #[serde(skip)]
+    pub internal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff: Option<ExportedDiff>,
+    pub body: String,
+    pub author: Actor,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+#[derive(Serialize)]
+pub(crate) struct Actor {
+    id: i64,
+    pub username: String,
+}
+
+pub(crate) fn users(path: &Path) -> Result<BTreeMap<i64, String>> {
+    let mut users = BTreeMap::new();
+    read_rows(path, |line, _| {
+        let text = std::str::from_utf8(line)?.trim_end_matches(['\r', '\n']);
+        let (source, user) = text
+            .split_once('\t')
+            .context("expected source user ID, tab and local username")?;
+        let id: i64 = source.parse()?;
+        ensure!(
+            id > 0 && access::valid_name(user),
+            "invalid identity mapping"
+        );
+        ensure!(
+            users.insert(id, user.to_owned()).is_none(),
+            "duplicate source user {id}"
+        );
+        Ok(())
+    })?;
+    Ok(users)
+}
+
+pub(crate) fn actor(users: &BTreeMap<i64, String>, id: i64) -> Result<Actor> {
+    let username = users
+        .get(&id)
+        .with_context(|| format!("no local username mapped for source user {id}"))?;
+    Ok(Actor {
+        id,
+        username: username.clone(),
+    })
+}
+
+pub(crate) fn relation(
+    project: i64,
+    flat: Option<i64>,
+    nested: Option<Related>,
+    skipped: &mut usize,
+) -> Result<Option<i64>> {
+    let Some(nested) = nested else {
+        ensure!(flat.is_none_or(|id| id > 0), "invalid relation ID");
+        return Ok(flat);
+    };
+    if nested.group_id.is_some()
+        || nested.project_id.is_some_and(|id| id != project)
+        || nested.kind.as_deref() == Some("GroupLabel")
+    {
+        *skipped += 1;
+        return Ok(None);
+    }
+    ensure!(
+        flat.zip(nested.id).is_none_or(|(a, b)| a == b),
+        "inconsistent nested project relation ID"
+    );
+    let id = nested
+        .id
+        .or(flat)
+        .filter(|v| *v > 0)
+        .context("missing project relation ID")?;
+    Ok(Some(id))
+}
+
+pub(crate) fn valid_text(value: &str, max: usize, required: bool) -> Result<()> {
+    ensure!(
+        value.len() <= max && !value.contains('\0') && (!required || !value.trim().is_empty()),
+        "invalid title, description or note text"
+    );
+    Ok(())
+}
+
+pub(crate) fn labels(
+    links: Vec<LabelLink>,
+    project: i64,
+    parent: i64,
+    kind: Kind,
+    skipped: &mut usize,
+) -> Result<BTreeSet<i64>> {
+    let mut labels = BTreeSet::new();
+    for link in links {
+        if link.target_id.is_some_and(|v| v != parent)
+            || link
+                .target_type
+                .as_deref()
+                .is_some_and(|v| v != kind.name())
+        {
+            *skipped += 1;
+            continue;
+        }
+        if let Some(id) = relation(project, link.label_id, link.label, skipped)? {
+            labels.insert(id);
+        }
+    }
+    Ok(labels)
+}
+#[derive(Serialize)]
+pub(crate) struct SourceThread {
+    pub id: String,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_by: Option<Actor>,
+}
+fn source_thread(raw: &Value, users: &BTreeMap<i64, String>) -> Result<SourceThread> {
+    let id = raw["discussion_id"]
+        .as_str()
+        .context("missing source discussion ID")?;
+    ensure!(
+        id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid source discussion ID"
+    );
+    let resolved_at: Option<DateTime<Utc>> = serde_json::from_value(raw["resolved_at"].clone())?;
+    let resolver: Option<i64> = serde_json::from_value(raw["resolved_by_id"].clone())?;
+    ensure!(
+        resolved_at.is_some() || resolver.is_none(),
+        "invalid source discussion resolution"
+    );
+    Ok(SourceThread {
+        id: id.to_ascii_lowercase(),
+        resolved_at,
+        resolved_by: resolver.map(|id| actor(users, id)).transpose()?,
+    })
+}
+
+pub(crate) fn notes(
+    input: Vec<Value>,
+    users: &BTreeMap<i64, String>,
+    project: i64,
+    parent: i64,
+    kind: Kind,
+    note_ids: &mut BTreeSet<i64>,
+    skipped: &mut usize,
+) -> Result<BTreeMap<i64, Note>> {
+    let mut notes = BTreeMap::new();
+    for raw in input {
+        let scope: NoteScope = serde_json::from_value(raw.clone())?;
+        let internal = scope.confidential == Some(true) || scope.internal == Some(true);
+        if scope.system
+            || (internal && !matches!(kind, Kind::Issue))
+            || scope.kind.as_deref().is_some_and(|kind| {
+                !matches!(kind, "Note" | "DiscussionNote")
+                    && !(kind == "DiffNote" && scope.noteable_type == "MergeRequest")
+            })
+            || scope.project_id.is_some_and(|id| id != project)
+            || scope.noteable_type != kind.name()
+            || scope.noteable_id.is_some_and(|id| id != parent)
+        {
+            *skipped += 1;
+            continue;
+        }
+        let diff = if scope.kind.as_deref() == Some("DiffNote") {
+            let Some(value) = raw.get("position").filter(|v| {
+                matches!(v["position_type"].as_str(), Some("text" | "file"))
+                    && v["line_range"].is_null()
+            }) else {
+                *skipped += 1;
+                continue;
+            };
+            let position: Position = serde_json::from_value(value.clone())?;
+            position.validate()?;
+            let original: Option<Position> =
+                serde_json::from_value(raw["original_position"].clone())?;
+            if let Some(p) = &original {
+                ensure!(
+                    p.position_type == position.position_type,
+                    "original and current diff position types differ"
+                );
+                p.validate()?;
+            }
+            let thread = source_thread(&raw, users)?;
+            Some(ExportedDiff {
+                discussion_id: thread.id,
+                position,
+                original_position: original,
+                resolved_at: thread.resolved_at,
+                resolved_by: thread.resolved_by,
+            })
+        } else {
+            None
+        };
+        let thread =
+            if scope.kind.as_deref() == Some("DiscussionNote") && !raw["discussion_id"].is_null() {
+                Some(source_thread(&raw, users)?)
+            } else {
+                None
+            };
+        let note: ExportedNote = serde_json::from_value(raw)?;
+        ensure!(
+            note.id > 0 && note_ids.insert(note.id),
+            "invalid or duplicate source note ID"
+        );
+        valid_text(&note.note, kind.note_limit(), true)?;
+        notes.insert(
+            note.id,
+            Note {
+                diff,
+                thread,
+                internal,
+                body: note.note,
+                author: actor(users, note.author_id)?,
+                created_at: note.created_at,
+                updated_at: note.updated_at,
+            },
+        );
+    }
+    Ok(notes)
+}
+pub(crate) async fn milestone(
+    db: &mut PgConnection,
+    project: Uuid,
+    source: i64,
+    id: Option<i64>,
+) -> Result<Option<i64>> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    sqlx::query_scalar::<_,i64>("SELECT m.id FROM gitlab_milestone_imports x JOIN project_milestones m ON m.id=x.milestone_id
+        WHERE x.target_project=$1 AND x.source_project=$2 AND x.source_milestone=$3 AND m.project_id=$1 FOR KEY SHARE OF m")
+        .bind(project).bind(source).bind(id).fetch_optional(db).await?
+        .with_context(||format!("source milestone {id} has no live mapping; import the project milestones first")).map(Some)
+}
+
+pub(crate) async fn apply_metadata(
+    db: &mut PgConnection,
+    project: Uuid,
+    source: i64,
+    iid: i64,
+    kind: Kind,
+    labels: BTreeSet<i64>,
+    assignee: Option<Actor>,
+) -> Result<()> {
+    let prefix = kind.prefix();
+    for label in labels {
+        let inserted=sqlx::query(&format!("INSERT INTO {prefix}_labels(project_id,{prefix}_iid,label_id)
+                SELECT $1,$2,l.id FROM gitlab_label_imports x JOIN project_labels l ON l.id=x.label_id
+                WHERE x.target_project=$1 AND x.source_project=$3 AND x.source_label=$4 AND l.project_id=$1"))
+                .bind(project).bind(iid).bind(source).bind(label).execute(&mut *db).await?;
+        ensure!(
+            inserted.rows_affected() == 1,
+            "source label {label} has no live mapping; import the project labels first"
+        );
+    }
+    if let Some(actor) = assignee {
+        sqlx::query("SELECT username FROM accounts WHERE username=$1 FOR NO KEY UPDATE")
+            .bind(&actor.username)
+            .execute(&mut *db)
+            .await?;
+        let inserted=sqlx::query(&format!("INSERT INTO {prefix}_assignees(project_id,{prefix}_iid,member_name,owner_name)
+                SELECT id,$2,CASE WHEN role<>'owner' THEN actor END,CASE WHEN role='owner' THEN actor END
+                FROM project_access WHERE id=$1 AND actor=$3"))
+                .bind(project).bind(iid).bind(actor.username).execute(&mut *db).await?;
+        ensure!(
+            inserted.rows_affected() == 1,
+            "mapped assignee is not a target project member"
+        );
+    }
+    Ok(())
+}

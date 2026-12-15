@@ -1,0 +1,39 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.02-02",
+  "rust_baseline": "cd07235",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "paired_checks": {
+    "required_manual_child_blocks_next_stage": true,
+    "runner_success_releases_next_stage": true,
+    "runner_failure_skips_next_stage": true,
+    "child_cancellation_updates_parent": true,
+    "bridge_links_target_project_and_ref_sha": true,
+    "skipped_child_fails_dependent_trigger": true
+  },
+  "official_runner_jobs_per_target": [
+    "successful downstream child",
+    "upstream after",
+    "failing downstream child"
+  ],
+  "scope": "Two private projects and four disposable branches per installation. Checked the downstream SHA and source pipeline, the required manual wait, success and failure via Runner, cancellation via REST and the optional manual skipped case.",
+  "reproduce": [
+    "python3 tests/compat/ci_child_mirror.py --strategy depend --cross-project --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<owner-token> python3 tests/compat/ci_child_mirror.py --strategy depend --cross-project --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "rust_regressions": {
+    "same_project_depend": {
+      "required_manual_child_blocks_next_stage": true,
+      "runner_success_releases_next_stage": true,
+      "runner_failure_skips_next_stage": true,
+      "child_cancellation_updates_parent": true,
+      "parent_cancellation_cascades_to_child": true,
+      "skipped_child_fails_dependent_trigger": true
+    }
+  },
+  "remaining": [
+    "Cross-project upstream cancellation with depend",
+    "Retry and pipeline hierarchy semantics"
+  ]
+}

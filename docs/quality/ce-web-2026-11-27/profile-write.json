@@ -1,0 +1,27 @@
+{
+  "version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "kas": {
+      "enabled": false,
+      "externalUrl": null,
+      "externalK8sProxyUrl": null,
+      "version": null
+    },
+    "enterprise": false,
+    "plan": "free"
+  },
+  "browser": "156.0.8078.79",
+  "matched_page_viewports": 14,
+  "profile_write": {
+    "original_settings_saved_by_keyboard": true,
+    "name_visible_on_original_profile": true,
+    "verified_by_direct_ce_and_restored": true
+  },
+  "git_write": {
+    "project": "uiparity/commit-migration-44142168",
+    "branch": "ce-gateway-write-7e6b57f9",
+    "sha": "060e80dfe294cc7f76ff6dab0088a34b15496700",
+    "visible_in_original_commit_history": true
+  }
+}

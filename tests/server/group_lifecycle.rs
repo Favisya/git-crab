@@ -1,0 +1,300 @@
+use super::{
+    Postgres, checked,
+    deploy_keys::{api, auth_for},
+    request, serve, wait_for,
+};
+use serde_json::{Value, json};
+use std::process::Command;
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn group_lifecycle_moves_routes_and_permissions_together() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let owner = auth_for(&db, "owner");
+    let peer = auth_for(&db, "peer");
+    let outsider = auth_for(&db, "outsider");
+    let (_app, base) = serve(db.forge(), root.path());
+    let call = |path: &str, method: &str, data: Option<Value>, status| {
+        api(
+            &base,
+            &format!("/api/v4{path}"),
+            &owner,
+            method,
+            data,
+            status,
+        )
+    };
+    let get = |path: &str| call(path, "GET", None, 200);
+    let create = |path: &str, data: Value| call(path, "POST", Some(data), 201);
+    let peer_call = |path: &str, method: &str, status| {
+        api(
+            &base,
+            &format!("/api/v4{path}"),
+            &peer,
+            method,
+            None,
+            status,
+        )
+    };
+    let status = |path: &str| {
+        request(
+            &base,
+            &format!("/api/v4{path}"),
+            &["-H", &format!("@{}", owner.path().display())],
+        )
+        .0
+    };
+    let group = |path: &str| create("/groups", json!({"name":path,"path":path}));
+    let parent = group("source");
+    let child = create(
+        "/groups",
+        json!({"name":"Child","path":"child","parent_id":parent["id"]}),
+    );
+    let dest = group("target");
+    let nested = create(
+        "/projects",
+        json!({"name":"unit","namespace_id":child["id"],"initialize_with_readme":true}),
+    );
+    let source = format!("/groups/{}", parent["id"]);
+    let sub = format!("/groups/{}", child["id"]);
+    let project = format!("/projects/{}", nested["id"]);
+    let peer_id = peer_call("/user", "GET", 200)["id"].clone();
+    peer_call(&source, "DELETE", 404);
+    create(
+        &format!("{source}/members"),
+        json!({"user_id":peer_id,"access_level":40}),
+    );
+    peer_call(&source, "DELETE", 403);
+    peer_call(&format!("{sub}/archive"), "POST", 403);
+    peer_call(&format!("{sub}/transfer"), "POST", 403);
+    call(&source, "PUT", Some(json!({"path":"target"})), 400);
+    call(&sub, "PUT", Some(json!({"visibility":"public"})), 400);
+    assert_eq!(
+        request(
+            &base,
+            &format!("/api/v4{source}"),
+            &[
+                "-X",
+                "DELETE",
+                "-H",
+                &format!("@{}", owner.path().display()),
+                "-H",
+                "If-Unmodified-Since: Sun, 01 Jan 2006 00:00:00 GMT"
+            ]
+        )
+        .0,
+        412
+    );
+    assert_eq!(get(&source)["path"], "source");
+    let stranger = api(&base, "/api/v4/user", &outsider, "GET", None, 200);
+    let check_inactive = || {
+        call(
+            &format!("{source}/members"),
+            "POST",
+            Some(json!({"user_id":stranger["id"],"access_level":30})),
+            403,
+        );
+        call(&source, "PUT", Some(json!({"visibility":"public"})), 400);
+        let project_path = get(&project)["path_with_namespace"].clone();
+        let child_path = get(&sub)["full_path"].clone();
+        let perms = api(
+            &base,
+            "/api/graphql",
+            &owner,
+            "POST",
+            Some(json!({
+                "query":"query ($fullPath: ID!) { project(fullPath: $fullPath) { userPermissions { createDesign updateDesign moveDesign } } }",
+                "variables":{"fullPath":project_path}
+            })),
+            200,
+        );
+        assert_eq!(
+            perms["data"]["project"]["userPermissions"],
+            json!({"createDesign":false,"updateDesign":false,"moveDesign":false})
+        );
+        let packages = api(
+            &base,
+            "/api/graphql",
+            &owner,
+            "POST",
+            Some(json!({
+                "query":"mutation ($input: UpdateNamespacePackageSettingsInput!) { updateNamespacePackageSettings(input: $input) { errors packageSettings { genericDuplicatesAllowed } } }",
+                "variables":{"input":{"namespacePath":child_path,"genericDuplicatesAllowed":false}}
+            })),
+            200,
+        );
+        assert!(
+            packages["errors"]
+                .as_array()
+                .is_some_and(|errors| !errors.is_empty())
+        );
+        assert!(packages["data"]["updateNamespacePackageSettings"].is_null());
+    };
+    call(&format!("{source}/archive"), "POST", None, 200);
+    check_inactive();
+    assert_eq!(get(&sub)["archived"], true);
+    assert_eq!(get(&project)["archived"], true);
+    call(&format!("{sub}/unarchive"), "POST", None, 422);
+    call(&format!("{source}/unarchive"), "POST", None, 200);
+    call(&source, "DELETE", Some(Value::Null), 202);
+    let marked = get(&source);
+    check_inactive();
+    assert_eq!(
+        marked["path"],
+        format!("source-deletion_scheduled-{}", parent["id"])
+    );
+    assert!(marked["marked_for_deletion_on"].is_string());
+    assert_eq!(marked["archived"], false);
+    assert_eq!(get(&sub)["pending_deletion"], true);
+    assert!(get(&sub)["marked_for_deletion_on"].is_null());
+    assert_eq!(
+        get(&project)["path_with_namespace"],
+        format!("{}/child/unit", marked["path"].as_str().unwrap())
+    );
+    assert_eq!(status("/groups/source"), 404);
+    assert_eq!(status("/projects/source%2Fchild%2Funit"), 301);
+    let inactive = get("/groups?active=false");
+    assert_eq!(inactive.as_array().unwrap().len(), 2);
+    call(&source, "DELETE", None, 400);
+    call(&format!("{source}/archive"), "POST", None, 422);
+    call(&format!("{sub}/restore"), "POST", None, 400);
+    call(
+        &format!("{project}/issues"),
+        "POST",
+        Some(json!({"title":"blocked"})),
+        403,
+    );
+    peer_call(&format!("{source}/restore"), "POST", 403);
+    let capture = group("source");
+    let restored = call(&format!("{source}/restore"), "POST", None, 201);
+    assert!(restored["path"].as_str().unwrap().starts_with("source-"));
+    assert_eq!(get("/groups/source")["id"], capture["id"]);
+    assert_eq!(status("/projects/source%2Fchild%2Funit"), 404);
+    let changed = call(
+        &source,
+        "PUT",
+        Some(json!({"path":"renamed","name":"Renamed","description":"Text"})),
+        200,
+    );
+    assert_eq!(changed["description"], "Text");
+    assert_eq!(get(&project)["path_with_namespace"], "renamed/child/unit");
+    call(
+        &format!("{source}/transfer"),
+        "POST",
+        Some(json!({"group_id":child["id"]})),
+        400,
+    );
+    let locations = get(&format!("{sub}/transfer_locations?search=target"));
+    assert_eq!(locations[0]["id"], dest["id"]);
+    peer_call(&project, "GET", 200);
+    create(&format!("{sub}/transfer"), json!({"group_id":dest["id"]}));
+    wait_for(15, "the subgroup transfer", || {
+        (get(&sub)["parent_id"] == dest["id"]).then_some(())
+    });
+    assert_eq!(get(&project)["path_with_namespace"], "target/child/unit");
+    peer_call(&project, "GET", 404);
+    peer_call("/projects/renamed%2Fchild%2Funit", "GET", 404);
+    call(&sub, "DELETE", None, 202);
+    let path = get(&sub)["full_path"].as_str().unwrap().replace('/', "%2F");
+    call(
+        &format!("{sub}?permanently_remove=true&full_path=target%2Fchild"),
+        "DELETE",
+        None,
+        400,
+    );
+    call(
+        &format!("{sub}?permanently_remove=true&full_path={path}"),
+        "DELETE",
+        None,
+        202,
+    );
+    wait_for(15, "permanent subgroup deletion", || {
+        (status(&sub) == 404).then_some(())
+    });
+    assert_eq!(status(&project), 404);
+    assert_eq!(status("/projects/renamed%2Fchild%2Funit"), 404);
+    assert_eq!(get("/groups/source")["id"], capture["id"]);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn expiry_rechecks_marking_owner_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let owner = auth_for(&db, "owner");
+    let peer = auth_for(&db, "peer");
+    let (app, base) = serve(db.forge(), root.path());
+    let create = |path: &str, data: Value| api(&base, path, &owner, "POST", Some(data), 201);
+    let member = api(&base, "/api/v4/user", &peer, "GET", None, 200);
+    let groups = "/api/v4/groups";
+    let kept = create(groups, json!({"name":"Kept","path":"kept"}));
+    let removed = create(groups, json!({"name":"Expired","path":"expired"}));
+    let later = create(groups, json!({"name":"Later","path":"later"}));
+    let later_path = format!("{groups}/{}", later["id"]);
+    let kept_path = format!("{groups}/{}", kept["id"]);
+    let removed_path = format!("{groups}/{}", removed["id"]);
+    let user_path = format!("{kept_path}/members");
+    create(
+        &user_path,
+        json!({"user_id":member["id"],"access_level":50}),
+    );
+    let child = create(
+        groups,
+        json!({"name":"Child","path":"child","parent_id":removed["id"]}),
+    );
+    let project = create(
+        "/api/v4/projects",
+        json!({"name":"repo","namespace_id":child["id"]}),
+    );
+    api(&base, &kept_path, &peer, "DELETE", None, 202);
+    api(
+        &base,
+        &format!("{user_path}/{}", member["id"]),
+        &owner,
+        "DELETE",
+        None,
+        204,
+    );
+    api(&base, &removed_path, &owner, "DELETE", None, 202);
+    api(&base, &later_path, &owner, "DELETE", None, 202);
+    drop(app);
+    checked(Command::new("psql").args(["-Xq","-v","ON_ERROR_STOP=1",db.dsn.as_str(),"-c",
+        "UPDATE namespaces SET deletion_marked_at=
+            (((now() AT TIME ZONE 'UTC')::date - 1)::timestamp AT TIME ZONE 'UTC')
+             + CASE WHEN deletion_original_path='later' THEN interval '12 hours' ELSE interval '0' END
+          WHERE deletion_marked_at IS NOT NULL;
+         UPDATE instance_settings SET deletion_adjourned_period=1;
+         INSERT INTO projects(id,name,owner,ready) SELECT gen_random_uuid(),'reserved',full_path,false
+         FROM namespaces WHERE deletion_original_path='expired'"]));
+    let (_app, base) = serve(db.forge(), root.path());
+    let status = |path: &str| {
+        request(
+            &base,
+            path,
+            &["-H", &format!("@{}", owner.path().display())],
+        )
+        .0
+    };
+    wait_for(15, "automatic restore", || {
+        (status("/api/v4/groups/kept") == 200).then_some(())
+    });
+    wait_for(15, "the expiry worker", || {
+        (status(&removed_path) == 404).then_some(())
+    });
+    let restored = api(&base, &kept_path, &owner, "GET", None, 200);
+    assert_eq!(restored["path"], "kept");
+    assert!(restored["marked_for_deletion_on"].is_null());
+    let pending = api(&base, &later_path, &owner, "GET", None, 200);
+    assert!(pending["marked_for_deletion_on"].is_string());
+    api(
+        &base,
+        &format!("{later_path}/restore"),
+        &owner,
+        "POST",
+        None,
+        201,
+    );
+    assert_eq!(status(&format!("{groups}/{}", child["id"])), 404);
+    assert_eq!(status(&format!("/api/v4/projects/{}", project["id"])), 404);
+}

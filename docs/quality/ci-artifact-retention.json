@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_artifact_retention.py",
+  "scope": "ZIP artifacts of successive pipelines on one branch in a private project",
+  "cleanup": {
+    "ce": "Original unlock selection and destruction services, run against the superseded fixture pipeline and archive",
+    "forge": "Normal periodic Rust worker, on a disposable PostgreSQL cluster"
+  },
+  "same_results": {
+    "latest_success_remains_downloadable_after_expiry_and_failed_successor": true,
+    "expired_archive_cannot_be_kept": true,
+    "expired_superseded_archive_deleted": true,
+    "configured_and_default_retention_timestamp_verified": true,
+    "never_and_kept_archives_survive_supersession": true,
+    "reporter_denied_and_developer_can_keep": true
+  },
+  "forge_regressions": {
+    "forge_server_unit_tests": 20,
+    "forge_server_clippy_denied_warnings": "passed",
+    "tests/smoke.py": "passed with ordinary Git, OpenSSH and temporary PostgreSQL",
+    "tests/compat/ci_artifact_delete.py": "passed with original CE Job JSON schema",
+    "tests/compat/ci_child_needs.py": "passed with official Runner"
+  },
+  "remaining": [
+    "Compare stock cron scheduling, ancestry retention, tags and ref deletion",
+    "Add instance and project retention settings and broader duration-parser compatibility",
+    "Measure cleanup with a production-size archive backlog"
+  ]
+}

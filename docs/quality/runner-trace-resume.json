@@ -1,0 +1,32 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "39362dfec348afd0421de56e9f15d27ce9d10f70",
+  "baseline_binary_source": "03c4376ee2214e6754ae9170c77a82bbdd1abc39",
+  "tested_rust": "21758d2e135acc7e4eb0fe30117ab49da249b3db",
+  "forge_binary_sha256": "a50ce0158a9a3701a5a5261e04508e905af2f53426a53c59045a6d2d22b24272",
+  "baseline_difference": "For a stale retry starting within a stored 10-byte prefix and carrying five new bytes, Forge accepted the upload and advanced to 0-15. CE returned HTTP 416 with Range 0-10 and waited for a retry at that cursor.",
+  "paired_report_sha256": "08fc70f29c0247ffbd39c38cbcf45b3ae494c3e85d7997ebf20c53a287509692",
+  "paired_checks": {
+    "initial": [202, "0-10"],
+    "complete_replay": [202, "0-10"],
+    "partial_overlap": [416, "0-10"],
+    "older_prefix_replay": [416, "0-10"],
+    "gap": [416, "0-10"],
+    "resumed": [202, "0-15"],
+    "trace_unchanged_before_resume": true,
+    "completed_with_exact_trace_bytes_and_checksum": true
+  },
+  "regressions": [
+    "Official GitLab Runner 19.6.0 (9e4c6b50) cloned a private commit, executed two stages, streamed traces, and skipped the next stage when a job failed.",
+    "The existing Forge CI job protocol fixture passed offset recovery, checksum validation, competing Runner claims, stage order and expiry."
+  ],
+  "scope": "The paired fixture uses regular Runner requests for a job created via a Git push on a private disposable project. It compares HTTP status, Range, stored trace bytes, and successful completion with a matching CRC32. Fixed update intervals, trace limits, and conflicting complete replay bodies remain outside this pair.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/runner_trace_resume.py --upstream <ce-checkout> --output forge.json",
+    "QA_USERNAME=<fixture-admin> QA_TOKEN=<fixture-admin-token> python3 tests/compat/runner_trace_resume.py --base <disposable-ce> --upstream <ce-checkout> --output ce.json",
+    "cmp ce.json forge.json",
+    "FORGE_BIN=<forge-server> GITLAB_RUNNER=<gitlab-runner> python3 tests/compat/runner_execution.py",
+    "FORGE_BIN=<forge-server> python3 tests/ci_job_protocol.py"
+  ]
+}

@@ -1,0 +1,249 @@
+use crate::{
+    App,
+    access::{WebResult, internal, missing},
+    sessions::page_locale,
+    v4::{personal::navigation_counts, user_status},
+    web::escape,
+};
+use axum::{
+    http::{HeaderMap, HeaderValue, header},
+    response::{Html, IntoResponse, Response},
+};
+use serde_json::json;
+
+pub(crate) const SPRITE: &str =
+    "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg";
+const ASSET_PREFIX: &str = "/assets/webpack/";
+const STYLE_HASHES: &str = concat!(
+    "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' ",
+    "'sha256-0m4RDH5XAiSphI+u4vFSHwQBIbu74TRmLDPrl2D8El0=' ",
+    "'sha256-U5z6lPSkjoPaEuFHlUzQKYvdWcpUyVv5MCpZw9gvzCs=' ",
+    "'sha256-zisRE3ufxWo5wCyGP6QFuJ7bRaalgv8sGEe8iTW9yRU=' ",
+    "'sha256-iQi8HnDMYhR/rg/stOXBtxyJeqmkqxpSKKGnAlAKC1w=' ",
+    "'sha256-uwAo7+nYBlbhLMiKLQ7qeDacBcbZyIDxAuoqFe2BgAQ='",
+);
+
+#[derive(Clone, Copy)]
+pub(crate) struct Page {
+    title: &'static str,
+    path: &'static str,
+    id: &'static str,
+    entry: Option<&'static str>,
+}
+
+pub(crate) const PROFILE: Page = Page {
+    title: "Edit Profile",
+    path: "/-/user_settings/profile",
+    id: "user_settings:profiles:show",
+    entry: Some("pages.user_settings.profiles.show.04ad521c.chunk.js"),
+};
+pub(crate) const EMAILS: Page = Page {
+    title: "Emails",
+    path: "/-/profile/emails",
+    id: "profiles:emails:index",
+    entry: Some("pages.profiles.e1df13f7.chunk.js"),
+};
+pub(crate) const NOTIFICATIONS: Page = Page {
+    title: "Notifications",
+    path: "/-/profile/notifications",
+    id: "profiles:notifications:show",
+    entry: Some("pages.profiles.notifications.show.dbad5f8d.chunk.js"),
+};
+pub(crate) const SSH_KEYS: Page = Page {
+    title: "SSH keys",
+    path: "/-/user_settings/ssh_keys",
+    id: "user_settings:ssh_keys:index",
+    entry: Some("pages.user_settings.ssh_keys.9218aba7.chunk.js"),
+};
+pub(crate) const SSH_KEY: Page = Page {
+    id: "user_settings:ssh_keys:show",
+    ..SSH_KEYS
+};
+pub(crate) const PAT: Page = Page {
+    title: "Personal access tokens",
+    path: "/-/user_settings/personal_access_tokens",
+    id: "user_settings:personal_access_tokens:index",
+    entry: Some("pages.user_settings.personal_access_tokens.3ecd1c0f.chunk.js"),
+};
+pub(crate) const PAT_LEGACY: Page = Page {
+    title: "Generate legacy token",
+    id: "user_settings:personal_access_tokens:legacy_new",
+    entry: Some("pages.user_settings.personal_access_tokens.legacy_new.f6ba306b.chunk.js"),
+    ..PAT
+};
+pub(crate) const PAT_GRANULAR: Page = Page {
+    title: "Generate fine-grained token",
+    id: "user_settings:personal_access_tokens:granular_new",
+    entry: Some("pages.user_settings.personal_access_tokens.granular_new.e7ff7702.chunk.js"),
+    ..PAT
+};
+pub(crate) const ACTIVE_SESSIONS: Page = Page {
+    title: "Active sessions",
+    path: "/-/user_settings/active_sessions",
+    id: "user_settings:active_sessions:index",
+    entry: None,
+};
+pub(crate) const TWO_FACTOR_AUTH: Page = Page {
+    title: "Password and authentication",
+    path: "/-/profile/two_factor_auth",
+    id: "profiles:two_factor_auths:show",
+    entry: None,
+};
+pub(crate) const TWO_FACTOR_CODES: Page = Page {
+    id: "profiles:two_factor_auths:codes",
+    entry: Some("pages.profiles.two_factor_auths.c45e5633.chunk.js"),
+    ..TWO_FACTOR_AUTH
+};
+pub(crate) const TWO_FACTOR_REGISTERED: Page = Page {
+    id: "profiles:two_factor_auths:create",
+    ..TWO_FACTOR_CODES
+};
+
+pub(crate) struct Body<'a> {
+    pub(crate) html: &'a str,
+    pub(crate) notice: &'a str,
+    pub(crate) assets: &'a str,
+    pub(crate) breadcrumb: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> Body<'a> {
+    pub(crate) fn html(html: &'a str) -> Self {
+        Self {
+            html,
+            notice: "",
+            assets: "",
+            breadcrumb: None,
+        }
+    }
+}
+
+pub(crate) fn enabled(app: &App, page: Page) -> bool {
+    let profile = "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js";
+    app.stock_ce_assets.as_ref().is_some_and(|assets| {
+        assets.contains(profile)
+            && page
+                .entry
+                .is_none_or(|entry| assets.contains(&format!("{ASSET_PREFIX}{entry}")))
+    })
+}
+
+pub(crate) async fn render(
+    app: &App,
+    headers: &HeaderMap,
+    actor: &str,
+    page: Page,
+    body: Body<'_>,
+) -> WebResult<Response> {
+    let (id, name, admin): (i64, String, bool) = sqlx::query_as(
+        "SELECT api_id,coalesce(display_name,username),instance_admin FROM accounts WHERE username=$1",
+    )
+    .bind(actor)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    let status = user_status::read(app, actor).await?;
+    let lang = page_locale(headers);
+    let nonce = uuid::Uuid::new_v4().simple();
+    let avatar_url = format!("/api/v4/users/{id}/avatar");
+    let bootstrap = json!({
+        "revision":"1d622aeef06", "version":"19.6.2", "api_version":"v4",
+        "relative_url_root":"", "asset_host":null, "webpack_public_path":ASSET_PREFIX,
+        "features":{}, "locale":lang, "user_color_mode":"light", "user_color_scheme":"white",
+        "gitlab_url":app.origin.origin().ascii_serialization(), "secure":app.origin.scheme()=="https",
+        "current_user_id":id, "current_username":actor, "current_user_fullname":name,
+        "current_user_avatar_url":avatar_url, "sprite_icons":SPRITE, "pat_prefix":"glpat-",
+        "first_day_of_week":1, "time_display_relative":true,
+    }).to_string().replace('<', "\\u003c");
+    let access = [
+        TWO_FACTOR_AUTH.path,
+        SSH_KEYS.path,
+        PAT.path,
+        ACTIVE_SESSIONS.path,
+    ]
+    .contains(&page.path);
+    let link = |id, title, child: Page, icon| {
+        json!({
+            "id":id,"title":title,"link":child.path,"icon":icon,
+            "is_active":page.path==child.path,"items":[]
+        })
+    };
+    let access_items = [
+        link(
+            "password_and_authentication",
+            "Password and authentication",
+            TWO_FACTOR_AUTH,
+            "",
+        ),
+        link("personal_access_tokens", "Personal access tokens", PAT, ""),
+        link("ssh_keys", "SSH keys", SSH_KEYS, ""),
+        link("active_sessions", "Active sessions", ACTIVE_SESSIONS, ""),
+    ];
+    let sidebar = escape(&json!({
+        "logo_url":super::brand::current().logo_url(),
+        "panel_type":"profile", "current_context_header":"User settings", "current_context":{},
+        "current_menu_items":[
+            link("profile_menu", "Profile", PROFILE, "profile"),
+            link("emails_menu", "Emails", EMAILS, "mail"),
+            link("notifications_menu", "Notifications", NOTIFICATIONS, "notifications"),
+            {"id":"access_menu","title":"Access","link":"/-/profile/two_factor_auth","icon":"key",
+             "is_active":access,"items":access_items}
+        ],
+        "is_logged_in":true, "name":name, "username":actor, "avatar_url":avatar_url,
+        "admin_mode":{"user_is_admin":admin}, "create_new_menu_groups":[], "search":{"search_context":{}},
+        "status":{"can_update":false,"busy":status["availability"]=="busy","emoji":status["emoji"],"message":status["message"]},
+        "user_counts":navigation_counts(app, actor).await?,
+    }).to_string());
+    let mut breadcrumbs = vec![
+        json!({"text":"User Settings","href":PROFILE.path,"avatarPath":null}),
+        json!({"text":page.title,"href":page.path,"avatarPath":null}),
+    ];
+    let title = if let Some((text, href)) = body.breadcrumb {
+        breadcrumbs.push(json!({"text":text,"href":href,"avatarPath":null}));
+        format!("{} · {}", escape(text), page.title)
+    } else {
+        page.title.to_owned()
+    };
+    let breadcrumbs = escape(&json!(breadcrumbs).to_string());
+    let locale_tag = app
+        .stock_ce_assets
+        .as_ref()
+        .and_then(|assets| assets.locale(lang))
+        .map_or_else(String::new, |source| {
+            format!(r#"<script defer src="{}"></script>"#, escape(source))
+        });
+    let entry = page.entry.map_or_else(String::new, |entry| {
+        format!(r#"<script defer src="{ASSET_PREFIX}{entry}"></script>"#)
+    });
+    let preview = if page.id == PROFILE.id { " blob:" } else { "" };
+    let policy = HeaderValue::from_str(&format!(
+        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:{preview}; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )).map_err(internal)?;
+    let html = format!(
+        include_str!("../../web/settings/profile_stock.html"),
+        lang = lang,
+        title = title,
+        page_id = page.id,
+        nonce = nonce,
+        bootstrap = bootstrap,
+        locale_tag = locale_tag,
+        entry = entry,
+        sidebar = sidebar,
+        breadcrumbs = breadcrumbs,
+        content = body.html,
+        notice = body.notice,
+        assets = body.assets,
+    );
+    Ok((
+        [
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (header::CONTENT_SECURITY_POLICY, policy),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        Html(super::brand::current().page(html, true)),
+    )
+        .into_response())
+}

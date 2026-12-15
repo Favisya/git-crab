@@ -1,0 +1,39 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "gitaly": "19.6.2-g0682947",
+  "reproduce": [
+    "tests/visual/ce_native_branch.py --merge-commit",
+    "GITALY_TEST_UNSIGNED_MERGE=1 bash tests/compat/gitaly_branch_lab.sh"
+  ],
+  "scope": "Standalone Git files backend, designated private project, no commit signing or committer override",
+  "chromium": {
+    "original_ce_merge_button": true,
+    "native_gitaly_rpc": "UserMergeBranch",
+    "merge_worker_in_process": true,
+    "same_target_through_stock_rest": true,
+    "rest_merge_commit_sha": "cbc24b384f624332fae7f1f1ce0f55121ecd14ca",
+    "parent_ids": [
+      "5600701200af053ab3273d655605be282ee85c6e",
+      "da8dc2646056bcf39be5aecb8c8314c1b2cb5f8e"
+    ],
+    "old": "5600701200af053ab3273d655605be282ee85c6e",
+    "new": "cbc24b384f624332fae7f1f1ce0f55121ecd14ca"
+  },
+  "paired_gitaly": {
+    "same_merge_commit": true,
+    "both_parents_and_changes": true,
+    "unchanged_before_apply": true,
+    "aborted_object_never_published": true,
+    "structured_conflict": true,
+    "stale_target_preserved": true,
+    "protected_target_does_not_publish": true,
+    "native_confirmed": true,
+    "unsupported_native_ref_forwarded_as_stream": true
+  },
+  "rust_validation": {
+    "clippy_all_targets": "passed",
+    "gitaly_unit_tests": 7,
+    "annotated_tag_browser_regression": "passed",
+    "fast_forward_browser_regression": "passed"
+  }
+}

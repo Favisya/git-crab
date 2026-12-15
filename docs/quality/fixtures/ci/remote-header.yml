@@ -1,0 +1,7 @@
+spec:
+  include:
+    - remote: https://raw.githubusercontent.com/git-rust/git-rust/31e9195fda0b2fc76b718ebf9a7047bb28b44b9a/docs/quality/fixtures/ci/remote-header-inputs.yml
+      integrity: sha256-yTNH+1tpeaK62i16ywqgNpVozrtZnRcOxVQ+hFuoaK4=
+---
+remote_header_job:
+  script: echo "$[[ inputs.mode ]]"

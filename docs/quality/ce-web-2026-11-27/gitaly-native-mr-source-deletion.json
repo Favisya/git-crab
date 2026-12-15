@@ -1,0 +1,21 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d), Gitaly 19.6.2-g0682947",
+  "run_date_utc": "2026-11-28",
+  "forge_base": "12090b7",
+  "scope": "Original CE merge widget, one private project and separate temporary source and target branches per merge request. Both targets use original Rails workers in an isolated process. The lab controls when the source deletion job runs.",
+  "paired_browser_checks": {
+    "stock_and_rust_delete_unchanged_sources": true,
+    "stock_and_rust_preserve_new_commit_before_deferred_worker": true,
+    "original_worker_ran_on_both_targets": true,
+    "rust_executes_fast_forward_and_conditional_branch_delete": true
+  },
+  "direct_rpc_checks": {
+    "stock_and_rust_reject_a_stale_expected_source_sha": true,
+    "source_tip_is_preserved_after_rejected_delete": true
+  },
+  "remaining": [
+    "Source branch deletion across repositories in a private fork merge.",
+    "Production Sidekiq scheduling and retries on a migrated installation."
+  ],
+  "reproduce": "CHROMIUM=CHROMIUM GITALY_STORAGE_ROOT=CE_REPOSITORIES python3 tests/visual/ce_merge_request_source_deletion.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --ce OWNER_JSON --peer-ce PEER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT"
+}

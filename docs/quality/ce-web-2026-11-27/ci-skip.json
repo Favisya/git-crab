@@ -1,0 +1,35 @@
+{
+  "normal": {
+    "status": "pending",
+    "jobs": 1
+  },
+  "branch_option": {
+    "status": "skipped",
+    "jobs": 0
+  },
+  "tag_option": {
+    "status": "skipped",
+    "jobs": 0
+  },
+  "body": {
+    "status": "skipped",
+    "jobs": 0
+  },
+  "manual_api_ignores_message": {
+    "status": "pending",
+    "jobs": 1
+  },
+  "underscore": {
+    "status": "skipped",
+    "jobs": 0
+  },
+  "two_spaces": {
+    "status": "pending",
+    "jobs": 1
+  },
+  "invalid_config_skipped": {
+    "status": "skipped",
+    "jobs": 0
+  },
+  "missing_config_has_no_pipeline": true
+}

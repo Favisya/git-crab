@@ -1,0 +1,355 @@
+use crate::{
+    App,
+    access::{Permission, WebResult, internal},
+    repository::Repo,
+    v4::Project,
+    web::escape,
+};
+use axum::response::Response;
+
+use super::{
+    stock_overview,
+    stock_shell::{Page, render, render_with_actions, with_path},
+};
+
+const BLOB_ENTRY: &str = "pages.projects.blob.show.07b79c54.chunk.js";
+const TREE_ENTRY: &str = "pages.projects.tree.show.ba3dc02f.chunk.js";
+const PROJECT_TAGS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/project-151a9817a5025101a378cb819b101dbf41d71ef89fc7854f61a94839702fe9f5.css">
+<script defer src="/assets/webpack/tracker.663eadd4.chunk.js"></script>
+<script defer src="/assets/webpack/85753.9b87e2ed.chunk.js"></script>
+<script defer src="/assets/webpack/pages.projects.show.731976fc.chunk.js"></script>"#;
+#[derive(Clone, Copy)]
+pub(super) enum View {
+    Blob(&'static str),
+    Tree(&'static str),
+    Project(&'static str),
+}
+
+pub(super) async fn project(
+    app: &App,
+    project: &Project,
+    repo: &Repo,
+    locale: &'static str,
+) -> WebResult<Response> {
+    page(
+        app,
+        project,
+        repo,
+        &project.default_branch,
+        "",
+        Some("heads"),
+        View::Project(locale),
+    )
+    .await
+}
+
+pub(super) async fn page(
+    app: &App,
+    project: &Project,
+    repo: &Repo,
+    reference: &str,
+    path: &str,
+    ref_type: Option<&str>,
+    view: View,
+) -> WebResult<Response> {
+    let is_project = matches!(view, View::Project(_));
+    let lang = match view {
+        View::Project(locale) | View::Tree(locale) | View::Blob(locale) => locale,
+    };
+    let ref_type = ref_type.or_else(|| {
+        reference
+            .strip_prefix("refs/heads/")
+            .map(|_| "heads")
+            .or_else(|| reference.strip_prefix("refs/tags/").map(|_| "tags"))
+    });
+    let reference = reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/tags/"))
+        .unwrap_or(reference);
+    let project_path = format!("{}/{}", project.owner, project.name);
+    let project_root = with_path(&app.origin, project_path.split('/'))?;
+    let encoded_ref = with_path(&app.origin, reference.split('/'))?;
+    let history = with_path(
+        &app.origin,
+        project_path
+            .split('/')
+            .chain(["-", "commits"])
+            .chain(reference.split('/')),
+    )?;
+    let git_clone = with_path(&app.origin, format!("{project_path}.git").split('/'))?;
+    let full_name = format!("{} / {}", project.namespace_full_name, project.display_name);
+    let title_path = if path.is_empty() { "Files" } else { path };
+    let title = if is_project {
+        format!("{full_name} · GitLab")
+    } else {
+        format!("{title_path} · {reference} · {full_name} · GitLab")
+    };
+    let file_browser_style = if is_project {
+        ""
+    } else {
+        r#" style="width:320px""#
+    };
+    let project_id = project.api_id;
+    let downloads =
+        super::stock_shell::download_links(&app.origin, project_id, reference, ref_type);
+    let project_name = escape(&project.name);
+    let project_path = escape(&project_path);
+    let full_name = escape(&full_name);
+    let type_id = format!("{reference}/{path}");
+    let sidebar_ref = (
+        encoded_ref.path().trim_start_matches('/'),
+        ref_type.unwrap_or_default(),
+    );
+    let file_path = path;
+    let branch = reference;
+    let path = escape(path);
+    let reference = escape(reference);
+    let ref_type = escape(ref_type.unwrap_or_default());
+    let encoded_ref = escape(encoded_ref.path().trim_start_matches('/'));
+    let project_root = escape(project_root.path());
+    let history = escape(history.path());
+    let git_clone = escape(git_clone.as_str());
+    let ssh_clone = project.json(app);
+    let ssh_clone = escape(ssh_clone["ssh_url_to_repo"].as_str().unwrap_or_default());
+    let ssh_settings = if app.ssh_info.is_some() {
+        "/-/user_settings/ssh_keys"
+    } else {
+        ""
+    };
+    let can_download = repo.permission >= Permission::Read;
+    let has_revs_file = if matches!(view, View::Blob(_)) {
+        let ignore = format!(
+            "refs/heads/{}:.git-blame-ignore-revs",
+            project.default_branch
+        );
+        repo.output(&["cat-file", "-t", &ignore], 16)
+            .await?
+            .as_deref()
+            == Some(b"blob\n")
+    } else {
+        false
+    };
+    let can_write = if repo.permission >= Permission::Write && ref_type == "heads" {
+        let mut connection = app.db.acquire().await.map_err(internal)?;
+        crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+    } else {
+        false
+    };
+    let new_blob_path = if can_write {
+        format!("{project_root}/-/new/{encoded_ref}")
+    } else {
+        String::new()
+    };
+    let file_actions = if can_write && matches!(view, View::Blob(_)) {
+        let last = repo
+            .read(
+                &[
+                    "--literal-pathspecs",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                    &format!("refs/heads/{branch}"),
+                    "--",
+                    file_path,
+                ],
+                128,
+            )
+            .await?;
+        let last_commit = std::str::from_utf8(&last).map_err(internal)?.trim();
+        if last_commit.is_empty() {
+            String::new()
+        } else {
+            let folder = file_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+            let name = file_path.rsplit('/').next().unwrap_or_default();
+            let edit = with_path(
+                &app.origin,
+                project
+                    .owner
+                    .split('/')
+                    .chain([project.name.as_str(), "-", "edit"])
+                    .chain(branch.split('/'))
+                    .chain(file_path.split('/')),
+            )?;
+            let root_tree = with_path(
+                &app.origin,
+                project
+                    .owner
+                    .split('/')
+                    .chain([project.name.as_str(), "-", "tree"])
+                    .chain(branch.split('/')),
+            )?;
+            let back = if folder.is_empty() {
+                root_tree.clone()
+            } else {
+                let mut url = root_tree.clone();
+                url.path_segments_mut()
+                    .map_err(|_| internal("Invalid repository directory URL"))?
+                    .extend(folder.split('/'));
+                url
+            };
+            let can_delete = crate::protection::branches::Policy::load(&repo.path)
+                .map_err(internal)?
+                .can_push(branch.as_bytes(), repo.permission.level());
+            let form = if can_delete {
+                let route = with_path(
+                    &app.origin,
+                    [
+                        "api",
+                        "v4",
+                        "projects",
+                        &project_id.to_string(),
+                        "repository",
+                        "files",
+                        file_path,
+                    ],
+                )?;
+                format!(
+                    r#"<dialog id="forge-delete-file" data-testid="commit-change-modal" aria-labelledby="forge-delete-title">
+<h2 id="forge-delete-title">Commit changes</h2>
+<form action="{route}" data-branch="{reference}" data-last-commit-id="{last_commit}" data-return-to="{back}?ref_type=heads" data-root-tree="{root_tree}?ref_type=heads">
+<label for="forge-delete-message">Commit message</label>
+<textarea name="commit_message" id="forge-delete-message" data-testid="commit-message-field" required>Delete {name}</textarea>
+<p>Commit to {reference}</p>
+<p role="alert" hidden></p>
+<button type="button" class="gl-button btn btn-default" data-cancel>Cancel</button>
+<button type="submit" class="gl-button btn btn-confirm" data-testid="commit-change-modal-commit-button">Commit changes</button>
+</form>
+</dialog>"#,
+                    route = escape(route.path()),
+                    back = escape(back.path()),
+                    root_tree = escape(root_tree.path()),
+                    name = escape(name),
+                    last_commit = escape(last_commit),
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                r#"<div id="forge-file-actions" class="gl-flex gl-justify-end">
+<details data-testid="action-dropdown">
+<summary class="gl-button btn btn-confirm">Edit</summary>
+<a class="gl-button btn btn-default" data-testid="edit-menu-item" href="{edit}?ref_type=heads">Edit single file</a>
+</details>
+{form}
+</div>"#,
+                edit = escape(edit.path()),
+            )
+        }
+    } else {
+        String::new()
+    };
+    let (page, entry, mount) = match view {
+        View::Tree(_) | View::Project(_) => (
+            if is_project {
+                "projects:show"
+            } else {
+                "projects:tree:show"
+            },
+            TREE_ENTRY,
+            format!(
+                r#"<div id="js-tree-list" data-ref="{reference}" data-escaped-ref="{encoded_ref}"
+ data-project-path="{project_path}" data-project-short-path="{project_name}" data-full-name="{full_name}"
+ data-ref-type="{ref_type}" data-can-download-code="{can_download}"></div>"#,
+            ),
+        ),
+        View::Blob(_) => (
+            "projects:blob:show",
+            BLOB_ENTRY,
+            format!(
+                r#"<div id="blob-content-holder" class="blob-content-holder">
+<div id="js-view-blob-app" data-blob-path="{path}" data-can-download-code="{can_download}"
+ data-escaped-ref="{encoded_ref}" data-full-name="{full_name}" data-original-branch="{reference}"
+ data-project-path="{project_path}" data-ref-type="{ref_type}" data-resource-id="gid://gitlab/Project/{project_id}"
+ data-has-revs-file="{has_revs_file}">
+<div class="gl-spinner-container" role="status"><span aria-hidden="true" class="gl-spinner gl-spinner-md gl-spinner-dark"></span><span class="gl-sr-only">Loading</span></div>
+</div></div>"#,
+            ),
+        ),
+    };
+    let tags = if is_project {
+        PROJECT_TAGS.to_owned()
+    } else {
+        let actions_script = if matches!(view, View::Blob(_)) {
+            r#"<script type="module" src="/assets/repository/file-actions.js"></script>"#
+        } else {
+            ""
+        };
+        format!(
+            r#"<script defer src="/assets/webpack/70156.209f8c3d.chunk.js"></script>
+<script defer src="/assets/webpack/{entry}"></script>
+{actions_script}"#
+        )
+    };
+    let body = format!(
+        r#"<div class="gl-flex navigation-root">
+<div id="js-file-browser"{file_browser_style}></div>
+<div id="tree-holder" class="tree-holder gl-w-full gl-min-w-0 gl-flex gl-flex-col gl-gap-5">
+<div id="forge-stock-file-toolbar" style="display:contents"><div id="js-repository-blob-header-app" data-blob-path="{path}" data-ref="{reference}"
+ data-escaped-ref="{encoded_ref}" data-ref-type="{ref_type}" data-root-ref="{root_ref}"
+ data-project-id="{project_id}" data-project-path="{project_path}" data-full-name="{full_name}"
+ data-project-root-path="{project_root}" data-project-short-path="{project_name}"
+ data-breadcrumbs-can-edit-tree="{can_write}" data-breadcrumbs-can-push-code="{can_write}"
+ data-breadcrumbs-new-blob-path="{new_blob_path}"
+ data-download-links="{downloads}" data-history-link="{history}" data-http-url="{git_clone}" data-ssh-url="{ssh_clone}"
+ data-user-settings-ssh-keys-path="{ssh_settings}"></div></div>
+{file_actions}
+<div class="gl-bg-subtle gl-border gl-rounded-lg gl-overflow-clip">
+<div id="js-last-commit" class="gl-flex gl-items-center gl-justify-center gl-m-auto" data-history-link="{history}" data-ref-type="{ref_type}">
+<div class="gl-flex gl-grow gl-items-center gl-gap-3 gl-p-4" aria-hidden="true">
+<div class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-flex gl-grow gl-flex-col gl-gap-2">
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-30 gl-max-w-full gl-rounded-default"></div>
+<div class="gl-animate-skeleton-loader gl-h-3 gl-w-20 gl-max-w-full gl-rounded-default"></div>
+</div></div></div><div id="js-blob-auxiliary-viewer"></div></div>
+{mount}
+</div></div>"#,
+        root_ref = escape(&project.default_branch),
+    );
+    let page = Page {
+        lang,
+        active: if is_project {
+            "project_overview"
+        } else {
+            "files"
+        },
+        body: &body,
+        assets: &tags,
+        id: page,
+        type_id: &type_id,
+        title: &title,
+        reference: Some(sidebar_ref),
+        globals: None,
+    };
+    if is_project {
+        let overview = stock_overview::build(app, project, repo, lang, &body).await?;
+        render_with_actions(
+            app,
+            project,
+            &repo.actor,
+            Page {
+                body: &overview.body,
+                ..page
+            },
+            &overview.actions,
+        )
+        .await
+    } else {
+        render(app, project, &repo.actor, page).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use url::Url;
+
+    #[test]
+    fn stock_mount_escapes_ref_segments_without_losing_slashes() {
+        let origin = Url::parse("https://forge.example/some/path?q=1#fragment").unwrap();
+        let url = match with_path(&origin, ["feature", "docs#100%"]) {
+            Ok(url) => url,
+            Err(crate::access::WebError(status, message)) => panic!("{status}: {message}"),
+        };
+        assert_eq!(url.as_str(), "https://forge.example/feature/docs%23100%25");
+    }
+}

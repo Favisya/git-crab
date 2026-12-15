@@ -1,0 +1,25 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "One private project on each server, one tagged job, a real Git checkout, and an independent Maintainer performing the retry. Only job events are enabled on the webhook.",
+  "paired_background_delivery": {
+    "failed_runner_job": {"build_failure_reason": "script_failure", "retries_count": 0},
+    "successful_retry": {"new_job_id": true, "retries_count": 1, "uses_retrying_maintainer": true},
+    "original_failed_attempt_and_delivered_body_preserved": true,
+    "canceled_pending_job": {"build_failure_reason": "unknown_failure", "started": false},
+    "canceled_running_job": {"build_failure_reason": "unknown_failure", "after_script_completed": true},
+    "job_only_hook_rest_response_passes_original_schema": true
+  },
+  "reference_delivery": "The stock worker delivered every required terminal event in a run with a direct, container-reachable private IPv4 receiver. The fixture temporarily allowed that exact address and port. The initial loopback trial and later direct repetitions timed out waiting for the failed job event. A separate --ce-inline run confirmed all four terminal payloads with the stock sender.",
+  "regressions": {
+    "forge_successful_job_and_pipeline_events": true,
+    "runner_job_and_pipeline_retry_endpoints": true,
+    "runner_cancellation_and_downstream_stage_skip": true
+  },
+  "remaining": [
+    "Compare remaining job metadata and delivery across a restart. The same-project child ancestry comparison is recorded in ci-child-job-webhooks.json.",
+    "Compare forced cancellation and races involving a canceled job and a new attempt.",
+    "Repeat the stock worker test on a stable allowlisted callback endpoint."
+  ],
+  "reproduce": "Run tests/compat/ci_pipeline_webhooks.py with --job-attempts --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. For the stock background run add --base CE_URL --container CE_CONTAINER --callback-host CALLBACK_BIND_IPV4 and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN to disposable CE accounts. The callback address must be reachable from the reference container."
+}

@@ -1,0 +1,9 @@
+{
+  "project": "uiparity/tag-pipelines-93307af4",
+  "head": "16cd6e2eae907d0b788177b79afe9f59135b3164",
+  "annotated_tag_object": "6df4c0b13777357111a1684fe2113c4a494a0ec2",
+  "git_lightweight_tag": 141,
+  "git_annotated_tag": 142,
+  "rest_annotated_tag": 143,
+  "deleting_tag_keeps_pipeline_history": true
+}

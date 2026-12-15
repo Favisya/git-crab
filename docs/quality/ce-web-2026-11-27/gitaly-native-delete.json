@@ -1,0 +1,16 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2",
+  "mode": "isolated Rails, standalone Gitaly files refs, one private project",
+  "browser": {
+    "reproduce": "tests/visual/ce_native_branch.py",
+    "created_and_read_branch_in_original_ce": true,
+    "original_confirmation_called_rust_user_delete_branch": true,
+    "deleted_ref_absent_in_stock_rest": true
+  },
+  "contract": {
+    "reproduce": "tests/compat/gitaly_branch_lab.sh",
+    "both_reject_stale_expected_oid": true,
+    "native_delete_recorded": true,
+    "existing_create_protection_and_fast_forward_checks_passed": true
+  }
+}

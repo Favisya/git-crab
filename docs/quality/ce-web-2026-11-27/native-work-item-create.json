@@ -1,0 +1,19 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reproduce": "tests/visual/ce_work_item_create.py",
+  "scope": "Plain issue creation for one configured account in one private project through the original workItemCreate mutation.",
+  "database": "Rails allocates the namespace IID. Rust supplies the parameterized INSERT with RETURNING id through the same Rails connection.",
+  "schema": "spec/fixtures/api/schemas/public_api/v4/issue.json",
+  "chromium_and_postgresql": {
+    "original_form_creates_two_plain_project_issues": true,
+    "generated_ids_and_project_iids_continue_stock_numbering": true,
+    "independent_rest_read_and_original_schema_match": true,
+    "markdown_rendering_and_author_match": true,
+    "invalid_title_and_private_project_denials_match": true,
+    "rust_insert_rolled_back_with_outer_rails_transaction": true,
+    "fixtures_removed": true
+  },
+  "rust_unit_tests": 2,
+  "clippy_all_targets": "passed",
+  "prior_work_item_updates_browser_regression": "passed"
+}

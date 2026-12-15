@@ -1,0 +1,877 @@
+{
+  "criterion": "E01.01.03-02",
+  "ce_source": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "ce_image": "gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba",
+  "forge_source": "32f3589c17c590663b01ba38c2f9f5cbe121b58d",
+  "forge_executable_sha256": "9183d9760bd63ece252c8a989e55bfd52244da9d144c78b8118a1aa1deffb0cb",
+  "schema_scope": "Live unauthenticated introspection on the pinned CE and the current Forge main executable",
+  "ce_schema_sha256": "d05440a7ee7dcfece727d52f1c43c9b3fff8457d35945a3136e39991eb3df426",
+  "forge_schema_sha256": "a4adeeb3c488900ab1b1e564b28c5341591634f80c6af2f607e4c8ae6d2de660",
+  "catalog_sha256": "9581a08a58c43deb8463e66a904ce5792bde840cc9fe2d58986263f17d31dc17",
+  "catalog_bytes": 4933071,
+  "repeated_catalog_byte_identical": true,
+  "graphql_version": "16.11.0",
+  "typescript_version": "4.1.5",
+  "totals": {
+    "graphql_documents": 1165,
+    "operations": 991,
+    "queries": 176,
+    "mutations": 733,
+    "subscriptions": 44,
+    "operations_with_known_page": 3,
+    "operations_with_direct_consumer": 910,
+    "operations_with_source_entrypoint": 880,
+    "operations_with_unresolved_imports": 1,
+    "operations_with_unresolved_fragments": 1,
+    "operations_with_unknown_fields": 2,
+    "unknown_fields": 9,
+    "client_only_fields": 1062,
+    "documented_preview_root_fields": 450,
+    "documented_paid_root_fields": 2,
+    "forge_field_differences": 11768,
+    "forge_root_differences": 941
+  },
+  "source_entrypoints": 370,
+  "roots": {
+    "query": {
+      "ce": 176,
+      "forge": 5,
+      "forge_differences": 173
+    },
+    "mutation": {
+      "ce": 733,
+      "forge": 14,
+      "forge_differences": 724
+    },
+    "subscription": {
+      "ce": 44,
+      "forge": 0,
+      "forge_differences": 44
+    }
+  },
+  "fields_with_forge_difference_by_kind": {
+    "arguments": 55,
+    "missing_field": 9772,
+    "nullability": 1035,
+    "type": 906
+  },
+  "frontend_activation_scenarios": {
+    "checked_in_scenario": 3,
+    "identify_runtime_activation_from_source_consumer": 111,
+    "load_source_entrypoint_and_exercise_operation": 811,
+    "recorded_page_load": 66
+  },
+  "inline_templates": [
+    {
+      "source": "app/assets/javascripts/deploy_keys/graphql/resolvers.js",
+      "script_line": 75,
+      "definitions": [
+        {
+          "kind": "FragmentDefinition",
+          "name": "DisablePath"
+        }
+      ]
+    },
+    {
+      "source": "app/assets/javascripts/deploy_keys/graphql/resolvers.js",
+      "script_line": 92,
+      "definitions": [
+        {
+          "kind": "FragmentDefinition",
+          "name": "EnablePath"
+        }
+      ]
+    },
+    {
+      "source": "app/assets/javascripts/explore/analytics_dashboards/metrics/graphql/filter_labels_query_builder.js",
+      "script_line": 33,
+      "scenario": "capture_runtime_document"
+    },
+    {
+      "source": "app/assets/javascripts/glql/core/executor.js",
+      "script_line": 105,
+      "scenario": "capture_runtime_document"
+    }
+  ],
+  "source_exceptions": [
+    {
+      "source": "app/assets/javascripts/issuable/popover/queries/iteration.query.graphql",
+      "operation": "iteration",
+      "scenario": "identify_runtime_activation_from_source_consumer",
+      "imports": [
+        {
+          "from": "app/assets/javascripts/issuable/popover/queries/iteration.query.graphql",
+          "import": "ee/sidebar/queries/iteration.fragment.graphql",
+          "applicability": "ee_source"
+        }
+      ],
+      "fragments": [
+        "IterationFragment"
+      ],
+      "schema_fields": []
+    },
+    {
+      "source": "app/assets/javascripts/issues/dashboard/queries/get_issues.query.graphql",
+      "operation": "getDashboardIssues",
+      "scenario": "load_source_entrypoint_and_exercise_operation",
+      "imports": [],
+      "fragments": [],
+      "schema_fields": [
+        "issues.nodes.__persist",
+        "issues.nodes.assignees.nodes.__persist",
+        "issues.nodes.author.__persist",
+        "issues.nodes.labels.nodes.__persist",
+        "issues.nodes.milestone.__persist"
+      ]
+    },
+    {
+      "source": "app/assets/javascripts/work_items/list/graphql/search_labels.query.graphql",
+      "operation": "searchLabels",
+      "scenario": "load_source_entrypoint_and_exercise_operation",
+      "imports": [],
+      "fragments": [],
+      "schema_fields": [
+        "group.labels.__persist",
+        "group.labels.nodes.__persist",
+        "project.labels.__persist",
+        "project.labels.nodes.__persist"
+      ]
+    }
+  ],
+  "browser": {
+    "chromium": "156.0.8078.79",
+    "observations": 26,
+    "scenes": [
+      "blob",
+      "branches",
+      "commits",
+      "issue",
+      "issues",
+      "merge-request",
+      "merge-requests",
+      "profile",
+      "project",
+      "readme",
+      "sign-in",
+      "tags",
+      "tree"
+    ],
+    "source_sha256": "bd78df9ac75f3f357c09d7189c59fbdd7c2d642e61365857fce9657503a00c52",
+    "observed_operations": [
+      {
+        "kind": "query",
+        "name": "reviewDrawer",
+        "source": "app/assets/javascripts/batch_comments/queries/review_drawer.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "currentUser",
+        "source": "app/assets/javascripts/graphql_shared/queries/current_user.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectByPath",
+        "source": "app/assets/javascripts/graphql_shared/queries/get_project_by_path.graphql",
+        "observed_pages": [
+          "project"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getUser",
+        "source": "app/assets/javascripts/graphql_shared/queries/get_user_callouts.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme",
+          "tree"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestId",
+        "source": "app/assets/javascripts/graphql_shared/queries/merge_request.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workspaceAutocompleteUsersSearch",
+        "source": "app/assets/javascripts/graphql_shared/queries/workspace_autocomplete_users.query.graphql",
+        "observed_pages": [
+          "merge-requests"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectMergeRequests",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests.query.graphql",
+        "observed_pages": [
+          "merge-requests"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectMergeRequestsApprovals",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests_approvals.query.graphql",
+        "observed_pages": [
+          "merge-requests"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectMergeRequestsCount",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests_counts.query.graphql",
+        "observed_pages": [
+          "merge-requests"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestStack",
+        "source": "app/assets/javascripts/merge_requests/queries/merge_request_stack.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getMergeRequestState",
+        "source": "app/assets/javascripts/pages/projects/merge_requests/queries/get_state.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getCommitList",
+        "source": "app/assets/javascripts/projects/commits/graphql/queries/commits.query.graphql",
+        "observed_pages": [
+          "commits"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getApplicationInfo",
+        "source": "app/assets/javascripts/repository/queries/application_info.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getBlobControls",
+        "source": "app/assets/javascripts/repository/queries/blob_controls.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getBlobEdit",
+        "source": "app/assets/javascripts/repository/queries/blob_edit.query.graphql",
+        "observed_pages": [
+          "project"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getOpenMrCountForBlobPath",
+        "source": "app/assets/javascripts/repository/queries/open_mr_count.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getPermalinkPath",
+        "source": "app/assets/javascripts/repository/queries/permalink_path.query.graphql",
+        "observed_pages": [
+          "project",
+          "tree"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectInfo",
+        "source": "app/assets/javascripts/repository/queries/project_info.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getUserGitpodInfo",
+        "source": "app/assets/javascripts/repository/queries/user_gitpod_info.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestLabels",
+        "source": "app/assets/javascripts/sidebar/components/labels/labels_select_widget/graphql/merge_request_labels.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestReviewers",
+        "source": "app/assets/javascripts/sidebar/queries/get_merge_request_reviewers.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getMrAssignees",
+        "source": "app/assets/javascripts/sidebar/queries/get_mr_assignees.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getMrParticipants",
+        "source": "app/assets/javascripts/sidebar/queries/get_mr_participants.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestMilestone",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_milestone.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestRelatedWorkItems",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_related_work_items.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestSubscribed",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_subscribed.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestTimeTracking",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_time_tracking.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeRequestTodos",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_todo.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getAsyncSuperSidebarData",
+        "source": "app/assets/javascripts/super_sidebar/graphql/queries/super_sidebar.query.graphql",
+        "observed_pages": [
+          "blob",
+          "branches",
+          "commits",
+          "issue",
+          "issues",
+          "merge-request",
+          "merge-requests",
+          "project",
+          "readme",
+          "tags",
+          "tree"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "approvedBy",
+        "source": "app/assets/javascripts/vue_merge_request_widget/components/approvals/queries/approvals.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getState",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/get_state.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeChecks",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/merge_checks.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "mergeWidget",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/states/merge_widget.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "securityReportsDownloadPaths",
+        "source": "app/assets/javascripts/vue_merge_request_widget/widgets/security_reports/graphql/security_report_merge_request_download_paths.query.graphql",
+        "observed_pages": [
+          "merge-request"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getWorkItemDesignList",
+        "source": "app/assets/javascripts/work_items/components/design_management/graphql/design_collection.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "projectGenerateDescriptionPermissions",
+        "source": "app/assets/javascripts/work_items/graphql/ai_permissions_for_project.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "projectWorkItemAwardEmojis",
+        "source": "app/assets/javascripts/work_items/graphql/award_emoji.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getProjectRootRef",
+        "source": "app/assets/javascripts/work_items/graphql/get_project_root_ref.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getUserWorkItemsPreferences",
+        "source": "app/assets/javascripts/work_items/graphql/get_user_preferences.query.graphql",
+        "observed_pages": [
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getWorkItemNotificationsById",
+        "source": "app/assets/javascripts/work_items/graphql/get_work_item_notifications_by_id.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "namespaceMergeRequestsEnabled",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_merge_requests_enabled.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "namespacePaths",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_paths.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "namespaceWorkItemTypes",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_work_item_types.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemEmailParticipantsByIid",
+        "source": "app/assets/javascripts/work_items/graphql/notes/work_item_email_participants_by_iid.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemNotesByIid",
+        "source": "app/assets/javascripts/work_items/graphql/notes/work_item_notes_by_iid.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getAllowedWorkItemChildTypes",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_allowed_children.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getAllowedWorkItemParentTypes",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_allowed_parent_types.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "namespaceWorkItem",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_by_iid.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemCurrentUserTodos",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_current_user_todos.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemDevelopment",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_development.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemLinkedItems",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_linked_items.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemLinkedResources",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_linked_resources.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemMetadata",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_metadata.query.graphql",
+        "observed_pages": [
+          "issue",
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemParticipants",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_participants.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemTimeTracking",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_time_tracking.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemTreeQuery",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_tree.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workItemTypesConfiguration",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_types_configuration.query.graphql",
+        "observed_pages": [
+          "issue",
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "workspacePermissions",
+        "source": "app/assets/javascripts/work_items/graphql/workspace_permissions.query.graphql",
+        "observed_pages": [
+          "issue"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getWorkItemsCountOnly",
+        "source": "app/assets/javascripts/work_items/list/graphql/get_work_items_count_only.query.graphql",
+        "observed_pages": [
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getWorkItemsRest",
+        "source": "app/assets/javascripts/work_items/list/graphql/get_work_items_rest.query.graphql",
+        "observed_pages": [
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "hasWorkItems",
+        "source": "app/assets/javascripts/work_items/list/graphql/has_work_items.query.graphql",
+        "observed_pages": [
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "savedViews",
+        "source": "app/assets/javascripts/work_items/list/graphql/work_item_saved_views_namespace.query.graphql",
+        "observed_pages": [
+          "issues"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getBlobInfo",
+        "source": "app/graphql/queries/repository/blob_info.query.graphql",
+        "observed_pages": [
+          "blob",
+          "readme"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getPaginatedTree",
+        "source": "app/graphql/queries/repository/paginated_tree.query.graphql",
+        "observed_pages": [
+          "blob",
+          "project",
+          "readme",
+          "tree"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "pathLastCommit",
+        "source": "app/graphql/queries/repository/path_last_commit.query.graphql",
+        "observed_pages": [
+          "blob",
+          "project",
+          "readme",
+          "tree"
+        ]
+      },
+      {
+        "kind": "query",
+        "name": "getPermissions",
+        "source": "app/graphql/queries/repository/permissions.query.graphql",
+        "observed_pages": [
+          "project",
+          "tree"
+        ]
+      }
+    ],
+    "unmatched": []
+  },
+  "paired_scenarios": {
+    "original_ci_input_query": {
+      "script": "tests/compat/ci_conditional_input_query.py",
+      "role": "owner",
+      "ce": {
+        "input_query": [
+          {
+            "default": "development",
+            "description": "Select an environment",
+            "name": "environment",
+            "options": [
+              "development",
+              "production"
+            ],
+            "regex": null,
+            "required": false,
+            "rules": null,
+            "type": "STRING"
+          },
+          {
+            "default": false,
+            "description": null,
+            "name": "rollout",
+            "options": null,
+            "regex": null,
+            "required": false,
+            "rules": null,
+            "type": "BOOLEAN"
+          },
+          {
+            "default": null,
+            "description": null,
+            "name": "size",
+            "options": null,
+            "regex": null,
+            "required": false,
+            "rules": [
+              {
+                "conditionTree": {
+                  "children": [
+                    {
+                      "children": null,
+                      "field": "environment",
+                      "operator": "equals",
+                      "value": "production"
+                    },
+                    {
+                      "children": [
+                        {
+                          "field": "rollout",
+                          "operator": "not_equals",
+                          "value": false
+                        },
+                        {
+                          "field": "rollout",
+                          "operator": "equals",
+                          "value": "manual"
+                        }
+                      ],
+                      "field": null,
+                      "operator": "OR",
+                      "value": null
+                    }
+                  ],
+                  "field": null,
+                  "operator": "AND",
+                  "value": null
+                },
+                "default": "large",
+                "options": [
+                  "large",
+                  "xlarge"
+                ]
+              },
+              {
+                "conditionTree": null,
+                "default": "small",
+                "options": null
+              },
+              {
+                "conditionTree": {
+                  "children": null,
+                  "field": "rollout",
+                  "operator": "equals",
+                  "value": null
+                },
+                "default": "medium",
+                "options": null
+              },
+              {
+                "conditionTree": null,
+                "default": "small",
+                "options": [
+                  "small",
+                  "medium"
+                ]
+              }
+            ],
+            "type": "STRING"
+          },
+          {
+            "default": null,
+            "description": null,
+            "name": "ticket",
+            "options": null,
+            "regex": "^OPS-[0-9]+$",
+            "required": true,
+            "rules": null,
+            "type": "STRING"
+          }
+        ],
+        "missing_ref_errors": true,
+        "no_config_returns_empty_list": true,
+        "tag_matches": true,
+        "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d"
+      },
+      "forge_matches_ce": true
+    },
+    "private_repository_access": {
+      "query": "query LookupPrivateFixture($path: ID!) {\n  project(fullPath: $path) { repository { blobs(paths: [\"contract.txt\"], ref: \"main\") {\n    nodes { name path rawTextBlob }\n  } } }\n}",
+      "ce": {
+        "owner": {
+          "repository": {
+            "blobs": {
+              "nodes": [
+                {
+                  "name": "contract.txt",
+                  "path": "contract.txt",
+                  "rawTextBlob": "A disposable GraphQL contract.\n"
+                }
+              ]
+            }
+          }
+        },
+        "outsider": null,
+        "anonymous": null
+      },
+      "forge": {
+        "owner": {
+          "repository": {
+            "blobs": {
+              "nodes": [
+                {
+                  "name": "contract.txt",
+                  "path": "contract.txt",
+                  "rawTextBlob": "A disposable GraphQL contract.\n"
+                }
+              ]
+            }
+          }
+        },
+        "outsider": null,
+        "anonymous": null
+      },
+      "related_forge_test": "tests/server/graphql_blobs.rs"
+    }
+  }
+}

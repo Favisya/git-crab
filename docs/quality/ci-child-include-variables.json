@@ -1,0 +1,61 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-01",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "rust_baseline": {
+    "head": "b9a8d43",
+    "local_child_with_variable_include": "bridge failed during child configuration",
+    "artifact_child_with_variable_include": "bridge failed after the producer uploaded the artifact"
+  },
+  "paired_checks": {
+    "static": {
+      "bridge_waits_for_parent_stage": true,
+      "same_commit_after_the_branch_moves": true,
+      "trigger_jobs_matches_bridges_api": true,
+      "child_filtered_from_default_pipeline_list": true,
+      "default_bridge_finishes_before_child_execution": true,
+      "official_runner_executed_child_at_pinned_sha": true,
+      "missing_file_leaves_failed_child": true,
+      "three_local_files_merge_in_order_from_pinned_sha": true,
+      "project_variable_selects_bridge_include": true,
+      "forwarded_yaml_replaces_project_variable_in_nested_include": true,
+      "variable_selected_file_reads_parent_sha_after_branch_moves": true
+    },
+    "generated": {
+      "bridge_waits_for_runner_artifact_upload": true,
+      "generated_yaml_and_nested_git_include_execute_at_parent_sha": true,
+      "undefined_dependency_rejected_by_ci_lint": true,
+      "same_named_job_from_another_pipeline_is_not_used": true,
+      "missing_producer_leaves_failed_child_with_no_jobs": true,
+      "generated_yaml_can_resolve_a_project_variable_in_nested_include": true
+    }
+  },
+  "official_runner_jobs_per_target": {
+    "static": [
+      "gate",
+      "child-job"
+    ],
+    "generated": [
+      "generate",
+      "verify",
+      "other"
+    ]
+  },
+  "rust_regressions": [
+    "ci_child_forward.py",
+    "ci_child_external.py",
+    "36 Rust unit tests",
+    "Clippy with warnings denied",
+    "Git, SSH, PostgreSQL and python-gitlab smoke"
+  ],
+  "setup": "Pass FORGE_BIN and PostgreSQL tools for Rust. To run stock CE, add --base <disposable-ce> --project <disposable-private-project> and supply QA_USERNAME and QA_TOKEN. The battery creates and removes temporary branches, project variables, and Runner registrations.",
+  "reproduce": [
+    "python3 tests/compat/ci_child_pipeline.py --include-count 3 --variable-includes --runner <gitlab-runner> --output static.json",
+    "python3 tests/compat/ci_child_artifact.py --variable-include --runner <gitlab-runner> --output generated.json"
+  ],
+  "remaining": [
+    "Group and instance variable fixtures in child configuration",
+    "Multi-project downstream context",
+    "Nonpinned external refs moved during configuration"
+  ]
+}

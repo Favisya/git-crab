@@ -1,0 +1,2193 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "ref": "GitLab FOSS CE 19.6.2 Omnibus",
+  "forge_measured_source": "cbe9253abf46454e0ea631e121f2a3035ce05052",
+  "conditions": {
+    "cpu_quota": 4,
+    "memory_gib": 16,
+    "transport": "loopback HTTP/1.1, warm caches, persistent API connection; Git Smart HTTP starts a new git process per command",
+    "clients": 1,
+    "changed_bytes": 8192,
+    "warmups_per_round": 2,
+    "count_per_round": 12,
+    "round_order": [
+      [
+        "ce",
+        "forge"
+      ],
+      [
+        "forge",
+        "ce"
+      ],
+      [
+        "ce",
+        "forge"
+      ]
+    ],
+    "poll_ms": 75,
+    "validation": "open title, source SHA, mergeable status and matching main via git ls-remote after each accepted fast-forward",
+    "storage": "Both PostgreSQL data directories use tmpfs. Both Git storage roots use container overlay at /srv/forge-bench/repositories; CE Gitaly default storage points there. Verified with service configuration and df -T.",
+    "profile": "PID 1 and descendants inside stack containers, sampled every second; RSS sums shared mappings repeatedly; CPU includes background services and warmup"
+  },
+  "results": {
+    "forge": {
+      "timings": {
+        "push_ms": {
+          "n": 36,
+          "p50_ms": 77.091,
+          "p95_ms": 133.796
+        },
+        "push_to_visible_ms": {
+          "n": 36,
+          "p50_ms": 88.49,
+          "p95_ms": 183.666
+        },
+        "merge_to_visible_ms": {
+          "n": 36,
+          "p50_ms": 76.708,
+          "p95_ms": 121.345
+        },
+        "round_trip_ms": {
+          "n": 36,
+          "p50_ms": 194.28,
+          "p95_ms": 295.08
+        }
+      },
+      "cpu_seconds_median_per_round": 2.75,
+      "rss_mib_median_of_round_p95": 287.75,
+      "rounds": [
+        {
+          "round": 1,
+          "samples": [
+            {
+              "push_ms": 133.796142,
+              "push_to_visible_ms": 183.666022,
+              "merge_to_visible_ms": 99.169525,
+              "round_trip_ms": 332.32806
+            },
+            {
+              "push_ms": 76.598835,
+              "push_to_visible_ms": 87.58587,
+              "merge_to_visible_ms": 74.534034,
+              "round_trip_ms": 184.64861
+            },
+            {
+              "push_ms": 76.5876,
+              "push_to_visible_ms": 92.375944,
+              "merge_to_visible_ms": 77.447043,
+              "round_trip_ms": 194.509114
+            },
+            {
+              "push_ms": 81.232217,
+              "push_to_visible_ms": 93.538568,
+              "merge_to_visible_ms": 80.709081,
+              "round_trip_ms": 195.237385
+            },
+            {
+              "push_ms": 79.731592,
+              "push_to_visible_ms": 123.692814,
+              "merge_to_visible_ms": 74.423614,
+              "round_trip_ms": 231.868643
+            },
+            {
+              "push_ms": 77.06444,
+              "push_to_visible_ms": 93.794186,
+              "merge_to_visible_ms": 79.308358,
+              "round_trip_ms": 194.051095
+            },
+            {
+              "push_ms": 78.691211,
+              "push_to_visible_ms": 89.906918,
+              "merge_to_visible_ms": 79.773551,
+              "round_trip_ms": 194.615041
+            },
+            {
+              "push_ms": 126.881188,
+              "push_to_visible_ms": 149.592268,
+              "merge_to_visible_ms": 80.70757,
+              "round_trip_ms": 254.07029
+            },
+            {
+              "push_ms": 169.241798,
+              "push_to_visible_ms": 198.754707,
+              "merge_to_visible_ms": 76.228311,
+              "round_trip_ms": 295.080499
+            },
+            {
+              "push_ms": 74.938641,
+              "push_to_visible_ms": 85.78887,
+              "merge_to_visible_ms": 74.013859,
+              "round_trip_ms": 180.847966
+            },
+            {
+              "push_ms": 76.14956,
+              "push_to_visible_ms": 88.142445,
+              "merge_to_visible_ms": 68.029461,
+              "round_trip_ms": 176.287791
+            },
+            {
+              "push_ms": 74.878711,
+              "push_to_visible_ms": 87.669969,
+              "merge_to_visible_ms": 75.57485,
+              "round_trip_ms": 184.819405
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.121,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.45,
+                    "rss_sum_mib": 19.6797,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 104.58,
+                    "rss_sum_mib": 238.6797,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.265,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.97,
+                    "rss_sum_mib": 19.8047,
+                    "processes": 2
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 104.86,
+                    "rss_sum_mib": 247.7148,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 2.37,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 2.53,
+                    "rss_sum_mib": 19.8047,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.03,
+                    "rss_sum_mib": 253.0391,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.581,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 3.12,
+                    "rss_sum_mib": 35.1758,
+                    "processes": 5
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.19,
+                    "rss_sum_mib": 254.2891,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 4.689,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 3.73,
+                    "rss_sum_mib": 20.0547,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.32,
+                    "rss_sum_mib": 253.7852,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 4.568,
+            "cpu_s": 3.02,
+            "summed_rss_mib": {
+              "p50": 272.84,
+              "p95": 289.46,
+              "peak_sample": 289.46
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 2,
+          "samples": [
+            {
+              "push_ms": 99.374243,
+              "push_to_visible_ms": 120.519596,
+              "merge_to_visible_ms": 81.990753,
+              "round_trip_ms": 226.409512
+            },
+            {
+              "push_ms": 72.79392,
+              "push_to_visible_ms": 83.656036,
+              "merge_to_visible_ms": 82.269391,
+              "round_trip_ms": 184.14017
+            },
+            {
+              "push_ms": 75.293191,
+              "push_to_visible_ms": 88.837431,
+              "merge_to_visible_ms": 72.445074,
+              "round_trip_ms": 183.683798
+            },
+            {
+              "push_ms": 74.822662,
+              "push_to_visible_ms": 84.93569,
+              "merge_to_visible_ms": 65.626282,
+              "round_trip_ms": 170.204877
+            },
+            {
+              "push_ms": 81.265453,
+              "push_to_visible_ms": 99.582661,
+              "merge_to_visible_ms": 71.562858,
+              "round_trip_ms": 202.345859
+            },
+            {
+              "push_ms": 73.452515,
+              "push_to_visible_ms": 79.445052,
+              "merge_to_visible_ms": 72.540262,
+              "round_trip_ms": 172.379557
+            },
+            {
+              "push_ms": 88.118445,
+              "push_to_visible_ms": 152.564093,
+              "merge_to_visible_ms": 77.187274,
+              "round_trip_ms": 270.904284
+            },
+            {
+              "push_ms": 71.546685,
+              "push_to_visible_ms": 83.786379,
+              "merge_to_visible_ms": 66.308021,
+              "round_trip_ms": 170.180382
+            },
+            {
+              "push_ms": 93.238126,
+              "push_to_visible_ms": 112.976882,
+              "merge_to_visible_ms": 69.571355,
+              "round_trip_ms": 207.664158
+            },
+            {
+              "push_ms": 73.361173,
+              "push_to_visible_ms": 86.075606,
+              "merge_to_visible_ms": 69.573866,
+              "round_trip_ms": 175.02749
+            },
+            {
+              "push_ms": 76.248999,
+              "push_to_visible_ms": 85.702225,
+              "merge_to_visible_ms": 79.891195,
+              "round_trip_ms": 185.631951
+            },
+            {
+              "push_ms": 72.326137,
+              "push_to_visible_ms": 79.072181,
+              "merge_to_visible_ms": 88.853696,
+              "round_trip_ms": 187.541708
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.151,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 3.73,
+                    "rss_sum_mib": 20.0547,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.32,
+                    "rss_sum_mib": 253.7852,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.299,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 4.25,
+                    "rss_sum_mib": 20.1797,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.45,
+                    "rss_sum_mib": 254.7773,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 2.401,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 4.87,
+                    "rss_sum_mib": 20.4453,
+                    "processes": 2
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.56,
+                    "rss_sum_mib": 256.4062,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.547,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 5.5,
+                    "rss_sum_mib": 20.3047,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.66,
+                    "rss_sum_mib": 258.6562,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 4.595,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 6.05,
+                    "rss_sum_mib": 20.4297,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 105.75,
+                    "rss_sum_mib": 259.0312,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 4.444,
+            "cpu_s": 2.75,
+            "summed_rss_mib": {
+              "p50": 276.85,
+              "p95": 279.46,
+              "peak_sample": 279.46
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 3,
+          "samples": [
+            {
+              "push_ms": 77.304228,
+              "push_to_visible_ms": 102.009339,
+              "merge_to_visible_ms": 73.737483,
+              "round_trip_ms": 197.019668
+            },
+            {
+              "push_ms": 87.539439,
+              "push_to_visible_ms": 100.124291,
+              "merge_to_visible_ms": 81.331724,
+              "round_trip_ms": 201.371681
+            },
+            {
+              "push_ms": 74.301939,
+              "push_to_visible_ms": 81.406635,
+              "merge_to_visible_ms": 124.661835,
+              "round_trip_ms": 224.903542
+            },
+            {
+              "push_ms": 80.449528,
+              "push_to_visible_ms": 87.694622,
+              "merge_to_visible_ms": 83.695118,
+              "round_trip_ms": 195.625499
+            },
+            {
+              "push_ms": 76.679469,
+              "push_to_visible_ms": 83.874049,
+              "merge_to_visible_ms": 94.1669,
+              "round_trip_ms": 200.368601
+            },
+            {
+              "push_ms": 77.116851,
+              "push_to_visible_ms": 90.521979,
+              "merge_to_visible_ms": 75.931967,
+              "round_trip_ms": 186.990353
+            },
+            {
+              "push_ms": 79.68779,
+              "push_to_visible_ms": 87.206289,
+              "merge_to_visible_ms": 72.116148,
+              "round_trip_ms": 179.995685
+            },
+            {
+              "push_ms": 86.200963,
+              "push_to_visible_ms": 93.48425,
+              "merge_to_visible_ms": 72.957847,
+              "round_trip_ms": 190.8685
+            },
+            {
+              "push_ms": 75.373754,
+              "push_to_visible_ms": 82.091097,
+              "merge_to_visible_ms": 83.654444,
+              "round_trip_ms": 185.010992
+            },
+            {
+              "push_ms": 74.913173,
+              "push_to_visible_ms": 82.034821,
+              "merge_to_visible_ms": 69.107326,
+              "round_trip_ms": 170.26421
+            },
+            {
+              "push_ms": 80.941981,
+              "push_to_visible_ms": 88.084108,
+              "merge_to_visible_ms": 112.458547,
+              "round_trip_ms": 221.098457
+            },
+            {
+              "push_ms": 80.051494,
+              "push_to_visible_ms": 93.416676,
+              "merge_to_visible_ms": 121.344985,
+              "round_trip_ms": 239.577214
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.129,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 6.19,
+                    "rss_sum_mib": 20.4297,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 106.06,
+                    "rss_sum_mib": 259.3477,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.228,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 6.7,
+                    "rss_sum_mib": 28.1094,
+                    "processes": 4
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 106.23,
+                    "rss_sum_mib": 259.6406,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 2.36,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 7.32,
+                    "rss_sum_mib": 20.4297,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 106.36,
+                    "rss_sum_mib": 259.7656,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.475,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 7.91,
+                    "rss_sum_mib": 20.4297,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 106.44,
+                    "rss_sum_mib": 260.4062,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 4.495,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 8.42,
+                    "rss_sum_mib": 20.4297,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 106.56,
+                    "rss_sum_mib": 260.4062,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 4.366,
+            "cpu_s": 2.73,
+            "summed_rss_mib": {
+              "p50": 280.84,
+              "p95": 287.75,
+              "peak_sample": 287.75
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        }
+      ]
+    },
+    "ce": {
+      "timings": {
+        "push_ms": {
+          "n": 36,
+          "p50_ms": 522.047,
+          "p95_ms": 664.953
+        },
+        "push_to_visible_ms": {
+          "n": 36,
+          "p50_ms": 631.711,
+          "p95_ms": 860.381
+        },
+        "merge_to_visible_ms": {
+          "n": 36,
+          "p50_ms": 523.78,
+          "p95_ms": 638.204
+        },
+        "round_trip_ms": {
+          "n": 36,
+          "p50_ms": 2928.801,
+          "p95_ms": 4508.472
+        }
+      },
+      "cpu_seconds_median_per_round": 83.63,
+      "rss_mib_median_of_round_p95": 4449.57,
+      "rounds": [
+        {
+          "round": 1,
+          "samples": [
+            {
+              "push_ms": 535.433992,
+              "push_to_visible_ms": 630.12491,
+              "merge_to_visible_ms": 469.360262,
+              "round_trip_ms": 2955.829563
+            },
+            {
+              "push_ms": 575.500684,
+              "push_to_visible_ms": 681.515778,
+              "merge_to_visible_ms": 443.327777,
+              "round_trip_ms": 3555.39196
+            },
+            {
+              "push_ms": 574.555917,
+              "push_to_visible_ms": 727.318986,
+              "merge_to_visible_ms": 627.784073,
+              "round_trip_ms": 3121.772698
+            },
+            {
+              "push_ms": 645.986823,
+              "push_to_visible_ms": 767.111739,
+              "merge_to_visible_ms": 560.790081,
+              "round_trip_ms": 3143.915956
+            },
+            {
+              "push_ms": 583.406607,
+              "push_to_visible_ms": 707.987422,
+              "merge_to_visible_ms": 557.66433,
+              "round_trip_ms": 5396.853423
+            },
+            {
+              "push_ms": 643.489164,
+              "push_to_visible_ms": 774.814984,
+              "merge_to_visible_ms": 552.887923,
+              "round_trip_ms": 4508.472495
+            },
+            {
+              "push_ms": 566.995676,
+              "push_to_visible_ms": 689.914381,
+              "merge_to_visible_ms": 552.55851,
+              "round_trip_ms": 3055.608092
+            },
+            {
+              "push_ms": 458.690015,
+              "push_to_visible_ms": 559.745525,
+              "merge_to_visible_ms": 529.838622,
+              "round_trip_ms": 2900.258802
+            },
+            {
+              "push_ms": 497.380022,
+              "push_to_visible_ms": 623.052884,
+              "merge_to_visible_ms": 620.144269,
+              "round_trip_ms": 3183.435954
+            },
+            {
+              "push_ms": 515.017158,
+              "push_to_visible_ms": 611.785499,
+              "merge_to_visible_ms": 593.795911,
+              "round_trip_ms": 3480.818837
+            },
+            {
+              "push_ms": 716.4287,
+              "push_to_visible_ms": 863.64055,
+              "merge_to_visible_ms": 678.734291,
+              "round_trip_ms": 3102.215643
+            },
+            {
+              "push_ms": 486.308333,
+              "push_to_visible_ms": 591.319983,
+              "merge_to_visible_ms": 638.204334,
+              "round_trip_ms": 2652.324488
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.138,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6916.56,
+                    "rss_sum_mib": 4282.4492,
+                    "processes": 61
+                  }
+                }
+              },
+              {
+                "t_s": 1.304,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6917.8,
+                    "rss_sum_mib": 4303.2031,
+                    "processes": 62
+                  }
+                }
+              },
+              {
+                "t_s": 2.45,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6920.1,
+                    "rss_sum_mib": 4307.5586,
+                    "processes": 62
+                  }
+                }
+              },
+              {
+                "t_s": 3.544,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6922.19,
+                    "rss_sum_mib": 4319.8672,
+                    "processes": 62
+                  }
+                }
+              },
+              {
+                "t_s": 4.658,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6924.32,
+                    "rss_sum_mib": 4355.9688,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 5.856,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6926.67,
+                    "rss_sum_mib": 4391.3398,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 6.95,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6928.83,
+                    "rss_sum_mib": 4388.0586,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 8.07,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6930.85,
+                    "rss_sum_mib": 4386.332,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 9.214,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6933.07,
+                    "rss_sum_mib": 4446.6836,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 10.389,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6935.56,
+                    "rss_sum_mib": 4415.168,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 11.486,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6937.54,
+                    "rss_sum_mib": 4399.8711,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 12.642,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6939.89,
+                    "rss_sum_mib": 4403.6172,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 13.733,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6941.76,
+                    "rss_sum_mib": 4408.1094,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 14.876,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6943.79,
+                    "rss_sum_mib": 4407.4531,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 16.017,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6946.07,
+                    "rss_sum_mib": 4430.7852,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 17.12,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6948.33,
+                    "rss_sum_mib": 4402.4727,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 18.217,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6950.36,
+                    "rss_sum_mib": 4401.0547,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 19.419,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6952.63,
+                    "rss_sum_mib": 4425.1016,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 20.527,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6954.78,
+                    "rss_sum_mib": 4396.7969,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 21.636,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6956.8,
+                    "rss_sum_mib": 4391.9531,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 22.757,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6959.09,
+                    "rss_sum_mib": 4426.3945,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 23.857,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6961.09,
+                    "rss_sum_mib": 4398.668,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 24.951,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6962.92,
+                    "rss_sum_mib": 4394.7422,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 26.159,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6964.86,
+                    "rss_sum_mib": 4384.1914,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 27.276,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6967.01,
+                    "rss_sum_mib": 4380.6797,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 28.432,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6969.35,
+                    "rss_sum_mib": 4385.4961,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 29.548,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6971.29,
+                    "rss_sum_mib": 4379.7891,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 30.74,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6973.69,
+                    "rss_sum_mib": 4387.9492,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 31.873,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6975.87,
+                    "rss_sum_mib": 4391.5469,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 32.977,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6978.0,
+                    "rss_sum_mib": 4397.3242,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 34.099,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6980.17,
+                    "rss_sum_mib": 4393.6211,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 35.288,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6982.37,
+                    "rss_sum_mib": 4400.6406,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 36.41,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6984.68,
+                    "rss_sum_mib": 4406.6133,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 37.509,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6986.64,
+                    "rss_sum_mib": 4411.5156,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 38.597,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6988.67,
+                    "rss_sum_mib": 4409.2852,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 39.767,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6991.0,
+                    "rss_sum_mib": 4409.6797,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 40.872,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6993.07,
+                    "rss_sum_mib": 4408.4141,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 42.047,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6995.29,
+                    "rss_sum_mib": 4414.3125,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 43.147,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6997.6,
+                    "rss_sum_mib": 4415.2812,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 44.257,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 6999.69,
+                    "rss_sum_mib": 4412.0703,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 45.371,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7001.63,
+                    "rss_sum_mib": 4420.832,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 46.497,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7003.81,
+                    "rss_sum_mib": 4412.5977,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 47.586,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7005.87,
+                    "rss_sum_mib": 4412.1016,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 48.826,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7007.75,
+                    "rss_sum_mib": 4409.6758,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 49.911,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7009.67,
+                    "rss_sum_mib": 4411.2852,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 51.019,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7011.76,
+                    "rss_sum_mib": 4413.5742,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 51.967,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7013.42,
+                    "rss_sum_mib": 4422.918,
+                    "processes": 67
+                  }
+                }
+              }
+            ],
+            "wall_s": 51.829,
+            "cpu_s": 96.86,
+            "summed_rss_mib": {
+              "p50": 4402.47,
+              "p95": 4426.39,
+              "peak_sample": 4446.68
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 2,
+          "samples": [
+            {
+              "push_ms": 630.256206,
+              "push_to_visible_ms": 752.983473,
+              "merge_to_visible_ms": 516.144922,
+              "round_trip_ms": 2691.549303
+            },
+            {
+              "push_ms": 456.626988,
+              "push_to_visible_ms": 555.622638,
+              "merge_to_visible_ms": 549.960398,
+              "round_trip_ms": 2450.528189
+            },
+            {
+              "push_ms": 513.710072,
+              "push_to_visible_ms": 618.587173,
+              "merge_to_visible_ms": 460.672937,
+              "round_trip_ms": 2594.084099
+            },
+            {
+              "push_ms": 451.825903,
+              "push_to_visible_ms": 568.690975,
+              "merge_to_visible_ms": 507.588287,
+              "round_trip_ms": 2387.057719
+            },
+            {
+              "push_ms": 556.828069,
+              "push_to_visible_ms": 682.614581,
+              "merge_to_visible_ms": 477.314896,
+              "round_trip_ms": 2470.961821
+            },
+            {
+              "push_ms": 486.793776,
+              "push_to_visible_ms": 582.876418,
+              "merge_to_visible_ms": 486.864519,
+              "round_trip_ms": 4379.543392
+            },
+            {
+              "push_ms": 509.341095,
+              "push_to_visible_ms": 603.936687,
+              "merge_to_visible_ms": 503.432779,
+              "round_trip_ms": 4095.929316
+            },
+            {
+              "push_ms": 594.059154,
+              "push_to_visible_ms": 700.971644,
+              "merge_to_visible_ms": 570.805392,
+              "round_trip_ms": 3469.124434
+            },
+            {
+              "push_ms": 664.952947,
+              "push_to_visible_ms": 792.38082,
+              "merge_to_visible_ms": 469.469509,
+              "round_trip_ms": 3133.619002
+            },
+            {
+              "push_ms": 645.285728,
+              "push_to_visible_ms": 860.381354,
+              "merge_to_visible_ms": 591.36477,
+              "round_trip_ms": 3611.817821
+            },
+            {
+              "push_ms": 464.024857,
+              "push_to_visible_ms": 597.052361,
+              "merge_to_visible_ms": 636.040585,
+              "round_trip_ms": 2459.799678
+            },
+            {
+              "push_ms": 459.117425,
+              "push_to_visible_ms": 562.000075,
+              "merge_to_visible_ms": 468.688657,
+              "round_trip_ms": 2901.77231
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.076,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7016.02,
+                    "rss_sum_mib": 4367.8281,
+                    "processes": 60
+                  }
+                }
+              },
+              {
+                "t_s": 1.17,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7017.24,
+                    "rss_sum_mib": 4376.5273,
+                    "processes": 61
+                  }
+                }
+              },
+              {
+                "t_s": 2.267,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7019.45,
+                    "rss_sum_mib": 4361.207,
+                    "processes": 62
+                  }
+                }
+              },
+              {
+                "t_s": 3.469,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7021.51,
+                    "rss_sum_mib": 4370.4414,
+                    "processes": 62
+                  }
+                }
+              },
+              {
+                "t_s": 4.565,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7023.1,
+                    "rss_sum_mib": 4381.4766,
+                    "processes": 63
+                  }
+                }
+              },
+              {
+                "t_s": 5.835,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7025.47,
+                    "rss_sum_mib": 4394.9102,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 6.918,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7027.4,
+                    "rss_sum_mib": 4398.5195,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 8.118,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7029.54,
+                    "rss_sum_mib": 4435.793,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 9.227,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7031.45,
+                    "rss_sum_mib": 4413.7227,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 10.374,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7033.44,
+                    "rss_sum_mib": 4423.8633,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 11.456,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7035.46,
+                    "rss_sum_mib": 4424.1055,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 12.576,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7037.26,
+                    "rss_sum_mib": 4416.4219,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 13.67,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7039.08,
+                    "rss_sum_mib": 4457.7812,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 14.879,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7041.42,
+                    "rss_sum_mib": 4430.3438,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 15.966,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7043.26,
+                    "rss_sum_mib": 4427.7461,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 17.063,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7045.31,
+                    "rss_sum_mib": 4427.3398,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 18.157,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7047.17,
+                    "rss_sum_mib": 4427.5469,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 19.271,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7049.24,
+                    "rss_sum_mib": 4426.5938,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 20.372,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7051.24,
+                    "rss_sum_mib": 4426.3633,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 21.465,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7052.95,
+                    "rss_sum_mib": 4449.5664,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 22.573,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7055.08,
+                    "rss_sum_mib": 4425.3477,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 23.663,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7056.88,
+                    "rss_sum_mib": 4418.1719,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 24.761,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7058.68,
+                    "rss_sum_mib": 4409.8359,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 25.858,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7060.86,
+                    "rss_sum_mib": 4419.3047,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 26.952,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7063.13,
+                    "rss_sum_mib": 4416.8477,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 28.226,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7065.12,
+                    "rss_sum_mib": 4414.2383,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 29.352,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7067.02,
+                    "rss_sum_mib": 4394.4727,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 30.508,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7069.28,
+                    "rss_sum_mib": 4441.7305,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 31.661,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7071.45,
+                    "rss_sum_mib": 4407.6875,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 32.791,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7073.5,
+                    "rss_sum_mib": 4401.9102,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 33.94,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7075.63,
+                    "rss_sum_mib": 4441.0234,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 35.082,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7077.82,
+                    "rss_sum_mib": 4420.2656,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 36.221,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7079.73,
+                    "rss_sum_mib": 4408.2852,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 37.399,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7081.95,
+                    "rss_sum_mib": 4431.2188,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 38.619,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7083.92,
+                    "rss_sum_mib": 4424.668,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 39.782,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7085.9,
+                    "rss_sum_mib": 4420.6211,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 40.867,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7088.01,
+                    "rss_sum_mib": 4420.5664,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 42.002,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7090.28,
+                    "rss_sum_mib": 4449.6523,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 43.152,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7092.16,
+                    "rss_sum_mib": 4423.9727,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 44.373,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7094.68,
+                    "rss_sum_mib": 4443.8984,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 45.497,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7096.7,
+                    "rss_sum_mib": 4421.0938,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 46.597,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7098.77,
+                    "rss_sum_mib": 4423.4648,
+                    "processes": 67
+                  }
+                }
+              }
+            ],
+            "wall_s": 46.521,
+            "cpu_s": 82.75,
+            "summed_rss_mib": {
+              "p50": 4420.86,
+              "p95": 4449.57,
+              "peak_sample": 4457.78
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 3,
+          "samples": [
+            {
+              "push_ms": 495.951165,
+              "push_to_visible_ms": 616.465937,
+              "merge_to_visible_ms": 471.930853,
+              "round_trip_ms": 2847.957377
+            },
+            {
+              "push_ms": 511.922599,
+              "push_to_visible_ms": 601.138719,
+              "merge_to_visible_ms": 517.722034,
+              "round_trip_ms": 3044.082085
+            },
+            {
+              "push_ms": 558.133961,
+              "push_to_visible_ms": 653.634882,
+              "merge_to_visible_ms": 464.020182,
+              "round_trip_ms": 3749.136921
+            },
+            {
+              "push_ms": 510.285782,
+              "push_to_visible_ms": 665.689198,
+              "merge_to_visible_ms": 508.670641,
+              "round_trip_ms": 2567.995552
+            },
+            {
+              "push_ms": 635.070747,
+              "push_to_visible_ms": 749.925148,
+              "merge_to_visible_ms": 538.903483,
+              "round_trip_ms": 2509.842991
+            },
+            {
+              "push_ms": 428.744106,
+              "push_to_visible_ms": 520.924008,
+              "merge_to_visible_ms": 535.883658,
+              "round_trip_ms": 2632.415852
+            },
+            {
+              "push_ms": 540.345237,
+              "push_to_visible_ms": 650.034652,
+              "merge_to_visible_ms": 489.798182,
+              "round_trip_ms": 2591.759807
+            },
+            {
+              "push_ms": 497.288049,
+              "push_to_visible_ms": 598.727698,
+              "merge_to_visible_ms": 492.899194,
+              "round_trip_ms": 2770.555849
+            },
+            {
+              "push_ms": 529.07676,
+              "push_to_visible_ms": 633.296627,
+              "merge_to_visible_ms": 627.677949,
+              "round_trip_ms": 4425.039722
+            },
+            {
+              "push_ms": 507.615896,
+              "push_to_visible_ms": 592.463345,
+              "merge_to_visible_ms": 441.42907,
+              "round_trip_ms": 2896.882997
+            },
+            {
+              "push_ms": 575.39212,
+              "push_to_visible_ms": 703.012421,
+              "merge_to_visible_ms": 494.315775,
+              "round_trip_ms": 2787.247041
+            },
+            {
+              "push_ms": 476.408382,
+              "push_to_visible_ms": 581.942398,
+              "merge_to_visible_ms": 619.168863,
+              "round_trip_ms": 2659.180707
+            }
+          ],
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.074,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7098.9,
+                    "rss_sum_mib": 4424.0898,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 1.206,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7100.67,
+                    "rss_sum_mib": 4454.457,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 2.321,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7102.77,
+                    "rss_sum_mib": 4433.8516,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 3.515,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7105.15,
+                    "rss_sum_mib": 4430.2227,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 4.61,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7107.21,
+                    "rss_sum_mib": 4432.9883,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 5.779,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7109.83,
+                    "rss_sum_mib": 4439.6719,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 6.874,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7111.71,
+                    "rss_sum_mib": 4429.9688,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 8.009,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7113.92,
+                    "rss_sum_mib": 4427.9297,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 9.105,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7116.13,
+                    "rss_sum_mib": 4433.1758,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 10.248,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7118.14,
+                    "rss_sum_mib": 4432.3164,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 11.343,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7120.26,
+                    "rss_sum_mib": 4463.8672,
+                    "processes": 71
+                  }
+                }
+              },
+              {
+                "t_s": 12.432,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7122.3,
+                    "rss_sum_mib": 4417.9453,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 13.529,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7124.21,
+                    "rss_sum_mib": 4415.832,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 14.625,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7126.38,
+                    "rss_sum_mib": 4430.5312,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 15.717,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7128.45,
+                    "rss_sum_mib": 4419.3711,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 16.806,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7130.28,
+                    "rss_sum_mib": 4419.2891,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 17.909,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7132.3,
+                    "rss_sum_mib": 4427.0391,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 19.018,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7134.43,
+                    "rss_sum_mib": 4420.2617,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 20.114,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7136.41,
+                    "rss_sum_mib": 4415.6133,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 21.218,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7138.23,
+                    "rss_sum_mib": 4451.8438,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 22.31,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7140.37,
+                    "rss_sum_mib": 4412.3984,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 23.413,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7142.29,
+                    "rss_sum_mib": 4421.9023,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 24.505,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7144.41,
+                    "rss_sum_mib": 4426.1992,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 25.59,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7146.21,
+                    "rss_sum_mib": 4421.4453,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 26.704,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7148.24,
+                    "rss_sum_mib": 4463.0352,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 27.858,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7150.45,
+                    "rss_sum_mib": 4431.7656,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 28.952,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7152.28,
+                    "rss_sum_mib": 4424.8398,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 30.032,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7154.36,
+                    "rss_sum_mib": 4432.5547,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 31.142,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7156.52,
+                    "rss_sum_mib": 4427.9375,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 32.267,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7158.23,
+                    "rss_sum_mib": 4439.0664,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 33.38,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7160.41,
+                    "rss_sum_mib": 4428.1836,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 34.46,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7162.18,
+                    "rss_sum_mib": 4412.4219,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 35.618,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7164.23,
+                    "rss_sum_mib": 4409.8828,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 36.779,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7166.43,
+                    "rss_sum_mib": 4415.1914,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 37.915,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7168.67,
+                    "rss_sum_mib": 4415.3555,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 39.022,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7170.65,
+                    "rss_sum_mib": 4412.3594,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 40.112,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7172.78,
+                    "rss_sum_mib": 4445.9727,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 41.278,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7174.86,
+                    "rss_sum_mib": 4420.5586,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 42.406,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7176.77,
+                    "rss_sum_mib": 4419.1602,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 43.51,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7178.96,
+                    "rss_sum_mib": 4425.6719,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 44.618,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7180.92,
+                    "rss_sum_mib": 4425.3672,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 45.646,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7182.53,
+                    "rss_sum_mib": 4428.8008,
+                    "processes": 67
+                  }
+                }
+              }
+            ],
+            "wall_s": 45.572,
+            "cpu_s": 83.63,
+            "summed_rss_mib": {
+              "p50": 4426.62,
+              "p95": 4454.46,
+              "peak_sample": 4463.87
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        }
+      ]
+    }
+  },
+  "forge_binary_sha256": "2cb9eddf4a7c6abea71e3661564342d3c00f18fdbeb58169df77eafe9fa3f85f"
+}

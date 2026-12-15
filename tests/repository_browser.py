@@ -1,0 +1,269 @@
+"""Exercise CE repository links against pushed Git data, project ACLs and Chromium."""
+import os
+import re
+import zipfile
+from pathlib import Path
+import tempfile
+from urllib.parse import quote, urlsplit
+
+import gitlab
+import requests
+from playwright.sync_api import sync_playwright, expect
+
+import smoke
+
+
+def assert_commit_downloads(url, env, clone, sha):
+    def raw_git(*args):
+        return smoke.git(env, *args, cwd=clone).stdout
+
+    revision = url + "/-/commit/" + sha
+    parents = raw_git("show", "-s", "--format=%P", sha).decode().split()
+    diff = (["diff", parents[0], sha] if parents else ["diff-tree", "--root", "-r", "--no-commit-id", sha])
+    expected = {
+        "diff": raw_git(*diff, "--full-index", "--find-renames", "--patch", "--"),
+        "patch": raw_git("format-patch", "--stdout", "--signature=GitLab",
+                         *([parents[0] + ".." + sha] if parents else ["--root", "-1", sha]), "--"),
+    }
+    for fmt, content in expected.items():
+        for path in (revision + "." + fmt, revision + "?format=" + fmt,
+                     url + "/-/commit/" + sha[:7] + "." + fmt):
+            response = requests.get(path, timeout=10, allow_redirects=False)
+            assert response.status_code == 200, (path, response.status_code)
+            assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
+            assert response.headers["Content-Disposition"] == "inline"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+            assert response.content == content, (fmt, sha, len(content), len(response.content))
+
+
+def exercise(root):
+    env = os.environ | {
+        "GIT_AUTHOR_NAME": "File Owner", "GIT_AUTHOR_EMAIL": "owner@example.invalid",
+        "GIT_COMMITTER_NAME": "File Owner", "GIT_COMMITTER_EMAIL": "owner@example.invalid",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+    with smoke.cluster(root, env) as db:
+        env["DATABASE_URL"] = db
+        tokens = {u: smoke.run(smoke.BINARY, "create-user", u, env=env).stdout.decode().strip()
+                  for u in ("owner", "visitor")}
+        with smoke.application(root, env) as base, sync_playwright() as pw:
+            gl = gitlab.Gitlab(base, private_token=tokens["owner"])
+            project = gl.projects.create({"name": "repository-browser", "visibility": "public", "initialize_with_readme": True})
+            git_auth = smoke.auth("owner", tokens["owner"])
+            clone = root / "checkout"
+            smoke.git(env, "clone", project.http_url_to_repo, clone, credentials=git_auth)
+
+            def git(*args):
+                return smoke.git(env, *args, cwd=clone, credentials=git_auth).stdout.decode().strip()
+
+            unusual = "unUsually/topic#1"
+            name = "line #1 <note>.txt"
+            (clone / "docs").mkdir()
+            (clone / "docs" / name).write_text("old\n")
+            (clone / "README.md").write_text("# Read me\n\nAn **example**\n")
+            git("add", ".")
+            smoke.git(env | {"GIT_COMMITTER_DATE": "2020-01-01T10:00:00Z"},
+                      "commit", "-m", "Add README and docs", cwd=clone)
+            old = git("rev-parse", "HEAD")
+            git("tag", unusual)
+            git("checkout", "-b", unusual)
+            (clone / "docs" / name).write_text("<example> & value\nsecond line\n")
+            git("commit", "-am", "Change unusual file")
+            tip = git("rev-parse", "HEAD")
+            git("push", "origin", "main", "refs/heads/" + unusual, "refs/tags/" + unusual)
+            ref_api = f"{base}/api/v4/projects/{project.id}/repository"
+            branches = requests.get(ref_api + "/branches", params={"sort": "updated_desc"}, timeout=5)
+            branches.raise_for_status()
+            assert [ref["name"] for ref in branches.json()] == [unusual, "main"]
+            for kind in ("branches", "tags"):
+                response = requests.get(ref_api + "/" + kind,
+                                        params={"search": unusual.upper()}, timeout=5)
+                response.raise_for_status()
+                assert [ref["name"] for ref in response.json()] == [unusual]
+
+            # Merge exports compare the first parent for .diff and send the
+            # introduced non-merge commit(s) in .patch, including binary data.
+            git("checkout", "-b", "binary-side", old)
+            (clone / "binary.dat").write_bytes(b"before\x00after\xff\n")
+            git("add", "binary.dat")
+            git("commit", "-m", "Add binary fixture")
+            side = git("rev-parse", "HEAD")
+            git("checkout", "-b", "merge-check", tip)
+            git("merge", "--no-ff", "-m", "Merge binary fixture", side)
+            merged = git("rev-parse", "HEAD")
+            git("push", "origin", "merge-check", "binary-side")
+            initial = git("rev-list", "--max-parents=0", old)
+            for revision in (initial, old, tip, side, merged):
+                assert_commit_downloads(project.web_url, env, clone, revision)
+            for invalid in (tip[:6], "main", "HEAD", "f" * 40):
+                assert requests.get(project.web_url + "/-/commit/" + invalid + ".diff", timeout=5).status_code == 404
+
+            url = project.web_url
+            encoded_ref, encoded_file = quote(unusual), quote(name)
+            tree = f"{url}/-/tree/{encoded_ref}/docs?ref_type=heads"
+            blob = f"{url}/-/blob/{encoded_ref}/docs/{encoded_file}?ref_type=heads"
+            raw = blob.replace("/blob/", "/raw/")
+            assert requests.get(raw, timeout=5).text == "<example> & value\nsecond line\n"
+            assert requests.get(raw.replace("heads", "tags"), timeout=5).text == "old\n"
+            assert requests.get(raw.replace(encoded_ref, old).split("?")[0], timeout=5).text == "old\n"
+            assert requests.get(raw.replace(encoded_ref, tip).split("?")[0], timeout=5).status_code == 200
+            directory_blob = requests.get(tree.replace("/tree/", "/blob/"), allow_redirects=False, timeout=5)
+            assert directory_blob.status_code == 302
+            assert directory_blob.headers["Location"] == urlsplit(tree).path + "?ref_type=heads"
+            assert requests.get(blob.replace("/blob/", "/tree/"), timeout=5).status_code == 404
+
+            git("checkout", "-b", "large-directory", old)
+            (clone / "many").mkdir()
+            for index in range(101):
+                (clone / "many" / f"page-{index:03}.txt").write_text(f"file {index}\n")
+            git("add", "many")
+            git("commit", "-m", "<docs> Add a larger directory")
+            git("push", "origin", "large-directory")
+
+            names = [unusual, "large-directory"]
+            diverging = requests.get(
+                base + "/api/projects/owner/repository-browser/repository/branch-divergence",
+                params=[("names[]", name) for name in [*names, "missing"]],
+                timeout=5,
+            )
+            assert diverging.status_code == 200
+            distances = {}
+            for ref in names:
+                comparison = "refs/heads/main...refs/heads/" + ref
+                behind, ahead = map(int, git("rev-list", "--left-right", "--count", comparison).split())
+                distances[ref] = {"behind": behind, "ahead": ahead}
+            assert diverging.json() == distances, (diverging.json(), distances)
+
+            browser = pw.chromium.launch(executable_path=os.environ["CHROMIUM"])
+            page = browser.new_page(locale="en-US")
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.goto(url)
+            menu = page.get_by_test_id("code-dropdown")
+            menu.get_by_role("button", name="Code").click()
+            expect(menu.locator("input#copy-http-url-input")).to_have_value(project.http_url_to_repo)
+            expect(menu.locator("input#copy-ssh-url-input")).to_have_value(project.ssh_url_to_repo)
+            with page.expect_download() as archive:
+                menu.get_by_role("link", name="zip", exact=True).click()
+            with zipfile.ZipFile(archive.value.path()) as contents:
+                assert any(name.endswith("/README.md") for name in contents.namelist())
+            page.goto(tree)
+            menu = page.get_by_test_id("code-dropdown")
+            menu.get_by_role("button", name="Code").click()
+            folder_archive = menu.get_by_role("link", name="zip", exact=True).last
+            expect(folder_archive).to_have_attribute("href", re.compile(r"[&?]path=docs(?:&|$)"))
+            with page.expect_download() as archive:
+                folder_archive.click()
+            with zipfile.ZipFile(archive.value.path()) as contents:
+                assert not any(name.endswith("/README.md") for name in contents.namelist())
+                assert any(member.endswith("/docs/" + name) for member in contents.namelist())
+            page.goto(url)
+            table = page.get_by_test_id("file-tree-table")
+            expect(table.get_by_role("link", name="docs", exact=True)).to_be_visible()
+            expect(page.get_by_test_id("blob-viewer-content").get_by_role("heading", name="Read me")).to_be_visible()
+            expect(table.get_by_text("Add README and docs").first).to_be_visible()
+            table.get_by_role("link", name="Add README and docs").first.click()
+            expect(page).to_have_url(url + "/-/commit/" + old)
+            expect(page.locator("#commit-view").get_by_test_id("page-heading")).to_have_text("Add README and docs")
+            expect(page.locator("#commit-parents a")).to_have_text(initial[:8])
+            expect(page.get_by_test_id("file-tree-container")).to_contain_text("docs/" + name)
+            page.locator("#commit-filter").fill("docs")
+            expect(page.locator("#commit-file-list a")).to_have_count(1)
+            page.locator("#commit-layout").select_option("parallel")
+            expect(page.locator(".commit-line-text.added").first).to_be_visible()
+            page.get_by_test_id("commit-options-dropdown").click()
+            expect(page.get_by_test_id("plain-diff-link")).to_have_attribute("href", url.replace(base,"") + "/-/commit/" + old + ".diff")
+            with page.expect_download() as download:
+                page.get_by_test_id("email-patches-link").click()
+            assert Path(download.value.path()).read_bytes() == requests.get(url + "/-/commit/" + old + ".patch", timeout=5).content
+            page.goto(tree)
+            parent = table.get_by_role("link", name="Go to parent")
+            parent.focus()
+            page.keyboard.press("Enter")
+            expect(page).to_have_url(url + "/-/tree/" + encoded_ref + "?ref_type=heads")
+            page.goto(tree)
+            table.get_by_test_id("file-name-link").filter(has_text=name).click()
+            expect(page).to_have_url(blob)
+            expect(page.get_by_test_id("file-title-content")).to_have_text(name)
+            assert page.locator("#source").text_content() == "<example> & value\nsecond line\n"
+            page.locator("#show-blame").click()
+            expect(page.locator("#blame-view")).to_contain_text("File Owner")
+            page.locator("#find-file").click()
+            page.locator("#find-file-query").fill("README")
+            page.locator("#find-file-results").get_by_role("link", name="README.md").click()
+            expect(page.get_by_test_id("blob-viewer-file-content")).to_contain_text("An example")
+            page.get_by_test_id("simple-blob-viewer-button").click()
+            expect(page.locator("#source")).to_contain_text("**example**")
+
+            page.goto(url + "/-/tree/large-directory/many?ref_type=heads")
+            expect(table.get_by_role("link", name="page-000.txt")).to_be_visible()
+            expect(table.get_by_role("link", name="<docs> Add a larger directory").first).to_be_visible()
+            last_page = table.get_by_role("link", name="page-100.txt")
+            expect(last_page).to_have_count(0)
+            table.get_by_role("button", name="Show more").click()
+            expect(last_page).to_have_attribute("href", re.compile(r"/many/page-100\.txt\?ref_type=heads$"))
+            expect(table.get_by_role("button", name="Show more")).to_have_count(0)
+
+            with browser.new_context(locale="en-US", viewport={"width": 390, "height": 844}) as handheld:
+                mobile = handheld.new_page()
+                mobile.goto(tree)
+                entries = mobile.get_by_test_id("file-tree-table")
+                expect(entries.locator("thead #last-commit")).to_be_hidden()
+                expect(entries.get_by_role("link", name=name)).to_be_visible()
+
+            with browser.new_context(locale="en-US", extra_http_headers={"Authorization":git_auth}) as writer:
+                first = writer.new_page()
+                first.goto(url)
+                first.get_by_test_id("ref-dropdown-container").get_by_test_id("base-dropdown-toggle").click()
+                first.get_by_test_id("listbox-search-input").fill("unUsually")
+                first.get_by_role("group", name=re.compile("^Branches")).get_by_role("option", name=unusual, exact=True).click()
+                expect(first).to_have_url(url + "/-/tree/" + encoded_ref + "?ref_type=heads")
+                first.get_by_test_id("add-to-tree").locator("summary").click()
+                first.get_by_test_id("new-file-menu-item").click()
+                first.get_by_test_id("file-name-field").fill("build/.gitlab-ci.yml")
+                first.get_by_test_id("template-selector").click()
+                first.get_by_role("button", name="Julia", exact=True).click()
+                template = requests.get(base+"/api/v4/templates/gitlab_ci_ymls/Julia", timeout=5).json()["content"]
+                expect(first.locator("#edit-contents")).to_have_value(template)
+                first.get_by_test_id("blob-edit-header-commit-button").click()
+                first.get_by_test_id("commit-change-modal-commit-button").click()
+                expect(first.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
+                assert project.files.raw("build/.gitlab-ci.yml", ref=unusual).decode() == template
+                first.get_by_test_id("action-dropdown").locator("summary").click()
+                first.get_by_test_id("edit-menu-item").click()
+                second = writer.new_page()
+                second.goto(first.url)
+                expect(second.locator("#edit-contents")).to_have_value(template)
+                for tab, content in ((first, "stages: [test]\n"), (second, "stale change\n")):
+                    tab.locator("#edit-contents").fill(content)
+                    tab.get_by_test_id("blob-edit-header-commit-button").click()
+                    tab.get_by_test_id("commit-change-modal-commit-button").click()
+                    if tab is first:
+                        expect(tab.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
+                    else:
+                        expect(tab.get_by_role("alert")).to_contain_text("File changed")
+                assert project.files.raw("build/.gitlab-ci.yml", ref=unusual).decode() == "stages: [test]\n"
+                git("fetch", "origin", "refs/heads/" + unusual)
+                assert git("show", "FETCH_HEAD:build/.gitlab-ci.yml") == "stages: [test]"
+                first.get_by_test_id("last-commit-history").click()
+                expect(first.get_by_test_id("commit-title-link").first).to_have_text("Update .gitlab-ci.yml")
+            private = gl.projects.create({"name": "private-browser", "visibility": "private"})
+            git("push", private.http_url_to_repo, "main", "refs/heads/" + unusual)
+            private_raw = raw.replace(project.web_url, private.web_url)
+            private_blob = blob.replace(project.web_url, private.web_url)
+            assert requests.get(private_raw, timeout=5).status_code == 404
+            assert requests.get(private.web_url, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
+            assert requests.get(private_blob, auth=("owner", tokens["owner"]), timeout=5).status_code == 200
+            for suffix in ("", ".diff", ".patch"):
+                commit_url = private.web_url + "/-/commit/" + old + suffix
+                assert requests.get(commit_url, timeout=5).status_code == 404
+                assert requests.get(commit_url, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
+                assert requests.get(commit_url, auth=("owner", tokens["owner"]), timeout=5).status_code == 200
+            assert not errors, errors
+            browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="forge-repository-browser-") as temp:
+        exercise(Path(temp))
+    print("PASS: public and private repository ACLs, nested branch/tag names, pinned SHA, raw bytes, tree navigation, commit metadata, finder, README and blame in Chromium")

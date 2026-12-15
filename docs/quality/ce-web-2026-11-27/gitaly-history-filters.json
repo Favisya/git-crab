@@ -1,0 +1,36 @@
+{
+  "gitaly": "19.6.2-g0682947",
+  "client": "1.81.1",
+  "native_exact": 4,
+  "fallback_exact": 3,
+  "native_history_exact": 9,
+  "rename_offset_exact": true,
+  "streamed_fallback_exact": true,
+  "samples_per_server": 100,
+  "warmups_per_server": 10,
+  "method": "same repository, warmed persistent Ruby gRPC channels, Unix sockets, sequential and interleaved",
+  "latency": {
+    "original": {
+      "p50_ms": 1.117,
+      "p95_ms": 5.441
+    },
+    "through_rust": {
+      "p50_ms": 2.817,
+      "p95_ms": 6.719
+    }
+  },
+  "history_latency": {
+    "original": {
+      "p50_ms": 3.725,
+      "p95_ms": 10.359
+    },
+    "through_rust": {
+      "p50_ms": 4.86,
+      "p95_ms": 8.925
+    }
+  },
+  "valid_token_uses_rust": true,
+  "absent_invalid_and_stale_tokens_denied": true,
+  "original_rails_client_exact": true,
+  "original_rails_history_exact": true
+}

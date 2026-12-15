@@ -1,0 +1,138 @@
+use super::{Postgres, checked, request, serve};
+use serde_json::{Value, json};
+use std::fs;
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn global_notifications_keep_owner_levels_and_custom_events() {
+    let root = tempfile::Builder::new()
+        .prefix("notification-settings-")
+        .tempdir()
+        .unwrap();
+    let postgres = Postgres::start(root.path());
+    let account = |username: &str, email: &str| {
+        let token =
+            String::from_utf8(checked(postgres.forge().args(["create-user", username]))).unwrap();
+        checked(
+            postgres
+                .forge()
+                .args(["set-primary-email", username, email]),
+        );
+        let credential = root.path().join(username);
+        fs::write(&credential, format!("PRIVATE-TOKEN: {}\n", token.trim())).unwrap();
+        format!("@{}", credential.display())
+    };
+    let owner = account("owner", "owner@example.invalid");
+    let other = account("other", "other@example.invalid");
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let path = "/api/v4/notification_settings";
+    assert_eq!(request(&base, path, &[]).0, 401);
+    let settings = |expected, options: &[&str]| -> Value {
+        let (status, body) = request(&base, path, options);
+        assert_eq!(status, expected, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let read = |credential| settings(200, &["--header", credential]);
+    let put =
+        |expected, kind, value| settings(expected, &["--header", &owner, "-X", "PUT", kind, value]);
+    assert_eq!(
+        read(&owner),
+        json!({"level":"participating","notification_email":"owner@example.invalid"})
+    );
+    let original_other = read(&other);
+    let custom = put(200, "--json", r#"{"level":"custom","new_note":true}"#);
+    let events = custom["events"].as_object().unwrap();
+    assert_eq!(events.len(), 19);
+    assert_eq!(events["failed_pipeline"], Value::Null);
+    assert_eq!(events["moved_project"], true);
+    assert_eq!(events["merge_when_pipeline_succeeds"], false);
+    assert_eq!(events["new_note"], true);
+    let updated = put(200, "--data", "fixed_pipeline=false");
+    assert_eq!(updated["events"]["fixed_pipeline"], false);
+    assert_eq!(updated["events"]["new_note"], true);
+    let rejected = put(
+        400,
+        "--data",
+        "level=disabled&notification_email=other%40example.invalid",
+    );
+    assert_eq!(
+        rejected["message"]["notification_email"],
+        json!(["must be an email you have verified"])
+    );
+    assert_eq!(
+        read(&owner),
+        json!({"level":"disabled","notification_email":"owner@example.invalid"})
+    );
+    assert_eq!(put(200, "--data", "level=custom"), updated);
+    assert_eq!(read(&other), original_other);
+
+    let create = |path, data: Value| {
+        let (status, body) = request(
+            &base,
+            path,
+            &["--header", &owner, "--json", &data.to_string()],
+        );
+        assert_eq!(status, 201, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let group = create(
+        "/api/v4/groups",
+        json!({"name":"Private notifications","path":"private-notifications","visibility":"private"}),
+    );
+    let project = create(
+        "/api/v4/projects",
+        json!({"name":"inbox","namespace_id":group["id"],"visibility":"private"}),
+    );
+    let group_path = format!("/api/v4/groups/{}/notification_settings", group["id"]);
+    let project_path = format!("/api/v4/projects/{}/notification_settings", project["id"]);
+
+    for scope in [&group_path, &project_path] {
+        let (status, body) = request(&base, scope, &["--header", &owner]);
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"level":"global"})
+        );
+        assert_eq!(
+            request(
+                &base,
+                scope,
+                &["--header", &other, "-X", "PUT", "--data", "level=watch"]
+            )
+            .0,
+            404
+        );
+    }
+    let (status, body) = request(
+        &base,
+        &group_path,
+        &[
+            "--header",
+            &owner,
+            "-X",
+            "PUT",
+            "--data",
+            "level=custom&new_note=true&notification_email=other%40example.invalid",
+        ],
+    );
+    assert_eq!(status, 200, "{body}");
+    let scoped: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(scoped["level"], "custom");
+    assert_eq!(scoped["events"]["new_note"], true);
+    assert_eq!(scoped["events"]["moved_project"], true);
+    assert!(scoped.get("notification_email").is_none());
+    let (status, body) = request(
+        &base,
+        &project_path,
+        &["--header", &owner, "-X", "PUT", "--data", "level=watch"],
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"level":"watch"})
+    );
+    let (status, body) = request(&base, &group_path, &["--header", &owner]);
+    assert_eq!(status, 200);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), scoped);
+    assert_eq!(read(&owner), updated);
+}

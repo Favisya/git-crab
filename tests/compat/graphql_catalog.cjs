@@ -1,0 +1,519 @@
+#!/usr/bin/env node
+/* Inventory pinned GitLab GraphQL reference fields and original client operations. */
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { readFileSync, writeFileSync } = require('node:fs');
+const { dirname, join, posix, resolve } = require('node:path');
+const { parseArgs } = require('node:util');
+
+const PIN = '1d622aeef067af01274e9569ac3760c8c15c7e1d';
+const FRONTEND = 'app/assets/javascripts';
+const SHARED = 'app/graphql/queries';
+const SCHEMA = 'public/-/graphql/introspection_result.json';
+const DOCS = 'doc/api/graphql/reference';
+const ENTRY_CONFIG = 'config/helpers/entry_points.js';
+const ALIASES = [
+  ['~/', FRONTEND],
+  ['shared_queries/', SHARED],
+  ['ee_else_ce/', FRONTEND],
+  ['jh_else_ce/', FRONTEND],
+  ['any_else_ce/', FRONTEND],
+];
+const PAGES = {
+  [FRONTEND + '/ci/common/pipeline_inputs/graphql/queries/pipeline_creation_inputs.query.graphql']: {
+    name: 'Run pipeline form',
+    evidence: ['tests/compat/ci_conditional_input_query.py', 'tests/visual/ce_pipeline_inputs_gateway.py'],
+  },
+  [SHARED + '/pipelines/get_pipeline_needs.query.graphql']: {
+    name: 'Pipeline dependency graph',
+    evidence: ['tests/compat/ci_pipeline_needs_graphql.py', 'tests/visual/ce_pipeline_needs_gateway.py'],
+  },
+  [FRONTEND + '/ci/pipeline_schedules/graphql/queries/get_pipeline_schedules.query.graphql']: {
+    name: 'Pipeline schedules table',
+    evidence: ['tests/compat/ci_schedule_table_graphql.py'],
+  },
+};
+
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function git(root, ...args) {
+  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+}
+
+function loadSchema(gql, path) {
+  const contents = readFileSync(path);
+  const value = JSON.parse(contents);
+  return { schema: gql.buildClientSchema(value.data ?? value), sha256: digest(contents) };
+}
+
+function roots(schema) {
+  return {
+    query: schema.getQueryType(),
+    mutation: schema.getMutationType(),
+    subscription: schema.getSubscriptionType(),
+  };
+}
+
+function rootCounts(types) {
+  return Object.fromEntries(Object.entries(types).map(([kind, type]) => [
+    kind, Object.keys(type?.getFields() ?? {}).length,
+  ]));
+}
+
+function documentedStatuses(text) {
+  const sections = text.split(/^## `([_A-Za-z][_0-9A-Za-z]*)`\s*$/m);
+  const result = new Map();
+  for (let index = 1; index < sections.length; index += 2) {
+    const [name, body] = [sections[index], sections[index + 1]];
+    const signals = {};
+    const stage = body.match(/^- Status: (Experiment|Beta)\s*$/m);
+    const edition = body.match(/\b(?:Premium|Ultimate) only\b/);
+    if (stage) signals.preview = stage[1];
+    if (edition) signals.edition = edition[0];
+    if (Object.keys(signals).length) result.set(name, signals);
+  }
+  return result;
+}
+
+function rootFields(root, target, statuses, runtime, clientOperations) {
+  return Object.values(root?.getFields() ?? {}).map((field) => ({
+    name: field.name,
+    type: String(field.type),
+    arguments: field.args.map((arg) => ({ name: arg.name, type: String(arg.type) })),
+    deprecated: typeof field.deprecationReason === 'string',
+    documented_status: statuses?.get(field.name) ?? null,
+    ce_runtime_applicability: runtime ? 'registered_schema' : 'unknown',
+    access_evidence: 'schema_only',
+    client_operations: clientOperations.get(field.name) ?? [],
+    scenario: clientOperations.has(field.name) ? 'verify_associated_client_operation' : 'test_root_with_intended_role_and_feature_flags',
+    forge: target === undefined ? undefined : fieldDifference(field, target?.getFields()[field.name], field.args),
+  }));
+}
+
+function resolveImport(path, specifier) {
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    return posix.normalize(posix.join(posix.dirname(path), specifier));
+  }
+  for (const [alias, directory] of ALIASES) {
+    if (specifier.startsWith(alias)) return posix.join(directory, specifier.slice(alias.length));
+  }
+  return null;
+}
+
+function documents(gql, upstream, paths, pinned = false) {
+  return new Map(paths.map((path) => {
+    const text = pinned ? git(upstream, 'show', PIN + ':' + path) : readFileSync(join(upstream, path), 'utf8');
+    const imports = [...text.matchAll(/^[ \t]*#import[ \t]+["']([^"'\r\n]+)["']/gm)]
+      .map(([, specifier]) => ({ specifier, path: resolveImport(path, specifier) }));
+    const featureCategory = text.match(/^[ \t]*#[ \t]*@feature_category:[ \t]*(\w+)/m);
+    return [path, {
+      ast: gql.parse(new gql.Source(text, path), { noLocation: true }),
+      imports, feature_category: featureCategory?.[1] ?? 'unknown', sha256: digest(text),
+    }];
+  }));
+}
+
+// Replay the operations actually observed in Chromium, including imported fragments.
+// Read the pinned git objects so a sparse checkout also works.
+function browserOperations(gql, upstream) {
+  const { browser } = require('../../docs/quality/ce-graphql-19.6.2.json');
+  const sources = new Map();
+  function load(path) {
+    if (sources.has(path)) return;
+    const file = documents(gql, upstream, [path], true).get(path);
+    sources.set(path, file);
+    file.imports.forEach((item) => load(item.path));
+  }
+  return browser.observed_operations.map(({ name, source, kind }) => {
+    if (kind !== 'query') throw new Error('Expected a read-only operation: ' + name);
+    load(source);
+    const related = dependencies(gql, source, sources);
+    const definitions = [source, ...related.files].flatMap((file) => sources.get(file).ast.definitions);
+    const server = gql.visit({ kind: gql.Kind.DOCUMENT, definitions }, {
+      enter(node) {
+        if (node.directives?.some((d) => d.name.value === 'client')) return null;
+      },
+    });
+    const document = gql.separateOperations(server)[name];
+    const op = document.definitions.find((node) => node.kind === gql.Kind.OPERATION_DEFINITION);
+    if (op.operation !== kind) throw new Error('Unexpected operation kind: ' + name);
+    // Apollo drops variables that were only referenced from client-side selections.
+    const used = new Set();
+    gql.visit(document, {
+      VariableDefinition() { return false; },
+      Variable(node) { used.add(node.name.value); },
+    });
+    op.variableDefinitions = op.variableDefinitions.filter((v) => used.has(v.variable.name.value));
+    const variables = Object.fromEntries(op.variableDefinitions.map((v) =>
+      [v.variable.name.value, gql.print(v.type)]));
+    return { name, source, variables, query: gql.print(document) };
+  });
+}
+
+function directConsumers(upstream, paths, sources) {
+  const result = new Map();
+  const literalImports = /^[ \t]*(?:import\b[^'"\r\n;]*\bfrom[ \t]*|import[ \t]+|}[ \t]*from[ \t]*)["']([^"'\r\n]+\.graphql)["']/gm;
+  for (const file of paths) {
+    if (!/\.(js|ts|vue)$/.test(file)) continue;
+    const text = readFileSync(join(upstream, file), 'utf8');
+    for (const [, specifier] of text.matchAll(literalImports)) {
+      const target = resolveImport(file, specifier);
+      if (!sources.has(target)) continue;
+      if (!result.has(target)) result.set(target, new Set());
+      result.get(target).add(file);
+    }
+  }
+  return result;
+}
+
+function entrypointConsumers(ts, gql, upstream, paths) {
+  const known = new Set(paths);
+  const entrypoints = new Map(paths.filter((path) => path.startsWith(`${FRONTEND}/pages/`) && path.endsWith('/index.js'))
+    .map((path) => [path, path.slice(FRONTEND.length + 1, -'/index.js'.length).replaceAll('/', '.')]));
+  const config = readFileSync(join(upstream, ENTRY_CONFIG), 'utf8');
+  const baseEntries = config.match(/const baseEntryPoints = \{([^}]+)\}/)?.[1];
+  if (!baseEntries) throw new Error('Cannot read GitLab base frontend entrypoints');
+  for (const [, name, suffix] of baseEntries.matchAll(/\b(\w+): '\.\/([^']+)'/g)) {
+    entrypoints.set(`${FRONTEND}/${suffix}`, name);
+  }
+  const importers = new Map();
+  const inlineTemplates = [];
+  for (const file of paths) {
+    if (!/\.(?:mjs|js|ts|vue)$/.test(file)) continue;
+    const text = readFileSync(join(upstream, file), 'utf8');
+    const scripts = file.endsWith('.vue')
+      ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/g)].map((match) => match[1]) : [text];
+    for (const script of scripts) {
+      if (/\bgql\s*`/.test(script)) {
+        const source = ts.createSourceFile(file, script, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX);
+        function visit(node) {
+          if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && node.tag.text === 'gql') {
+            const template = node.template;
+            const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+            if (ts.isNoSubstitutionTemplateLiteral(template)) {
+              const definitions = gql.parse(template.text, { noLocation: true }).definitions;
+              inlineTemplates.push({ source: file, script_line: line, definitions: definitions.map((definition) => ({
+                kind: definition.operation ?? definition.kind, name: definition.name?.value ?? null,
+              })) });
+            } else {
+              inlineTemplates.push({ source: file, script_line: line, scenario: 'capture_runtime_document' });
+            }
+          }
+          ts.forEachChild(node, visit);
+        }
+        visit(source);
+      }
+      for (const { fileName } of ts.preProcessFile(script, true, true).importedFiles) {
+        const path = resolveImport(file, fileName);
+        if (!path) continue;
+        const target = [path, `${path}.mjs`, `${path}.js`, `${path}/index.mjs`, `${path}/index.js`]
+          .find((candidate) => known.has(candidate));
+        if (!target) continue;
+        if (!importers.has(target)) importers.set(target, new Set());
+        importers.get(target).add(file);
+      }
+    }
+  }
+
+  function from(source) {
+    const direct = importers.get(source) ?? new Set();
+    const queue = [source];
+    const visited = new Set(queue);
+    const entries = new Set();
+    for (const path of queue) {
+      if (entrypoints.has(path)) entries.add(entrypoints.get(path));
+      for (const parent of importers.get(path) ?? []) {
+        if (visited.has(parent)) continue;
+        visited.add(parent);
+        queue.push(parent);
+      }
+    }
+    return { direct: [...direct].sort(), entrypoints: [...entries].sort() };
+  }
+
+  return { from, entrypoint_count: entrypoints.size, inline_templates: inlineTemplates };
+}
+
+function dependencies(gql, path, sources) {
+  const visited = new Set();
+  const fragments = new Map();
+  const ambiguous = new Set();
+  const unresolved = [];
+  function visit(file) {
+    if (visited.has(file)) return;
+    visited.add(file);
+    const source = sources.get(file);
+    for (const definition of source.ast.definitions) {
+      if (definition.kind !== gql.Kind.FRAGMENT_DEFINITION) continue;
+      const name = definition.name.value;
+      if (!fragments.has(name)) {
+        fragments.set(name, definition);
+      } else if (gql.print(fragments.get(name)) !== gql.print(definition)) {
+        ambiguous.add(name);
+      }
+    }
+    for (const item of source.imports) {
+      if (sources.has(item.path)) {
+        visit(item.path);
+      } else {
+        unresolved.push({ from: file, import: item.specifier,
+          applicability: item.specifier.startsWith('ee/') ? 'ee_source' : 'unknown' });
+      }
+    }
+  }
+  visit(path);
+  return { files: [...visited].filter((file) => file !== path).sort(), fragments, ambiguous, unresolved };
+}
+
+function fieldDefinition(gql, parent, name) {
+  if (!parent) return undefined;
+  if (name === '__typename' && gql.isCompositeType(parent)) return gql.TypeNameMetaFieldDef;
+  return parent.getFields?.()[name];
+}
+
+function fieldDifference(reference, target, selectedArguments) {
+  if (!target) return { type: null, difference: 'missing_field' };
+  const expected = String(reference.type);
+  const type = String(target.type);
+  const argumentDifferences = selectedArguments.flatMap(({ name }) => {
+    const expectedArg = reference.args.find((arg) => arg.name === name);
+    const actualArg = target.args.find((arg) => arg.name === name);
+    if (!expectedArg || (actualArg && String(actualArg.type) === String(expectedArg.type))) return [];
+    return [{ name, reference: String(expectedArg.type), type: actualArg ? String(actualArg.type) : null }];
+  });
+  const selected = new Set(selectedArguments.map(({ name }) => name));
+  for (const arg of target.args) {
+    if (arg.defaultValue !== undefined || !String(arg.type).endsWith('!')) continue;
+    const expectedArg = reference.args.find(({ name }) => name === arg.name);
+    const referenceOptional = expectedArg && (expectedArg.defaultValue !== undefined || !String(expectedArg.type).endsWith('!'));
+    if (!expectedArg || (!selected.has(arg.name) && referenceOptional)) {
+      argumentDifferences.push({ name: arg.name, reference: expectedArg ? String(expectedArg.type) : null,
+        type: String(arg.type), omitted_by_client: !selected.has(arg.name) });
+    }
+  }
+  if (type === expected && !argumentDifferences.length) return undefined;
+  const difference = type === expected ? 'arguments'
+    : type.replaceAll('!', '') === expected.replaceAll('!', '') ? 'nullability' : 'type';
+  return { type, difference, argument_differences: argumentDifferences };
+}
+
+function fields(gql, reference, forge, operation, transitive) {
+  const selected = new Map();
+  const missingFragments = new Set();
+  const active = new Set();
+  const root = roots(reference)[operation.operation];
+  const forgeRoot = forge && roots(forge)[operation.operation];
+  const hasClient = (node) => node.directives?.some((directive) => directive.name.value === 'client');
+  function visit(selectionSet, parent, path, local) {
+    for (const child of selectionSet.selections) {
+      const clientOnly = local || hasClient(child) || false;
+      if (child.kind === gql.Kind.FIELD) {
+        const name = child.name.value;
+        const childPath = [...path, child.alias?.value ?? name];
+        const definition = fieldDefinition(gql, parent, name);
+        const expected = definition ? String(definition.type) : null;
+        const row = {
+          path: childPath.join('.'), field: name, parent: parent?.name ?? null,
+          type: expected, source: clientOnly ? 'client_only' : expected ? 'reference' : 'unknown',
+          arguments: (child.arguments ?? []).map((argument) => ({
+            name: argument.name.value,
+            type: definition?.args.find((item) => item.name === argument.name.value)?.type?.toString() ?? null,
+          })),
+        };
+        if (forge && row.source === 'reference') {
+          const target = parent === root ? forgeRoot : forge.getType(parent.name);
+          row.forge = fieldDifference(definition, fieldDefinition(gql, target, name), row.arguments);
+        }
+        selected.set(JSON.stringify([row.path, row.parent, row.field, row.source, row.arguments]), row);
+        if (child.selectionSet) {
+          visit(child.selectionSet, definition && gql.getNamedType(definition.type), childPath, clientOnly);
+        }
+      } else if (child.kind === gql.Kind.INLINE_FRAGMENT) {
+        const type = child.typeCondition ? reference.getType(child.typeCondition.name.value) : parent;
+        visit(child.selectionSet, type, path, clientOnly);
+      } else {
+        const name = child.name.value;
+        const fragment = transitive.fragments.get(name);
+        if (!fragment || transitive.ambiguous.has(name) || active.has(name)) {
+          missingFragments.add(name);
+          continue;
+        }
+        active.add(name);
+        visit(fragment.selectionSet, reference.getType(fragment.typeCondition.name.value),
+          path, clientOnly || hasClient(fragment));
+        active.delete(name);
+      }
+    }
+  }
+  visit(operation.selectionSet, root, [], hasClient(operation));
+  return { fields: [...selected.values()], unresolved_fragments: [...missingFragments].sort() };
+}
+
+function observedPages(file) {
+  const pages = new Map();
+  if (!file) return pages;
+  const report = JSON.parse(readFileSync(file, 'utf8'));
+  if (report.side !== 'ce' || report.revision !== PIN) throw new Error('Expected a browser trace of pinned CE');
+  for (const row of report.results) {
+    if (!row.contract) throw new Error('Expected HTTP contracts in each browser result');
+    for (const [, path, , , operations] of row.contract.requests) {
+      if (path !== '/api/graphql') continue;
+      for (const [kind, name] of operations) {
+        const key = `${kind}:${name}`;
+        if (!pages.has(key)) pages.set(key, new Set());
+        pages.get(key).add(row.page);
+      }
+    }
+  }
+  return pages;
+}
+
+function inventory(gql, ts, upstream, target, ceIntrospection, browserCapture) {
+  if (git(upstream, 'rev-parse', 'HEAD').trim() !== PIN) throw new Error('Expected the pinned GitLab CE checkout');
+  const relevant = [FRONTEND, 'app/graphql', SCHEMA, DOCS, ENTRY_CONFIG];
+  if (git(upstream, 'status', '--porcelain', '--untracked-files=no', '--', ...relevant)) {
+    throw new Error('Expected unchanged schema, operation and GraphQL documentation sources');
+  }
+  const paths = git(upstream, 'ls-files', '-z', '--', FRONTEND, 'app/graphql').split('\0').filter(Boolean);
+  const graphPaths = paths.filter((path) => path.endsWith('.graphql'));
+  const ce = loadSchema(gql, ceIntrospection ?? join(upstream, SCHEMA));
+  const forge = target ? loadSchema(gql, target) : null;
+  const sources = documents(gql, upstream, graphPaths);
+  const graph = ts && entrypointConsumers(ts, gql, upstream, paths);
+  const consumers = graph ? null : directConsumers(upstream, paths, sources);
+  const observed = observedPages(browserCapture);
+  const declarations = new Map();
+  for (const { ast } of sources.values()) {
+    for (const definition of ast.definitions) {
+      if (definition.kind !== gql.Kind.OPERATION_DEFINITION || !definition.name) continue;
+      const key = `${definition.operation}:${definition.name.value}`;
+      declarations.set(key, (declarations.get(key) ?? 0) + 1);
+    }
+  }
+  const status = {
+    query: documentedStatuses(readFileSync(join(upstream, DOCS, 'queries.md'), 'utf8')),
+    mutation: documentedStatuses(readFileSync(join(upstream, DOCS, 'mutations.md'), 'utf8')),
+  };
+  const operationRows = [];
+  const clientRoots = { query: new Map(), mutation: new Map(), subscription: new Map() };
+  const schemaRoots = roots(ce.schema);
+  for (const [path, document] of sources) {
+    const operations = document.ast.definitions.filter((definition) => definition.kind === gql.Kind.OPERATION_DEFINITION);
+    if (!operations.length) continue;
+    const related = dependencies(gql, path, sources);
+    const sourceLinks = graph?.from(path);
+    for (const op of operations) {
+      const key = `${op.operation}:${op.name?.value ?? ''}`;
+      const observedOn = op.name && observed.get(key);
+      const ambiguous = observedOn && declarations.get(key) !== 1;
+      const contract = fields(gql, ce.schema, forge?.schema, op, related);
+      const rootsUsed = new Set(contract.fields.filter((field) => field.source === 'reference' &&
+        field.parent === schemaRoots[op.operation]?.name).map((field) => field.field));
+      for (const field of rootsUsed) {
+        const index = clientRoots[op.operation];
+        if (!index.has(field)) index.set(field, []);
+        index.get(field).push({ source: path, name: op.name?.value ?? null });
+      }
+      const page = PAGES[path];
+      const entrypoints = sourceLinks?.entrypoints ?? [];
+      operationRows.push({
+        source: path, sha256: document.sha256, name: op.name?.value ?? null, kind: op.operation,
+        feature_category: document.feature_category,
+        variables: (op.variableDefinitions ?? []).map((variable) => ({
+          name: variable.variable.name.value, type: gql.print(variable.type),
+        })),
+        page: page ?? 'unknown',
+        ce_runtime_applicability: ambiguous ? 'observed_name_candidate' : observedOn ? 'observed_request' : 'unknown',
+        ...(observedOn ? { observed_pages: [...observedOn].sort() } : {}),
+        import_consumers: sourceLinks?.direct ?? [...(consumers.get(path) ?? [])].sort(),
+        ...(graph ? { source_entrypoints: entrypoints } : {}),
+        scenario: page ? 'checked_in_scenario' : observedOn ? 'recorded_page_load'
+          : entrypoints.length ? 'load_source_entrypoint_and_exercise_operation'
+            : 'identify_runtime_activation_from_source_consumer',
+        access_evidence: 'not_established_by_introspection',
+        imports: related.files, unresolved_imports: related.unresolved,
+        ...contract,
+      });
+    }
+  }
+  const ceRootCounts = rootCounts(schemaRoots);
+  const forgeRoots = forge && roots(forge.schema);
+  const rootRows = Object.fromEntries(Object.entries(schemaRoots).map(([kind, type]) => [
+    kind, rootFields(type, forge ? forgeRoots[kind] ?? null : undefined, status[kind],
+      Boolean(ceIntrospection), clientRoots[kind]),
+  ]));
+  const allRoots = Object.values(rootRows).flat();
+  const selected = operationRows.flatMap((row) => row.fields);
+  return {
+    format: 1, upstream: PIN, parser: gql.version,
+    ...(graph ? { import_parser: ts.version, source_entrypoints: graph.entrypoint_count,
+      inline_templates: graph.inline_templates } : {}),
+    reference: {
+      file: ceIntrospection ? undefined : SCHEMA, sha256: ce.sha256,
+      scope: ceIntrospection ? 'operator-captured runtime introspection'
+        : 'generated upstream snapshot with SaaS simulation and introspection feature flags',
+    },
+    forge_schema_sha256: forge?.sha256 ?? null,
+    forge_schema_roots: forge ? rootCounts(forgeRoots) : null,
+    evidence: {
+      applicability: browserCapture ? 'observed_request records a browser request; it does not certify ACL or a successful response'
+        : 'documented status is a source hint; runtime availability and ACL remain unknown',
+      consumers: graph ? 'direct literal imports and reverse paths to page and base entrypoints; feature flags and runtime activation require a separate check'
+        : 'literal source imports of tracked .graphql documents; page names use checked-in test evidence',
+      differences: 'response and input argument types, including nullability; client-only and unknown fields are separate',
+    },
+    totals: {
+      graphql_documents: graphPaths.length, operations: operationRows.length,
+      queries: ceRootCounts.query, mutations: ceRootCounts.mutation, subscriptions: ceRootCounts.subscription,
+      operations_with_known_page: operationRows.filter((row) => row.page !== 'unknown').length,
+      operations_with_direct_consumer: operationRows.filter((row) => row.import_consumers.length).length,
+      ...(graph ? { operations_with_source_entrypoint: operationRows.filter((row) => row.source_entrypoints.length).length } : {}),
+      operations_with_unresolved_imports: operationRows.filter((row) => row.unresolved_imports.length).length,
+      operations_with_unresolved_fragments: operationRows.filter((row) => row.unresolved_fragments.length).length,
+      operations_with_unknown_fields: operationRows.filter((row) => row.fields.some((field) => field.source === 'unknown')).length,
+      unknown_fields: selected.filter((field) => field.source === 'unknown').length,
+      client_only_fields: selected.filter((field) => field.source === 'client_only').length,
+      documented_preview_root_fields: allRoots.filter((field) => field.documented_status?.preview).length,
+      documented_paid_root_fields: allRoots.filter((field) => field.documented_status?.edition).length,
+      forge_field_differences: forge ? selected.filter((field) => field.forge).length : null,
+      forge_root_differences: forge ? allRoots.filter((field) => field.forge).length : null,
+    },
+    roots: rootRows,
+    operations: operationRows,
+    ...(browserCapture ? { unmatched_observed_operations: [...observed.entries()]
+      .filter(([key]) => !declarations.has(key))
+      .map(([key, pages]) => ({ operation: key, pages: [...pages].sort() })) } : {}),
+  };
+}
+
+const args = parseArgs({ options: {
+  upstream: { type: 'string' },
+  'browser-operations': { type: 'boolean' },
+  'graphql-module': { type: 'string' },
+  'typescript-module': { type: 'string' },
+  'ce-introspection': { type: 'string' },
+  'ce-browser-capture': { type: 'string' },
+  'forge-introspection': { type: 'string' },
+  output: { type: 'string' },
+} }).values;
+if (!args.upstream || !args.output || !args['graphql-module']) {
+  throw new Error('Usage: node graphql_catalog.cjs --upstream PATH --graphql-module PATH --output PATH [--typescript-module PATH] [--ce-introspection PATH] [--forge-introspection PATH] [--ce-browser-capture PATH]');
+}
+const gql = require(resolve(args['graphql-module']));
+if (gql.version !== '16.11.0') throw new Error('Use graphql 16.11.0 from the pinned GitLab lockfile');
+if (args['browser-operations']) {
+  writeFileSync(args.output, JSON.stringify(browserOperations(gql, resolve(args.upstream))) + '\n');
+  process.exit(0);
+}
+const ts = args['typescript-module'] && require(resolve(args['typescript-module']));
+if (ts && ts.version !== '4.1.5') throw new Error('Use TypeScript 4.1.5 from the pinned GitLab lockfile');
+for (const binding of Object.values(PAGES)) {
+  for (const file of binding.evidence) {
+    readFileSync(join(dirname(__dirname), '..', file));
+  }
+}
+const result = inventory(gql, ts, resolve(args.upstream), args['forge-introspection'], args['ce-introspection'], args['ce-browser-capture']);
+writeFileSync(args.output, JSON.stringify(result) + '\n');
+console.log(JSON.stringify(result.totals, null, 2));

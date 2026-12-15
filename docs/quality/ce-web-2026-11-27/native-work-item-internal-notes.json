@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "run_date_utc": "2026-11-28",
+  "forge_base": "b7dbad5",
+  "scope": "Original work-item forms in Chromium for a selected owner and an issue in a temporary private project. CE validates requests, serves reads and renders Markdown. Rust supplies the database insert in the candidate's original Rails transaction.",
+  "paired_browser_checks": {
+    "internal_note_and_inherited_reply_written_in_rust": true,
+    "guest_cannot_see_or_reply_and_reporter_can_read": true,
+    "ordinary_comment_remains_visible_to_guest": true,
+    "original_rest_schema_passes_and_internal_write_rolls_back": true
+  },
+  "checks": [
+    "The original checkbox sets the GraphQL internal flag. The reply inherits visibility from its discussion.",
+    "Both visibility fields survive PostgreSQL persistence and remain correct in independent REST reads. Chromium renders the note and reply after reload.",
+    "Guest cannot see the internal checkbox or internal notes, and both targets return the same GraphQL error for a reply to the hidden discussion.",
+    "The probe reads both database flags inside the original Rails transaction and confirms that an enclosing rollback removes the note.",
+    "The existing ordinary comment and reply scenario passed again on CE and the updated bridge."
+  ],
+  "remaining": [
+    "Editing or deleting internal notes through native persistence, plus moderation and other note types.",
+    "An independent migrated deployment and production notification queue."
+  ],
+  "reproduce": "CHROMIUM=CHROMIUM GITALY_STORAGE_ROOT=CE_REPOSITORIES python3 tests/visual/ce_work_item_internal_notes.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library WORK_ITEM_STORE --ce OWNER_JSON --peer-ce PEER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT"
+}

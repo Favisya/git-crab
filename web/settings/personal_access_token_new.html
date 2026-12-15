@@ -1,0 +1,28 @@
+<div class="profile-settings">
+  <h2>{title}</h2>
+  <p>{description}</p>
+  <p id="token-notice" role="alert" hidden></p>
+  <form id="{form_id}" class="gl-max-w-80" action="/-/user_settings/personal_access_tokens" method="post">
+    <div class="form-group">
+      <label for="token-name">{label}</label>
+      <input id="token-name" name="name" class="gl-form-input" maxlength="255" data-testid="access-token-name-field" required>
+    </div>
+    <div class="form-group">
+      <label for="token-description">Description</label>
+      <textarea id="token-description" name="description" class="gl-form-input gl-form-textarea" maxlength="1024"></textarea>
+    </div>
+    <div class="form-group">
+      <label for="token-expiry">Expiration date</label>
+      <input id="token-expiry" name="expires_at" type="date" class="gl-form-input" min="{tomorrow}" max="{expiry}" value="{expiry}" required>
+    </div>
+    {scope_fields}
+    <button class="btn btn-confirm btn-md gl-button">Generate token</button>
+    <a class="btn btn-default btn-md gl-button" href="/-/user_settings/personal_access_tokens">Cancel</a>
+  </form>
+  <section id="token-secret" hidden>
+    <h3>Your new personal access token</h3>
+    <label for="token-value">Copy this token before leaving this page.</label>
+    <input id="token-value" class="gl-form-input gl-max-w-80" data-testid="access-token-field" readonly>
+    <a class="btn btn-default btn-md gl-button gl-mt-3" href="/-/user_settings/personal_access_tokens">Back to personal access tokens</a>
+  </section>
+</div>

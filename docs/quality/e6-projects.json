@@ -1,0 +1,645 @@
+{
+  "gitlab_ce": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge": "004316186482ac589cdcc9c4527b9db3859ba6b3",
+  "binary_sha256": "ddf8eff794c4f6a4f17c26d32563d897bd73ed5b627c609463630f705c95e8d3",
+  "results": [
+    {
+      "step": "group",
+      "ce": {
+        "status": 201,
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "create",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "outsider",
+      "ce": {
+        "status": 404,
+        "message": "404 Project Not Found"
+      },
+      "forge": {
+        "status": 404,
+        "message": "404 Project Not Found"
+      }
+    },
+    {
+      "step": "main",
+      "ce": {
+        "status": 200
+      },
+      "forge": {
+        "status": 200
+      }
+    },
+    {
+      "step": "git_initial",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      }
+    },
+    {
+      "step": "public",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "public",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "public",
+        "marked": false
+      }
+    },
+    {
+      "step": "public_read",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "public",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "public",
+        "marked": false
+      }
+    },
+    {
+      "step": "private",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "developer",
+      "ce": {
+        "status": 201
+      },
+      "forge": {
+        "status": 201
+      }
+    },
+    {
+      "step": "dev_archive",
+      "ce": {
+        "status": 403,
+        "message": "403 Forbidden"
+      },
+      "forge": {
+        "status": 403,
+        "message": "403 Forbidden"
+      }
+    },
+    {
+      "step": "dev_delete",
+      "ce": {
+        "status": 403,
+        "message": "403 Forbidden"
+      },
+      "forge": {
+        "status": 403,
+        "message": "403 Forbidden"
+      }
+    },
+    {
+      "step": "premature_delete",
+      "ce": {
+        "status": 400,
+        "message": "Project must be marked for deletion first."
+      },
+      "forge": {
+        "status": 400,
+        "message": "Project must be marked for deletion first."
+      }
+    },
+    {
+      "step": "early_restore",
+      "ce": {
+        "status": 400,
+        "message": "Project has not been marked for deletion"
+      },
+      "forge": {
+        "status": 400,
+        "message": "Project has not been marked for deletion"
+      }
+    },
+    {
+      "step": "archive",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": true,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": true,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "rearchive",
+      "ce": {
+        "status": 400,
+        "message": "Project is already archived."
+      },
+      "forge": {
+        "status": 400,
+        "message": "Project is already archived."
+      }
+    },
+    {
+      "step": "archived_write",
+      "ce": {
+        "status": 403,
+        "message": "403 Forbidden"
+      },
+      "forge": {
+        "status": 403,
+        "message": "403 Forbidden"
+      }
+    },
+    {
+      "step": "archived_git",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      }
+    },
+    {
+      "step": "unarchive",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "reunarchive",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "personal/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "transfer",
+      "ce": {
+        "status": 200,
+        "visibility": "private"
+      },
+      "forge": {
+        "status": 200,
+        "visibility": "private"
+      }
+    },
+    {
+      "step": "current",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "git_moved",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      }
+    },
+    {
+      "step": "old_api",
+      "ce": {
+        "status": 301,
+        "location": "/api/v4/projects/ID"
+      },
+      "forge": {
+        "status": 301,
+        "location": "/api/v4/projects/ID"
+      }
+    },
+    {
+      "step": "issue",
+      "ce": {
+        "status": 201
+      },
+      "forge": {
+        "status": 201
+      }
+    },
+    {
+      "step": "mark",
+      "ce": {
+        "status": 202,
+        "message": "202 Accepted"
+      },
+      "forge": {
+        "status": 202,
+        "message": "202 Accepted"
+      }
+    },
+    {
+      "step": "marked",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project-deletion_scheduled-ID",
+        "archived": false,
+        "visibility": "private",
+        "marked": true
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project-deletion_scheduled-ID",
+        "archived": false,
+        "visibility": "private",
+        "marked": true
+      }
+    },
+    {
+      "step": "git_marked",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      }
+    },
+    {
+      "step": "mark_write",
+      "ce": {
+        "status": 403,
+        "message": "403 Forbidden"
+      },
+      "forge": {
+        "status": 403,
+        "message": "403 Forbidden"
+      }
+    },
+    {
+      "step": "repeated_mark",
+      "ce": {
+        "status": 400,
+        "message": "Project has already been marked for deletion"
+      },
+      "forge": {
+        "status": 400,
+        "message": "Project has already been marked for deletion"
+      }
+    },
+    {
+      "step": "dev_restore",
+      "ce": {
+        "status": 403,
+        "message": "403 Forbidden"
+      },
+      "forge": {
+        "status": 403,
+        "message": "403 Forbidden"
+      }
+    },
+    {
+      "step": "no_path",
+      "ce": {
+        "status": 400,
+        "message": "`full_path` is incorrect. You must enter the complete path for the project."
+      },
+      "forge": {
+        "status": 400,
+        "message": "`full_path` is incorrect. You must enter the complete path for the project."
+      }
+    },
+    {
+      "step": "wrong_path",
+      "ce": {
+        "status": 400,
+        "message": "`full_path` is incorrect. You must enter the complete path for the project."
+      },
+      "forge": {
+        "status": 400,
+        "message": "`full_path` is incorrect. You must enter the complete path for the project."
+      }
+    },
+    {
+      "step": "collision",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "git_reused",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": false
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": false
+      }
+    },
+    {
+      "step": "restore",
+      "ce": {
+        "status": 201,
+        "path_with_namespace": "project/project-SUFFIX",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 201,
+        "path_with_namespace": "project/project-SUFFIX",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "restored",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project-SUFFIX",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project-SUFFIX",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "git_restored",
+      "ce": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      },
+      "forge": {
+        "status": 0,
+        "has_head": true,
+        "original_head": true
+      }
+    },
+    {
+      "step": "issue_preserved",
+      "ce": {
+        "status": 200
+      },
+      "forge": {
+        "status": 200
+      }
+    },
+    {
+      "step": "other_intact",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "mark_again",
+      "ce": {
+        "status": 202,
+        "message": "202 Accepted"
+      },
+      "forge": {
+        "status": 202,
+        "message": "202 Accepted"
+      }
+    },
+    {
+      "step": "retry",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project-SUFFIX-deletion_scheduled-ID",
+        "archived": false,
+        "visibility": "private",
+        "marked": true
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project-SUFFIX-deletion_scheduled-ID",
+        "archived": false,
+        "visibility": "private",
+        "marked": true
+      }
+    },
+    {
+      "step": "purge",
+      "ce": {
+        "status": 202,
+        "message": "202 Accepted"
+      },
+      "forge": {
+        "status": 202,
+        "message": "202 Accepted"
+      }
+    },
+    {
+      "step": "deleted",
+      "ce": {
+        "status": 404,
+        "message": "404 Project Not Found"
+      },
+      "forge": {
+        "status": 404,
+        "message": "404 Project Not Found"
+      }
+    },
+    {
+      "step": "git_purged",
+      "ce": {
+        "status": 128,
+        "has_head": false
+      },
+      "forge": {
+        "status": 128,
+        "has_head": false
+      }
+    },
+    {
+      "step": "other_after",
+      "ce": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      },
+      "forge": {
+        "status": 200,
+        "path_with_namespace": "project/project",
+        "archived": false,
+        "visibility": "private",
+        "marked": false
+      }
+    },
+    {
+      "step": "cleanup_group",
+      "ce": {
+        "status": 202,
+        "message": "202 Accepted"
+      },
+      "forge": {
+        "status": 202,
+        "message": "202 Accepted"
+      }
+    }
+  ],
+  "chromium": [
+    {
+      "action": "archive",
+      "field": "archived",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "action": "unarchive",
+      "field": "archived",
+      "ce": false,
+      "forge": false
+    },
+    {
+      "action": "marked",
+      "field": "marked_for_deletion_on",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "action": "restore",
+      "field": "marked_for_deletion_on",
+      "ce": false,
+      "forge": false
+    }
+  ],
+  "expiry": {
+    "ce": {
+      "expired": 404,
+      "revoked": 200,
+      "former_owner": 404
+    },
+    "forge_regression": "project_lifecycle::purge_preserves_reclaimed_routes_and_rechecks_ownership_after_restart"
+  }
+}

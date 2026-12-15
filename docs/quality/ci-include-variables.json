@@ -1,0 +1,27 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 with shell executor",
+  "scope": "Disposable private projects initialized with a README. Both systems compile from a Git push on a topic branch, and simulate the same ref in a REST CI Lint dry run.",
+  "reproduce": "python3 tests/compat/ci_include_variables.py --upstream PATH --runner RUNNER --output REPORT",
+  "ce_options": "Add --base using the disposable CE instance with QA_USERNAME and QA_TOKEN",
+  "same_results": {
+    "lint_and_pipeline_expand_dollar_braced_and_percent_references": true,
+    "project_ref_file_list_and_nested_local_expand": true,
+    "yaml_job_variables_are_unavailable_during_include_resolution": true,
+    "official_runner_executes_five_jobs_from_git_push": true
+  },
+  "forge_runner_regressions": {
+    "child-artifact": true,
+    "child-external": true,
+    "remote": true
+  },
+  "forge_checks": {
+    "unit_tests_passed": 23,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "remaining": [
+    "Only the tested subset of predefined project and pipeline variables is confirmed. Test tags, schedules, non-dry-run lint, and other predefined variables separately.",
+    "Project, group, instance, and pipeline-supplied variables in includes require parity and masking checks.",
+    "Variables in static versus artifact-generated child configuration and builtin templates need separate stock comparison."
+  ]
+}

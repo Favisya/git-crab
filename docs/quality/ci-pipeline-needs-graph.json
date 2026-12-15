@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "rust_baseline": "603c956 did not expose Project.pipeline in its GraphQL schema.",
+  "rust_candidate": "5eaed4fc64dc808203f8fe9030b6da593e63dc45",
+  "forge_sha256": "6eca17c187c729356ba233f9cf38bb43f48f5630b4974d834265628fbe8a8612",
+  "fixture_revision": "1e4b3e64a073d1afa2e813caf10480da0e3bc6c1",
+  "paired_output_sha256": "02433ff05568c04eeba9b54693f6de8c0db015870b999f7f71313a2fec69ca6d",
+  "unchanged_query": "app/graphql/queries/pipelines/get_pipeline_needs.query.graphql",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "The original graph query is executed against each server's GraphQL API. A former nonmember with a valid token becomes a Reporter of the same disposable private fixture. The pipeline has two ordered stages and three jobs. A second fixture makes the selected pipeline global ID differ from its project-local IID.",
+  "verified": {
+    "reporter_allowed_and_nonmember_hidden": true,
+    "project_local_iid_distinct_from_global_id": true,
+    "implicit_stage_vs_explicit_empty_dag": true,
+    "explicit_edge": {"job": "verify", "needs": "assemble"},
+    "latest_retry_attempt_replaced_job_id": true,
+    "official_runner_successful_jobs": 3
+  },
+  "comparison": "Each service allocates its own IDs. The test checks the actual project, pipeline and job IDs locally, then compares stage and group nesting, job names, scheduling type and dependency labels.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/ci_pipeline_needs_graphql.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "python3 tests/compat/ci_pipeline_needs_graphql.py --ce <private-owner-and-reporter-credentials.json> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "remaining": [
+    "The original page still needs gateway and browser wiring. The existing scoped status URL continues to serve Forge JSON.",
+    "Read scope currently covers authenticated Reporter-or-higher members and project-local IID lookup. The other stock pipeline lookup modes and access configurations remain outside this fixture.",
+    "The stage, group and dependency IDs are derived for this graph. Other GraphQL contracts do not resolve them independently. Bridge and cross-project dependencies are rejected, and graphs beyond 10,000 latest jobs are outside the current bound."
+  ]
+}

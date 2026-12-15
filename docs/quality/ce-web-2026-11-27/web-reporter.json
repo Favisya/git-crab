@@ -1,0 +1,24 @@
+{
+  "version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "kas": {
+      "enabled": false,
+      "externalUrl": null,
+      "externalK8sProxyUrl": null,
+      "version": null
+    },
+    "enterprise": false,
+    "plan": "free"
+  },
+  "project": "uiparity/interface-parity",
+  "browser": "156.0.8078.79",
+  "gateway_build_profile": "release",
+  "reporter_role_removed": true,
+  "anonymous_sign_in_redirect": true,
+  "non_member_denied": true,
+  "reporter_clone": true,
+  "reporter_push_denied": true,
+  "reporter_pipeline_create_hidden": true,
+  "revocation_denied": true
+}

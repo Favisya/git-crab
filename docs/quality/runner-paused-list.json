@@ -1,0 +1,27 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "363790c1caf64436dde9568114babac65e3c547e",
+  "baseline_binary_source": "5eaed4fc64dc808203f8fe9030b6da593e63dc45",
+  "paused_filter_source": "71162bec454dff5897bac3c497a2df2e62def487",
+  "tested_rust": "75d98ac94807b1056173d21cef514b900690d3bc",
+  "forge_binary_sha256": "00babf47ccf2f165aac4b25c7022a2a86d0f1ea134623ab8933934f7c7c12336",
+  "baseline_difference": "For a private project with one accepting Runner and two paused Runners, Forge returned X-Total 3 for paused=true. CE returned X-Total 2 and only the paused Runners.",
+  "paired_report_sha256": "0015d95396e04ce5fb249b4ecbb71553b4b9351da2d5bdf9a333e77623794f52",
+  "paired_checks": {
+    "unfiltered": ["accepting", "paused-a", "paused-b"],
+    "paused": ["paused-a", "paused-b"],
+    "accepting": ["accepting"],
+    "boolean_aliases_and_empty_match": true,
+    "invalid_boolean_status": 400,
+    "paused_total_and_distinct_pages": [2, 1, 1, 0]
+  },
+  "regression": "Official GitLab Runner 19.6.0 (9e4c6b50) passed registration, verification, project association, credential privacy and revocation on Forge.",
+  "scope": "Project Runner list with the paused parameter. Shared Runners were disabled on the disposable CE project. Other Runner filters and scopes remain outside this check.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/runner_paused_list.py --upstream <ce-checkout> --output forge.json",
+    "QA_USERNAME=<fixture-admin> QA_TOKEN=<fixture-admin-token> python3 tests/compat/runner_paused_list.py --base <disposable-ce> --upstream <ce-checkout> --output ce.json",
+    "cmp ce.json forge.json",
+    "FORGE_BIN=<forge-server> GITLAB_RUNNER=<gitlab-runner> python3 tests/compat/runner_registration.py"
+  ]
+}

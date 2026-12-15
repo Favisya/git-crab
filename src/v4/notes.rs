@@ -1,0 +1,531 @@
+use super::{
+    Pagination, bad_request,
+    issues::{Context, direction, forbidden, item_missing, snapshot, user, validate_text},
+    parameter_error, project_error,
+};
+use crate::{
+    App,
+    access::{WebResult, authenticated_v4, identify_v4, internal, lock_token, missing},
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{OriginalUri, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    routing::get,
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+#[derive(Clone, Copy)]
+pub(super) struct Thread {
+    parent: &'static str,
+    public_id: &'static str,
+    table: &'static str,
+    foreign_key: &'static str,
+    kind: &'static str,
+    limit: usize,
+}
+pub(super) const ISSUE: Thread = Thread {
+    parent: "issues",
+    public_id: "id",
+    table: "issue_notes",
+    foreign_key: "issue_id",
+    kind: "Issue",
+    limit: 16384,
+};
+pub(super) const ISSUE_DISCUSSION: Thread = Thread {
+    table: "issue_discussion_notes",
+    ..ISSUE
+};
+pub(super) const ISSUE_ACTIVITY: Thread = Thread {
+    table: "issue_activity",
+    ..ISSUE
+};
+pub(super) const REVIEW: Thread = Thread {
+    parent: "reviews",
+    public_id: "api_id",
+    table: "review_comments",
+    foreign_key: "review_id",
+    kind: "MergeRequest",
+    limit: 4096,
+};
+
+pub(crate) mod webhook;
+
+pub(super) fn routes(thread: Thread) -> Router<App> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{note}", get(one).put(edit).delete(remove))
+        .layer(Extension(thread))
+}
+
+pub(super) fn issue_activity() -> axum::routing::MethodRouter<App> {
+    get(list).layer(Extension(ISSUE_ACTIVITY))
+}
+
+impl Thread {
+    fn is_issue(self) -> bool {
+        self.kind == ISSUE.kind
+    }
+
+    async fn reader(self, app: &App, headers: &HeaderMap, id: &str) -> WebResult<Context> {
+        if self.table == ISSUE_ACTIVITY.table {
+            let actor = super::viewer(app, headers).await?;
+            Context::issue_reader_for(app, actor, id).await
+        } else if self.is_issue() {
+            let actor = identify_v4(&app.db, headers).await.map_err(project_error)?;
+            Context::issue_reader_for(app, actor, id).await
+        } else {
+            let actor = identify_v4(&app.db, headers).await.map_err(project_error)?;
+            Context::reader_for(app, actor, id).await
+        }
+    }
+
+    pub(super) async fn visibility(
+        self,
+        db: &mut PgConnection,
+        ctx: &Context,
+        iid: i64,
+    ) -> WebResult<bool> {
+        if !self.is_issue() {
+            return Ok(false);
+        }
+        ctx.readable_issue_id(db, iid).await?;
+        sqlx::query_scalar("SELECT forge_can_read_internal_issue_notes($1,$2)")
+            .bind(&ctx.actor)
+            .bind(ctx.project.id)
+            .fetch_one(db)
+            .await
+            .map_err(internal)
+    }
+
+    pub(super) async fn writer(
+        self,
+        app: &App,
+        headers: &HeaderMap,
+        id: &str,
+        iid: i64,
+        creating: bool,
+    ) -> WebResult<(Context, Transaction<'static, Postgres>, bool)> {
+        if !self.is_issue() {
+            let ctx = Context::load(app, headers, id).await?;
+            return Ok((ctx, app.db.begin().await.map_err(internal)?, false));
+        }
+        let (actor, token) = authenticated_v4(&app.db, headers)
+            .await
+            .map_err(project_error)?;
+        let ctx = Context::issue_reader_for(app, actor, id).await?;
+        let mut tx = app.db.begin().await.map_err(internal)?;
+        super::groups::lock_shared(&mut tx).await?;
+        super::lifecycle::writable(&mut tx, ctx.project.id).await?;
+        sqlx::query("SELECT FROM projects WHERE id=$1 AND ready FOR SHARE")
+            .bind(ctx.project.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .ok_or_else(missing)?;
+        // A public nonmember and a Reporter both resolve to "reader". Recheck actual
+        // access under the membership lock before applying note quick actions.
+        sqlx::query(
+            "SELECT FROM forge_visible_projects($1) WHERE id=$2 AND role=$3
+             AND greatest(direct_level,group_level) IS NOT DISTINCT FROM $4",
+        )
+        .bind(&ctx.actor)
+        .bind(ctx.project.id)
+        .bind(&ctx.project.role)
+        .bind(ctx.project.direct_level.max(ctx.project.group_level))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+        let locked: bool = sqlx::query_scalar("SELECT discussion_locked IS TRUE FROM issues WHERE project_id=$1 AND iid=$2 FOR UPDATE")
+            .bind(ctx.project.id)
+            .bind(iid)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .ok_or_else(item_missing)?;
+        lock_token(&mut tx, &ctx.actor, &token).await?;
+        let show_internal = self.visibility(&mut tx, &ctx, iid).await?;
+        if creating
+            && locked
+            && !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT FROM project_membership WHERE id=$1 AND actor=$2)",
+            )
+            .bind(ctx.project.id)
+            .bind(&ctx.actor)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?
+        {
+            return Err(forbidden());
+        }
+        Ok((ctx, tx, show_internal))
+    }
+
+    fn visibility_filter(self, show_internal: bool) -> &'static str {
+        if self.is_issue() && !show_internal {
+            " AND NOT n.internal"
+        } else {
+            ""
+        }
+    }
+
+    // Identifiers come exclusively from the static route definitions above.
+    pub(super) fn from(self, show_internal: bool) -> String {
+        format!(
+            "FROM {} n JOIN {} p ON p.id=n.{} JOIN accounts a ON a.username=n.author WHERE p.project_id=$1 AND p.iid=$2{}",
+            self.table,
+            self.parent,
+            self.foreign_key,
+            self.visibility_filter(show_internal)
+        )
+    }
+    pub(super) fn columns(self) -> String {
+        let extra = match self.table {
+            "review_comments" => {
+                "(SELECT c.attributes FROM review_comment_details c WHERE c.id=n.id)"
+            }
+            "issue_activity" => {
+                "jsonb_build_object('system',n.system,'internal',n.internal,'confidential',n.internal,
+                    'discussion_id',n.discussion_id,'discussion_root_id',n.discussion_root_id)"
+            }
+            _ => "jsonb_build_object('internal',n.internal,'confidential',n.internal)",
+        };
+        format!(
+            "{extra} AS attributes,n.id,n.body,n.author,n.created_at,n.updated_at,a.api_id AS author_id,a.display_name AS author_name,p.{} AS parent_id",
+            self.public_id
+        )
+    }
+
+    fn select(self, show_internal: bool) -> String {
+        format!("SELECT {} {}", self.columns(), self.from(show_internal))
+    }
+
+    pub(super) fn validate(self, body: &str) -> WebResult<()> {
+        validate_text(body, self.limit, true)
+    }
+
+    pub(super) async fn lookup(
+        self,
+        db: &mut PgConnection,
+        project: Uuid,
+        iid: i64,
+        note: i64,
+        show_internal: bool,
+    ) -> WebResult<Note> {
+        sqlx::query_as(&format!("{} AND n.id=$3", self.select(show_internal)))
+            .bind(project)
+            .bind(iid)
+            .bind(note)
+            .fetch_optional(db)
+            .await
+            .map_err(internal)?
+            .ok_or_else(item_missing)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct Note {
+    attributes: Value,
+    id: i64,
+    body: String,
+    pub(super) author: String,
+    author_id: i64,
+    #[sqlx(default)]
+    author_name: Option<String>,
+    parent_id: i64,
+    created_at: Option<DateTime<Utc>>,
+    updated_at: Option<DateTime<Utc>>,
+}
+impl Note {
+    pub(super) fn json(&self, thread: Thread, project: i64, iid: i64) -> Value {
+        self.with_author(thread, project, iid, user(self.author_id, &self.author))
+    }
+    fn rest(&self, app: &App, thread: Thread, project: i64, iid: i64) -> Value {
+        self.with_author(
+            thread,
+            project,
+            iid,
+            super::profiles::basic(app, self.author_id, &self.author),
+        )
+    }
+    fn with_author(&self, thread: Thread, project: i64, iid: i64, mut author: Value) -> Value {
+        if let Some(name) = &self.author_name {
+            author["name"] = json!(name);
+        }
+        let mut body = json!({"id":self.id,"body":self.body,"author":author,
+               "created_at":self.created_at,"updated_at":self.updated_at,"system":false,
+               "project_id":project,"noteable_id":self.parent_id,"noteable_iid":iid,"noteable_type":thread.kind});
+        body.as_object_mut()
+            .unwrap()
+            .extend(self.attributes.as_object().cloned().unwrap_or_default());
+        body
+    }
+}
+#[derive(Deserialize)]
+struct Options {
+    #[serde(flatten)]
+    pagination: Pagination,
+    order_by: Option<String>,
+    sort: Option<String>,
+}
+#[derive(Deserialize)]
+struct NoteInput {
+    #[serde(default, deserialize_with = "super::present")]
+    body: Option<Option<String>>,
+    #[serde(default, alias = "confidential")]
+    internal: Option<bool>,
+}
+
+impl NoteInput {
+    fn creation_body(&self) -> super::input::WriteResult<&str> {
+        let body = self
+            .body
+            .as_ref()
+            .ok_or_else(|| parameter_error("body is missing"))?;
+        let body = body.as_deref().unwrap_or_default();
+        if body.trim().is_empty() {
+            return Err(
+                bad_request(r#"400 Bad request - Note {:note=>["can't be blank"]}"#).into(),
+            );
+        }
+        Ok(body)
+    }
+}
+
+async fn list(
+    State(app): State<App>,
+    Extension(thread): Extension<Thread>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, iid)): Path<(String, i64)>,
+    Query(q): Query<Options>,
+) -> WebResult<Response> {
+    let ctx = thread.reader(&app, &headers, &id).await?;
+    let page = q.pagination.validate()?;
+    let dir = direction(q.sort.as_deref())?;
+    let order = match q.order_by.as_deref().unwrap_or("created_at") {
+        "created_at" => "created_at",
+        "updated_at" => "updated_at",
+        _ => return Err(bad_request("Unsupported note order")),
+    };
+    let nulls = if dir == "ASC" { "FIRST" } else { "LAST" };
+    let mut tx = snapshot(&app.db).await?;
+    let show_internal = thread.visibility(&mut tx, &ctx, iid).await?;
+    let count:i64=sqlx::query_scalar(&format!("SELECT count(n.id) FROM {} p LEFT JOIN {} n ON n.{}=p.id{} WHERE p.project_id=$1 AND p.iid=$2 GROUP BY p.id",
+        thread.parent,thread.table,thread.foreign_key,thread.visibility_filter(show_internal)))
+        .bind(ctx.project.id).bind(iid).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    let notes: Vec<Note> = sqlx::query_as(&format!(
+        "{} ORDER BY n.{order} {dir} NULLS {nulls},n.id {dir} LIMIT $3 OFFSET $4",
+        thread.select(show_internal)
+    ))
+    .bind(ctx.project.id)
+    .bind(iid)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    let items = notes
+        .iter()
+        .map(|n| n.rest(&app, thread, ctx.project.api_id, iid))
+        .collect();
+    page.response(&app.origin, &uri, items, count as u64)
+}
+async fn one(
+    State(app): State<App>,
+    Extension(thread): Extension<Thread>,
+    headers: HeaderMap,
+    Path((id, iid, nid)): Path<(String, i64, i64)>,
+) -> WebResult<Json<Value>> {
+    let ctx = thread.reader(&app, &headers, &id).await?;
+    let mut tx = snapshot(&app.db).await?;
+    let show_internal = thread.visibility(&mut tx, &ctx, iid).await?;
+    Ok(Json(
+        thread
+            .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+            .await?
+            .rest(&app, thread, ctx.project.api_id, iid),
+    ))
+}
+async fn create(
+    State(app): State<App>,
+    Extension(thread): Extension<Thread>,
+    headers: HeaderMap,
+    Path((id, iid)): Path<(String, i64)>,
+    super::input::Input(input): super::input::Input<NoteInput>,
+) -> super::input::WriteResult<(StatusCode, Json<Value>)> {
+    let (ctx, mut tx, show_internal) = thread.writer(&app, &headers, &id, iid, true).await?;
+    let internal_note = input.internal.unwrap_or(false);
+    if internal_note && !thread.is_issue() {
+        return Err(bad_request("Internal notes are unsupported").into());
+    }
+    if internal_note && !show_internal {
+        return Err(forbidden().into());
+    }
+    let body = input.creation_body()?;
+    thread.validate(body)?;
+    let commands;
+    let body = if thread.is_issue() {
+        commands = super::issues::resources::Commands::extract(body);
+        let summary = commands.apply(&mut tx, &ctx, iid, false).await?;
+        if commands.body.is_empty() && !summary.is_empty() {
+            tx.commit().await.map_err(internal)?;
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({"commands_changes": {}, "summary": summary})),
+            ));
+        }
+        commands.body.as_ref()
+    } else {
+        body
+    };
+    let statement = if thread.is_issue() {
+        "INSERT INTO issue_notes(issue_id,author,body,internal)
+         SELECT p.id,$3,$4,$5 FROM issues p WHERE p.project_id=$1 AND p.iid=$2 RETURNING id"
+    } else {
+        "INSERT INTO review_comments(review_id,author,body)
+         SELECT p.id,$3,$4 FROM reviews p WHERE p.project_id=$1 AND p.iid=$2 RETURNING id"
+    };
+    let mut insert = sqlx::query_scalar(statement)
+        .bind(ctx.project.id)
+        .bind(iid)
+        .bind(&ctx.actor)
+        .bind(body);
+    if thread.is_issue() {
+        insert = insert.bind(internal_note);
+    }
+    let nid = insert
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    let note = thread
+        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+        .await?;
+    if thread.is_issue() {
+        webhook::issue(&app, &mut tx, ctx.project.id, nid, None).await?;
+    } else {
+        webhook::review(&app, &mut tx, ctx.project.id, iid, nid, None).await?;
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(note.rest(&app, thread, ctx.project.api_id, iid)),
+    ))
+}
+async fn edit(
+    State(app): State<App>,
+    Extension(thread): Extension<Thread>,
+    headers: HeaderMap,
+    Path((id, iid, nid)): Path<(String, i64, i64)>,
+    super::input::Input(input): super::input::Input<NoteInput>,
+) -> super::input::WriteResult<Json<Value>> {
+    let body = input
+        .body
+        .as_ref()
+        .map(|value| value.as_deref().unwrap_or_default());
+    if body.is_some_and(|text| text.trim().is_empty()) {
+        return Err(parameter_error("body is empty").into());
+    }
+    let (ctx, note) = update(
+        &app,
+        &headers,
+        thread,
+        (&id, iid, nid),
+        body,
+        input.internal,
+    )
+    .await?;
+    Ok(Json(note.rest(&app, thread, ctx.project.api_id, iid)))
+}
+
+pub(super) async fn update(
+    app: &App,
+    headers: &HeaderMap,
+    thread: Thread,
+    (project, iid, nid): (&str, i64, i64),
+    body: Option<&str>,
+    internal_note: Option<bool>,
+) -> WebResult<(Context, Note)> {
+    let (ctx, mut tx, show_internal) = thread.writer(app, headers, project, iid, false).await?;
+    if internal_note == Some(true) && !thread.is_issue() {
+        return Err(bad_request("Internal notes are unsupported"));
+    }
+    let note = thread
+        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+        .await?;
+    if !ctx.may_edit_note(&note.author) {
+        return Err(forbidden());
+    }
+    if internal_note
+        .is_some_and(|value| value != note.attributes["internal"].as_bool().unwrap_or(false))
+    {
+        return Err(bad_request("Note confidentiality cannot change"));
+    }
+    let Some(body) = body else {
+        tx.commit().await.map_err(internal)?;
+        return Ok((ctx, note));
+    };
+    thread.validate(body)?;
+    let changed = sqlx::query(&format!(
+        "UPDATE {} SET body=$2,updated_at=now() WHERE id=$1 AND body<>$2",
+        thread.table
+    ))
+    .bind(nid)
+    .bind(body)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?
+    .rows_affected()
+        != 0;
+    let note = thread
+        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+        .await?;
+    if changed {
+        let editor = Some(ctx.actor.as_str());
+        if thread.is_issue() {
+            webhook::issue(app, &mut tx, ctx.project.id, nid, editor).await?;
+        } else {
+            webhook::review(app, &mut tx, ctx.project.id, iid, nid, editor).await?;
+        }
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok((ctx, note))
+}
+async fn remove(
+    State(app): State<App>,
+    Extension(thread): Extension<Thread>,
+    headers: HeaderMap,
+    Path((id, iid, nid)): Path<(String, i64, i64)>,
+) -> WebResult<StatusCode> {
+    delete(&app, &headers, thread, (&id, iid, nid)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn delete(
+    app: &App,
+    headers: &HeaderMap,
+    thread: Thread,
+    (project, iid, nid): (&str, i64, i64),
+) -> WebResult<()> {
+    let (ctx, mut tx, show_internal) = thread.writer(app, headers, project, iid, false).await?;
+    let note = thread
+        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+        .await?;
+    if !ctx.may_edit_note(&note.author) {
+        return Err(forbidden());
+    }
+    sqlx::query(&format!("DELETE FROM {} WHERE id=$1", thread.table))
+        .bind(nid)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)
+}

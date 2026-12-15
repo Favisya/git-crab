@@ -1,0 +1,35 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "gitaly": "19.6.2-g0682947",
+  "reproduce": [
+    "tests/visual/ce_native_branch.py --tag",
+    "tests/compat/gitaly_branch_lab.sh"
+  ],
+  "scope": "Standalone files-backend Git storage, tags that resolve to a commit",
+  "chromium": {
+    "original_ce_tag_form": true,
+    "lightweight_written_by_rust": true,
+    "annotated_written_by_rust": true,
+    "stock_rest_confirms_both_targets": true,
+    "both_tags_deleted_by_rust": true,
+    "stock_rest_confirms_both_deletions": true
+  },
+  "paired_rails_and_gitaly": {
+    "annotated_tag_and_nested_tag_match_stock_oid_and_response": true,
+    "protected_annotation_never_published": true,
+    "annotation_concurrent_winners": 1,
+    "lightweight_tag_matches_stock": true,
+    "tag_duplicate_conflict": true,
+    "tag_delete_stale_oid_denied": true,
+    "tag_delete_protected_denied": true,
+    "fast_forward_stale_ref_denied": true
+  },
+  "validation": {
+    "gitaly_unit_tests": 7,
+    "clippy_all_targets": "passed"
+  },
+  "still_served_by_stock_gitaly": [
+    "tag targets that peel to a tree or blob",
+    "annotations larger than 64 KiB"
+  ]
+}

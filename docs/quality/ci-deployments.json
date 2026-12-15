@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0, shell executor, private Git checkout",
+  "reproduce": "python3 tests/compat/ci_deployments.py --runner RUNNER --upstream PATH --output REPORT",
+  "ce_options": "--base http://127.0.0.1:29841 with QA_USERNAME and QA_TOKEN for a non-admin fixture account",
+  "scope": "Deployments created by a staged pipeline over a real Git push into a disposable private project",
+  "same_results": {
+    "environment_available_before_runner": true,
+    "runner_receives_environment_id_slug_tier_url": true,
+    "last_success_and_failed_attempt_are_distinct": true,
+    "retry_creates_and_cancel_updates_deployment": true,
+    "stop_job_stops_environment_without_creating_deployment": true,
+    "successful_retry_reopens_environment": true,
+    "deployment_list_filter_order_and_pagination_match": true,
+    "original_ce_contract_responses_passed": 2,
+    "shared_schema_discrepancy_on_failed_deployable": "failure_reason"
+  },
+  "forge_regressions": {
+    "manual_environment_rest_and_original_schemas": true,
+    "official_runner_environment_scoped_variables": true,
+    "official_runner_child_pipeline_artifact_dependency": true,
+    "server_unit_tests_passed": 21,
+    "clippy_with_warnings_denied": true
+  },
+  "remaining": [
+    "Automatic on_stop and auto_stop_in, dynamic URLs, REST-created deployments, and GitLab deployment hooks",
+    "Stale or concurrent deploy jobs and behavior of environment links on legacy pipelines",
+    "Original CE browser flows, GraphQL, and CI job-token access"
+  ]
+}

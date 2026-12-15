@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Binary",
+    "content": "# This file is a template, and might need editing before it works on your project.\n# This Dockerfile installs a compiled binary into a bare system.\n# You must either commit your compiled binary into source control (not recommended)\n# or build the binary first as part of a CI/CD pipeline.\n\nFROM buildpack-deps:buster\n\nWORKDIR /usr/local/bin\n\n# Change `app` to whatever your binary is called\nAdd app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Binary-alpine",
+    "content": "# This file is a template, and might need editing before it works on your project.\n# This Dockerfile installs a compiled binary into a bare system.\n# You must either commit your compiled binary into source control (not recommended)\n# or build the binary first as part of a CI/CD pipeline.\n\nFROM alpine:3.5\n\n# We'll likely need to add SSL root certificates\nRUN apk --no-cache add ca-certificates\n\nWORKDIR /usr/local/bin\n\n# Change `app` to whatever your binary is called\nAdd app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Binary-scratch",
+    "content": "# This file is a template, and might need editing before it works on your project.\n# This Dockerfile installs a compiled binary into an image with no system at all.\n# You must either commit your compiled binary into source control (not recommended)\n# or build the binary first as part of a CI/CD pipeline.\n# Your binary must be statically compiled with no dynamic dependencies on system libraries.\n# e.g. for Docker:\n# CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o app .\n\nFROM scratch\n\n# Since we started from scratch, we'll likely need to add SSL root certificates\nADD /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/\n\nWORKDIR /usr/local/bin\n\n# Change `app` to whatever your binary is called\nAdd app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Golang",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM golang:1.15 AS builder\n\nWORKDIR /usr/src/app\n\nCOPY . .\nRUN go-wrapper download\nRUN go build -v\n\nFROM buildpack-deps:buster\n\nWORKDIR /usr/local/bin\n\nCOPY --from=builder /usr/src/app/app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Golang-alpine",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM golang:1.15-alpine AS builder\n\nWORKDIR /usr/src/app\n\nCOPY . .\nRUN go-wrapper download\nRUN go build -v\n\nFROM alpine:3.5\n\n# We'll likely need to add SSL root certificates\nRUN apk --no-cache add ca-certificates\n\nWORKDIR /usr/local/bin\n\nCOPY --from=builder /usr/src/app/app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Golang-scratch",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM golang:1.15-alpine AS builder\n\n# We'll likely need to add SSL root certificates\nRUN apk --no-cache add ca-certificates\n\nWORKDIR /usr/src/app\n\nCOPY . .\nRUN go-wrapper download\nRUN CGO_ENABLED=0 GOOS=linux go build -v -a -installsuffix cgo -o app .\n\nFROM scratch\n\n# Since we started from scratch, we'll copy the SSL root certificates from the builder\nCOPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/\n\nWORKDIR /usr/local/bin\n\nCOPY --from=builder /usr/src/app/app .\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "HTTPd",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM httpd:alpine\n\nCOPY ./ /usr/local/apache2/htdocs/\n"
+  },
+  {
+    "name": "Node",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM node:8.11\n\nWORKDIR /usr/src/app\n\nARG NODE_ENV\nENV NODE_ENV $NODE_ENV\n\nCOPY package.json /usr/src/app/\nRUN npm install\n\nCOPY . /usr/src/app\n\n# replace this with your application's default port\nEXPOSE 8888\nCMD [ \"npm\", \"start\" ]"
+  },
+  {
+    "name": "Node-alpine",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM node:10.6-alpine\n\n# Uncomment if use of `process.dlopen` is necessary\n# apk add --no-cache libc6-compat\n\nENV PORT 8080\nEXPOSE 8080 # replace this with your application's default port, if necessary\n\nARG NODE_ENV=production\nENV NODE_ENV $NODE_ENV\n\nWORKDIR /usr/src/app\nCOPY package.json .\nRUN npm install\nCOPY . .\n\nCMD [ \"npm\", \"start\" ]\n"
+  },
+  {
+    "name": "OpenJDK",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM maven:3.5-jdk-11 as BUILD\n\nCOPY . /usr/src/app\nRUN mvn --batch-mode -f /usr/src/app/pom.xml clean package\n\nFROM openjdk:11-jdk\nENV PORT 4567\nEXPOSE 4567\nCOPY --from=BUILD /usr/src/app/target /opt/target\nWORKDIR /opt/target\n\nCMD [\"/bin/bash\", \"-c\", \"find -type f -name '*-with-dependencies.jar' | xargs java -jar\"]\n"
+  },
+  {
+    "name": "PHP",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM php:7.0-apache\n\n# Customize any core extensions here\n#RUN apt-get update && apt-get install -y \\\n#        libfreetype6-dev \\\n#        libjpeg62-turbo-dev \\\n#        libmcrypt-dev \\\n#        libpng12-dev \\\n#    && docker-php-ext-install -j$(nproc) iconv mcrypt \\\n#    && docker-php-ext-configure gd --with-freetype-dir=/usr/include/ --with-jpeg-dir=/usr/include/ \\\n#    && docker-php-ext-install -j$(nproc) gd\n\nCOPY config/php.ini /usr/local/etc/php/\nCOPY src/ /var/www/html/\n"
+  },
+  {
+    "name": "Python",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM python:3.6\n\n# Edit with mysql-client, postgresql-client, sqlite3, etc. for your needs.\n# Or delete entirely if not needed.\nRUN apt-get update \\\n    && apt-get install -y --no-install-recommends \\\n        postgresql-client \\\n    && rm -rf /var/lib/apt/lists/*\n\nWORKDIR /usr/src/app\n\nCOPY requirements.txt /usr/src/app/\nRUN pip install --no-cache-dir -r requirements.txt\n\nCOPY . /usr/src/app\n\n# For Django\nEXPOSE 8000\nCMD [\"python\", \"manage.py\", \"runserver\", \"0.0.0.0:8000\"]\n\n# For some other command\n# CMD [\"python\", \"app.py\"]\n"
+  },
+  {
+    "name": "Python-alpine",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM python:3.6-alpine\n\n# Edit with mysql-client, postgresql-client, sqlite3, etc. for your needs.\n# Or delete entirely if not needed.\nRUN apk --no-cache add postgresql-client\n\nWORKDIR /usr/src/app\n\nCOPY requirements.txt /usr/src/app/\nRUN pip install --no-cache-dir -r requirements.txt\n\nCOPY . /usr/src/app\n\n# For Django\nEXPOSE 8000\nCMD [\"python\", \"manage.py\", \"runserver\", \"0.0.0.0:8000\"]\n\n# For some other command\n# CMD [\"python\", \"app.py\"]\n"
+  },
+  {
+    "name": "Python2",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM python:2.7\n\nRUN mkdir -p /usr/src/app\nWORKDIR /usr/src/app\n\nCOPY requirements.txt /usr/src/app/\nRUN pip install --no-cache-dir -r requirements.txt\n\nCOPY . /usr/src/app\n\nCMD [\"python\", \"app.py\"]\n"
+  },
+  {
+    "name": "Ruby",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM ruby:2.7\n\n# Edit with nodejs, mysql-client, postgresql-client, sqlite3, etc. for your needs.\n# Or delete entirely if not needed.\nRUN apt-get update \\\n    && apt-get install -y --no-install-recommends \\\n        nodejs \\\n        postgresql-client \\\n    && rm -rf /var/lib/apt/lists/*\n\n# throw errors if Gemfile has been modified since Gemfile.lock\nRUN bundle config --global frozen 1\n\nWORKDIR /usr/src/app\n\nCOPY Gemfile Gemfile.lock /usr/src/app/\nRUN bundle install -j $(nproc)\n\nCOPY . /usr/src/app\n\n# For Sinatra\n#EXPOSE 4567\n#CMD [\"ruby\", \"./config.rb\"]\n\n# For Rails\nEXPOSE 3000\nCMD [\"bundle\", \"exec\", \"rails\", \"server\", \"-b\", \"0.0.0.0\"]\n"
+  },
+  {
+    "name": "Ruby-alpine",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM ruby:2.7-alpine\n\n# Edit with nodejs, mysql-client, postgresql-client, sqlite3, etc. for your needs.\n# Or delete entirely if not needed.\nRUN apk --no-cache add nodejs postgresql-client tzdata\n\n# throw errors if Gemfile has been modified since Gemfile.lock\nRUN bundle config --global frozen 1\n\nWORKDIR /usr/src/app\n\nCOPY Gemfile Gemfile.lock /usr/src/app/\n# Install build dependencies - required for gems with native dependencies\nRUN apk add --no-cache --virtual build-deps build-base postgresql-dev && \\\n  bundle install && \\\n  apk del build-deps\n\nCOPY . .\n\n# For Sinatra\n#EXPOSE 4567\n#CMD [\"ruby\", \"./config.rb\"]\n\n# For Rails\nENV PORT 3000\nEXPOSE 3000\nCMD [\"bundle\", \"exec\", \"rails\", \"server\", \"-b\", \"0.0.0.0\"]\n"
+  },
+  {
+    "name": "Rust",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM rust:1.45 as builder\n\nWORKDIR /usr/src/app\n\nCOPY . .\nRUN cargo build --release\n\nFROM debian:buster-slim\n\nCOPY --from=builder /usr/src/app/target/release/app .\n\nEXPOSE 8080\nCMD [\"./app\"]\n"
+  },
+  {
+    "name": "Swift",
+    "content": "# This file is a template, and might need editing before it works on your project.\nFROM swift:5.0 as builder\n\nWORKDIR /src\nCOPY . .\nRUN swift build -c release\n\nFROM swift:5.0-slim\n\nWORKDIR /src\nCOPY --from=builder /src .\nEXPOSE 8080\n\nCMD [ \".build/release/app\"]\n"
+  }
+]

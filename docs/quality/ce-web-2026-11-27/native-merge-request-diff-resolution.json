@@ -1,0 +1,37 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Original Changes tab in a private merge request. Seed a text DiffNote thread on a line added by real Git, a Reporter reply on the same line, and another thread on a different line. Use the actual resolve and reopen buttons with the selected owner and independently read persisted state through CE REST.",
+  "reproduce": "python3 tests/visual/ce_merge_request_discussion_resolution.py --diff --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce OWNER_JSON --peer-ce REPORTER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Use two disposable CE test users, Chromium and json_schemer 2.4.0. Private JSON contains base, username, password and token. Set GITALY_STORAGE_ROOT for a nondefault repository location.",
+  "checks": {
+    "original_changes_resolves_and_reopens_the_selected_diff_thread": true,
+    "rest_and_reloaded_ui_agree_on_two_authors_and_resolver": true,
+    "repeat_actions_keep_timestamps_and_sibling_thread_unchanged": true,
+    "reporter_can_read_and_reply_but_cannot_resolve_or_reopen": true,
+    "both_modes_match_the_original_notes_schema_diagnostics_for_diff_fields": true,
+    "both_resolved_responses_reproduce_the_stock_resolved_by_schema_mismatch": true,
+    "both_writes_roll_back_to_postgresql_savepoints": true,
+    "fixture_marked_for_deletion": true,
+    "rest_diff_positions_unchanged": true
+  },
+  "regression_overview": {
+    "original_overview_resolves_and_reopens_the_selected_thread": true,
+    "rest_and_reloaded_ui_agree_on_two_authors_and_resolver": true,
+    "repeat_actions_keep_timestamps_and_sibling_thread_unchanged": true,
+    "reporter_can_read_and_reply_but_cannot_resolve_or_reopen": true,
+    "reopened_notes_pass_the_original_schema": true,
+    "both_resolved_responses_reproduce_the_stock_resolved_by_schema_mismatch": true,
+    "both_writes_roll_back_to_postgresql_savepoints": true,
+    "fixture_marked_for_deletion": true
+  },
+  "rust_checks": {
+    "unit_tests_passed": 7,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "schema_difference": "Both modes return commit_id, position and suggestions for a diff note; they are disallowed by the unchanged generic REST notes schema. Resolved notes have an additional mismatch because the schema declares resolved_by as string or null while both modes return the user object.",
+  "follow_up": "native-merge-request-diff-comments.json records the paired verification of single-line diff comment and reply creation.",
+  "remaining": [
+    "Editing and deletion of single-line DiffNote rows are verified in native-merge-request-diff-comment-management.json.",
+    "Only ordinary text diff threads on this selected merge request are attested. File and image discussions, outdated lines after a push, batch review, and resolution during a reply require separate paired tests."
+  ]
+}

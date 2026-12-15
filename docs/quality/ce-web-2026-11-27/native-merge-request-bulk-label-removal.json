@@ -1,0 +1,31 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "active_record": "8.0.5.2",
+  "rust_candidate": "7c4084093b9994939200945cb6c04376a62e6da0",
+  "work_item_library_sha256": "33b0ae030107d6eff9a24ff5ffae72c1ecf47b7038ea62e7bdbfdf9f35c2ff9a",
+  "paired_test": "tests/visual/ce_merge_request_parent_group_label.py",
+  "paired_results": {
+    "original_sidebar_adds_and_removes_immediate_parent_label_through_rust": true,
+    "original_sidebar_adds_and_removes_grandparent_label_through_rust": true,
+    "original_sidebar_adds_and_removes_root_ancestor_label_through_rust": true,
+    "original_sidebar_bulk_removes_project_and_inherited_labels_and_preserves_retained_label": true,
+    "unrelated_sibling_label_remains_unassignable": true,
+    "assigned_reporter_bulk_removal_returns_success_without_change_in_both_builds": true,
+    "graphql_independent_rest_and_reloaded_sidebar_match": true,
+    "postgresql_checks_live_ancestry_and_rejects_native_unrelated_sibling_writes": true,
+    "postgresql_rejects_the_entire_mixed_scope_bulk_deletion": true,
+    "postgresql_rollback_restores_exact_label_link": true,
+    "private_fixture_projects_removed_and_groups_scheduled_for_deletion": true
+  },
+  "regressions": {
+    "rust_unit_tests_passed": 21,
+    "strict_clippy": "passed",
+    "native_merge_request_project_labels": "Matched the previously accepted paired result byte for byte",
+    "native_merge_request_assignees": "Existing PostgreSQL lifecycle and rollback probes passed"
+  },
+  "scope": "Original CE Chromium sidebar for a selected owner and merge request in a disposable private project. Rust removes a batch of project and ancestor-group labels in one typed PostgreSQL statement after Rails authorizes and shapes the association operation. PostgreSQL checks every requested label before any native deletion and restores exact rows on rollback. Rails handles unsupported relation shapes, authorization, filtering and callbacks. The hybrid test uses stock CE Gitaly.",
+  "reproduce": [
+    "cargo build --manifest-path interop/ce-work-items/Cargo.toml --locked",
+    "CHROMIUM=<chromium> GITALY_STORAGE_ROOT=<ce-storage-root> python3 tests/visual/ce_merge_request_parent_group_label.py --gateway <gateway> --gitaly <gitaly> --ce <group-owner-fixture> --peer-ce <reporter-fixture> --work-item-library <rust-library> --upstream <pinned-ce-checkout> --container <disposable-ce-container>"
+  ]
+}

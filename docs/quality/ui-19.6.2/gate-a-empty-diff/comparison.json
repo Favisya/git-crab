@@ -1,0 +1,113 @@
+{
+  "reference": "19.6.2",
+  "candidate": "9c748ba",
+  "repeat_reference": false,
+  "fixture": {
+    "empty_profile": "uiparityempty"
+  },
+  "chromium": "156.0.8078.79",
+  "settings": {
+    "locale": "en-US",
+    "time_zone": "UTC",
+    "color_scheme": "light",
+    "device_scale_factor": 1,
+    "viewports": {
+      "desktop": [
+        1440,
+        900
+      ],
+      "mobile": [
+        390,
+        844
+      ]
+    },
+    "mobile_emulation": true,
+    "reduced_motion": true,
+    "masked_regions": []
+  },
+  "counts": {
+    "visually-different": 4
+  },
+  "results": [
+    {
+      "viewport": "desktop",
+      "page": "home-empty",
+      "entry": "/",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/",
+      "candidate_url": "/",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 1296000,
+      "different_pixels": 89107,
+      "pixels_over_16": 68844,
+      "over_16_percent": 5.312,
+      "mean_absolute_channel_delta": 4.9138,
+      "difference_image": "desktop-home-empty-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "desktop",
+      "page": "projects-empty",
+      "entry": "/dashboard/projects",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/dashboard/projects",
+      "candidate_url": "/dashboard/projects",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 1296000,
+      "different_pixels": 68268,
+      "pixels_over_16": 50187,
+      "over_16_percent": 3.872,
+      "mean_absolute_channel_delta": 4.4136,
+      "difference_image": "desktop-projects-empty-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "mobile",
+      "page": "home-empty",
+      "entry": "/",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/",
+      "candidate_url": "/",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 329160,
+      "different_pixels": 50769,
+      "pixels_over_16": 45826,
+      "over_16_percent": 13.922,
+      "mean_absolute_channel_delta": 15.7539,
+      "difference_image": "mobile-home-empty-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "mobile",
+      "page": "projects-empty",
+      "entry": "/dashboard/projects",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/dashboard/projects",
+      "candidate_url": "/dashboard/projects",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 329160,
+      "different_pixels": 51024,
+      "pixels_over_16": 45688,
+      "over_16_percent": 13.88,
+      "mean_absolute_channel_delta": 16.1979,
+      "difference_image": "mobile-projects-empty-diff.png",
+      "grade": "visually-different"
+    }
+  ]
+}

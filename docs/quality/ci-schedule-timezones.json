@@ -1,0 +1,35 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "paired_test": "tests/compat/ci_schedule_timezones.py",
+  "paired_results": {
+    "matching_utc_occurrences": [
+      [
+        "Pacific Time (US & Canada)",
+        "America/Los_Angeles",
+        "0 9 15 1 *",
+        "17:03"
+      ],
+      [
+        "Pacific Time (US & Canada)",
+        "America/Los_Angeles",
+        "0 9 15 7 *",
+        "16:03"
+      ],
+      [
+        "Eastern Time (US & Canada)",
+        "America/New_York",
+        "0 9 15 1 *",
+        "14:03"
+      ],
+      [
+        "Kathmandu",
+        "Asia/Kathmandu",
+        "0 9 15 1 *",
+        "03:23"
+      ]
+    ],
+    "default_worker_alignment_utc": "17:13",
+    "update_retains_rails_name_and_recalculates_next_run": true,
+    "invalid_timezone_does_not_create_schedule": true
+  }
+}

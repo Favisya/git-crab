@@ -1,0 +1,71 @@
+#repository-settings-page { min-width:0; color:#3a383f; }
+#repository-settings-page svg { width:16px; height:16px; fill:currentColor; }
+#repository-settings-page a { color:#27599f; }
+#repository-settings-page p { margin:0 0 16px; }
+#repository-settings-page :is(h1,h2,h3,h4) { color:#18171d; }
+#repository-settings-page h1 { font-size:30px; line-height:36px; letter-spacing:-.04em; }
+#repository-settings-page h2 { margin:0 0 4px; font-size:24px; line-height:30px; letter-spacing:-.035em; font-weight:600; }
+#repository-settings-page .settings-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:4px 12px; min-height:32px; background:#fff; border:1px solid #bfbfc3; border-radius:8px; color:inherit; font:inherit; line-height:20px; cursor:pointer; }
+#repository-settings-page .settings-button:hover { background:#f5f5f7; }
+#repository-settings-page .settings-button:disabled { opacity:.55; cursor:default; }
+#repository-settings-page .settings-primary { background:#3a383f; color:white; border-color:#3a383f; }
+#repository-settings-page .settings-danger { color:#c91c31; border-color:#dd2b42; }
+#repository-settings-page .settings-sr-only { position:absolute; width:1px; height:1px; padding:0; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+#repository-settings-page .settings-search,.settings-field input:not([type=checkbox]),.settings-popup input { border:1px solid #89888d; border-radius:8px; min-height:32px; padding:5px 12px; font:inherit; background:#fff; color:inherit; }
+#repository-settings-page .settings-search { width:min(100%,320px); margin:4px 0; }
+.settings-section { scroll-margin-top:4px; padding:16px 0; border-bottom:1px solid #dcdcde; }
+.settings-section-head { display:flex; gap:8px; align-items:flex-start; }
+#repository-settings-page .settings-section-head p { color:#626168; margin:0; }
+#repository-settings-page .settings-section-head h2 { cursor:pointer; }
+#repository-settings-page .settings-toggle { width:32px; height:32px; min-width:32px; padding:6px; border-color:transparent; }
+#repository-settings-page .settings-toggle[aria-expanded=true] svg { transform:rotate(90deg); }
+.settings-section-body { padding-left:40px; margin-top:16px; }
+.settings-info,.settings-warning,.settings-error { padding:8px 12px 8px 32px; border-radius:8px; }
+.settings-info { background:#e9f3ff; border:1px solid #9ac7ff; }
+.settings-warning { background:#fdf1d6; border:1px solid #e9ae32; }
+.settings-error { border:1px solid #f49da7; background:#fff1f3; }
+.settings-panel { background:#ececef; border-radius:12px; padding:5px; }
+.settings-panel-top,.settings-rule-heading,.settings-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.settings-panel-top { min-height:36px; padding:2px 4px 6px 8px; }
+.settings-panel-top small,.settings-field small { color:#626168; font-weight:400; }
+#repository-settings-page .settings-panel-top button,.settings-panel-content td .settings-danger { min-height:24px; padding:0 8px; }
+.settings-panel-content { background:white; border-radius:8px; }
+.settings-table-scroll { overflow-x:auto; }
+#repository-settings-page table { width:100%; border-spacing:0; font:inherit; color:inherit; }
+#repository-settings-page :is(td,th) { border:0; text-align:left; padding:14px 16px; border-bottom:1px solid #dcdcde; }
+#repository-settings-page th { font-weight:600; color:#18171d; }
+#repository-settings-page tr:last-child td { border-bottom:0; }
+.settings-rule { padding:12px 8px; display:block; }
+.settings-rule + .settings-rule { border-top:1px solid #dcdcde; }
+.settings-rule ul { margin:4px 0 0; padding-left:24px; color:#626168; }
+#repository-settings-page .settings-empty { margin:0; padding:9px; color:#626168; }
+#repository-settings-page code { font:14px ui-monospace,monospace; overflow-wrap:anywhere; }
+.settings-rule-heading code { font-weight:600; }
+.settings-badge { display:inline-flex; align-items:center; border-radius:20px; padding:2px 6px; margin-left:4px; font-size:12px; line-height:16px; background:#ececef; color:#3a383f; }
+.settings-badge.settings-default { background:#cbe2ff; color:#245a9d; }
+#repository-settings-page .settings-form { padding:16px; }
+#repository-settings-page .settings-form h4 { margin:0 0 16px; font-size:16px; }
+.settings-field { margin-bottom:16px; }
+.settings-field > strong,.settings-field > small { display:block; margin-bottom:4px; }
+.settings-field > small { margin-top:4px; }
+.settings-inline { display:flex; align-items:center; gap:8px; }
+.settings-dropdown { position:relative; width:min(100%,320px); }
+#repository-settings-page .settings-dropdown-toggle { width:100%; justify-content:space-between; color:#3a383f; }
+.settings-popup { position:absolute; top:calc(100% + 3px); left:0; z-index:3; min-width:180px; width:max(100%,220px); max-width:min(350px,calc(100vw - 72px)); border:1px solid #dcdcde; background:#fff; padding:5px; border-radius:8px; box-shadow:0 4px 12px #18171d26; }
+.settings-popup input { width:100%; }
+.settings-options { max-height:240px; overflow:auto; }
+#repository-settings-page .settings-popup button { width:100%; border:0; background:transparent; justify-content:flex-start; text-align:left; overflow-wrap:anywhere; }
+#repository-settings-page .settings-popup button:hover { background:#ececef; }
+.settings-actions { display:flex; align-items:center; justify-content:flex-start; gap:8px; }
+.settings-confirm { padding:24px; width:min(480px,calc(100% - 32px)); border:1px solid #dcdcde; border-radius:12px; color:#3a383f; }
+.settings-confirm::backdrop { background:#18171d66; }
+.settings-detail-section { border-bottom:1px solid #dcdcde; padding:16px 0; }
+.settings-detail-rule { margin-top:16px; }
+.settings-detail-rule .settings-panel-content { padding:12px; }
+.settings-force { display:flex; gap:8px; margin:16px 0; align-items:center; }
+@media(max-width:680px){
+  .settings-section-body { padding-left:12px; }
+  #repository-settings-page .settings-section-head h2 { font-size:20px; }
+  #repository-settings-page :is(td,th) { padding:8px; }
+  .settings-rule-heading { align-items:flex-start; }
+}

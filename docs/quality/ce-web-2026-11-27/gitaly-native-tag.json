@@ -1,0 +1,20 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2",
+  "gitaly_revision": "06829471c06c8f5b21eb29d8d4d034381d38a9ce",
+  "mode": "isolated Rails, standalone Gitaly files refs, one private project",
+  "browser": {
+    "reproduce": "tests/visual/ce_native_branch.py --tag",
+    "original_ce_tag_form": true,
+    "lightweight_written_by_rust": true,
+    "annotated_uses_stock_gitaly": true,
+    "stock_rest_confirms_both_targets": true
+  },
+  "contract": {
+    "reproduce": "tests/compat/gitaly_branch_lab.sh",
+    "lightweight_tag_matches_stock": true,
+    "protected_tag_denied": true,
+    "tag_duplicate_conflict": true,
+    "tag_concurrent_winners": 1,
+    "existing_branch_create_delete_and_fast_forward_checks_passed": true
+  }
+}

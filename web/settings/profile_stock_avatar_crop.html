@@ -1,0 +1,20 @@
+<div class="modal modal-profile-crop" data-cropper-css-path="{cropper_style}" tabindex="-1" role="dialog" aria-labelledby="profile-crop-title">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h4 id="profile-crop-title" class="modal-title">Position and size your new avatar</h4>
+        <button type="button" class="gl-button btn btn-default btn-default-tertiary close" data-dismiss="modal" aria-label="Close"><svg class="gl-icon s16" aria-hidden="true"><use href="{icons}#close"></use></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="profile-crop-image-container"><img class="modal-profile-crop-image" alt="Avatar cropper"></div>
+        <div class="gl-text-center gl-mt-4">
+          <div class="btn-group">
+            <button type="button" class="gl-button btn btn-default" data-method="zoom" data-option="-0.1" aria-label="Zoom out"><svg class="gl-icon s16" aria-hidden="true"><use href="{icons}#search-minus"></use></svg></button>
+            <button type="button" class="gl-button btn btn-default" data-method="zoom" data-option="0.1" aria-label="Zoom in"><svg class="gl-icon s16" aria-hidden="true"><use href="{icons}#search-plus"></use></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer"><button type="button" class="gl-button btn btn-confirm js-upload-user-avatar">Set new profile picture</button></div>
+    </div>
+  </div>
+</div>

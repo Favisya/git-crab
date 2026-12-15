@@ -1,0 +1,1 @@
+import{_ as t}from"./_plugin-vue2_normalizer-ZIL4oe8S.js";var r={name:"GlForm"};const s=r;var i=function(){var _=this,e=_.$createElement,n=_._self._c||e;return n("form",_._g({},_.$listeners),[_._t("default")],2)},d=[];const u=void 0,a=void 0,c=void 0,o=!1,f=t({render:i,staticRenderFns:d},u,s,a,o,c,!1,void 0,void 0,void 0);export{f as _};

@@ -1,0 +1,36 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reproduce": "tests/visual/ce_profile_write.py",
+  "scope": "One existing CE account, original Rails authorization and validation, Rust writes to the CE PostgreSQL user_details table",
+  "fields": [
+    "bio",
+    "job_title",
+    "location",
+    "pronouns",
+    "pronunciation",
+    "company",
+    "website_url",
+    "linkedin",
+    "twitter",
+    "discord",
+    "bluesky",
+    "mastodon",
+    "github",
+    "orcid"
+  ],
+  "chromium": {
+    "same_stock_form_response": true,
+    "stock_and_rust_form_status": 302,
+    "stock_and_rust_invalid_csrf_status": 422,
+    "rust_write_visible_through_stock_rest": true,
+    "rust_write_visible_on_original_profile": true,
+    "same_profile_sanitization": true,
+    "invalid_social_account_rejected_without_partial_profile_write": true,
+    "csrf_rejected_before_native_write": true,
+    "submitted_user_id_cannot_change_other_profile": true,
+    "scoped_rust_writer_rejects_wrong_identity_stale_and_invalid_changes": true,
+    "fixture_values_restored": true
+  },
+  "gateway_protocol_regression": "passed",
+  "profile_store_clippy_all_targets": "passed"
+}

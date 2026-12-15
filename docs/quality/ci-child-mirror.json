@@ -1,0 +1,17 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_child_mirror.py",
+  "scope": "Same-project local child pipeline with strategy: mirror",
+  "same_results": {
+    "required_manual_child_blocks_next_stage": true,
+    "runner_success_releases_next_stage": true,
+    "runner_failure_skips_next_stage": true,
+    "child_cancellation_updates_parent": true,
+    "parent_cancellation_cascades_to_child": true
+  },
+  "forge_regressions": {
+    "default_child_strategy": "passed",
+    "manual_jobs_and_artifacts": "passed"
+  }
+}

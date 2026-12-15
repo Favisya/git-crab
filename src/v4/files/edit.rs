@@ -1,0 +1,421 @@
+use axum::{
+    Json,
+    extract::{FromRequest, Path, Query, Request, State},
+    http::{HeaderMap, Method, StatusCode},
+    response::{IntoResponse, Response},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::Deserialize;
+use serde_json::json;
+use std::process::Stdio;
+
+use crate::{
+    App,
+    access::{WebResult, internal},
+    projects::git,
+    repository::{LIST_LIMIT, Repo, clean_path},
+    v4::{bad_request, compare::object_view, refs::write},
+};
+
+#[derive(Deserialize)]
+struct CommitInput {
+    branch: String,
+    commit_message: String,
+    start_branch: Option<String>,
+    author_name: Option<String>,
+    author_email: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Content {
+    last_commit_id: Option<String>,
+    content: Option<String>,
+    encoding: Option<String>,
+    execute_filemode: Option<bool>,
+}
+
+#[derive(Deserialize)]
+pub(in crate::v4) struct Edit {
+    #[serde(flatten)]
+    commit: CommitInput,
+    #[serde(flatten)]
+    file: Content,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Operation {
+    Create,
+    Update,
+    Delete,
+}
+#[derive(Deserialize)]
+struct Action {
+    action: Operation,
+    file_path: String,
+    #[serde(flatten)]
+    file: Content,
+}
+#[derive(Deserialize)]
+pub(in crate::v4) struct Batch {
+    #[serde(flatten)]
+    commit: CommitInput,
+    actions: Vec<Action>,
+}
+
+impl Content {
+    fn validate(&self, path: &str, method: &Method) -> WebResult<Vec<u8>> {
+        clean_path(path)?;
+        if path.is_empty()
+            || path
+                .split('/')
+                .any(|part| part.eq_ignore_ascii_case(".git"))
+        {
+            return Err(bad_request("Invalid file path"));
+        }
+        if method == Method::DELETE {
+            return Ok(Vec::new());
+        }
+        let content = self
+            .content
+            .as_deref()
+            .ok_or_else(|| bad_request("Missing file content"))?;
+        match self.encoding.as_deref().unwrap_or("text") {
+            "text" => Ok(content.as_bytes().to_vec()),
+            "base64" => STANDARD
+                .decode(content)
+                .map_err(|_| bad_request("Invalid base64")),
+            _ => Err(bad_request("Invalid encoding")),
+        }
+    }
+}
+
+impl CommitInput {
+    fn validate(&self) -> WebResult<()> {
+        if self.commit_message.trim().is_empty()
+            || self.commit_message.len() > 65536
+            || self.commit_message.contains('\0')
+        {
+            return Err(bad_request("Invalid commit message"));
+        }
+        for field in [self.author_name.as_deref(), self.author_email.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if field.trim().is_empty()
+                || field.len() > 1024
+                || field.contains(['\n', '\r', '\0', '<', '>'])
+            {
+                return Err(bad_request("Invalid author identity"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::v4) async fn stage_command(
+    repo: &Repo,
+    command: tokio::process::Command,
+    args: &[&str],
+    data: Stdio,
+    limit: u64,
+) -> WebResult<Vec<u8>> {
+    let (status, out) = repo.run_with_stdin(command, args, limit, data).await?;
+    if !status.success() {
+        return Err(bad_request("Git could not apply this file change"));
+    }
+    Ok(out)
+}
+
+pub(in crate::v4) fn oid(value: &[u8]) -> WebResult<&str> {
+    let result = std::str::from_utf8(value).map_err(internal)?.trim_end();
+    if result.len() != 40 || !result.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(internal("invalid Git object ID"));
+    }
+    Ok(result)
+}
+
+pub(in crate::v4) async fn change(
+    State(app): State<App>,
+    headers: HeaderMap,
+    method: Method,
+    Path((id, path)): Path<(String, String)>,
+    request: Request,
+) -> WebResult<Response> {
+    let edit = if method == Method::DELETE
+        && request.uri().query().is_some()
+        && request
+            .headers()
+            .get(axum::http::header::CONTENT_LENGTH)
+            .is_none_or(|v| v == "0")
+    {
+        Query::<Edit>::try_from_uri(request.uri())
+            .map_err(|_| bad_request("Invalid file deletion parameters"))?
+            .0
+    } else {
+        super::super::input::Input::<Edit>::from_request(request, &app)
+            .await
+            .map_err(|_| bad_request("Invalid file parameters"))?
+            .0
+    };
+    let op = if method == Method::DELETE {
+        Operation::Delete
+    } else if method == Method::POST {
+        Operation::Create
+    } else {
+        Operation::Update
+    };
+    let branch = edit.commit.branch.clone();
+    let actions = vec![Action {
+        action: op,
+        file_path: path.clone(),
+        file: edit.file,
+    }];
+    publish(&app, &headers, &id, edit.commit, actions).await?;
+    if method == Method::DELETE {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let status = if method == Method::POST {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({"branch":branch,"file_path":path}))).into_response())
+}
+
+pub(in crate::v4) async fn batch(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    crate::v4::input::NestedInput(input): crate::v4::input::NestedInput<Batch>,
+) -> WebResult<Response> {
+    if input.actions.is_empty() || input.actions.len() > 128 {
+        return Err(bad_request("Expected 1 to 128 file actions"));
+    }
+    let (repo, sha) = publish(&app, &headers, &id, input.commit, input.actions).await?;
+    let commit = crate::v4::refs::commits(&repo, std::slice::from_ref(&sha))
+        .await?
+        .remove(&sha)
+        .ok_or_else(|| internal("missing new commit"))?;
+    Ok((StatusCode::CREATED, Json(commit)).into_response())
+}
+
+async fn publish(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    edit: CommitInput,
+    actions: Vec<Action>,
+) -> WebResult<(Repo, String)> {
+    let (_, repo, token) = write::writable(app, headers, id).await?;
+    edit.validate()?;
+    let full = write::new_name(&repo, "refs/heads/", &edit.branch).await?;
+    let current = repo
+        .output(&["show-ref", "--verify", "--hash", "--", &full], 128)
+        .await?;
+    let old = current.as_deref().map(oid).transpose()?;
+    let start = edit.start_branch.as_deref().unwrap_or(&edit.branch);
+    let parent = if start == edit.branch {
+        if old.is_none()
+            && !repo
+                .read(&["for-each-ref", "--count=1", "--format=%(refname)"], 8192)
+                .await?
+                .is_empty()
+        {
+            return Err(bad_request("Target branch does not exist"));
+        }
+        old.map(str::to_owned)
+    } else {
+        if old.is_some() {
+            return Err(bad_request("Target branch already exists"));
+        }
+        let source = write::new_name(&repo, "refs/heads/", start).await?;
+        let raw = repo
+            .output(&["show-ref", "--verify", "--hash", "--", &source], 128)
+            .await?
+            .ok_or_else(|| bad_request("Start branch does not exist"))?;
+        Some(oid(&raw)?.to_owned())
+    };
+    let (_temporary, staging) = object_view(&repo, None).await?;
+    let stage = Repo::for_import(repo.id, staging, repo.actor.clone());
+    if let Some(base) = &parent {
+        stage_command(&stage, git(), &["read-tree", base], Stdio::null(), 128).await?;
+    }
+    for action in actions {
+        let method = match action.action {
+            Operation::Create => Method::POST,
+            Operation::Update => Method::PUT,
+            Operation::Delete => Method::DELETE,
+        };
+        let path = action.file_path;
+        let file = action.file;
+        let content = file.validate(&path, &method)?;
+        let previous = stage
+            .read(
+                &[
+                    "--literal-pathspecs",
+                    "ls-files",
+                    "--stage",
+                    "-z",
+                    "--",
+                    &path,
+                ],
+                8192,
+            )
+            .await?;
+        if !previous.is_empty()
+            && !previous
+                .strip_suffix(&[0])
+                .and_then(|entry| {
+                    entry
+                        .iter()
+                        .position(|b| *b == b'\t')
+                        .map(|index| entry.split_at(index + 1))
+                })
+                .is_some_and(|(_, actual)| actual == path.as_bytes())
+        {
+            return Err(bad_request("Expected a regular file"));
+        }
+        if method == Method::POST && !previous.is_empty() {
+            return Err(bad_request("File already exists"));
+        }
+        if method != Method::POST && previous.is_empty() {
+            return Err(bad_request("File does not exist"));
+        }
+        if !previous.is_empty()
+            && !previous.starts_with(b"100644 ")
+            && !previous.starts_with(b"100755 ")
+        {
+            return Err(bad_request("Expected a regular file"));
+        }
+        if let (Some(expected), Some(base)) = (&file.last_commit_id, &parent) {
+            let last = repo
+                .read(
+                    &[
+                        "--literal-pathspecs",
+                        "log",
+                        "-1",
+                        "--format=%H",
+                        base,
+                        "--",
+                        &path,
+                    ],
+                    128,
+                )
+                .await?;
+            if std::str::from_utf8(&last).map_err(internal)?.trim() != expected {
+                return Err(bad_request("File changed since last commit"));
+            }
+        }
+        if method == Method::DELETE {
+            let line = format!("0 {}\t{path}\0", write::ZERO);
+            stage_command(
+                &stage,
+                git(),
+                &["update-index", "-z", "--index-info"],
+                write::input(line.as_bytes())?,
+                128,
+            )
+            .await?;
+        } else {
+            let attr = stage
+                .read(
+                    &["check-attr", "--cached", "-z", "filter", "--", &path],
+                    8192,
+                )
+                .await?;
+            let content =
+                if attr.ends_with(b"\0filter\0lfs\0") && crate::lfs::enabled(app, repo.id).await? {
+                    // The ordinary LFS upload checks access again before publishing the object.
+                    let (_, authorized, _) = write::writable(app, headers, id).await?;
+                    if authorized.id != repo.id {
+                        return Err(bad_request("Project has moved"));
+                    }
+                    crate::lfs::store_file_content(app, &authorized, &content).await?
+                } else {
+                    content
+                };
+            let blob = stage_command(
+                &stage,
+                git(),
+                &["hash-object", "-w", "--stdin"],
+                write::input(&content)?,
+                128,
+            )
+            .await?;
+            let executable = file
+                .execute_filemode
+                .unwrap_or_else(|| previous.starts_with(b"100755 "));
+            let mode = if executable { "100755" } else { "100644" };
+            // Without --replace Git rejects a parent file that would become a directory.
+            stage_command(
+                &stage,
+                git(),
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    mode,
+                    oid(&blob)?,
+                    &path,
+                ],
+                Stdio::null(),
+                128,
+            )
+            .await?;
+        }
+    }
+    let tree = stage_command(&stage, git(), &["write-tree"], Stdio::null(), 128).await?;
+    let mut args = vec!["commit-tree", oid(&tree)?];
+    if let Some(base) = &parent {
+        args.extend(["-p", base]);
+    }
+    let identity = crate::commit_identity::load(&app.db, &repo.actor)
+        .await
+        .map_err(internal)?;
+    let default_email = identity.email();
+    let mut command = git();
+    command
+        .env("GIT_COMMITTER_NAME", &identity.name)
+        .env("GIT_COMMITTER_EMAIL", &default_email)
+        .env(
+            "GIT_AUTHOR_NAME",
+            edit.author_name.as_ref().unwrap_or(&identity.name),
+        )
+        .env(
+            "GIT_AUTHOR_EMAIL",
+            edit.author_email.as_ref().unwrap_or(&default_email),
+        );
+    let new = stage_command(
+        &stage,
+        command,
+        &args,
+        write::input(edit.commit_message.as_bytes())?,
+        128,
+    )
+    .await?;
+    let new = oid(&new)?;
+    let mut revisions = format!("{new}\n");
+    if let Some(base) = &parent {
+        revisions.push_str(&format!("^{base}\n"));
+    }
+    let pack = stage_command(
+        &stage,
+        git(),
+        &["pack-objects", "--stdout", "--revs"],
+        write::input(revisions.as_bytes())?,
+        LIST_LIMIT,
+    )
+    .await?;
+    write::publish_pack(
+        app,
+        &repo,
+        token,
+        &full,
+        old.unwrap_or(write::ZERO),
+        new,
+        &pack,
+    )
+    .await?;
+    Ok((repo, new.to_owned()))
+}

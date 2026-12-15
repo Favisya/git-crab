@@ -1,0 +1,2838 @@
+use super::{
+    Project, READABLE_PROJECTS, VISIBLE_PROJECTS, environments, pages::graphql as pages,
+    pipeline_schedules, snippets::graphql as snippet_content,
+};
+use crate::{
+    App,
+    access::{Permission, WebError, internal},
+};
+use async_graphql::{
+    BatchRequest, BatchResponse, ComplexObject, Context, CustomDirective, Directive,
+    EmptySubscription, Enum, Error, ID, InputObject, InputValueError, InputValueResult, Object,
+    Result, Scalar, ScalarType, Schema, SimpleObject, Value,
+    connection::{self, Connection, CursorType, Edge, OpaqueCursor},
+    parser::types::{OperationType, Selection},
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode, header},
+    response::IntoResponse,
+    routing::post,
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+mod autocomplete;
+mod blob_merge_requests;
+pub(super) mod boards;
+mod environment_changes;
+mod environment_history;
+mod job_actions;
+mod mr_list;
+pub(super) use mr_list::item::TaskCompletionStatus;
+mod package_settings;
+mod personal_access_tokens;
+mod pipeline_header;
+mod pipeline_inputs;
+mod pipeline_launch;
+mod pipeline_needs;
+pub(super) mod project_id;
+mod project_overview;
+mod projects;
+mod release_create;
+mod release_update;
+mod repository;
+mod schedule_table;
+mod sidebar;
+pub(super) mod time_tracking;
+mod work_items;
+use schedule_table::{
+    PageRequest, PipelineScheduleSort, PipelineScheduleStatus, ProjectPlanLimits,
+    ScheduleConnection,
+};
+
+const DENIED: &str = "The resource that you are attempting to access does not exist or you don't have permission to perform this action";
+const SCHEDULE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineSchedule/";
+const SCHEDULE_VARIABLE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineScheduleVariable/";
+const MAX_BATCH_OPERATIONS: usize = 16;
+
+type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
+
+pub(crate) fn routes() -> Router<App> {
+    let schema = Schema::build(Query, Mutation, EmptySubscription)
+        .limit_depth(12)
+        .limit_complexity(250)
+        .register_output_type::<repository::sidebar::Entry>()
+        .register_output_type::<project_overview::ProjectInterface>()
+        .register_output_type::<autocomplete::User>()
+        .register_output_type::<pipeline_needs::CiVariable>()
+        .directive(gl_introduced)
+        .finish();
+    Router::new()
+        .route("/api/graphql", post(execute))
+        .layer(DefaultBodyLimit::max(128 * 1024))
+        .layer(Extension(schema))
+}
+
+struct Introduced;
+impl CustomDirective for Introduced {}
+
+// The pinned CE client annotates fields introduced during a release. The
+// registered Forge schema still decides which fields are available.
+#[Directive(name = "gl_introduced", location = "Field")]
+fn gl_introduced(#[graphql(name = "version")] _version: String) -> impl CustomDirective {
+    Introduced
+}
+
+#[cfg(test)]
+#[test]
+fn registers_graphql_schema() {
+    let _router = routes();
+}
+
+#[derive(Clone)]
+pub(super) struct ApiRequest {
+    pub(super) app: App,
+    pub(super) actor: String,
+    pub(super) headers: HeaderMap,
+}
+
+async fn execute(
+    State(app): State<App>,
+    Extension(schema): Extension<ApiSchema>,
+    headers: HeaderMap,
+    Json(mut request): Json<BatchRequest>,
+) -> crate::access::WebResult<impl IntoResponse> {
+    if matches!(&request, BatchRequest::Batch(batch) if batch.len() > MAX_BATCH_OPERATIONS) {
+        return Err(super::bad_request(
+            "Too many GraphQL operations in a single request",
+        ));
+    }
+    // Authorize read-only tokens only if every operation in the batch is a query.
+    let mut metadata_only = true;
+    let mut read_only = true;
+    for item in request.iter_mut() {
+        let selected = item.operation_name.clone();
+        let Ok(document) = item.parsed_query() else {
+            read_only = false;
+            continue;
+        };
+        let mut defaults = Vec::new();
+        for (name, operation) in document.operations.iter() {
+            let operation = &operation.node;
+            read_only &= operation.ty == OperationType::Query;
+            metadata_only &= operation.selection_set.node.items.iter().all(|selection| {
+                matches!(&selection.node, Selection::Field(field) if field.node.name.node == "metadata")
+            });
+            if selected
+                .as_ref()
+                .is_some_and(|id| name.map(|n| n.as_str()) != Some(id.as_str()))
+            {
+                continue;
+            }
+            // async-graphql resolves @skip and @include from the supplied variables
+            // before applying the operation defaults used by ordinary arguments.
+            for variable in &operation.variable_definitions {
+                if let Some(Value::Boolean(value)) = variable.node.default_value() {
+                    defaults.push((variable.node.name.node.clone(), Value::Boolean(*value)));
+                }
+            }
+        }
+        for (name, value) in defaults {
+            item.variables.entry(name).or_insert(value);
+        }
+    }
+    let response = execute_request(app, schema, headers, request);
+    let response = if read_only {
+        let reader = crate::access::READ_API_REQUEST.scope((), response);
+        if metadata_only {
+            crate::access::granular::metadata_query(reader).await?
+        } else {
+            reader.await?
+        }
+    } else {
+        response.await?
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(response)))
+}
+
+async fn execute_request(
+    app: App,
+    schema: ApiSchema,
+    headers: HeaderMap,
+    request: BatchRequest,
+) -> crate::access::WebResult<BatchResponse> {
+    let actor = super::viewer(&app, &headers).await?;
+    let data = ApiRequest {
+        app,
+        actor,
+        headers,
+    };
+    let response = match request {
+        BatchRequest::Single(request) => {
+            BatchResponse::Single(schema.execute(request.data(data)).await)
+        }
+        BatchRequest::Batch(requests) => {
+            // Execute in wire order so writes and following reads share the same session semantics.
+            let mut responses = Vec::with_capacity(requests.len());
+            for request in requests {
+                responses.push(schema.execute(request.data(data.clone())).await);
+            }
+            BatchResponse::Batch(responses)
+        }
+    };
+    Ok(response)
+}
+
+pub(super) fn graphql_error(error: WebError) -> Error {
+    match error.0 {
+        StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => {
+            Error::new(DENIED)
+        }
+        StatusCode::INTERNAL_SERVER_ERROR => Error::new("Internal server error"),
+        _ => Error::new(error.1),
+    }
+}
+
+struct Query;
+
+#[Object]
+impl Query {
+    async fn metadata(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<super::instance_metadata::Metadata>> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok((!request.actor.is_empty()).then(super::instance_metadata::metadata))
+    }
+
+    async fn access_token_permissions(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Vec<personal_access_tokens::granular::AccessTokenPermission>> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(if request.actor.is_empty() {
+            vec![]
+        } else {
+            personal_access_tokens::granular::permissions()
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn projects(
+        &self,
+        ctx: &Context<'_>,
+        membership: Option<bool>,
+        search: Option<String>,
+        search_namespaces: Option<bool>,
+        topics: Option<Vec<String>>,
+        personal: Option<bool>,
+        sort: Option<String>,
+        namespace_path: Option<ID>,
+        ids: Option<Vec<ID>>,
+        full_paths: Option<Vec<String>>,
+        with_issues_enabled: Option<bool>,
+        with_merge_requests_enabled: Option<bool>,
+        archived: Option<projects::ProjectArchived>,
+        min_access_level: Option<projects::AccessLevelEnum>,
+        programming_language_name: Option<String>,
+        aimed_for_deletion: Option<bool>,
+        not_aimed_for_deletion: Option<bool>,
+        marked_for_deletion_on: Option<personal_access_tokens::Date>,
+        active: Option<bool>,
+        visibility_level: Option<snippet_content::VisibilityLevelsEnum>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<projects::ProjectConnection>> {
+        projects::Query {
+            membership,
+            search,
+            search_namespaces,
+            topics,
+            personal,
+            sort,
+            namespace_path,
+            ids,
+            full_paths,
+            with_merge_requests_enabled,
+            with_issues_enabled,
+            archived,
+            min_access_level,
+            programming_language_name,
+            aimed_for_deletion,
+            not_aimed_for_deletion,
+            marked_for_deletion_on,
+            active,
+            visibility_level,
+        }
+        .load(ctx, after, before, first, last)
+        .await
+        .map(Some)
+    }
+
+    async fn snippets(
+        &self,
+        ctx: &Context<'_>,
+        ids: Option<Vec<snippet_content::SnippetId>>,
+        project_id: Option<project_id::ProjectId>,
+    ) -> Result<snippet_content::SnippetConnection> {
+        snippet_content::content(ctx, ids, project_id).await
+    }
+
+    async fn gitpod_enabled(&self) -> Option<bool> {
+        Some(false)
+    }
+
+    async fn current_user(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<pipeline_header::PipelineUser>> {
+        let request = ctx.data::<ApiRequest>()?;
+        let account: Option<(i64, String)> = sqlx::query_as(
+            "SELECT api_id,coalesce(display_name,username) FROM accounts WHERE username=$1",
+        )
+        .bind(&request.actor)
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(account.map(|(id, name)| {
+            pipeline_header::PipelineUser::account(&request.app, id, request.actor.clone(), name)
+        }))
+    }
+
+    async fn user(
+        &self,
+        ctx: &Context<'_>,
+        id: Option<personal_access_tokens::UserId>,
+        username: Option<String>,
+    ) -> Result<Option<ScheduleOwner>> {
+        personal_access_tokens::user(ctx, id, username).await
+    }
+
+    async fn group(&self, ctx: &Context<'_>, full_path: ID) -> Result<Option<boards::GroupObject>> {
+        boards::group(ctx, full_path).await
+    }
+
+    async fn namespace(
+        &self,
+        ctx: &Context<'_>,
+        full_path: ID,
+    ) -> Result<Option<sidebar::Namespace>> {
+        sidebar::project(ctx, &full_path).await
+    }
+
+    async fn work_item(
+        &self,
+        ctx: &Context<'_>,
+        id: work_items::WorkItemId,
+    ) -> Result<Option<work_items::detail::WorkItem>> {
+        let item = work_items::detail::read_global(ctx, id.0).await?;
+        if item.is_none() {
+            ctx.add_error(ctx.set_error_path(Error::new(DENIED).into_server_error(ctx.item.pos)));
+        }
+        Ok(item)
+    }
+
+    async fn merge_request(
+        &self,
+        ctx: &Context<'_>,
+        id: mr_list::MergeRequestId,
+    ) -> Result<Option<mr_list::MergeRequestObject>> {
+        mr_list::by_id(ctx, id).await
+    }
+
+    async fn frecent_projects(&self, ctx: &Context<'_>) -> Result<Vec<ProjectObject>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<Project> = sqlx::query_as(&format!(
+            "WITH weekly AS (
+                SELECT project_id,count(*) AS visits,
+                       dense_rank() OVER(ORDER BY date_trunc('week',visited_at)) AS recency
+                FROM navigation_project_visits
+                WHERE username=$1 AND visited_at > now() - interval '3 months'
+                GROUP BY project_id,date_trunc('week',visited_at)
+            ), scores AS (
+                SELECT project_id,sum(visits * recency) AS score FROM weekly GROUP BY project_id
+            )
+            SELECT {} FROM scores s JOIN forge_visible_projects($1) p ON p.id=s.project_id
+            JOIN namespaces n ON n.id=p.namespace_id ORDER BY s.score DESC,p.api_id LIMIT 5",
+            super::PROJECT_FIELDS
+        ))
+        .bind(&request.actor)
+        .fetch_all(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(rows.into_iter().map(ProjectObject::new).collect())
+    }
+
+    async fn project(&self, ctx: &Context<'_>, full_path: ID) -> Result<Option<ProjectObject>> {
+        if !full_path.as_str().contains('/') {
+            return Ok(None);
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let project =
+            match super::find_from(&request.app, &request.actor, &full_path, READABLE_PROJECTS)
+                .await
+            {
+                Err(error) if error.0 == StatusCode::NOT_FOUND => {
+                    // Keep the existing code-readable role for public and internal projects.
+                    super::find_from(&request.app, &request.actor, &full_path, VISIBLE_PROJECTS)
+                        .await
+                }
+                result => result,
+            };
+        match project {
+            Ok(project) => Ok(Some(ProjectObject::new(project))),
+            Err(error) if error.0 == StatusCode::NOT_FOUND => Ok(None),
+            Err(error) => Err(graphql_error(error)),
+        }
+    }
+}
+
+pub(super) struct ProjectObject(
+    pub(super) Project,
+    Option<Arc<crate::repository::Repo>>,
+    tokio::sync::OnceCell<project_overview::Metadata>,
+);
+
+impl ProjectObject {
+    pub(super) fn new(project: Project) -> Self {
+        Self(project, None, Default::default())
+    }
+
+    pub(super) fn with_repo(project: Project, repo: Arc<crate::repository::Repo>) -> Self {
+        Self(project, Some(repo), Default::default())
+    }
+
+    async fn overview(&self, request: &ApiRequest) -> Result<&project_overview::Metadata> {
+        self.2
+            .get_or_try_init(|| project_overview::Metadata::load(request, &self.0))
+            .await
+    }
+}
+
+#[derive(SimpleObject)]
+struct ProjectPermissions {
+    create_issue: bool,
+    push_code: bool,
+    download_code: bool,
+    create_merge_request_in: bool,
+    fork_project: bool,
+    archive_project: bool,
+    remove_project: bool,
+    view_edit_page: bool,
+    can_leave: bool,
+    change_namespace: bool,
+    create_design: bool,
+    update_design: bool,
+    move_design: bool,
+    generate_description: bool,
+}
+
+#[Object(name = "Project")]
+impl ProjectObject {
+    async fn id(&self) -> ID {
+        ID(format!("gid://gitlab/Project/{}", self.0.api_id))
+    }
+
+    async fn autocomplete_users(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+    ) -> Result<Option<Vec<autocomplete::AutocompletedUser>>> {
+        autocomplete::users(
+            ctx,
+            super::group_planning::Scope::Project(self.0.id),
+            search,
+        )
+        .await
+    }
+
+    async fn name(&self) -> &str {
+        &self.0.display_name
+    }
+
+    async fn is_forked(&self, ctx: &Context<'_>) -> Result<bool> {
+        let request = ctx.data::<ApiRequest>()?;
+        sqlx::query_scalar("SELECT EXISTS(SELECT FROM project_forks WHERE project_id=$1)")
+            .bind(self.0.id)
+            .fetch_one(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)
+    }
+
+    async fn full_path(&self) -> ID {
+        ID(format!("{}/{}", self.0.owner, self.0.name))
+    }
+
+    async fn visibility(&self) -> Option<&str> {
+        Some(&self.0.visibility)
+    }
+
+    async fn web_url(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(Some(format!(
+            "{}{}/{}",
+            request.app.origin, self.0.owner, self.0.name
+        )))
+    }
+
+    async fn name_with_namespace(&self) -> String {
+        format!("{} / {}", self.0.namespace_full_name, self.0.display_name)
+    }
+
+    async fn path(&self) -> &str {
+        &self.0.name
+    }
+
+    async fn avatar_url(&self) -> Option<String> {
+        // A project without an uploaded image is rendered as an identicon by the client.
+        None
+    }
+
+    async fn edit_path(&self) -> String {
+        format!("/{}/{}?view=settings", self.0.owner, self.0.name)
+    }
+
+    async fn description_html(&self) -> Option<String> {
+        Some(super::web_repository::markdown::render(&self.0.description))
+    }
+
+    async fn topics(&self, ctx: &Context<'_>) -> Result<Option<&[String]>> {
+        Ok(Some(
+            &self.overview(ctx.data::<ApiRequest>()?).await?.topics,
+        ))
+    }
+
+    async fn star_count(&self, ctx: &Context<'_>) -> Result<i32> {
+        Ok(self.overview(ctx.data::<ApiRequest>()?).await?.star_count)
+    }
+
+    async fn forks_count(&self, ctx: &Context<'_>) -> Result<i32> {
+        Ok(self.overview(ctx.data::<ApiRequest>()?).await?.forks_count)
+    }
+
+    async fn archived(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        Ok(Some(
+            self.overview(ctx.data::<ApiRequest>()?).await?.archived,
+        ))
+    }
+
+    async fn only_allow_merge_if_pipeline_succeeds(&self) -> Option<bool> {
+        Some(false)
+    }
+
+    async fn merge_requests_ff_only_enabled(&self) -> Option<bool> {
+        Some(self.0.merge_method == Some(crate::merge_method::Method::Ff))
+    }
+
+    async fn is_self_archived(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        Ok(Some(
+            self.overview(ctx.data::<ApiRequest>()?).await?.archived,
+        ))
+    }
+
+    async fn created_at(&self, ctx: &Context<'_>) -> Result<Option<Time>> {
+        Ok(Some(Time::millis(
+            self.overview(ctx.data::<ApiRequest>()?).await?.created_at,
+        )))
+    }
+
+    async fn updated_at(&self, ctx: &Context<'_>) -> Result<Option<Time>> {
+        Ok(Some(Time::millis(
+            self.overview(ctx.data::<ApiRequest>()?).await?.updated_at,
+        )))
+    }
+
+    async fn last_activity_at(&self, ctx: &Context<'_>) -> Result<Option<Time>> {
+        Ok(Some(Time::millis(
+            self.overview(ctx.data::<ApiRequest>()?)
+                .await?
+                .last_activity_at,
+        )))
+    }
+
+    async fn merge_requests_access_level(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<project_overview::ProjectFeatureAccess>> {
+        Ok(Some(
+            self.overview(ctx.data::<ApiRequest>()?)
+                .await?
+                .merge_requests_access(),
+        ))
+    }
+
+    async fn issues_access_level(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<project_overview::ProjectFeatureAccess>> {
+        let project = self.overview(ctx.data::<ApiRequest>()?).await?;
+        Ok(Some(project_overview::ProjectFeatureAccess::from_level(
+            &project.issues_access_level,
+        )))
+    }
+
+    async fn issue(
+        &self,
+        ctx: &Context<'_>,
+        iid: String,
+    ) -> Result<Option<boards::label_lists::cards::Card>> {
+        let Ok(iid) = iid.parse::<i64>() else {
+            return Ok(None);
+        };
+        let mut page =
+            boards::label_lists::cards::project_issues(ctx, self.0.id, Some(iid), None, Some(1))
+                .await?;
+        Ok(page.edges.pop().map(|edge| edge.node))
+    }
+
+    async fn issues(
+        &self,
+        ctx: &Context<'_>,
+        after: Option<String>,
+        first: Option<i32>,
+    ) -> Result<boards::label_lists::cards::IssueConnection> {
+        boards::label_lists::cards::project_issues(ctx, self.0.id, None, after, first).await
+    }
+
+    async fn work_items(
+        &self,
+        iid: Option<String>,
+        first: Option<i32>,
+        state: Option<work_items::IssuableState>,
+    ) -> Result<work_items::WorkItemConnection> {
+        work_items::WorkItemConnection::new(
+            self.0.clone(),
+            first,
+            work_items::CountInput {
+                iid,
+                state,
+                ..Default::default()
+            },
+        )
+    }
+
+    async fn forking_access_level(&self) -> Option<project_overview::ProjectFeatureAccess> {
+        Some(project_overview::ProjectFeatureAccess::enabled())
+    }
+
+    async fn max_access_level(&self) -> project_overview::AccessLevel {
+        project_overview::AccessLevel {
+            integer_value: Some(
+                self.0
+                    .direct_level
+                    .max(self.0.group_level)
+                    .unwrap_or_default(),
+            ),
+        }
+    }
+
+    async fn open_issues_count(&self, ctx: &Context<'_>) -> Result<Option<i32>> {
+        let request = ctx.data::<ApiRequest>()?;
+        sqlx::query_scalar("SELECT forge_project_open_issues_count($1,$2)::int")
+            .bind(self.0.id)
+            .bind(&request.actor)
+            .fetch_one(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)
+    }
+
+    async fn open_merge_requests_count(&self, ctx: &Context<'_>) -> Result<Option<i32>> {
+        let request = ctx.data::<ApiRequest>()?;
+        sidebar::open_merge_requests(request, &self.0)
+            .await
+            .map_err(graphql_error)
+    }
+
+    async fn is_catalog_resource(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        Ok(Some(
+            self.overview(ctx.data::<ApiRequest>()?)
+                .await?
+                .is_catalog_resource,
+        ))
+    }
+
+    async fn is_published(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        let project = self.overview(ctx.data::<ApiRequest>()?).await?;
+        Ok(project.is_catalog_resource.then_some(project.is_published))
+    }
+
+    async fn explore_catalog_path(&self) -> Option<String> {
+        None
+    }
+
+    async fn marked_for_deletion(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        Ok(Some(
+            self.overview(ctx.data::<ApiRequest>()?)
+                .await?
+                .marked_for_deletion,
+        ))
+    }
+
+    async fn is_self_deletion_in_progress(&self) -> bool {
+        false
+    }
+
+    async fn is_self_deletion_scheduled(&self, ctx: &Context<'_>) -> Result<bool> {
+        Ok(self
+            .overview(ctx.data::<ApiRequest>()?)
+            .await?
+            .marked_for_deletion)
+    }
+
+    async fn permanent_deletion_date(&self, ctx: &Context<'_>) -> Result<Option<&str>> {
+        Ok(Some(
+            &self
+                .overview(ctx.data::<ApiRequest>()?)
+                .await?
+                .permanent_deletion_date,
+        ))
+    }
+
+    async fn boards(
+        &self,
+        ctx: &Context<'_>,
+        id: Option<boards::BoardId>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<Connection<OpaqueCursor<i64>, boards::BoardObject>>> {
+        if !self
+            .overview(ctx.data::<ApiRequest>()?)
+            .await?
+            .issues_available
+        {
+            return Ok(None);
+        }
+        boards::list(
+            ctx,
+            super::group_planning::Scope::Project(self.0.id),
+            id,
+            after,
+            before,
+            first,
+            last,
+        )
+        .await
+        .map(Some)
+    }
+
+    async fn board(
+        &self,
+        ctx: &Context<'_>,
+        id: boards::BoardId,
+    ) -> Result<Option<boards::BoardObject>> {
+        if !self
+            .overview(ctx.data::<ApiRequest>()?)
+            .await?
+            .issues_available
+        {
+            return Ok(None);
+        }
+        boards::detail(ctx, super::group_planning::Scope::Project(self.0.id), id).await
+    }
+
+    async fn user_permissions(&self, ctx: &Context<'_>) -> Result<ProjectPermissions> {
+        let request = ctx.data::<ApiRequest>()?;
+        let level = self.0.direct_level.max(self.0.group_level);
+        let owner = level == Some(i32::from(Permission::Manage.level()));
+        let download_code = self.0.code_visible();
+        let contributes = crate::project_contribution::allowed(&request.actor, download_code);
+        let (writable, create_merge_request_in) = if contributes {
+            let mut db = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            let writable = super::lifecycle::is_writable(&mut db, self.0.id)
+                .await
+                .map_err(graphql_error)?;
+            let create_merge_request_in = writable
+                && super::merge_request_access::existing_access(&mut db, self.0.id, &request.actor)
+                    .await
+                    .map_err(graphql_error)?;
+            (writable, create_merge_request_in)
+        } else {
+            (false, false)
+        };
+        // Public repository access omits Guest and Planner grants. Design
+        // permissions use actual project membership even for public projects.
+        let fields = ctx.look_ahead();
+        let design = if !request.actor.is_empty()
+            && ["createDesign", "updateDesign", "moveDesign"]
+                .iter()
+                .any(|field| fields.field(field).exists())
+        {
+            sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM project_membership m JOIN projects p ON p.id=m.id
+                 WHERE m.id=$1 AND m.actor=$2 AND greatest(m.direct_level,m.group_level)>=$3
+                 AND NOT p.archived AND p.deletion_marked_at IS NULL
+                 AND NOT forge_group_archived(p.namespace_id) AND NOT forge_group_pending_deletion(p.namespace_id))",
+            )
+            .bind(self.0.id)
+            .bind(&request.actor)
+            .bind(i32::from(Permission::Plan.level()))
+            .fetch_one(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)?
+        } else {
+            false
+        };
+        let create_issue = if !request.actor.is_empty() && fields.field("createIssue").exists() {
+            let metadata = self.overview(request).await?;
+            metadata.issues_available && !metadata.archived && !metadata.marked_for_deletion
+        } else {
+            false
+        };
+        Ok(ProjectPermissions {
+            create_issue,
+            push_code: writable
+                && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
+            download_code,
+            create_merge_request_in,
+            fork_project: contributes,
+            archive_project: owner,
+            remove_project: owner,
+            view_edit_page: level
+                .is_some_and(|level| level >= i32::from(Permission::Maintain.level())),
+            can_leave: self.0.direct_level.is_some() && !owner,
+            change_namespace: owner && writable,
+            create_design: design,
+            update_design: design,
+            move_design: design,
+            generate_description: false,
+        })
+    }
+
+    async fn repository(&self, ctx: &Context<'_>) -> Result<Option<repository::RepositoryObject>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        let repo = if let Some(repo) = &self.1 {
+            Arc::clone(repo)
+        } else {
+            let request = ctx.data::<ApiRequest>()?;
+            let (_, repo) =
+                super::open_repository(&request.app, request.actor.clone(), self.0.clone())
+                    .map_err(graphql_error)?;
+            Arc::new(repo)
+        };
+        Ok(Some(repository::RepositoryObject::new(
+            self.0.default_branch.clone(),
+            repo,
+        )))
+    }
+
+    #[graphql(complexity = "50 + child_complexity")]
+    #[allow(clippy::too_many_arguments)]
+    async fn merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        state: Option<blob_merge_requests::State>,
+        target_branches: Option<Vec<String>>,
+        blob_path: Option<String>,
+        created_after: Option<Time>,
+        sort: Option<mr_list::Sort>,
+        search: Option<String>,
+        #[graphql(name = "in")] search_in: Option<Vec<mr_list::IssuableSearchableField>>,
+        approved_by: Option<Vec<String>>,
+        assignee_username: Option<String>,
+        assignee_wildcard_id: Option<boards::label_lists::cards::AssigneeWildcard>,
+        reviewer_username: Option<String>,
+        reviewer_wildcard_id: Option<mr_list::ReviewerWildcard>,
+        author_username: Option<String>,
+        draft: Option<bool>,
+        label_name: Option<Vec<Option<String>>>,
+        release_tag: Option<String>,
+        merged_by: Option<String>,
+        milestone_title: Option<String>,
+        milestone_wildcard_id: Option<boards::label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        source_branches: Option<Vec<String>>,
+        deployed_before: Option<Time>,
+        deployed_after: Option<Time>,
+        environment_name: Option<String>,
+        subscribed: Option<mr_list::SubscriptionStatus>,
+        merged_before: Option<Time>,
+        merged_after: Option<Time>,
+        not: Option<mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<mr_list::UnionedMergeRequestFilterInput>,
+        before: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<mr_list::MergeRequestConnection>> {
+        mr_list::list(
+            ctx,
+            self,
+            mr_list::Filters {
+                state,
+                target_branches,
+                blob_path,
+                created_after,
+                sort,
+                search,
+                search_in,
+                approved_by,
+                assignee_username,
+                assignee_wildcard_id,
+                reviewer_username,
+                reviewer_wildcard_id,
+                author_username,
+                draft,
+                label_name,
+                release_tag,
+                merged_by,
+                milestone_title,
+                milestone_wildcard_id,
+                my_reaction_emoji,
+                source_branches,
+                deployed_before,
+                deployed_after,
+                environment_name,
+                subscribed,
+                merged_before,
+                merged_after,
+                not,
+                or,
+            },
+            mr_list::Pagination {
+                before,
+                after,
+                first,
+                last,
+            },
+        )
+        .await
+    }
+
+    async fn merge_request(
+        &self,
+        ctx: &Context<'_>,
+        iid: String,
+    ) -> Result<Option<mr_list::MergeRequestObject>> {
+        mr_list::by_iid(ctx, self, &iid).await
+    }
+
+    async fn pipeline(&self, ctx: &Context<'_>, iid: Option<ID>) -> Result<Option<Pipeline>> {
+        let Some(iid) = iid else {
+            return project_overview::latest_pipeline(ctx, &self.0).await;
+        };
+        if !self.0.code_visible() {
+            return pipeline_needs::guest_summary(ctx, &self.0, iid).await;
+        }
+        pipeline_needs::pipeline(ctx, &self.0, iid).await
+    }
+
+    async fn job(
+        &self,
+        ctx: &Context<'_>,
+        id: pipeline_needs::JobId,
+    ) -> Result<Option<pipeline_needs::CiJob>> {
+        pipeline_needs::project_job(ctx, &self.0, id).await
+    }
+
+    async fn jobs(
+        &self,
+        ctx: &Context<'_>,
+        with_artifacts: Option<bool>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<Option<pipeline_needs::CiJobConnection>> {
+        pipeline_needs::artifact_management::jobs(
+            ctx,
+            &self.0,
+            with_artifacts,
+            first,
+            last,
+            after,
+            before,
+        )
+        .await
+    }
+
+    async fn ci_pipeline_creation_inputs(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(name = "ref")] reference: String,
+        #[graphql(name = "failOnCacheMiss", default)] _fail_on_cache_miss: bool,
+    ) -> Result<Option<Vec<pipeline_inputs::CiInputsSpec>>> {
+        pipeline_inputs::preview(ctx.data::<ApiRequest>()?, &self.0, &reference).await
+    }
+
+    async fn ci_config_variables(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(name = "ref")] reference: String,
+        #[graphql(name = "failOnCacheMiss", default)] _fail_on_cache_miss: bool,
+    ) -> Result<Option<Vec<crate::ci::ConfigVariable>>> {
+        pipeline_launch::config_variables(ctx.data::<ApiRequest>()?, &self.0, &reference).await
+    }
+
+    async fn ci_pipeline_creation_request(
+        &self,
+        ctx: &Context<'_>,
+        request_id: String,
+    ) -> Result<Option<mr_list::pipeline_tab::PipelineCreationRequest>> {
+        mr_list::pipeline_tab::project_creation_request(ctx, &self.0, &request_id).await
+    }
+
+    async fn project_plan_limits(&self, ctx: &Context<'_>) -> Result<Option<ProjectPlanLimits>> {
+        let role = Permission::from_role(&self.0.role).map_err(graphql_error)?;
+        let writable = if role >= Permission::Write {
+            let request = ctx.data::<ApiRequest>()?;
+            let mut db = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            super::lifecycle::is_writable(&mut db, self.0.id)
+                .await
+                .map_err(graphql_error)?
+        } else {
+            false
+        };
+        Ok(Some(ProjectPlanLimits {
+            ci_pipeline_schedules: writable.then_some(pipeline_schedules::PROJECT_LIMIT as i32),
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn pipeline_schedules(
+        &self,
+        ctx: &Context<'_>,
+        status: Option<PipelineScheduleStatus>,
+        ids: Option<Vec<ID>>,
+        sort: Option<PipelineScheduleSort>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<ScheduleConnection>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        PageRequest {
+            status,
+            ids,
+            sort,
+            after,
+            before,
+            first,
+            last,
+        }
+        .load(ctx, self.0.api_id)
+        .await
+    }
+
+    async fn pages_force_https(&self, ctx: &Context<'_>) -> Result<bool> {
+        Ok(pages::flags(ctx, &self.0).await?.1)
+    }
+    async fn pages_use_unique_domain(&self, ctx: &Context<'_>) -> Result<bool> {
+        Ok(pages::flags(ctx, &self.0).await?.0)
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn pages_deployments(
+        &self,
+        ctx: &Context<'_>,
+        active: Option<bool>,
+        versioned: Option<bool>,
+        sort: Option<pages::Sort>,
+        first: Option<i32>,
+        after: Option<String>,
+        last: Option<i32>,
+        before: Option<String>,
+    ) -> Result<Option<pages::Deployments>> {
+        pages::Query {
+            active,
+            versioned,
+            sort,
+            first,
+            after,
+            last,
+            before,
+        }
+        .load(ctx, &self.0)
+        .await
+    }
+
+    async fn environment(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+    ) -> Result<Option<EnvironmentObject>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if let Err(error) = environments::permission(&self.0, Permission::Read) {
+            return if error.0 == StatusCode::FORBIDDEN {
+                Ok(None)
+            } else {
+                Err(graphql_error(error))
+            };
+        }
+        let row = sqlx::query_as::<_, environments::Environment>(
+            "SELECT * FROM ci_environments WHERE project_id=$1 AND ($2::text IS NULL OR name=$2) ORDER BY id LIMIT 1",
+        )
+        .bind(self.0.id)
+        .bind(name.filter(|value| !value.trim().is_empty()))
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(row.map(|row| EnvironmentObject::new(&self.0, row)))
+    }
+
+    async fn deployment(
+        &self,
+        ctx: &Context<'_>,
+        iid: ID,
+    ) -> Result<Option<environment_history::Deployment>> {
+        environment_history::deployment(ctx, &self.0, iid).await
+    }
+
+    async fn cluster_agents(
+        &self,
+    ) -> Option<Connection<EnvironmentCursor, environment_history::ClusterAgent>> {
+        Some(Connection::new(false, false))
+    }
+
+    async fn user_access_authorized_agents(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<
+        Option<
+            Connection<EnvironmentCursor, environment_history::ClusterAgentAuthorizationUserAccess>,
+        >,
+    > {
+        let request = ctx.data::<ApiRequest>()?;
+        let can_read = !request.actor.is_empty()
+            && environments::permission(&self.0, Permission::Write).is_ok();
+        Ok(can_read.then(|| Connection::new(false, false)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn environments(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+        search: Option<String>,
+        states: Option<Vec<String>>,
+        #[graphql(name = "type")] folder: Option<String>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<Connection<EnvironmentCursor, EnvironmentObject>>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if let Err(error) = environments::permission(&self.0, Permission::Read) {
+            return if error.0 == StatusCode::FORBIDDEN {
+                Ok(None)
+            } else {
+                Err(graphql_error(error))
+            };
+        }
+        let states = states.filter(|states| !states.is_empty());
+        if states.as_ref().is_some_and(|states| {
+            states
+                .iter()
+                .any(|state| !matches!(state.as_str(), "available" | "stopping" | "stopped"))
+        }) {
+            return Err(Error::new("Requested states are invalid"));
+        }
+        let project = &self.0;
+        let present = |value: Option<String>| value.filter(|value| !value.trim().is_empty());
+        let name = present(name);
+        let search = present(search);
+        let folder = present(folder);
+        connection::query(after, before, first, last, |after: Option<EnvironmentCursor>, before: Option<EnvironmentCursor>, first, last| async move {
+            let limit = first.or(last).unwrap_or(100).min(100);
+            let backwards = last.is_some();
+            let order = if backwards { "ASC" } else { "DESC" };
+            let mut rows: Vec<environments::Environment> = sqlx::query_as(&format!(
+                "SELECT * FROM ci_environments
+                 WHERE project_id=$1 AND ($2::text IS NULL OR name=$2)
+                   AND ($3::text IS NULL OR starts_with(lower(name),lower($3)) OR
+                       (strpos(name,'/')>0 AND starts_with(lower(ltrim(ltrim(name,split_part(name,'/',1)),'/')),lower($3))))
+                   AND ($4::text[] IS NULL OR state=ANY($4))
+                   AND ($5::text IS NULL OR (strpos(name,'/')>0 AND split_part(name,'/',1)=$5))
+                   AND ($6::bigint IS NULL OR id<$6) AND ($7::bigint IS NULL OR id>$7)
+                 ORDER BY id {order} LIMIT $8"
+            ))
+            .bind(project.id)
+            .bind(name)
+            .bind(search)
+            .bind(states)
+            .bind(folder)
+            .bind(after.as_ref().map(|cursor| cursor.0))
+            .bind(before.as_ref().map(|cursor| cursor.0))
+            .bind((limit + 1) as i64)
+            .fetch_all(&request.app.db)
+            .await
+            .map_err(|error| graphql_error(internal(error)))?;
+            let extra = rows.len() > limit;
+            rows.truncate(limit);
+            if backwards {
+                rows.reverse();
+            }
+            let mut page = Connection::new(after.is_some() || (backwards && extra), before.is_some() || (!backwards && extra));
+            page.edges.extend(rows.into_iter().map(|row| {
+                Edge::new(EnvironmentCursor(row.id), EnvironmentObject::new(project, row))
+            }));
+            Ok::<_, Error>(page)
+        }).await.map(Some)
+    }
+}
+
+struct EnvironmentCursor(i64);
+
+#[derive(Serialize, Deserialize)]
+struct EnvironmentCursorKey {
+    id: String,
+}
+
+impl CursorType for EnvironmentCursor {
+    type Error = &'static str;
+
+    fn decode_cursor(cursor: &str) -> std::result::Result<Self, Self::Error> {
+        OpaqueCursor::<EnvironmentCursorKey>::decode_cursor(cursor)
+            .ok()
+            .and_then(|cursor| cursor.id.parse().ok())
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or("Please provide a valid cursor")
+    }
+
+    fn encode_cursor(&self) -> String {
+        OpaqueCursor(EnvironmentCursorKey {
+            id: self.0.to_string(),
+        })
+        .encode_cursor()
+    }
+}
+
+#[derive(Enum, Clone, Copy, Eq, PartialEq)]
+enum DeploymentTier {
+    Production,
+    Staging,
+    Testing,
+    Development,
+    Other,
+}
+
+#[derive(Enum, Clone, Copy, Eq, PartialEq)]
+enum AutoStopSetting {
+    Always,
+    WithAction,
+}
+
+#[derive(Clone, Copy)]
+struct Time(DateTime<Utc>, SecondsFormat);
+
+impl Time {
+    fn millis(time: DateTime<Utc>) -> Self {
+        Self(time, SecondsFormat::Millis)
+    }
+}
+
+#[Scalar(name = "Time")]
+impl ScalarType for Time {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        let Value::String(value) = value else {
+            return Err(InputValueError::expected_type(value));
+        };
+        super::parse_timestamp(&value)
+            .or_else(|_| {
+                DateTime::parse_from_str(&value, "%Y-%m-%d %H:%M:%S%.f %z")
+                    .map(|date| date.to_utc())
+            })
+            .or_else(|_| {
+                // The original blob badge formats its UTC cutoff with dateformat's Z token.
+                chrono::NaiveDateTime::parse_from_str(&value, "%Y-%m-%d %H:%M:%S UTC")
+                    .map(|date| date.and_utc())
+            })
+            .map(Self::millis)
+            .map_err(InputValueError::custom)
+    }
+
+    fn to_value(&self) -> Value {
+        Value::String(self.0.to_rfc3339_opts(self.1, true))
+    }
+}
+
+#[derive(SimpleObject)]
+#[graphql(name = "Environment", complex)]
+struct EnvironmentObject {
+    #[graphql(skip)]
+    project: Project,
+    #[graphql(skip)]
+    number: i64,
+    id: ID,
+    name: String,
+    path: String,
+    slug: Option<String>,
+    state: String,
+    tier: Option<DeploymentTier>,
+    external_url: Option<String>,
+    description: Option<String>,
+    kubernetes_namespace: Option<String>,
+    flux_resource_path: Option<String>,
+    cluster_agent: Option<environment_history::ClusterAgent>,
+    created_at: Option<Time>,
+    updated_at: Option<Time>,
+    auto_stop_at: Option<Time>,
+    auto_stop_setting: Option<AutoStopSetting>,
+}
+
+impl EnvironmentObject {
+    fn new(project: &Project, row: environments::Environment) -> Self {
+        Self {
+            project: project.clone(),
+            number: row.id,
+            id: ID(format!("gid://gitlab/Environment/{}", row.id)),
+            path: format!(
+                "/{}/{}/-/environments/{}",
+                project.owner, project.name, row.id
+            ),
+            name: row.name,
+            slug: Some(row.slug),
+            state: row.state,
+            tier: Some(match row.tier.as_str() {
+                "production" => DeploymentTier::Production,
+                "staging" => DeploymentTier::Staging,
+                "testing" => DeploymentTier::Testing,
+                "development" => DeploymentTier::Development,
+                _ => DeploymentTier::Other,
+            }),
+            external_url: row.external_url,
+            description: row.description,
+            kubernetes_namespace: None,
+            flux_resource_path: None,
+            cluster_agent: None,
+            created_at: Some(Time::millis(row.created_at)),
+            updated_at: Some(Time::millis(row.updated_at)),
+            auto_stop_at: row.auto_stop_at.map(Time::millis),
+            auto_stop_setting: Some(if row.auto_stop_setting == "with_action" {
+                AutoStopSetting::WithAction
+            } else {
+                AutoStopSetting::Always
+            }),
+        }
+    }
+}
+
+struct EnvironmentId(i64);
+
+#[Scalar(name = "EnvironmentID")]
+impl ScalarType for EnvironmentId {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        let Value::String(value) = value else {
+            return Err(InputValueError::expected_type(value));
+        };
+        value
+            .strip_prefix("gid://gitlab/Environment/")
+            .and_then(|id| id.parse().ok())
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or_else(|| InputValueError::custom("Invalid Environment global ID"))
+    }
+
+    fn to_value(&self) -> Value {
+        Value::String(format!("gid://gitlab/Environment/{}", self.0))
+    }
+}
+
+#[derive(InputObject)]
+struct EnvironmentStopInput {
+    id: EnvironmentId,
+    force: Option<bool>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct EnvironmentStopPayload {
+    environment: Option<EnvironmentObject>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+struct ScheduleId(i64);
+
+#[Scalar(name = "CiPipelineScheduleID")]
+impl ScalarType for ScheduleId {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        let Value::String(value) = value else {
+            return Err(InputValueError::expected_type(value));
+        };
+        value
+            .strip_prefix(SCHEDULE_ID_PREFIX)
+            .and_then(|id| id.parse().ok())
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or_else(|| InputValueError::custom("Invalid pipeline schedule global ID"))
+    }
+
+    fn to_value(&self) -> Value {
+        Value::String(format!("{SCHEDULE_ID_PREFIX}{}", self.0))
+    }
+}
+
+#[derive(InputObject)]
+struct PipelineSchedulePlayInput {
+    id: ScheduleId,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+#[graphql(complex)]
+struct PipelineSchedule {
+    id: ID,
+    #[graphql(skip)]
+    number: i64,
+    #[graphql(skip)]
+    table: Option<pipeline_schedules::table::Detail>,
+    owner: Option<ScheduleOwner>,
+    description: Option<String>,
+    active: bool,
+    #[graphql(name = "ref")]
+    reference: Option<String>,
+    for_tag: bool,
+    cron: String,
+    cron_timezone: String,
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleVariableConnection {
+    nodes: Vec<PipelineScheduleVariable>,
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleVariable {
+    id: ID,
+    key: String,
+    value: String,
+    variable_type: CiVariableType,
+}
+
+#[derive(SimpleObject)]
+struct CiInputsConnection {
+    nodes: Vec<CiScheduleInput>,
+}
+
+#[derive(SimpleObject)]
+struct CiScheduleInput {
+    name: String,
+    value: CiInputsValue,
+}
+
+#[derive(SimpleObject)]
+struct PipelineSchedulePermissions {
+    play_pipeline_schedule: bool,
+    update_pipeline_schedule: bool,
+    admin_pipeline_schedule: bool,
+}
+
+#[derive(SimpleObject)]
+#[graphql(complex)]
+struct Pipeline {
+    id: ID,
+    #[graphql(skip)]
+    number: i64,
+    iid: Option<String>,
+    name: Option<String>,
+    path: Option<String>,
+    sha: Option<String>,
+    uses_needs: Option<bool>,
+    cancelable: Option<bool>,
+    retryable: Option<bool>,
+    active: bool,
+    #[graphql(skip)]
+    source_job: Option<Arc<pipeline_needs::CiJob>>,
+    project: Option<ProjectObject>,
+    detailed_status: DetailedStatus,
+    stages: Option<pipeline_needs::CiStageConnection>,
+    error_messages: Option<PipelineMessageConnection>,
+    warning_messages: Option<PipelineMessageConnection>,
+    #[graphql(flatten)]
+    header: pipeline_header::Fields,
+}
+
+impl Pipeline {
+    fn new(id: i64, group: &str, project_path: &str) -> Self {
+        let path = format!("{project_path}/-/pipelines/{id}");
+        let mut pipeline = Self::summary(id, group);
+        pipeline.detailed_status.details_path = Some(path.clone());
+        pipeline.path = Some(path);
+        pipeline
+    }
+
+    fn summary(id: i64, group: &str) -> Self {
+        let mut detailed_status = DetailedStatus::new(group, format!("{id}-{id}"));
+        match group {
+            "scheduled" => {
+                detailed_status.text = "Delayed";
+                detailed_status.label = "waiting for delayed job";
+            }
+            "manual" => {
+                detailed_status.text = "Blocked";
+                detailed_status.label = "waiting for manual action";
+            }
+            _ => {}
+        }
+        Self {
+            id: ID(format!("gid://gitlab/Ci::Pipeline/{id}")),
+            number: id,
+            iid: None,
+            name: None,
+            detailed_status,
+            path: None,
+            sha: None,
+            uses_needs: None,
+            cancelable: None,
+            retryable: None,
+            active: matches!(
+                group,
+                "waiting_for_resource"
+                    | "preparing"
+                    | "waiting_for_callback"
+                    | "pending"
+                    | "running"
+            ),
+            source_job: None,
+            project: None,
+            stages: None,
+            error_messages: None,
+            warning_messages: None,
+            header: Default::default(),
+        }
+    }
+}
+
+#[ComplexObject]
+impl Pipeline {
+    async fn jobs(
+        &self,
+        ctx: &Context<'_>,
+        security_report_types: Option<Vec<pipeline_needs::SecurityReportType>>,
+        when_executed: Option<Vec<String>>,
+        retried: Option<bool>,
+    ) -> Result<Option<pipeline_needs::CiJobConnection>> {
+        pipeline_needs::pipeline_jobs(
+            ctx,
+            self.number,
+            security_report_types.as_deref(),
+            when_executed.filter(|values| !values.is_empty()),
+            retried.unwrap_or(false),
+        )
+        .await
+    }
+
+    async fn downstream(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+    ) -> Result<PipelineConnection> {
+        pipeline_needs::downstream_pipelines(
+            ctx.data::<ApiRequest>()?,
+            self.number,
+            first.unwrap_or(20).clamp(0, 100),
+        )
+        .await
+    }
+
+    async fn upstream(&self, ctx: &Context<'_>) -> Result<Option<Pipeline>> {
+        pipeline_needs::upstream_pipeline(ctx.data::<ApiRequest>()?, self.number).await
+    }
+
+    async fn source_job(&self, ctx: &Context<'_>) -> Result<Option<Arc<pipeline_needs::CiJob>>> {
+        if let Some(job) = &self.source_job {
+            return Ok(Some(job.clone()));
+        }
+        let job = pipeline_needs::source_job(ctx.data::<ApiRequest>()?, self.number).await?;
+        Ok(job.map(Arc::new))
+    }
+}
+
+#[derive(SimpleObject)]
+#[graphql(complex)]
+struct PipelineConnection {
+    nodes: Vec<Pipeline>,
+    count: i32,
+    page_info: connection::PageInfo,
+}
+
+impl PipelineConnection {
+    fn complete(nodes: Vec<Pipeline>) -> Self {
+        Self {
+            count: nodes.len() as i32,
+            nodes,
+            page_info: connection::PageInfo {
+                has_previous_page: false,
+                has_next_page: false,
+                start_cursor: None,
+                end_cursor: None,
+            },
+        }
+    }
+}
+
+#[ComplexObject]
+impl PipelineConnection {
+    async fn edges(&self) -> Vec<PipelineEdge<'_>> {
+        self.nodes
+            .iter()
+            .map(|node| PipelineEdge { node })
+            .collect()
+    }
+}
+
+#[derive(SimpleObject)]
+struct PipelineEdge<'a> {
+    node: &'a Pipeline,
+}
+
+#[derive(Default, SimpleObject)]
+struct PipelineMessageConnection {
+    nodes: Vec<PipelineMessage>,
+}
+
+#[derive(SimpleObject)]
+struct PipelineMessage {
+    id: ID,
+    content: String,
+}
+
+#[derive(SimpleObject)]
+struct DetailedStatus {
+    id: ID,
+    name: String,
+    group: String,
+    icon: String,
+    label: &'static str,
+    text: &'static str,
+    tooltip: Option<String>,
+    has_details: bool,
+    details_path: Option<String>,
+    deployment_details_path: Option<String>,
+    action: Option<StatusAction>,
+    favicon: Option<String>,
+}
+
+impl DetailedStatus {
+    fn new(group: &str, subject_and_parent: String) -> Self {
+        let (text, label) = match group {
+            "success" => ("Passed", "passed"),
+            "success-with-warnings" => ("Warning", "passed with warnings"),
+            "failed" => ("Failed", "failed"),
+            "failed-with-warnings" => ("Failed", "failed (allowed to fail)"),
+            "running" => ("Running", "running"),
+            "pending" => ("Pending", "pending"),
+            "canceling" => ("Canceling", "canceling"),
+            "canceled" => ("Canceled", "canceled"),
+            "manual" => ("Manual", "manual action"),
+            "skipped" => ("Skipped", "skipped"),
+            "scheduled" => ("Scheduled", "scheduled"),
+            "waiting_for_resource" => ("Waiting for resource", "waiting for resource"),
+            _ => ("Created", "created"),
+        };
+        let icon = if group.ends_with("-with-warnings") {
+            "status_warning".into()
+        } else {
+            format!("status_{group}")
+        };
+        Self {
+            id: ID(format!("{group}-{subject_and_parent}")),
+            name: group.replace('-', "_").to_ascii_uppercase(),
+            group: group.to_owned(),
+            icon,
+            label,
+            text,
+            tooltip: None,
+            has_details: false,
+            details_path: None,
+            deployment_details_path: None,
+            action: None,
+            favicon: None,
+        }
+    }
+}
+
+#[derive(SimpleObject)]
+struct StatusAction {
+    id: String,
+    icon: &'static str,
+    path: String,
+    title: &'static str,
+    button_title: &'static str,
+    confirmation_message: Option<String>,
+}
+
+#[ComplexObject]
+impl PipelineSchedule {
+    async fn ref_for_display(&self) -> Option<&str> {
+        self.reference.as_deref()
+    }
+
+    async fn edit_path(&self) -> Option<String> {
+        self.table.as_ref().filter(|table| table.edit).map(|table| {
+            format!(
+                "{}/-/pipeline_schedules/{}/edit",
+                table.project_path, self.number
+            )
+        })
+    }
+
+    async fn ref_path(&self) -> Option<String> {
+        const REF_PATH: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+            .add(b'%')
+            .add(b'#')
+            .add(b'?')
+            .add(b' ');
+        let table = self.table.as_ref()?;
+        let reference = self.reference.as_deref()?;
+        let reference = percent_encoding::utf8_percent_encode(reference, REF_PATH);
+        Some(format!("{}/-/commits/{reference}", table.project_path))
+    }
+
+    async fn next_run_at(&self) -> Option<String> {
+        self.table
+            .as_ref()
+            .map(|table| table.next_run_at.to_rfc3339_opts(SecondsFormat::Secs, true))
+    }
+
+    async fn real_next_run(&self) -> Option<String> {
+        self.table
+            .as_ref()
+            .map(|table| table.next_run_at.to_rfc3339_opts(SecondsFormat::Secs, true))
+    }
+
+    async fn user_permissions(&self) -> Option<PipelineSchedulePermissions> {
+        self.table
+            .as_ref()
+            .map(|table| PipelineSchedulePermissions {
+                play_pipeline_schedule: table.play,
+                update_pipeline_schedule: table.edit,
+                admin_pipeline_schedule: table.admin,
+            })
+    }
+
+    async fn last_pipeline(&self) -> Option<Pipeline> {
+        let table = self.table.as_ref()?;
+        let row = table.pipeline.as_ref()?;
+        let id = row.get("id")?.as_i64()?;
+        let group = row.get("status")?.as_str()?;
+        Some(Pipeline::new(id, group, &table.project_path))
+    }
+
+    async fn inputs(&self) -> Option<CiInputsConnection> {
+        let entries = self.table.as_ref()?.inputs.as_ref()?;
+        Some(CiInputsConnection {
+            nodes: entries
+                .iter()
+                .map(|row| CiScheduleInput {
+                    name: row.name.clone(),
+                    value: CiInputsValue(row.value.clone()),
+                })
+                .collect(),
+        })
+    }
+
+    async fn variables(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<PipelineScheduleVariableConnection>> {
+        if let Some(table) = &self.table {
+            return Ok(table.variables.as_deref().map(schedule_variable_nodes));
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let project = project_for_schedule(request, &ScheduleId(self.number)).await?;
+        let variables = pipeline_schedules::variables_for_viewer(
+            &request.app,
+            &request.headers,
+            &project,
+            self.number,
+        )
+        .await
+        .map_err(graphql_error)?;
+        Ok(variables.as_deref().map(schedule_variable_nodes))
+    }
+}
+
+fn schedule_variable_nodes(
+    variables: &[pipeline_schedules::StoredVariable],
+) -> PipelineScheduleVariableConnection {
+    PipelineScheduleVariableConnection {
+        nodes: variables
+            .iter()
+            .map(|variable| PipelineScheduleVariable {
+                id: ID(format!("{SCHEDULE_VARIABLE_ID_PREFIX}{}", variable.id)),
+                key: variable.key.clone(),
+                value: variable.value.clone(),
+                variable_type: if variable.variable_type == "file" {
+                    CiVariableType::File
+                } else {
+                    CiVariableType::EnvVar
+                },
+            })
+            .collect(),
+    }
+}
+
+#[derive(SimpleObject)]
+#[graphql(name = "UserCore", complex)]
+pub(super) struct ScheduleOwner {
+    id: ID,
+    username: String,
+    name: String,
+    avatar_url: Option<String>,
+    web_path: String,
+    email: Option<String>,
+    composite_identity_enforced: bool,
+    #[graphql(name = "type")]
+    user_type: pipeline_header::UserType,
+    merge_request_interaction: Option<mr_list::item::UserMergeRequestInteraction>,
+    #[graphql(skip)]
+    status_cache: Option<pipeline_header::UserStatus>,
+}
+
+#[derive(SimpleObject)]
+struct UserCalloutConnection {
+    nodes: Vec<UserCallout>,
+}
+
+#[derive(SimpleObject)]
+struct UserCallout {
+    feature_name: Option<UserCalloutFeatureNameEnum>,
+    dismissed_at: Option<Time>,
+}
+
+#[derive(Clone, Copy, Enum, Eq, PartialEq)]
+enum UserCalloutFeatureNameEnum {
+    InlineBlamePopover,
+    FileTreeBrowserPopover,
+}
+
+impl UserCalloutFeatureNameEnum {
+    fn from_feature(name: &str) -> Option<Self> {
+        match name {
+            "inline_blame_popover" => Some(Self::InlineBlamePopover),
+            "file_tree_browser_popover" => Some(Self::FileTreeBrowserPopover),
+            _ => None,
+        }
+    }
+}
+
+#[derive(InputObject)]
+struct UserCalloutCreateInput {
+    feature_name: String,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct UserCalloutCreatePayload {
+    user_callout: UserCallout,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+impl ScheduleOwner {
+    pub(super) async fn load_account(app: &App, id: i64, username: String) -> Result<Option<Self>> {
+        let name: Option<String> = sqlx::query_scalar(
+            "SELECT coalesce(display_name,username) FROM accounts WHERE username=$1",
+        )
+        .bind(&username)
+        .fetch_optional(&app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(name.map(|name| Self::account(app, id, username, name)))
+    }
+
+    fn new(id: i64, username: String) -> Self {
+        Self {
+            id: ID(format!("gid://gitlab/User/{id}")),
+            web_path: format!("/{username}"),
+            name: username.clone(),
+            username,
+            avatar_url: Some(format!("/api/v4/users/{id}/avatar")),
+            status_cache: None,
+            email: None,
+            composite_identity_enforced: false,
+            user_type: pipeline_header::UserType::Human,
+            merge_request_interaction: None,
+        }
+    }
+}
+
+impl From<pipeline_schedules::Schedule> for PipelineSchedule {
+    fn from(row: pipeline_schedules::Schedule) -> Self {
+        let for_tag = row.reference.starts_with("refs/tags/");
+        let reference = row
+            .reference
+            .strip_prefix(if for_tag { "refs/tags/" } else { "refs/heads/" })
+            .unwrap_or(&row.reference)
+            .to_owned();
+        Self {
+            id: ID(format!("{SCHEDULE_ID_PREFIX}{}", row.id)),
+            number: row.id,
+            table: None,
+            owner: Some(ScheduleOwner::new(row.owner_id, row.owner)),
+            description: Some(row.description),
+            active: row.active,
+            reference: Some(reference),
+            for_tag,
+            cron: row.cron,
+            cron_timezone: row.cron_timezone,
+        }
+    }
+}
+
+#[derive(SimpleObject)]
+struct PipelineSchedulePlayPayload {
+    pipeline_schedule: Option<PipelineSchedule>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct PipelineScheduleCreateInput {
+    project_path: ID,
+    description: String,
+    #[graphql(name = "ref")]
+    reference: String,
+    cron: String,
+    cron_timezone: Option<String>,
+    active: Option<bool>,
+    variables: Option<Vec<PipelineScheduleVariableInput>>,
+    inputs: Option<Vec<CiInputsInput>>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+enum CiVariableType {
+    EnvVar,
+    File,
+}
+
+struct ScheduleVariableId(i64);
+
+#[Scalar(name = "CiPipelineScheduleVariableID")]
+impl ScalarType for ScheduleVariableId {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        let Value::String(value) = value else {
+            return Err(InputValueError::expected_type(value));
+        };
+        value
+            .strip_prefix(SCHEDULE_VARIABLE_ID_PREFIX)
+            .and_then(|id| id.parse().ok())
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or_else(|| InputValueError::custom("Invalid pipeline schedule variable global ID"))
+    }
+
+    fn to_value(&self) -> Value {
+        Value::String(format!("{SCHEDULE_VARIABLE_ID_PREFIX}{}", self.0))
+    }
+}
+
+#[derive(InputObject)]
+struct PipelineScheduleVariableInput {
+    id: Option<ScheduleVariableId>,
+    key: String,
+    value: String,
+    variable_type: CiVariableType,
+    destroy: Option<bool>,
+}
+
+impl From<PipelineScheduleVariableInput> for pipeline_schedules::VariableChange {
+    fn from(input: PipelineScheduleVariableInput) -> Self {
+        Self {
+            id: input.id.map(|id| id.0),
+            fields: pipeline_schedules::NewVariable {
+                key: input.key,
+                value: input.value,
+                variable_type: Some(match input.variable_type {
+                    CiVariableType::EnvVar => "env_var".to_owned(),
+                    CiVariableType::File => "file".to_owned(),
+                }),
+            },
+            destroy: input.destroy.unwrap_or(false),
+        }
+    }
+}
+
+#[derive(InputObject)]
+struct CiInputsInput {
+    name: String,
+    value: CiInputsValue,
+    destroy: Option<bool>,
+}
+
+impl From<CiInputsInput> for pipeline_schedules::InputChange {
+    fn from(input: CiInputsInput) -> Self {
+        Self {
+            name: input.name,
+            value: Some(input.value.0),
+            destroy: input.destroy.unwrap_or(false),
+        }
+    }
+}
+
+struct CiInputsValue(serde_json::Value);
+
+#[Scalar]
+impl ScalarType for CiInputsValue {
+    fn parse(value: Value) -> InputValueResult<Self> {
+        if matches!(
+            value,
+            Value::String(_) | Value::List(_) | Value::Number(_) | Value::Boolean(_)
+        ) {
+            value.into_json().map(Self).map_err(InputValueError::custom)
+        } else {
+            Err(InputValueError::custom("Invalid CI input value"))
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        Value::from_json(self.0.clone()).expect("CI input is JSON")
+    }
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleCreatePayload {
+    pipeline_schedule: Option<PipelineSchedule>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct PipelineScheduleUpdateInput {
+    id: ScheduleId,
+    description: Option<String>,
+    #[graphql(name = "ref")]
+    reference: Option<String>,
+    cron: Option<String>,
+    cron_timezone: Option<String>,
+    active: Option<bool>,
+    variables: Option<Vec<PipelineScheduleVariableInput>>,
+    inputs: Option<Vec<CiInputsInput>>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleUpdatePayload {
+    pipeline_schedule: Option<PipelineSchedule>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct PipelineScheduleDeleteInput {
+    id: ScheduleId,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleDeletePayload {
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct PipelineScheduleTakeOwnershipInput {
+    id: ScheduleId,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct PipelineScheduleTakeOwnershipPayload {
+    pipeline_schedule: Option<PipelineSchedule>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct RunnerCacheClearInput {
+    project_id: project_id::ProjectId,
+    #[graphql(name = "clientMutationId")]
+    _client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct RunnerCacheClearPayload {
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+// A failed nullable mutation leaves its own field null and preserves sibling results.
+fn mutation_payload<T>(ctx: &Context<'_>, result: Result<T>) -> Option<T> {
+    match result {
+        Ok(payload) => Some(payload),
+        Err(error) => {
+            ctx.add_error(ctx.set_error_path(error.into_server_error(ctx.item.pos)));
+            None
+        }
+    }
+}
+
+#[derive(InputObject)]
+struct CreateIssueInput {
+    project_path: ID,
+    title: String,
+    description: Option<String>,
+    confidential: Option<bool>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct CreateIssuePayload {
+    issue: Option<boards::label_lists::cards::Card>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+async fn create_issue(ctx: &Context<'_>, input: CreateIssueInput) -> Result<CreateIssuePayload> {
+    use super::{input::WriteError, issues};
+    if !input.project_path.as_str().contains('/') {
+        return Err(Error::new(DENIED));
+    }
+    let request = ctx.data::<ApiRequest>()?;
+    let item = issues::NewIssue::report(
+        input.title,
+        input.description,
+        input.confidential.unwrap_or_default(),
+    );
+    let mut payload = CreateIssuePayload {
+        issue: None,
+        errors: Vec::new(),
+        client_mutation_id: input.client_mutation_id,
+    };
+    match issues::create_report(&request.app, &request.headers, &input.project_path, item).await {
+        Ok((project, issue)) => {
+            let mut page = boards::label_lists::cards::project_issues(
+                ctx,
+                project.project.id,
+                Some(issue.iid),
+                None,
+                Some(1),
+            )
+            .await?;
+            payload.issue = page.edges.pop().map(|edge| edge.node);
+        }
+        Err(WriteError::Access(error)) => return Err(graphql_error(error)),
+        Err(WriteError::Validation(_, Json(body))) => {
+            payload.errors.push(
+                body["message"]
+                    .as_str()
+                    .or_else(|| body["error"].as_str())
+                    .unwrap_or("Invalid issue")
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(payload)
+}
+
+struct Mutation;
+
+#[Object]
+impl Mutation {
+    async fn delete_pages_deployment(
+        &self,
+        ctx: &Context<'_>,
+        input: pages::DeletePagesDeploymentInput,
+    ) -> Result<Option<pages::DeploymentPayload>> {
+        pages::transition(ctx, input.id, false, input.client_mutation_id).await
+    }
+    async fn restore_pages_deployment(
+        &self,
+        ctx: &Context<'_>,
+        input: pages::RestorePagesDeploymentInput,
+    ) -> Result<Option<pages::DeploymentPayload>> {
+        pages::transition(ctx, input.id, true, input.client_mutation_id).await
+    }
+    async fn set_pages_force_https(
+        &self,
+        ctx: &Context<'_>,
+        input: pages::SetPagesForceHttpsInput,
+    ) -> Result<Option<pages::PagesSettingsPayload>> {
+        pages::set(
+            ctx,
+            input.project_path,
+            None,
+            Some(input.value),
+            input.client_mutation_id,
+        )
+        .await
+    }
+    async fn set_pages_use_unique_domain(
+        &self,
+        ctx: &Context<'_>,
+        input: pages::SetPagesUseUniqueDomainInput,
+    ) -> Result<Option<pages::PagesSettingsPayload>> {
+        pages::set(
+            ctx,
+            input.project_path,
+            Some(input.value),
+            None,
+            input.client_mutation_id,
+        )
+        .await
+    }
+    async fn work_item_update(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::hierarchy::WorkItemUpdateInput,
+    ) -> Result<work_items::detail::hierarchy::WorkItemUpdatePayload> {
+        work_items::detail::hierarchy::update(ctx, input).await
+    }
+
+    async fn update_namespace_package_settings(
+        &self,
+        ctx: &Context<'_>,
+        input: package_settings::SettingsInput,
+    ) -> Result<package_settings::SettingsPayload> {
+        package_settings::update(ctx, input).await
+    }
+
+    async fn bulk_destroy_job_artifacts(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_needs::artifact_management::BulkDestroyJobArtifactsInput,
+    ) -> Result<pipeline_needs::artifact_management::BulkDestroyJobArtifactsPayload> {
+        pipeline_needs::artifact_management::bulk(ctx, input).await
+    }
+
+    async fn artifact_destroy(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_needs::artifact_management::ArtifactDestroyInput,
+    ) -> Result<pipeline_needs::artifact_management::ArtifactDestroyPayload> {
+        pipeline_needs::artifact_management::single(ctx, input).await
+    }
+
+    async fn job_artifacts_destroy(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_needs::artifact_management::JobArtifactsDestroyInput,
+    ) -> Result<pipeline_needs::artifact_management::JobArtifactsDestroyPayload> {
+        pipeline_needs::artifact_management::job_artifacts(ctx, input).await
+    }
+
+    async fn runner_cache_clear(
+        &self,
+        ctx: &Context<'_>,
+        input: RunnerCacheClearInput,
+    ) -> Result<Option<RunnerCacheClearPayload>> {
+        let request = ctx.data::<ApiRequest>()?;
+        super::pipeline_index::clear_runner_cache(
+            &request.app,
+            &request.headers,
+            &input.project_id.number().to_string(),
+        )
+        .await
+        .map_err(graphql_error)?;
+        Ok(Some(RunnerCacheClearPayload {
+            errors: Vec::new(),
+            client_mutation_id: None,
+        }))
+    }
+
+    async fn job_unschedule(
+        &self,
+        ctx: &Context<'_>,
+        input: job_actions::JobUnscheduleInput,
+    ) -> Result<job_actions::JobUnschedulePayload> {
+        job_actions::unschedule(ctx, input).await
+    }
+
+    async fn job_play(
+        &self,
+        ctx: &Context<'_>,
+        input: job_actions::JobPlayInput,
+    ) -> Option<job_actions::JobPlayPayload> {
+        mutation_payload(ctx, job_actions::play(ctx, input).await)
+    }
+
+    async fn job_retry(
+        &self,
+        ctx: &Context<'_>,
+        input: job_actions::JobRetryInput,
+    ) -> Option<job_actions::JobRetryPayload> {
+        mutation_payload(ctx, job_actions::retry(ctx, input).await)
+    }
+
+    async fn personal_access_token_create(
+        &self,
+        ctx: &Context<'_>,
+        input: personal_access_tokens::granular::PersonalAccessTokenCreateInput,
+    ) -> Result<personal_access_tokens::granular::PersonalAccessTokenCreatePayload> {
+        personal_access_tokens::granular::create(ctx, input).await
+    }
+
+    async fn personal_access_token_revoke(
+        &self,
+        ctx: &Context<'_>,
+        input: personal_access_tokens::PersonalAccessTokenRevokeInput,
+    ) -> Result<personal_access_tokens::PersonalAccessTokenRevokePayload> {
+        personal_access_tokens::revoke(ctx, input).await
+    }
+
+    async fn personal_access_token_rotate(
+        &self,
+        ctx: &Context<'_>,
+        input: personal_access_tokens::PersonalAccessTokenRotateInput,
+    ) -> Result<personal_access_tokens::PersonalAccessTokenRotatePayload> {
+        personal_access_tokens::rotate(ctx, input).await
+    }
+
+    async fn update_note(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::notes::UpdateNoteInput,
+    ) -> Option<work_items::detail::notes::UpdateNotePayload> {
+        mutation_payload(ctx, work_items::detail::notes::update(ctx, input).await)
+    }
+
+    async fn destroy_note(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::notes::DestroyNoteInput,
+    ) -> Option<work_items::detail::notes::DestroyNotePayload> {
+        mutation_payload(ctx, work_items::detail::notes::destroy(ctx, input).await)
+    }
+
+    async fn award_emoji_toggle(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::awards::AwardEmojiToggleInput,
+    ) -> Result<work_items::detail::awards::AwardEmojiTogglePayload> {
+        work_items::detail::awards::toggle(ctx, input).await
+    }
+
+    async fn create_note(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::notes::CreateNoteInput,
+    ) -> Option<work_items::detail::notes::CreateNotePayload> {
+        mutation_payload(ctx, work_items::detail::notes::create(ctx, input).await)
+    }
+
+    async fn star_project(
+        &self,
+        ctx: &Context<'_>,
+        input: project_overview::StarProjectInput,
+    ) -> Option<project_overview::StarProjectPayload> {
+        mutation_payload(ctx, project_overview::star(ctx, input).await)
+    }
+
+    async fn work_item_saved_view_create(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::saved_views::WorkItemSavedViewCreateInput,
+    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
+        work_items::saved_views::create(ctx, input).await
+    }
+
+    async fn work_item_saved_view_update(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::saved_views::WorkItemSavedViewUpdateInput,
+    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
+        work_items::saved_views::update(ctx, input).await
+    }
+
+    async fn work_item_saved_view_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::saved_views::WorkItemSavedViewDeleteInput,
+    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
+        work_items::saved_views::delete(ctx, input).await
+    }
+
+    async fn work_item_saved_view_subscribe(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::saved_views::WorkItemSavedViewSubscribeInput,
+    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
+        work_items::saved_views::subscribe(ctx, input).await
+    }
+
+    async fn work_item_saved_view_unsubscribe(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::saved_views::WorkItemSavedViewUnsubscribeInput,
+    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
+        work_items::saved_views::unsubscribe(ctx, input).await
+    }
+
+    async fn work_item_user_preference_update(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::preferences::WorkItemUserPreferenceUpdateInput,
+    ) -> Result<work_items::preferences::WorkItemUserPreferenceUpdatePayload> {
+        work_items::preferences::update_project(ctx, input).await
+    }
+
+    async fn user_preferences_update(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::preferences::UserPreferencesUpdateInput,
+    ) -> Result<work_items::preferences::UserPreferencesUpdatePayload> {
+        work_items::preferences::update_user(ctx, input).await
+    }
+
+    async fn user_callout_create(
+        &self,
+        ctx: &Context<'_>,
+        input: UserCalloutCreateInput,
+    ) -> Result<UserCalloutCreatePayload> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Err(Error::new(DENIED));
+        }
+        let feature_name = UserCalloutFeatureNameEnum::from_feature(&input.feature_name)
+            .ok_or_else(|| Error::new("Invalid callout feature name"))?;
+        let dismissed_at = sqlx::query_scalar(
+            "INSERT INTO user_callout_dismissals(username,feature_name) VALUES($1,$2)
+             ON CONFLICT(username,feature_name) DO UPDATE SET dismissed_at=user_callout_dismissals.dismissed_at
+             RETURNING dismissed_at",
+        )
+        .bind(&request.actor)
+        .bind(&input.feature_name)
+        .fetch_one(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(UserCalloutCreatePayload {
+            user_callout: UserCallout {
+                feature_name: Some(feature_name),
+                dismissed_at: Some(Time::millis(dismissed_at)),
+            },
+            errors: Vec::new(),
+            client_mutation_id: input.client_mutation_id,
+        })
+    }
+
+    async fn create_snippet(
+        &self,
+        ctx: &Context<'_>,
+        input: snippet_content::mutations::CreateSnippetInput,
+    ) -> Result<snippet_content::mutations::CreateSnippetPayload> {
+        snippet_content::mutations::create(ctx, input).await
+    }
+
+    async fn update_snippet(
+        &self,
+        ctx: &Context<'_>,
+        input: snippet_content::mutations::UpdateSnippetInput,
+    ) -> Result<snippet_content::mutations::UpdateSnippetPayload> {
+        snippet_content::mutations::update(ctx, input).await
+    }
+
+    async fn destroy_snippet(
+        &self,
+        ctx: &Context<'_>,
+        input: snippet_content::mutations::DestroySnippetInput,
+    ) -> Result<snippet_content::mutations::DestroySnippetPayload> {
+        snippet_content::mutations::destroy(ctx, input).await
+    }
+
+    async fn release_create(
+        &self,
+        ctx: &Context<'_>,
+        input: release_create::ReleaseCreateInput,
+    ) -> Option<release_create::ReleaseCreatePayload> {
+        mutation_payload(ctx, release_create::create(ctx, input).await)
+    }
+
+    async fn release_update(
+        &self,
+        ctx: &Context<'_>,
+        input: release_update::ReleaseUpdateInput,
+    ) -> Option<release_update::ReleaseUpdatePayload> {
+        mutation_payload(ctx, release_update::update(ctx, input).await)
+    }
+
+    async fn create_issue(
+        &self,
+        ctx: &Context<'_>,
+        input: CreateIssueInput,
+    ) -> Option<CreateIssuePayload> {
+        mutation_payload(ctx, create_issue(ctx, input).await)
+    }
+
+    async fn create_board(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::CreateBoardInput,
+    ) -> Result<boards::CreateBoardPayload> {
+        boards::create(ctx, input).await
+    }
+
+    async fn issue_move_list(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::MoveInput,
+    ) -> Result<boards::MovePayload> {
+        boards::move_card(ctx, input).await
+    }
+
+    async fn pipeline_create(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_launch::PipelineCreateInput,
+    ) -> Option<pipeline_launch::PipelineCreatePayload> {
+        mutation_payload(ctx, pipeline_launch::create(ctx, input).await)
+    }
+
+    async fn environment_create(
+        &self,
+        ctx: &Context<'_>,
+        input: environment_changes::EnvironmentCreateInput,
+    ) -> Result<environment_changes::EnvironmentCreatePayload> {
+        environment_changes::create(ctx, input).await
+    }
+
+    async fn environment_update(
+        &self,
+        ctx: &Context<'_>,
+        input: environment_changes::EnvironmentUpdateInput,
+    ) -> Result<environment_changes::EnvironmentUpdatePayload> {
+        environment_changes::update(ctx, input).await
+    }
+
+    async fn environment_stop(
+        &self,
+        ctx: &Context<'_>,
+        input: EnvironmentStopInput,
+    ) -> Option<EnvironmentStopPayload> {
+        mutation_payload(ctx, stop_environment(ctx, input).await)
+    }
+
+    async fn pipeline_schedule_play(
+        &self,
+        ctx: &Context<'_>,
+        input: PipelineSchedulePlayInput,
+    ) -> Option<PipelineSchedulePlayPayload> {
+        mutation_payload(ctx, play_schedule(ctx, input).await)
+    }
+
+    async fn pipeline_schedule_create(
+        &self,
+        ctx: &Context<'_>,
+        input: PipelineScheduleCreateInput,
+    ) -> Option<PipelineScheduleCreatePayload> {
+        mutation_payload(ctx, create_schedule(ctx, input).await)
+    }
+
+    async fn pipeline_schedule_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: PipelineScheduleDeleteInput,
+    ) -> Option<PipelineScheduleDeletePayload> {
+        mutation_payload(ctx, delete_schedule(ctx, input).await)
+    }
+
+    async fn pipeline_schedule_update(
+        &self,
+        ctx: &Context<'_>,
+        input: PipelineScheduleUpdateInput,
+    ) -> Option<PipelineScheduleUpdatePayload> {
+        mutation_payload(ctx, update_schedule(ctx, input).await)
+    }
+
+    async fn pipeline_schedule_take_ownership(
+        &self,
+        ctx: &Context<'_>,
+        input: PipelineScheduleTakeOwnershipInput,
+    ) -> Option<PipelineScheduleTakeOwnershipPayload> {
+        mutation_payload(ctx, take_schedule_ownership(ctx, input).await)
+    }
+}
+
+async fn create_schedule(
+    ctx: &Context<'_>,
+    input: PipelineScheduleCreateInput,
+) -> Result<PipelineScheduleCreatePayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    let path = input.project_path.as_str();
+    if request.actor.is_empty() || !path.contains('/') {
+        return Err(Error::new(DENIED));
+    }
+    let project = super::find_from(&request.app, &request.actor, path, READABLE_PROJECTS)
+        .await
+        .map_err(graphql_error)?;
+    if Permission::from_role(&project.role).map_err(graphql_error)? < Permission::Write {
+        return Err(Error::new(DENIED));
+    }
+
+    let mut payload = PipelineScheduleCreatePayload {
+        pipeline_schedule: None,
+        errors: Vec::new(),
+        client_mutation_id: input.client_mutation_id,
+    };
+    let mut variables = Vec::new();
+    for variable in input
+        .variables
+        .unwrap_or_default()
+        .into_iter()
+        .map(pipeline_schedules::VariableChange::from)
+    {
+        if variable.id.is_some() {
+            payload
+                .errors
+                .push("Variable does not belong to the schedule".to_owned());
+            return Ok(payload);
+        }
+        if !variable.destroy {
+            variables.push(variable.fields);
+        }
+    }
+    let changes = pipeline_schedules::Changes {
+        description: Some(input.description),
+        reference: Some(input.reference),
+        cron: Some(input.cron),
+        cron_timezone: input.cron_timezone,
+        active: input.active,
+        inputs: input
+            .inputs
+            .map(|inputs| inputs.into_iter().map(Into::into).collect()),
+    };
+    match pipeline_schedules::create_for_project(
+        &request.app,
+        &request.headers,
+        path,
+        changes,
+        variables,
+    )
+    .await
+    {
+        Ok((row, _)) => payload.pipeline_schedule = Some(row.into()),
+        Err(error) => payload.errors.push(schedule_save_error(
+            error,
+            "The current user is not authorized to create the pipeline schedule",
+        )?),
+    }
+    Ok(payload)
+}
+
+fn schedule_save_error(error: pipeline_schedules::SaveError, ref_denied: &str) -> Result<String> {
+    use pipeline_schedules::SaveError;
+
+    match error {
+        SaveError::DuplicateVariable(key) => Ok(format!("Variables have duplicate values ({key})")),
+        SaveError::ExistingVariableKey => Ok("Variables key has already been taken".to_owned()),
+        SaveError::RefPermission => Ok(ref_denied.to_owned()),
+        SaveError::Request(error) => match (error.0, error.1) {
+            (StatusCode::FORBIDDEN, pipeline_schedules::VARIABLE_CREATION_DENIED) => {
+                Ok(error.1.to_owned())
+            }
+            (StatusCode::BAD_REQUEST, "Cron must have five fields" | "Invalid cron schedule") => {
+                Ok("Cron syntax is invalid".to_owned())
+            }
+            (StatusCode::BAD_REQUEST, _) => Ok(error.1.to_owned()),
+            _ => Err(graphql_error(error)),
+        },
+    }
+}
+
+async fn update_schedule(
+    ctx: &Context<'_>,
+    input: PipelineScheduleUpdateInput,
+) -> Result<PipelineScheduleUpdatePayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    let project = project_for_schedule(request, &input.id).await?;
+    let changes = pipeline_schedules::Changes {
+        description: input.description,
+        reference: input.reference,
+        cron: input.cron,
+        cron_timezone: input.cron_timezone,
+        active: input.active,
+        inputs: input
+            .inputs
+            .map(|inputs| inputs.into_iter().map(Into::into).collect()),
+    };
+    let variables = input
+        .variables
+        .unwrap_or_default()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let mut payload = PipelineScheduleUpdatePayload {
+        pipeline_schedule: None,
+        errors: Vec::new(),
+        client_mutation_id: input.client_mutation_id,
+    };
+    match pipeline_schedules::update_for_project(
+        &request.app,
+        &request.headers,
+        &project,
+        input.id.0,
+        changes,
+        Some(variables),
+    )
+    .await
+    {
+        Ok((row, _)) => payload.pipeline_schedule = Some(row.into()),
+        Err(error) => payload.errors.push(schedule_save_error(
+            error,
+            "The current user is not authorized to update the pipeline schedule",
+        )?),
+    }
+    Ok(payload)
+}
+
+async fn play_schedule(
+    ctx: &Context<'_>,
+    input: PipelineSchedulePlayInput,
+) -> Result<PipelineSchedulePlayPayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    let project = project_for_schedule(request, &input.id).await?;
+    let result =
+        pipeline_schedules::play_for_project(&request.app, &request.headers, &project, input.id.0)
+            .await;
+    let (pipeline_schedule, errors) = match result {
+        Ok(row) => (Some(row.into()), Vec::new()),
+        Err(error) if error.0 == StatusCode::TOO_MANY_REQUESTS => (
+            None,
+            vec![
+                "You cannot play this scheduled pipeline at the moment. Please wait a minute."
+                    .into(),
+            ],
+        ),
+        Err(error)
+            if matches!(
+                error.0,
+                StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY | StatusCode::CONFLICT
+            ) =>
+        {
+            (
+                None,
+                vec!["Unable to schedule a pipeline to run immediately.".into()],
+            )
+        }
+        Err(error) => return Err(graphql_error(error)),
+    };
+    Ok(PipelineSchedulePlayPayload {
+        pipeline_schedule,
+        errors,
+        client_mutation_id: input.client_mutation_id,
+    })
+}
+
+async fn project_for_schedule(request: &ApiRequest, id: &ScheduleId) -> Result<String> {
+    if request.actor.is_empty() {
+        return Err(Error::new(DENIED));
+    }
+    let project: i64 = sqlx::query_scalar(
+        "SELECT p.api_id FROM ci_pipeline_schedules s JOIN projects p ON p.id=s.project_id WHERE s.id=$1",
+    )
+    .bind(id.0)
+    .fetch_optional(&request.app.db)
+    .await
+    .map_err(|error| graphql_error(internal(error)))?
+    .ok_or_else(|| Error::new(DENIED))?;
+    Ok(project.to_string())
+}
+
+async fn delete_schedule(
+    ctx: &Context<'_>,
+    input: PipelineScheduleDeleteInput,
+) -> Result<PipelineScheduleDeletePayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    let project = project_for_schedule(request, &input.id).await?;
+    pipeline_schedules::remove_for_project(&request.app, &request.headers, &project, input.id.0)
+        .await
+        .map_err(graphql_error)?;
+    Ok(PipelineScheduleDeletePayload {
+        errors: Vec::new(),
+        client_mutation_id: input.client_mutation_id,
+    })
+}
+
+async fn take_schedule_ownership(
+    ctx: &Context<'_>,
+    input: PipelineScheduleTakeOwnershipInput,
+) -> Result<PipelineScheduleTakeOwnershipPayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    let project = project_for_schedule(request, &input.id).await?;
+    let (_, schedule, _) = pipeline_schedules::take_ownership_for_project(
+        &request.app,
+        &request.headers,
+        &project,
+        input.id.0,
+    )
+    .await
+    .map_err(graphql_error)?;
+    Ok(PipelineScheduleTakeOwnershipPayload {
+        pipeline_schedule: Some(schedule.into()),
+        errors: Vec::new(),
+        client_mutation_id: input.client_mutation_id,
+    })
+}
+
+async fn stop_environment(
+    ctx: &Context<'_>,
+    input: EnvironmentStopInput,
+) -> Result<EnvironmentStopPayload> {
+    let request = ctx.data::<ApiRequest>()?;
+    if request.actor.is_empty() {
+        return Err(Error::new(DENIED));
+    }
+    let number = input.id.0;
+    let project: i64 = sqlx::query_scalar(
+        "SELECT p.api_id FROM ci_environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1",
+    )
+    .bind(number)
+    .fetch_optional(&request.app.db)
+    .await
+    .map_err(|error| graphql_error(internal(error)))?
+    .ok_or_else(|| Error::new(DENIED))?;
+    let authorized = environments::authorized(
+        &request.app,
+        &request.headers,
+        &project.to_string(),
+        Permission::Write,
+    )
+    .await
+    .map_err(graphql_error)?;
+    let result = environments::stop_for_project(
+        &request.app,
+        &request.headers,
+        &authorized,
+        number,
+        input.force.unwrap_or_default(),
+    )
+    .await;
+    match result {
+        Ok(result) => Ok(EnvironmentStopPayload {
+            environment: Some(EnvironmentObject::new(
+                &authorized.project,
+                result.environment,
+            )),
+            errors: result.error.into_iter().map(str::to_owned).collect(),
+            client_mutation_id: input.client_mutation_id,
+        }),
+        Err(error) if matches!(error.0, StatusCode::BAD_REQUEST | StatusCode::CONFLICT) => {
+            Ok(EnvironmentStopPayload {
+                environment: None,
+                errors: vec![error.1.to_owned()],
+                client_mutation_id: input.client_mutation_id,
+            })
+        }
+        Err(error) => Err(graphql_error(error)),
+    }
+}

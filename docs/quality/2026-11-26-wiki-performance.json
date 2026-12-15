@@ -1,0 +1,1461 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge": "53264c92ae69f9a45ef49056b32aae597866b8c5",
+  "binary_sha256": "d9c5148e0cd949454d3b484939cbcf2e67c16836f896bb6945f267eb79636325",
+  "conditions": {
+    "cpu_quota": 4,
+    "memory_gib": 16,
+    "transport": "loopback HTTP/1.1, warm caches, persistent API connection; Git Smart HTTP starts a new git process per command",
+    "clients": 1,
+    "warmups_per_round": 2,
+    "count_per_round": 12,
+    "round_order": [
+      [
+        "ce",
+        "forge"
+      ],
+      [
+        "forge",
+        "ce"
+      ],
+      [
+        "ce",
+        "forge"
+      ]
+    ],
+    "storage": "Both PostgreSQL data directories use tmpfs. Both Git storage roots use container overlay at /srv/forge-bench/repositories; CE Gitaly default storage points there. Verified with service configuration and df -T.",
+    "profile": "PID 1 and descendants inside stack containers, sampled every second; RSS sums shared mappings repeatedly; CPU includes background services and warmup",
+    "changed_bytes": 4096,
+    "validation": "private page ID and content in API edit and immutable version read, exact bytes from Git FETCH_HEAD",
+    "host_activity": "Shared development machine. A Rust compile and integration checks ran on the host during some rounds. Profiles include only the named service containers."
+  },
+  "targets": {
+    "forge": {
+      "pooled": {
+        "api_edit_ms": {
+          "n": 36,
+          "p50_ms": 37.102,
+          "p95_ms": 142.71
+        },
+        "git_fetch_ms": {
+          "n": 36,
+          "p50_ms": 170.348,
+          "p95_ms": 365.629
+        },
+        "edit_and_fetch_ms": {
+          "n": 36,
+          "p50_ms": 220.81,
+          "p95_ms": 476.915
+        },
+        "immutable_read_ms": {
+          "n": 36,
+          "p50_ms": 5.974,
+          "p95_ms": 25.326
+        }
+      },
+      "median_cpu_s": 1.47,
+      "median_round_p95_rss_mib": 247.06,
+      "rounds": [
+        {
+          "round": 1,
+          "timings": {
+            "label": "forge",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 32.819096,
+                "git_fetch_ms": 234.695816,
+                "edit_and_fetch_ms": 267.514912,
+                "immutable_read_ms": 13.052075
+              },
+              {
+                "api_edit_ms": 50.961965,
+                "git_fetch_ms": 171.051384,
+                "edit_and_fetch_ms": 222.013349,
+                "immutable_read_ms": 5.525989
+              },
+              {
+                "api_edit_ms": 35.379017,
+                "git_fetch_ms": 149.674618,
+                "edit_and_fetch_ms": 185.053635,
+                "immutable_read_ms": 4.936001
+              },
+              {
+                "api_edit_ms": 34.713323,
+                "git_fetch_ms": 143.94698,
+                "edit_and_fetch_ms": 178.660303,
+                "immutable_read_ms": 5.611766
+              },
+              {
+                "api_edit_ms": 34.805159,
+                "git_fetch_ms": 150.64043,
+                "edit_and_fetch_ms": 185.445589,
+                "immutable_read_ms": 5.395192
+              },
+              {
+                "api_edit_ms": 30.918891,
+                "git_fetch_ms": 139.490318,
+                "edit_and_fetch_ms": 170.409209,
+                "immutable_read_ms": 5.971401
+              },
+              {
+                "api_edit_ms": 31.194659,
+                "git_fetch_ms": 155.417888,
+                "edit_and_fetch_ms": 186.612547,
+                "immutable_read_ms": 10.061528
+              },
+              {
+                "api_edit_ms": 54.738799,
+                "git_fetch_ms": 164.868051,
+                "edit_and_fetch_ms": 219.60685,
+                "immutable_read_ms": 5.673519
+              },
+              {
+                "api_edit_ms": 30.608991,
+                "git_fetch_ms": 147.897375,
+                "edit_and_fetch_ms": 178.506366,
+                "immutable_read_ms": 4.29237
+              },
+              {
+                "api_edit_ms": 66.749526,
+                "git_fetch_ms": 184.573657,
+                "edit_and_fetch_ms": 251.323183,
+                "immutable_read_ms": 5.977197
+              },
+              {
+                "api_edit_ms": 88.854881,
+                "git_fetch_ms": 167.611737,
+                "edit_and_fetch_ms": 256.466618,
+                "immutable_read_ms": 7.909033
+              },
+              {
+                "api_edit_ms": 40.321209,
+                "git_fetch_ms": 257.435882,
+                "edit_and_fetch_ms": 297.757091,
+                "immutable_read_ms": 12.343669
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 35.092,
+                "p95_ms": 88.855
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 160.143,
+                "p95_ms": 257.436
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 203.11,
+                "p95_ms": 297.757
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 5.822,
+                "p95_ms": 13.052
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.096,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 0.13,
+                    "rss_sum_mib": 16.3711,
+                    "processes": 1
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.19,
+                    "rss_sum_mib": 191.8555,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.251,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 0.46,
+                    "rss_sum_mib": 18.6797,
+                    "processes": 2
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.41,
+                    "rss_sum_mib": 221.1602,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 2.365,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 0.82,
+                    "rss_sum_mib": 19.7031,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.49,
+                    "rss_sum_mib": 226.0195,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.707,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.17,
+                    "rss_sum_mib": 18.8047,
+                    "processes": 2
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.62,
+                    "rss_sum_mib": 226.6836,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 3.611,
+            "cpu_s": 1.47,
+            "summed_rss_mib": {
+              "p50": 242.66,
+              "p95": 245.72,
+              "peak_sample": 245.72
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 2,
+          "timings": {
+            "label": "forge",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 46.32281,
+                "git_fetch_ms": 240.800919,
+                "edit_and_fetch_ms": 287.123729,
+                "immutable_read_ms": 8.961924
+              },
+              {
+                "api_edit_ms": 86.228554,
+                "git_fetch_ms": 296.32523,
+                "edit_and_fetch_ms": 382.553784,
+                "immutable_read_ms": 14.690988
+              },
+              {
+                "api_edit_ms": 104.180697,
+                "git_fetch_ms": 365.62902,
+                "edit_and_fetch_ms": 469.809717,
+                "immutable_read_ms": 25.223194
+              },
+              {
+                "api_edit_ms": 142.710208,
+                "git_fetch_ms": 263.420502,
+                "edit_and_fetch_ms": 406.13071,
+                "immutable_read_ms": 20.520167
+              },
+              {
+                "api_edit_ms": 83.93012,
+                "git_fetch_ms": 257.28896,
+                "edit_and_fetch_ms": 341.21908,
+                "immutable_read_ms": 14.074456
+              },
+              {
+                "api_edit_ms": 43.746283,
+                "git_fetch_ms": 251.181667,
+                "edit_and_fetch_ms": 294.92795,
+                "immutable_read_ms": 14.666959
+              },
+              {
+                "api_edit_ms": 99.067495,
+                "git_fetch_ms": 377.847919,
+                "edit_and_fetch_ms": 476.915414,
+                "immutable_read_ms": 5.894726
+              },
+              {
+                "api_edit_ms": 90.739649,
+                "git_fetch_ms": 344.665823,
+                "edit_and_fetch_ms": 435.405472,
+                "immutable_read_ms": 25.326473
+              },
+              {
+                "api_edit_ms": 56.433878,
+                "git_fetch_ms": 245.839852,
+                "edit_and_fetch_ms": 302.27373,
+                "immutable_read_ms": 12.990466
+              },
+              {
+                "api_edit_ms": 188.301372,
+                "git_fetch_ms": 292.620588,
+                "edit_and_fetch_ms": 480.92196,
+                "immutable_read_ms": 8.150446
+              },
+              {
+                "api_edit_ms": 74.713292,
+                "git_fetch_ms": 299.404231,
+                "edit_and_fetch_ms": 374.117523,
+                "immutable_read_ms": 4.835851
+              },
+              {
+                "api_edit_ms": 38.82452,
+                "git_fetch_ms": 191.851915,
+                "edit_and_fetch_ms": 230.676435,
+                "immutable_read_ms": 4.581823
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 85.079,
+                "p95_ms": 188.301
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 278.021,
+                "p95_ms": 377.848
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 378.336,
+                "p95_ms": 480.922
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 13.532,
+                "p95_ms": 25.326
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.278,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.17,
+                    "rss_sum_mib": 18.8047,
+                    "processes": 2
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.62,
+                    "rss_sum_mib": 226.6836,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.638,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.43,
+                    "rss_sum_mib": 18.9297,
+                    "processes": 4
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.7,
+                    "rss_sum_mib": 227.4453,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.018,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.66,
+                    "rss_sum_mib": 19.0547,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.8,
+                    "rss_sum_mib": 227.3789,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 4.436,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 1.9,
+                    "rss_sum_mib": 19.0547,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.86,
+                    "rss_sum_mib": 227.8789,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 5.747,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 2.14,
+                    "rss_sum_mib": 19.0547,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 114.97,
+                    "rss_sum_mib": 227.8789,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 6.859,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 2.31,
+                    "rss_sum_mib": 19.0547,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 115.01,
+                    "rss_sum_mib": 228.0039,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 6.581,
+            "cpu_s": 1.53,
+            "summed_rss_mib": {
+              "p50": 246.68,
+              "p95": 247.06,
+              "peak_sample": 247.06
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 3,
+          "timings": {
+            "label": "forge",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 22.554448,
+                "git_fetch_ms": 134.486032,
+                "edit_and_fetch_ms": 157.04048,
+                "immutable_read_ms": 4.073577
+              },
+              {
+                "api_edit_ms": 23.513133,
+                "git_fetch_ms": 136.203345,
+                "edit_and_fetch_ms": 159.716478,
+                "immutable_read_ms": 4.272798
+              },
+              {
+                "api_edit_ms": 22.968755,
+                "git_fetch_ms": 169.645225,
+                "edit_and_fetch_ms": 192.61398,
+                "immutable_read_ms": 2.749033
+              },
+              {
+                "api_edit_ms": 23.537224,
+                "git_fetch_ms": 133.25803,
+                "edit_and_fetch_ms": 156.795254,
+                "immutable_read_ms": 2.863907
+              },
+              {
+                "api_edit_ms": 21.73654,
+                "git_fetch_ms": 174.734287,
+                "edit_and_fetch_ms": 196.470827,
+                "immutable_read_ms": 4.974249
+              },
+              {
+                "api_edit_ms": 26.472135,
+                "git_fetch_ms": 139.063359,
+                "edit_and_fetch_ms": 165.535494,
+                "immutable_read_ms": 3.218758
+              },
+              {
+                "api_edit_ms": 27.743478,
+                "git_fetch_ms": 162.840789,
+                "edit_and_fetch_ms": 190.584267,
+                "immutable_read_ms": 25.991816
+              },
+              {
+                "api_edit_ms": 94.699423,
+                "git_fetch_ms": 180.834678,
+                "edit_and_fetch_ms": 275.534101,
+                "immutable_read_ms": 8.977393
+              },
+              {
+                "api_edit_ms": 30.537218,
+                "git_fetch_ms": 138.590148,
+                "edit_and_fetch_ms": 169.127366,
+                "immutable_read_ms": 2.990783
+              },
+              {
+                "api_edit_ms": 30.617241,
+                "git_fetch_ms": 159.712687,
+                "edit_and_fetch_ms": 190.329928,
+                "immutable_read_ms": 11.04736
+              },
+              {
+                "api_edit_ms": 32.731986,
+                "git_fetch_ms": 169.131059,
+                "edit_and_fetch_ms": 201.863045,
+                "immutable_read_ms": 6.267183
+              },
+              {
+                "api_edit_ms": 29.877349,
+                "git_fetch_ms": 150.768309,
+                "edit_and_fetch_ms": 180.645658,
+                "immutable_read_ms": 2.736668
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 27.108,
+                "p95_ms": 94.699
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 155.24,
+                "p95_ms": 180.835
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 185.488,
+                "p95_ms": 275.534
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 4.173,
+                "p95_ms": 25.992
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-day-bench-app-1",
+              "forge-day-bench-db-1"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.147,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 2.38,
+                    "rss_sum_mib": 18.9297,
+                    "processes": 3
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 115.14,
+                    "rss_sum_mib": 229.5977,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 1.259,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 2.72,
+                    "rss_sum_mib": 18.9297,
+                    "processes": 4
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 115.21,
+                    "rss_sum_mib": 230.1406,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 2.4,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 3.11,
+                    "rss_sum_mib": 18.9297,
+                    "processes": 4
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 115.29,
+                    "rss_sum_mib": 229.8789,
+                    "processes": 11
+                  }
+                }
+              },
+              {
+                "t_s": 3.312,
+                "containers": {
+                  "forge-day-bench-app-1": {
+                    "cpu_seconds": 3.36,
+                    "rss_sum_mib": 18.9297,
+                    "processes": 4
+                  },
+                  "forge-day-bench-db-1": {
+                    "cpu_seconds": 115.36,
+                    "rss_sum_mib": 230.5195,
+                    "processes": 11
+                  }
+                }
+              }
+            ],
+            "wall_s": 3.165,
+            "cpu_s": 1.2,
+            "summed_rss_mib": {
+              "p50": 248.94,
+              "p95": 249.45,
+              "peak_sample": 249.45
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        }
+      ]
+    },
+    "ce": {
+      "pooled": {
+        "api_edit_ms": {
+          "n": 36,
+          "p50_ms": 349.972,
+          "p95_ms": 834.016
+        },
+        "git_fetch_ms": {
+          "n": 36,
+          "p50_ms": 230.912,
+          "p95_ms": 576.979
+        },
+        "edit_and_fetch_ms": {
+          "n": 36,
+          "p50_ms": 654.609,
+          "p95_ms": 1270.276
+        },
+        "immutable_read_ms": {
+          "n": 36,
+          "p50_ms": 84.009,
+          "p95_ms": 186.922
+        }
+      },
+      "median_cpu_s": 18.85,
+      "median_round_p95_rss_mib": 4376.65,
+      "rounds": [
+        {
+          "round": 1,
+          "timings": {
+            "label": "ce",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 453.873976,
+                "git_fetch_ms": 240.269105,
+                "edit_and_fetch_ms": 694.143081,
+                "immutable_read_ms": 94.081958
+              },
+              {
+                "api_edit_ms": 312.568205,
+                "git_fetch_ms": 211.663053,
+                "edit_and_fetch_ms": 524.231258,
+                "immutable_read_ms": 84.398676
+              },
+              {
+                "api_edit_ms": 340.307249,
+                "git_fetch_ms": 471.903382,
+                "edit_and_fetch_ms": 812.210631,
+                "immutable_read_ms": 88.6028
+              },
+              {
+                "api_edit_ms": 775.13781,
+                "git_fetch_ms": 269.415191,
+                "edit_and_fetch_ms": 1044.553001,
+                "immutable_read_ms": 81.162735
+              },
+              {
+                "api_edit_ms": 354.253759,
+                "git_fetch_ms": 483.796828,
+                "edit_and_fetch_ms": 838.050587,
+                "immutable_read_ms": 100.173689
+              },
+              {
+                "api_edit_ms": 355.471177,
+                "git_fetch_ms": 545.226611,
+                "edit_and_fetch_ms": 900.697788,
+                "immutable_read_ms": 127.905735
+              },
+              {
+                "api_edit_ms": 644.80406,
+                "git_fetch_ms": 576.979021,
+                "edit_and_fetch_ms": 1221.783081,
+                "immutable_read_ms": 141.378521
+              },
+              {
+                "api_edit_ms": 537.003972,
+                "git_fetch_ms": 516.103493,
+                "edit_and_fetch_ms": 1053.107465,
+                "immutable_read_ms": 188.4073
+              },
+              {
+                "api_edit_ms": 819.937189,
+                "git_fetch_ms": 446.992681,
+                "edit_and_fetch_ms": 1266.92987,
+                "immutable_read_ms": 80.334011
+              },
+              {
+                "api_edit_ms": 345.689662,
+                "git_fetch_ms": 208.220714,
+                "edit_and_fetch_ms": 553.910376,
+                "immutable_read_ms": 97.46625
+              },
+              {
+                "api_edit_ms": 311.897195,
+                "git_fetch_ms": 371.308108,
+                "edit_and_fetch_ms": 683.205303,
+                "immutable_read_ms": 79.741231
+              },
+              {
+                "api_edit_ms": 285.364846,
+                "git_fetch_ms": 324.666194,
+                "edit_and_fetch_ms": 610.03104,
+                "immutable_read_ms": 69.793145
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 354.862,
+                "p95_ms": 819.937
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 409.15,
+                "p95_ms": 576.979
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 825.131,
+                "p95_ms": 1266.93
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 91.342,
+                "p95_ms": 188.407
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.186,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7691.98,
+                    "rss_sum_mib": 4123.125,
+                    "processes": 57
+                  }
+                }
+              },
+              {
+                "t_s": 1.311,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7693.05,
+                    "rss_sum_mib": 4123.6953,
+                    "processes": 57
+                  }
+                }
+              },
+              {
+                "t_s": 2.523,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7695.1,
+                    "rss_sum_mib": 4164.207,
+                    "processes": 63
+                  }
+                }
+              },
+              {
+                "t_s": 3.679,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7697.43,
+                    "rss_sum_mib": 4168.0586,
+                    "processes": 63
+                  }
+                }
+              },
+              {
+                "t_s": 4.871,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7698.92,
+                    "rss_sum_mib": 4179.5938,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 5.98,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7700.58,
+                    "rss_sum_mib": 4188.25,
+                    "processes": 65
+                  }
+                }
+              },
+              {
+                "t_s": 7.253,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7702.03,
+                    "rss_sum_mib": 4209.4258,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 8.372,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7703.29,
+                    "rss_sum_mib": 4224.1602,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 9.53,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7704.97,
+                    "rss_sum_mib": 4230.3477,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 10.707,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7707.34,
+                    "rss_sum_mib": 4250.2812,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 11.89,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7709.99,
+                    "rss_sum_mib": 4368.1875,
+                    "processes": 78
+                  }
+                }
+              },
+              {
+                "t_s": 13.034,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7712.48,
+                    "rss_sum_mib": 4375.2656,
+                    "processes": 77
+                  }
+                }
+              },
+              {
+                "t_s": 14.226,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7714.91,
+                    "rss_sum_mib": 4369.8047,
+                    "processes": 76
+                  }
+                }
+              },
+              {
+                "t_s": 15.353,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7716.44,
+                    "rss_sum_mib": 4367.4922,
+                    "processes": 76
+                  }
+                }
+              },
+              {
+                "t_s": 16.575,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7717.85,
+                    "rss_sum_mib": 4376.0117,
+                    "processes": 77
+                  }
+                }
+              },
+              {
+                "t_s": 16.892,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7718.03,
+                    "rss_sum_mib": 4376.6523,
+                    "processes": 77
+                  }
+                }
+              }
+            ],
+            "wall_s": 16.706,
+            "cpu_s": 26.05,
+            "summed_rss_mib": {
+              "p50": 4227.25,
+              "p95": 4376.65,
+              "peak_sample": 4376.65
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 2,
+          "timings": {
+            "label": "ce",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 926.809542,
+                "git_fetch_ms": 620.001489,
+                "edit_and_fetch_ms": 1546.811031,
+                "immutable_read_ms": 170.194782
+              },
+              {
+                "api_edit_ms": 698.361028,
+                "git_fetch_ms": 571.915314,
+                "edit_and_fetch_ms": 1270.276342,
+                "immutable_read_ms": 126.114646
+              },
+              {
+                "api_edit_ms": 566.31739,
+                "git_fetch_ms": 466.866144,
+                "edit_and_fetch_ms": 1033.183534,
+                "immutable_read_ms": 134.865636
+              },
+              {
+                "api_edit_ms": 834.016497,
+                "git_fetch_ms": 418.773337,
+                "edit_and_fetch_ms": 1252.789834,
+                "immutable_read_ms": 118.314941
+              },
+              {
+                "api_edit_ms": 493.265532,
+                "git_fetch_ms": 324.127326,
+                "edit_and_fetch_ms": 817.392858,
+                "immutable_read_ms": 100.717167
+              },
+              {
+                "api_edit_ms": 625.16752,
+                "git_fetch_ms": 209.655962,
+                "edit_and_fetch_ms": 834.823482,
+                "immutable_read_ms": 79.373755
+              },
+              {
+                "api_edit_ms": 321.238132,
+                "git_fetch_ms": 218.094114,
+                "edit_and_fetch_ms": 539.332246,
+                "immutable_read_ms": 69.637469
+              },
+              {
+                "api_edit_ms": 270.754117,
+                "git_fetch_ms": 221.555473,
+                "edit_and_fetch_ms": 492.30959,
+                "immutable_read_ms": 62.704682
+              },
+              {
+                "api_edit_ms": 403.406814,
+                "git_fetch_ms": 343.39097,
+                "edit_and_fetch_ms": 746.797784,
+                "immutable_read_ms": 73.445594
+              },
+              {
+                "api_edit_ms": 269.588152,
+                "git_fetch_ms": 192.796156,
+                "edit_and_fetch_ms": 462.384308,
+                "immutable_read_ms": 66.669258
+              },
+              {
+                "api_edit_ms": 274.3474,
+                "git_fetch_ms": 199.075447,
+                "edit_and_fetch_ms": 473.422847,
+                "immutable_read_ms": 154.989294
+              },
+              {
+                "api_edit_ms": 279.790991,
+                "git_fetch_ms": 196.002344,
+                "edit_and_fetch_ms": 475.793335,
+                "immutable_read_ms": 64.065629
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 448.336,
+                "p95_ms": 926.81
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 272.841,
+                "p95_ms": 620.001
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 782.095,
+                "p95_ms": 1546.811
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 90.045,
+                "p95_ms": 170.195
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.168,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7722.1,
+                    "rss_sum_mib": 4244.1133,
+                    "processes": 58
+                  }
+                }
+              },
+              {
+                "t_s": 1.463,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7723.44,
+                    "rss_sum_mib": 4274.2539,
+                    "processes": 60
+                  }
+                }
+              },
+              {
+                "t_s": 2.646,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7725.39,
+                    "rss_sum_mib": 4302.7852,
+                    "processes": 63
+                  }
+                }
+              },
+              {
+                "t_s": 3.748,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7727.51,
+                    "rss_sum_mib": 4316.9766,
+                    "processes": 64
+                  }
+                }
+              },
+              {
+                "t_s": 5.151,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7729.04,
+                    "rss_sum_mib": 4329.8594,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 6.346,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7730.06,
+                    "rss_sum_mib": 4328.0078,
+                    "processes": 66
+                  }
+                }
+              },
+              {
+                "t_s": 7.523,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7730.98,
+                    "rss_sum_mib": 4334.5352,
+                    "processes": 67
+                  }
+                }
+              },
+              {
+                "t_s": 8.673,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7731.84,
+                    "rss_sum_mib": 4340.5352,
+                    "processes": 68
+                  }
+                }
+              },
+              {
+                "t_s": 9.965,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7732.79,
+                    "rss_sum_mib": 4345.0977,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 11.13,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7733.93,
+                    "rss_sum_mib": 4354.6367,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 12.232,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7735.47,
+                    "rss_sum_mib": 4370.4648,
+                    "processes": 71
+                  }
+                }
+              },
+              {
+                "t_s": 13.327,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7736.89,
+                    "rss_sum_mib": 4357.2266,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 14.406,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7738.15,
+                    "rss_sum_mib": 4356.9688,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 15.52,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7739.8,
+                    "rss_sum_mib": 4360.082,
+                    "processes": 69
+                  }
+                }
+              },
+              {
+                "t_s": 16.278,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7740.95,
+                    "rss_sum_mib": 4371.6719,
+                    "processes": 70
+                  }
+                }
+              }
+            ],
+            "wall_s": 16.11,
+            "cpu_s": 18.85,
+            "summed_rss_mib": {
+              "p50": 4340.54,
+              "p95": 4371.67,
+              "peak_sample": 4371.67
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        },
+        {
+          "round": 3,
+          "timings": {
+            "label": "ce",
+            "warmup": 2,
+            "payload_bytes": 4096,
+            "clients": 1,
+            "samples": [
+              {
+                "api_edit_ms": 363.815724,
+                "git_fetch_ms": 207.509873,
+                "edit_and_fetch_ms": 571.325597,
+                "immutable_read_ms": 63.131932
+              },
+              {
+                "api_edit_ms": 281.226418,
+                "git_fetch_ms": 199.665432,
+                "edit_and_fetch_ms": 480.89185,
+                "immutable_read_ms": 183.217662
+              },
+              {
+                "api_edit_ms": 441.980571,
+                "git_fetch_ms": 184.032171,
+                "edit_and_fetch_ms": 626.012742,
+                "immutable_read_ms": 186.922151
+              },
+              {
+                "api_edit_ms": 280.572314,
+                "git_fetch_ms": 220.55661,
+                "edit_and_fetch_ms": 501.128924,
+                "immutable_read_ms": 59.490204
+              },
+              {
+                "api_edit_ms": 255.651089,
+                "git_fetch_ms": 291.106044,
+                "edit_and_fetch_ms": 546.757133,
+                "immutable_read_ms": 64.440405
+              },
+              {
+                "api_edit_ms": 594.095642,
+                "git_fetch_ms": 260.315577,
+                "edit_and_fetch_ms": 854.411219,
+                "immutable_read_ms": 175.601895
+              },
+              {
+                "api_edit_ms": 275.097763,
+                "git_fetch_ms": 211.518042,
+                "edit_and_fetch_ms": 486.615805,
+                "immutable_read_ms": 89.487135
+              },
+              {
+                "api_edit_ms": 319.982264,
+                "git_fetch_ms": 204.328122,
+                "edit_and_fetch_ms": 524.310386,
+                "immutable_read_ms": 63.448943
+              },
+              {
+                "api_edit_ms": 626.550583,
+                "git_fetch_ms": 209.467016,
+                "edit_and_fetch_ms": 836.017599,
+                "immutable_read_ms": 62.627935
+              },
+              {
+                "api_edit_ms": 251.123808,
+                "git_fetch_ms": 202.688581,
+                "edit_and_fetch_ms": 453.812389,
+                "immutable_read_ms": 62.909219
+              },
+              {
+                "api_edit_ms": 285.144854,
+                "git_fetch_ms": 196.36606,
+                "edit_and_fetch_ms": 481.510914,
+                "immutable_read_ms": 61.154201
+              },
+              {
+                "api_edit_ms": 255.854292,
+                "git_fetch_ms": 193.600848,
+                "edit_and_fetch_ms": 449.45514,
+                "immutable_read_ms": 83.619377
+              }
+            ],
+            "distribution": {
+              "api_edit_ms": {
+                "n": 12,
+                "p50_ms": 283.186,
+                "p95_ms": 626.551
+              },
+              "git_fetch_ms": {
+                "n": 12,
+                "p50_ms": 205.919,
+                "p95_ms": 291.106
+              },
+              "edit_and_fetch_ms": {
+                "n": 12,
+                "p50_ms": 512.72,
+                "p95_ms": 854.411
+              },
+              "immutable_read_ms": {
+                "n": 12,
+                "p50_ms": 63.945,
+                "p95_ms": 186.922
+              }
+            },
+            "git": "git version 2.56.1"
+          },
+          "profile": {
+            "containers": [
+              "forge-ce-1962-lab"
+            ],
+            "interval_s": 1.0,
+            "samples": [
+              {
+                "t_s": 0.102,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7741.33,
+                    "rss_sum_mib": 4373.6953,
+                    "processes": 70
+                  }
+                }
+              },
+              {
+                "t_s": 1.278,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7743.5,
+                    "rss_sum_mib": 4404.1562,
+                    "processes": 74
+                  }
+                }
+              },
+              {
+                "t_s": 2.451,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7745.99,
+                    "rss_sum_mib": 4403.7539,
+                    "processes": 74
+                  }
+                }
+              },
+              {
+                "t_s": 3.627,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7748.01,
+                    "rss_sum_mib": 4410.4805,
+                    "processes": 75
+                  }
+                }
+              },
+              {
+                "t_s": 4.742,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7749.24,
+                    "rss_sum_mib": 4417.707,
+                    "processes": 76
+                  }
+                }
+              },
+              {
+                "t_s": 5.832,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7750.53,
+                    "rss_sum_mib": 4425.9648,
+                    "processes": 77
+                  }
+                }
+              },
+              {
+                "t_s": 6.997,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7751.9,
+                    "rss_sum_mib": 4430.9219,
+                    "processes": 77
+                  }
+                }
+              },
+              {
+                "t_s": 8.089,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7753.45,
+                    "rss_sum_mib": 4423.9102,
+                    "processes": 76
+                  }
+                }
+              },
+              {
+                "t_s": 9.387,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7755.6,
+                    "rss_sum_mib": 4414.8359,
+                    "processes": 76
+                  }
+                }
+              },
+              {
+                "t_s": 10.481,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7757.07,
+                    "rss_sum_mib": 4421.582,
+                    "processes": 77
+                  }
+                }
+              },
+              {
+                "t_s": 11.456,
+                "containers": {
+                  "forge-ce-1962-lab": {
+                    "cpu_seconds": 7757.96,
+                    "rss_sum_mib": 4409.0273,
+                    "processes": 75
+                  }
+                }
+              }
+            ],
+            "wall_s": 11.354,
+            "cpu_s": 16.63,
+            "summed_rss_mib": {
+              "p50": 4414.84,
+              "p95": 4430.92,
+              "peak_sample": 4430.92
+            },
+            "method": "Per-PID CPU including waited-for children and summed resident pages from /proc/stat, rooted at each service container PID 1. RSS includes shared mappings multiple times. Client is outside the measured stacks.",
+            "exit": 0
+          }
+        }
+      ]
+    }
+  }
+}

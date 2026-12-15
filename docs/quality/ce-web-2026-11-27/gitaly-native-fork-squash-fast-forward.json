@@ -1,0 +1,25 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "run_date_utc": "2026-11-28",
+  "scope": "Private fork with two commits and protected upstream targets. The original CE merge button honors mandatory squash. In the candidate Rust handles UserSquash and UserFFBranch with unsigned standalone Gitaly enabled for the fixture.",
+  "paired_checks": {
+    "commit_starts_only_in_fork": true,
+    "target_tree_and_retained_fork_ref_match": true,
+    "protected_target_has_no_developer_merge_action": true,
+    "cross_fork_squash_and_fast_forward_both_execute_in_rust": true,
+    "one_parent_and_squash_commit_identity_and_message_match": true
+  },
+  "direct_rpc_checks": {
+    "squash_sha_identical_with_fixed_timestamp_and_distinct_author_and_committer_time_zones": true,
+    "squash_leaves_refs_unchanged": true,
+    "divergent_squash_delegated": true,
+    "native_merge_commit_race_conflict_and_protection_regression_passed": true
+  },
+  "remaining": [
+    "Signed squash and commit identity overrides continue to use Gitaly.",
+    "Cross-fork rebase, merge queues and source branch deletion."
+  ],
+  "follow_up": "gitaly-native-fork-divergent-squash.json",
+  "reproduce": "CHROMIUM=CHROMIUM GITALY_STORAGE_ROOT=CE_REPOSITORIES python3 tests/visual/ce_fork_merge_request_fast_forward.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --ce OWNER_JSON --peer-ce FORK_AUTHOR_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT --squash",
+  "reproduce_direct_rpc": "GITALY_TEST_UNSIGNED_MERGE=1 GITALY_TEST_OWNER=OWNER GITALY_TEST_PEER=NONMEMBER GITALY_BIN=FORGE_GITALY GITALY_STORAGE_ROOT=CE_REPOSITORIES bash tests/compat/gitaly_branch_lab.sh STANDALONE_CE PRIVATE_FIXTURE_REPO_PATH PRIVATE_FIXTURE_FULL_PATH PRIVATE_FIXTURE_PROJECT_ID"
+}

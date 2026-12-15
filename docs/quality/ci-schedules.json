@@ -1,0 +1,18 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 with the default schedule worker cadence",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_schedules.py",
+  "same_results": {
+    "timezone_and_full_ref": true,
+    "active_filter_and_update": true,
+    "play_keeps_next_run": true,
+    "play_rate_limited": true,
+    "official_runner_completed_schedule": true,
+    "invalid_config_remains_visible_as_failed": true,
+    "workflow_filter_prevents_scheduled_pipeline": true
+  },
+  "forge_only": {
+    "automatic_occurrence_commits_once": true,
+    "setup": "Move one disposable PostgreSQL schedule row to a due time, without changing the system clock"
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "A private consumer and a separate private library. The library default branch moved before lint and execution. Lint and API run on an unprotected consumer branch so that library access is tested independently of the consumer branch policy.",
+  "reproduce": "python3 tests/compat/ci_exists_project.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT --lint-samples 20",
+  "ce_options": "Add --base STOCK_CE_URL and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for disposable owner and developer accounts.",
+  "same_results": {
+    "pinned_and_default_refs_read_the_library_tree": true,
+    "static_lint_lists_jobs_before_workflow_and_job_evaluation": true,
+    "workflow_variable_project_and_ref_choose_jobs": true,
+    "missing_ref_errors_and_original_clause_order": true,
+    "explicit_ref_requires_project": true,
+    "private_library_denies_outsider_and_revoked_reporter": true,
+    "include_workflow_and_job_rules_check_actor_access_independently": true,
+    "private_library_reachable_by_reporter": true,
+    "invalid_ref_diagnostics_do_not_reveal_masked_value": true,
+    "official_runner_successful_api_pipeline_jobs": [
+      "default_job",
+      "external_job",
+      "pinned_job",
+      "root_job"
+    ]
+  },
+  "direct_guest_membership": {
+    "ce": {
+      "direct_guest_membership_http_status": 201,
+      "direct_guest_cannot_read_the_library_on_ce": true
+    },
+    "forge": {
+      "direct_guest_membership_http_status": 400,
+      "direct_guest_cannot_read_the_library_on_ce": null
+    }
+  },
+  "latency": {
+    "conditions": "Sequential localhost HTTP dry-run CI Lint on the same x86_64 VM with 5 vCPUs (Intel Xeon Platinum 8573C). Three warmups and twenty samples per target. Packaged CE with Gitaly first, then an unoptimized Forge build backed by native Git and temporary PostgreSQL. The fixture uses two small repositories. No TLS or concurrent test workload during measurement.",
+    "ce": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 189.07,
+      "p95_ms": 375.89
+    },
+    "forge": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 71.06,
+      "p95_ms": 81.06
+    }
+  },
+  "forge_regressions": {
+    "conditional_includes": {
+      "first_matching_rule_filters_before_fetch": true,
+      "exists_uses_the_containing_repository_and_pinned_commit": true,
+      "changes_compares_the_previous_git_push": true,
+      "pipeline_source_and_project_variables_select_files": true,
+      "api_overrides_take_precedence_over_project_variables": true,
+      "nested_fully_filtered_file_is_a_noop": true,
+      "all_filtered_creates_no_pipeline_and_lint_reports_empty": true,
+      "lint_reports_selected_sources_and_rejects_invalid_when": true,
+      "official_runner_jobs": {
+        "push_with_changes": 4,
+        "push_without_changes": 3,
+        "api": 2
+      }
+    },
+    "job_compare_to": {
+      "static_lint_lists_all_jobs_dry_run_selects_matching_jobs": true,
+      "workflow_rule_variables_participate_in_job_comparison": true,
+      "workflow_filters_pipeline_before_job_ref_resolution": true,
+      "first_matching_rule_skips_later_ref_resolution": true,
+      "branch_variable_and_immutable_sha_select_comparison_base": true,
+      "same_tip_and_base_side_only_changes_do_not_include_files": true,
+      "invalid_ref_error_depends_on_original_clause_order": true,
+      "official_runner_successful_api_pipeline_jobs": 3,
+      "invalid_ref_is_a_nonretryable_failed_job_in_an_otherwise_empty_stage": true,
+      "invalid_rule_blocks_required_need_but_allows_optional_need_in_lint": true
+    },
+    "same_repository_path_rules": {
+      "code_push": [
+        "code",
+        "directory",
+        "ordinary",
+        "path_and_source"
+      ],
+      "docs_push": [
+        "docs",
+        "ordinary"
+      ],
+      "lint": [
+        "code",
+        "directory",
+        "docs",
+        "ordinary",
+        "path_and_source"
+      ],
+      "manual_without_diff": [
+        "code",
+        "directory",
+        "docs",
+        "ordinary"
+      ],
+      "new_branch": [
+        "code",
+        "docs",
+        "ordinary"
+      ]
+    }
+  },
+  "rust_checks": {
+    "unit_tests_passed": 28,
+    "clippy_warnings_denied": true
+  },
+  "remaining": [
+    "Forge rejects direct Guest assignment through the project-members API. Stock CE accepts it and denies Guest read_code on the private project.",
+    "When a project or ref comes from a variable, Forge diagnostics retain the configured expression. Stock CE expands it and masks secrets. Both omit the masked value in the tested response.",
+    "Inherited roles, explicit repositories in anonymous remote includes, tagged refs, and movement of a branch while the same pipeline is being created are outside this paired fixture."
+  ]
+}

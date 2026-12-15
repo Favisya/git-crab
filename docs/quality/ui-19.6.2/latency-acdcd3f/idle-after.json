@@ -1,0 +1,27 @@
+{
+  "window_seconds": 16.705,
+  "cgroup_cpu_core_seconds": 6.602,
+  "cgroup_percent_of_quota": 9.88,
+  "quota_cores": 4.0,
+  "loadavg": [
+    4.02685546875,
+    5.15283203125,
+    6.1640625
+  ],
+  "memory_current": 14390390784,
+  "cores_per_service": {
+    "forge-ce-1962-lab": 0.187,
+    "forge-day-bench-app-1": 0.002,
+    "forge-day-bench-db-1": 0.006
+  },
+  "active_processes": [
+    {
+      "name": "ruby",
+      "cores": 0.168
+    },
+    {
+      "name": "python3",
+      "cores": 0.016
+    }
+  ]
+}

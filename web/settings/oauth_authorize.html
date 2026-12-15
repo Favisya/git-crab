@@ -1,0 +1,8 @@
+<h1>Authorization required</h1>
+<p>Authorize <strong>{name}</strong> to access your account?</p>
+<p>{scopes}</p>
+<form method="post" action="/oauth/authorize">
+    {fields}
+    <button class="btn btn-confirm" name="decision" value="authorize">Authorize</button>
+    <button class="btn btn-default" name="decision" value="deny">Deny</button>
+</form>

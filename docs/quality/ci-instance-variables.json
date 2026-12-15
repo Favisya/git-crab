@@ -1,0 +1,42 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "roadmap": "E04.01.01-01",
+  "paired_checks": {
+    "only_instance_admin_can_manage_variables": true,
+    "instance_variable_crud_and_duplicate_key_validation": true,
+    "instance_variables_available_to_ci_lint_and_official_runner": true,
+    "protected_variable_selects_include_on_protected_ref_only": true,
+    "project_variable_overrides_instance_for_include_and_runtime": true,
+    "file_variable_above_env_limit_reaches_runner_as_file": true
+  },
+  "jobs_per_target": {
+    "push_unprotected": [
+      "instance_job"
+    ],
+    "push_protected": [
+      "instance_job",
+      "protected_job"
+    ],
+    "api_with_project_override": [
+      "project_job"
+    ]
+  },
+  "verification": "Private project, Git push and synthetic variables. The same script ran stock CE and a fresh Rust PostgreSQL database. CI Lint checked resolved YAML and job names. Runner checked the values and file contents. Stock CE used separate temporary regular and admin API credentials.",
+  "forge_regressions": [
+    "36 Rust unit tests",
+    "Clippy with warnings denied",
+    "Git/SSH/PostgreSQL and python-gitlab smoke",
+    "Group variable precedence, access, and Runner regression"
+  ],
+  "reproduce": [
+    "python3 tests/compat/ci_instance_variables.py --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<disposable-user> QA_TOKEN=<disposable-token> QA_ADMIN_TOKEN=<temporary-admin-token> python3 tests/compat/ci_instance_variables.py --base <disposable-ce> --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "remaining": [
+    "Instance variable count limit and its configuration",
+    "Original admin settings and GraphQL",
+    "Additional child and downstream include contexts"
+  ]
+}

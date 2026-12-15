@@ -1,0 +1,70 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_source": "2680e7778425580e2216df07b38d1f266ecf1c20",
+  "forge_binary_sha256": "eaf02057368bbb1c0cbb497b0a7419f2144a8c19f57a4fafd6bbbecfd95a90e0",
+  "clients": {
+    "npm": "11.19.1",
+    "node": "24.22.3",
+    "forge_database": "Disposable PostgreSQL 17.12"
+  },
+  "stock_http": {
+    "get_absent_scope": 302,
+    "head_absent_scope": 303,
+    "get_absent_scope_dist_tags": 404,
+    "private_package_denied_without_redirect": {
+      "anonymous": 401,
+      "nonmember": 404,
+      "unknown": 401
+    },
+    "private_package_installs_for_owner": true
+  },
+  "stock_disabled_probe": {
+    "method": "Isolated GitLab Rails runner, actual Rack application with only a process-local read override of npm_package_requests_forwarding.",
+    "get_absent_scope": 404,
+    "head_absent_scope": 404,
+    "location_present": false,
+    "checked_unauthenticated_requests_and_unknown_bearer_tokens": true
+  },
+  "forge_http": {
+    "default": {
+      "get_absent_scope": 302,
+      "head_absent_scope": 303,
+      "get_absent_scope_dist_tags": 404
+    },
+    "disabled": {
+      "get_absent_scope": 404,
+      "head_absent_scope": 404,
+      "location_present": false
+    },
+    "private_package_denials_match_stock_in_both_modes": true,
+    "real_npm_scoped_public_and_private_installs_pass": true,
+    "archived_project_denies_instance_tag_mutations_in_both_modes": true,
+    "unscoped_forwarding_regressions_pass": true
+  },
+  "contract_checks": {
+    "raw_and_url_encoded_scope_separators_match": true,
+    "fixed_destination_contains_only_the_package_path": true,
+    "get_text_plain_message_and_empty_head_body_match": true,
+    "successful_scoped_metadata_reuses_the_existing_namespace_query": true
+  },
+  "static_checks": {
+    "forge_server_clippy_with_warnings_denied": true,
+    "focused_rust_unit_tests_passed": 1
+  },
+  "remaining_difference": {
+    "case": "Missing npm package in an existing top-level namespace",
+    "stock": "Live GET and HEAD probes for a fresh package name in an existing personal namespace redirected with 302 and 303.",
+    "forge": "The source check preserves the local lookup result for existing namespaces, including 404 for an anonymous request for a missing package."
+  },
+  "scope": [
+    "Instance metadata for npm packages with an absent top-level namespace uses the public npm redirect when enabled.",
+    "The normal local authorization result takes precedence whenever the top-level namespace exists.",
+    "The fixture stops redirects and uses npm for local packages. It preserves the stock server settings.",
+    "Missing packages in existing namespaces, group and project registry forwarding, GitLab Runner and the full upstream QA suite remain outside this verification."
+  ],
+  "reproduce": [
+    "With npm and Node in PATH and FORGE_BIN set to a local build, run python3 tests/compat/npm_group_registry.py --instance --upstream PINNED_CHECKOUT --output FORGE_REPORT.",
+    "Add --forwarding-disabled to the Forge command to test the opt-out in a fresh PostgreSQL database.",
+    "Add --base CE_URL to the default command and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for disposable stock CE accounts."
+  ]
+}

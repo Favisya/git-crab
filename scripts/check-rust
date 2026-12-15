@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+if (( $# == 0 )); then
+    set -- forge-server forge-ce-web forge-gitaly forge-ce-work-items
+fi
+
+for package in "$@"; do
+    case "$package" in
+        forge-server|forge-ce-web) manifest=Cargo.toml ;;
+        forge-gitaly) manifest=interop/gitaly/Cargo.toml ;;
+        forge-ce-work-items) manifest=interop/ce-work-items/Cargo.toml ;;
+        *)
+            printf 'Unknown Rust package: %s\n' "$package" >&2
+            exit 2
+            ;;
+    esac
+
+    cargo fmt --manifest-path "$manifest" --package "$package" --check
+    cargo clippy --manifest-path "$manifest" --package "$package" --locked \
+        --all-targets --all-features -- -D warnings
+    cargo test --manifest-path "$manifest" --package "$package" --locked --all-features
+done

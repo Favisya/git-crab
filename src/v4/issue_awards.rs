@@ -1,0 +1,377 @@
+use super::{Pagination, input::Input, issues::Context, profiles};
+use crate::{
+    App,
+    access::{WebError, WebResult, authenticated_v4, identify_v4, internal, lock_token, missing},
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{OriginalUri, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+#[derive(Copy, Clone)]
+enum Kind {
+    Issue,
+    MergeRequest,
+}
+
+impl Kind {
+    fn table(self) -> &'static str {
+        match self {
+            Self::Issue => "issue_awards",
+            Self::MergeRequest => "review_awards",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Issue => "issue_id",
+            Self::MergeRequest => "review_id",
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Self::Issue => "Issue",
+            Self::MergeRequest => "MergeRequest",
+        }
+    }
+    fn select(self) -> String {
+        format!(
+            "SELECT w.id,w.{key} AS target,w.name,w.username,w.created_at,u.api_id AS user_id
+            FROM {table} w JOIN accounts u ON u.username=w.username",
+            key = self.key(),
+            table = self.table()
+        )
+    }
+    async fn visible(
+        self,
+        conn: &mut sqlx::PgConnection,
+        ctx: &Context,
+        iid: i64,
+    ) -> WebResult<i64> {
+        let query=match self {
+            Self::Issue => "SELECT id FROM forge_readable_issues($1,$2) WHERE iid=$3",
+            Self::MergeRequest => "SELECT r.api_id FROM reviews r JOIN forge_readable_projects($1) p ON p.id=r.project_id
+                WHERE r.project_id=$2 AND r.iid=$3"
+        };
+        sqlx::query_scalar(query)
+            .bind(&ctx.actor)
+            .bind(ctx.project.id)
+            .bind(iid)
+            .fetch_optional(conn)
+            .await
+            .map_err(internal)?
+            .ok_or_else(missing)
+    }
+    async fn award(self, conn: &mut sqlx::PgConnection, target: i64, id: i64) -> WebResult<Award> {
+        sqlx::query_as(&format!(
+            "{} WHERE w.{}=$1 AND w.id=$2",
+            self.select(),
+            self.key()
+        ))
+        .bind(target)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)
+    }
+}
+
+pub(super) fn routes() -> Router<App> {
+    let mut router = Router::new();
+    for (segment, kind) in [
+        ("issues", Kind::Issue),
+        ("merge_requests", Kind::MergeRequest),
+    ] {
+        let root = format!("/projects/{{project}}/{segment}/{{iid}}/award_emoji");
+        router = router
+            .route(&root, get(list).post(create).layer(Extension(kind)))
+            .route(
+                &format!("{root}/{{award}}"),
+                get(detail).delete(remove).layer(Extension(kind)),
+            );
+    }
+    router
+}
+
+#[derive(sqlx::FromRow)]
+struct Award {
+    id: i64,
+    target: i64,
+    name: String,
+    username: String,
+    user_id: i64,
+    created_at: DateTime<Utc>,
+}
+
+impl Award {
+    fn json(&self, app: &App, kind: Kind) -> Value {
+        json!({"id":self.id,"name":self.name,"user":profiles::basic(app,self.user_id,&self.username),
+            "created_at":self.created_at,"updated_at":self.created_at,"awardable_id":self.target,
+            "awardable_type":kind.name(),"url":Value::Null})
+    }
+}
+
+async fn list(
+    State(app): State<App>,
+    Extension(kind): Extension<Kind>,
+    headers: HeaderMap,
+    Path((project, iid)): Path<(String, i64)>,
+    OriginalUri(uri): OriginalUri,
+    Query(paging): Query<Pagination>,
+) -> WebResult<Response> {
+    let ctx = Context::reader(&app, &headers, &project).await?;
+    let page = paging.validate()?;
+    let mut tx = super::issues::snapshot(&app.db).await?;
+    let target = kind.visible(&mut tx, &ctx, iid).await?;
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM {} WHERE {}=$1",
+        kind.table(),
+        kind.key()
+    ))
+    .bind(target)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let rows: Vec<Award> = sqlx::query_as(&format!(
+        "{} WHERE w.{}=$1 ORDER BY w.id LIMIT $2 OFFSET $3",
+        kind.select(),
+        kind.key()
+    ))
+    .bind(target)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(
+        &app.origin,
+        &uri,
+        rows.iter().map(|w| w.json(&app, kind)).collect(),
+        total as u64,
+    )
+}
+
+async fn detail(
+    State(app): State<App>,
+    Extension(kind): Extension<Kind>,
+    headers: HeaderMap,
+    Path((project, iid, id)): Path<(String, i64, i64)>,
+) -> WebResult<Json<Value>> {
+    let ctx = Context::reader(&app, &headers, &project).await?;
+    let mut tx = super::issues::snapshot(&app.db).await?;
+    let target = kind.visible(&mut tx, &ctx, iid).await?;
+    let row = kind.award(&mut tx, target, id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(row.json(&app, kind)))
+}
+
+#[derive(Deserialize)]
+struct NewAward {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct EmojiCatalog {
+    glyphs: std::collections::HashMap<String, String>,
+    aliases: std::collections::HashMap<String, String>,
+}
+static EMOJI: std::sync::LazyLock<EmojiCatalog> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../web/review-assets/emoji.json"))
+        .expect("checked-in CE emoji catalog")
+});
+
+fn canonical_name(input: &str) -> Option<&str> {
+    let name = EMOJI.aliases.get(input).map_or(input, String::as_str);
+    EMOJI.glyphs.contains_key(name).then_some(name)
+}
+
+pub(super) struct WorkItemAward {
+    pub(super) name: String,
+    pub(super) user_id: i64,
+    pub(super) username: String,
+    pub(super) display_name: String,
+}
+
+pub(super) async fn toggle_work_item(
+    app: &App,
+    headers: &HeaderMap,
+    issue: i64,
+    name: &str,
+) -> WebResult<Option<WorkItemAward>> {
+    let (actor, token) = authenticated_v4(&app.db, headers).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock_shared(&mut tx).await?;
+    let project: Uuid = sqlx::query_scalar(
+        "SELECT i.project_id FROM issues i WHERE i.id=$2 AND EXISTS(
+             SELECT FROM forge_readable_issues($1,i.project_id) visible WHERE visible.id=i.id)",
+    )
+    .bind(&actor)
+    .bind(issue)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    super::lifecycle::writable(&mut tx, project).await?;
+    // Share the issue row lock with REST writers, including changes to confidential issues.
+    sqlx::query("SELECT FROM issues WHERE id=$1 AND project_id=$2 FOR UPDATE")
+        .bind(issue)
+        .bind(project)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    lock_token(&mut tx, &actor, &token).await?;
+    let (user_id, display_name): (i64, String) = sqlx::query_as(
+        "SELECT api_id,coalesce(display_name,username) FROM accounts WHERE username=$1
+         AND EXISTS(SELECT FROM forge_readable_issues($1,$2) visible WHERE visible.id=$3)",
+    )
+    .bind(&actor)
+    .bind(project)
+    .bind(issue)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    let name = canonical_name(name).ok_or(WebError(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Name is not a valid emoji",
+    ))?;
+    let removed =
+        sqlx::query("DELETE FROM issue_awards WHERE issue_id=$1 AND username=$2 AND name=$3")
+            .bind(issue)
+            .bind(&actor)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?
+            .rows_affected()
+            != 0;
+    let award = if removed {
+        None
+    } else {
+        insert_award(&mut tx, Kind::Issue, issue, &actor, name)
+            .await?
+            .ok_or(WebError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "This item has the maximum number of emoji reactions.",
+            ))?;
+        Some(WorkItemAward {
+            name: name.to_owned(),
+            user_id,
+            username: actor,
+            display_name,
+        })
+    };
+    tx.commit().await.map_err(internal)?;
+    Ok(award)
+}
+
+async fn write_scope(
+    app: &App,
+    headers: &HeaderMap,
+    project: &str,
+    iid: i64,
+    kind: Kind,
+) -> WebResult<(sqlx::Transaction<'static, sqlx::Postgres>, String, i64)> {
+    let actor = identify_v4(&app.db, headers).await?;
+    let ctx = Context::reader(app, headers, project).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock_shared(&mut tx).await?;
+    let table = match kind {
+        Kind::Issue => "issues",
+        Kind::MergeRequest => "reviews",
+    };
+    // Serialize the per-user and distinct-name limits with reactions on this target.
+    sqlx::query(&format!(
+        "SELECT FROM {table} WHERE project_id=$1 AND iid=$2 FOR UPDATE"
+    ))
+    .bind(ctx.project.id)
+    .bind(iid)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    let target = kind.visible(&mut tx, &ctx, iid).await?;
+    Ok((tx, actor, target))
+}
+
+async fn create(
+    State(app): State<App>,
+    Extension(kind): Extension<Kind>,
+    headers: HeaderMap,
+    Path((project, iid)): Path<(String, i64)>,
+    Input(input): Input<NewAward>,
+) -> WebResult<Response> {
+    let (mut tx, actor, target) = write_scope(&app, &headers, &project, iid, kind).await?;
+    let name = canonical_name(&input.name).ok_or_else(missing)?;
+    let id = insert_award(&mut tx, kind, target, &actor, name)
+        .await?
+        .ok_or_else(missing)?;
+    let row = kind.award(&mut tx, target, id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok((StatusCode::CREATED, Json(row.json(&app, kind))).into_response())
+}
+
+async fn insert_award(
+    db: &mut sqlx::PgConnection,
+    kind: Kind,
+    target: i64,
+    actor: &str,
+    name: &str,
+) -> WebResult<Option<i64>> {
+    let (user_count, name_count, existing): (i64, i64, bool) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE username=$2),count(DISTINCT name),coalesce(bool_or(name=$3),false)
+        FROM {} WHERE {}=$1",kind.table(),kind.key()
+    )).bind(target).bind(actor).bind(name).fetch_one(&mut *db).await.map_err(internal)?;
+    if user_count >= 30 || (!existing && name_count >= 50) {
+        return Ok(None);
+    }
+    sqlx::query_scalar(&format!(
+        "INSERT INTO {}({},username,name) VALUES($1,$2,$3)
+        ON CONFLICT DO NOTHING RETURNING id",
+        kind.table(),
+        kind.key()
+    ))
+    .bind(target)
+    .bind(actor)
+    .bind(name)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)
+}
+
+async fn remove(
+    State(app): State<App>,
+    Extension(kind): Extension<Kind>,
+    headers: HeaderMap,
+    Path((project, iid, id)): Path<(String, i64, i64)>,
+) -> WebResult<StatusCode> {
+    let (mut tx, actor, target) = write_scope(&app, &headers, &project, iid, kind).await?;
+    let row = kind.award(&mut tx, target, id).await?;
+    if row.username != actor {
+        return Err(WebError(
+            StatusCode::UNAUTHORIZED,
+            "Only the author can remove this reaction",
+        ));
+    }
+    sqlx::query(&format!(
+        "DELETE FROM {} WHERE {}=$1 AND id=$2",
+        kind.table(),
+        kind.key()
+    ))
+    .bind(target)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}

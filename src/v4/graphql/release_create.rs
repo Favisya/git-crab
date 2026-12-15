@@ -1,0 +1,132 @@
+use super::{ApiRequest, DENIED, Time, graphql_error};
+use crate::v4::releases::{AssetFields, Changes, NewAssets, NewRelease, create_for_graphql};
+use async_graphql::{Context, Enum, Error, ID, InputObject, Result, SimpleObject};
+
+#[derive(InputObject)]
+pub(super) struct ReleaseCreateInput {
+    project_path: ID,
+    tag_name: String,
+    name: Option<String>,
+    description: Option<String>,
+    released_at: Option<Time>,
+    milestones: Option<Vec<String>>,
+    #[graphql(name = "ref")]
+    source: Option<String>,
+    tag_message: Option<String>,
+    assets: Option<ReleaseAssetsInput>,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct ReleaseAssetsInput {
+    links: Option<Vec<ReleaseAssetLinkInput>>,
+}
+
+#[derive(InputObject)]
+struct ReleaseAssetLinkInput {
+    name: String,
+    url: String,
+    link_type: Option<ReleaseAssetLinkType>,
+    direct_asset_path: Option<String>,
+}
+
+#[derive(Clone, Copy, Eq, Enum, PartialEq)]
+enum ReleaseAssetLinkType {
+    Other,
+    Runbook,
+    Image,
+    Package,
+}
+
+impl From<ReleaseAssetLinkInput> for AssetFields {
+    fn from(link: ReleaseAssetLinkInput) -> Self {
+        let kind = link.link_type.map(|kind| {
+            match kind {
+                ReleaseAssetLinkType::Other => "other",
+                ReleaseAssetLinkType::Runbook => "runbook",
+                ReleaseAssetLinkType::Image => "image",
+                ReleaseAssetLinkType::Package => "package",
+            }
+            .to_owned()
+        });
+        Self::new_link(link.name, link.url, kind, link.direct_asset_path)
+    }
+}
+
+#[derive(SimpleObject)]
+struct ReleaseLinks {
+    self_url: String,
+}
+
+#[derive(SimpleObject)]
+struct Release {
+    id: ID,
+    links: ReleaseLinks,
+}
+
+#[derive(SimpleObject)]
+pub(super) struct ReleaseCreatePayload {
+    release: Option<Release>,
+    warnings: Vec<String>,
+    errors: Vec<String>,
+    client_mutation_id: Option<String>,
+}
+
+pub(super) async fn create(
+    ctx: &Context<'_>,
+    input: ReleaseCreateInput,
+) -> Result<ReleaseCreatePayload> {
+    if !input.project_path.as_str().contains('/') {
+        return Err(Error::new(DENIED));
+    }
+    let request = ctx.data::<ApiRequest>()?;
+    let release = NewRelease {
+        tag_name: input.tag_name,
+        tag_message: input.tag_message,
+        source: input.source,
+        changes: Changes {
+            name: input.name,
+            description: input.description,
+            released_at: input.released_at.map(|time| time.0),
+            milestones: input.milestones,
+            ..Changes::default()
+        },
+        assets: NewAssets {
+            links: input
+                .assets
+                .and_then(|assets| assets.links)
+                .unwrap_or_default()
+                .into_iter()
+                .map(AssetFields::from)
+                .collect(),
+        },
+    };
+    let (release, errors) = match create_for_graphql(
+        &request.app,
+        &request.headers,
+        input.project_path.as_str(),
+        release,
+    )
+    .await
+    {
+        Ok((id, self_url)) => (
+            Some(Release {
+                id: ID(format!("gid://gitlab/Release/{id}")),
+                links: ReleaseLinks { self_url },
+            }),
+            Vec::new(),
+        ),
+        Err(error) => {
+            let message = error
+                .graphql_message("You are not allowed to create this tag as it is protected.")
+                .map_err(graphql_error)?;
+            (None, vec![message.to_owned()])
+        }
+    };
+    Ok(ReleaseCreatePayload {
+        release,
+        warnings: Vec::new(),
+        errors,
+        client_mutation_id: input.client_mutation_id,
+    })
+}

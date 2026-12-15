@@ -1,0 +1,6 @@
+<p>You need to do this before <time datetime="{deadline}">{date}</time>.</p>
+<form action="/-/profile/two_factor_auth/skip" method="post">
+  <input type="hidden" name="_method" value="patch">
+  <input type="hidden" name="authenticity_token" value="{authenticity_token}">
+  <button type="submit" class="btn btn-confirm btn-md gl-button primary js-no-auto-disable" data-testid="configure-it-later-button">Configure it later</button>
+</form>

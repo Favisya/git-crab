@@ -1,0 +1,42 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "reproduce": "python3 tests/compat/ci_schedule_graphql.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+  "ce_options": "Add --base STOCK_CE_URL with QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN for disposable accounts.",
+  "paired_checks": {
+    "unchanged_graphql_mutation_runs_schedule": true,
+    "official_runner_uses_schedule_source_ref_variable_and_requesting_developer": true,
+    "graphql_shares_rest_rate_limit_and_keeps_next_run_intact": true,
+    "outsider_and_reporter_have_the_same_denial": true,
+    "protected_ref_refuses_developer_play": true,
+    "unchanged_ownership_mutation_changes_owner_and_preserves_schedule_data": true,
+    "unchanged_delete_mutation_keeps_completed_runner_pipeline": true,
+    "outsider_and_nonowner_developer_cannot_transfer_or_delete": true
+  },
+  "deleted_schedule": {
+    "ce_http_status": 500,
+    "forge_http_status": 200,
+    "forge_result": "GraphQL authorization error"
+  },
+  "forge_rest_regression": {
+    "timezone_and_full_ref": true,
+    "active_filter_and_update": true,
+    "play_keeps_next_run": true,
+    "play_rate_limited": true,
+    "official_runner_completed_schedule": true,
+    "automatic_occurrence_commits_once": true,
+    "invalid_config_remains_visible_as_failed": true,
+    "workflow_filter_prevents_scheduled_pipeline": true
+  },
+  "forge_server_clippy_all_targets_warnings_denied": true,
+  "remaining": [
+    "See ci-schedule-browser.json for the paired Chromium run with a test-only request adapter. Production routing and authorization of the original schedule pages remain open.",
+    "CE accepts play by enqueueing a worker task. Forge validates and creates the pipeline during the request.",
+    "The paired deletion case covers one schedule and a successful completed pipeline."
+  ],
+  "reference_mutations": [
+    "app/assets/javascripts/ci/pipeline_schedules/graphql/mutations/play_pipeline_schedule.mutation.graphql",
+    "app/assets/javascripts/ci/pipeline_schedules/graphql/mutations/take_ownership.mutation.graphql",
+    "app/assets/javascripts/ci/pipeline_schedules/graphql/mutations/delete_pipeline_schedule.mutation.graphql"
+  ]
+}

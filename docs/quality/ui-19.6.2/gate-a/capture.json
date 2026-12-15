@@ -1,0 +1,500 @@
+{
+  "side": "forge",
+  "revision": "9c748ba",
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "captured_at": "2026-11-26T16:06:50.882054+00:00",
+  "account": {
+    "username": "uiparity",
+    "name": "uiparity"
+  },
+  "settings": {
+    "locale": "en-US",
+    "time_zone": "UTC",
+    "color_scheme": "light",
+    "device_scale_factor": 1,
+    "viewports": {
+      "desktop": [
+        1440,
+        900
+      ],
+      "mobile": [
+        390,
+        844
+      ]
+    },
+    "mobile_emulation": true,
+    "reduced_motion": true,
+    "masked_regions": []
+  },
+  "results": [
+    {
+      "page": "sign-in",
+      "viewport": "desktop",
+      "entry": "/users/sign_in",
+      "status": 200,
+      "title": "Sign in · GitLab",
+      "headings": [
+        "GitLab Community Edition"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/users/sign_in",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-sign-in.webp",
+      "rgb_sha256": "4455782a98bae65cf13f4fef35d8271faf02cb7eee45f0bf4001900134f960b4"
+    },
+    {
+      "page": "home",
+      "viewport": "desktop",
+      "entry": "/",
+      "status": 200,
+      "title": "Home · GitLab",
+      "headings": [
+        "uiparity",
+        "Items that need your attention",
+        "Follow the latest updates",
+        "Use GitLab locally",
+        "Merge requests",
+        "Quick access"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-home.webp",
+      "rgb_sha256": "3c6830ca818f716c62d3c8da3caec7f1687baf9c05da5ed89a2d7ba187cbc62f"
+    },
+    {
+      "page": "projects",
+      "viewport": "desktop",
+      "entry": "/dashboard/projects",
+      "status": 200,
+      "title": "Projects · GitLab",
+      "headings": [
+        "Projects"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/dashboard/projects",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-projects.webp",
+      "rgb_sha256": "b2617a3c8115ca17a49b771f78a6160c10d113ef8d91bf223f13c08bbfa4904c"
+    },
+    {
+      "page": "project",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "I\ninterface-parity",
+        "Interface parity",
+        "Project information",
+        "Created on"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-project.webp",
+      "rgb_sha256": "f757916b3abd7b4cb65e6719cb553eeb1d9cd245514510dde64cd030345a0c61"
+    },
+    {
+      "page": "tree",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/tree/main/src",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "Files",
+        "src"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/tree/main/src",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-tree.webp",
+      "rgb_sha256": "98ec9377f67e37703bc2e3d8d22e9e1f1b6be785c319037405b23e0e9840da8a"
+    },
+    {
+      "page": "blob",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/blob/main/src/main.rs",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "Files",
+        "main.rs"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/blob/main/src/main.rs",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-blob.webp",
+      "rgb_sha256": "10a102816f0a28c71bf65d89194358e6b9d7c0aa6103d4882b2561299792ee4d"
+    },
+    {
+      "page": "issues",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "status": 200,
+      "title": "Work items · interface-parity",
+      "headings": [
+        "Work items"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/work_items",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-issues.webp",
+      "rgb_sha256": "ea78efa6cf14c768d4ed423761f3bbeb9ea158261c093d7ee70d31b22d0d1b4a"
+    },
+    {
+      "page": "issue",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/issues/1",
+      "status": 200,
+      "title": "Improve the installation guide (#1) · interface-parity",
+      "headings": [
+        "Improve the installation guide"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/work_items/1",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-issue.webp",
+      "rgb_sha256": "6482751618603273a81f0497f438ec83e1122805bfe043d572fe6427b6dfc3bc"
+    },
+    {
+      "page": "merge-requests",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "status": 200,
+      "title": "Merge requests · uiparity/interface-parity",
+      "headings": [],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/merge_requests",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-merge-requests.webp",
+      "rgb_sha256": "979b310842fa3bfc3736831e58292616d5bc9813b9a1b4a0dcccc5fd12c73fbb"
+    },
+    {
+      "page": "merge-request",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/merge_requests/1",
+      "status": 200,
+      "title": "Document the configuration file (!1) · uiparity/interface-parity",
+      "headings": [
+        "Document the configuration file",
+        "Activity"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/merge_requests/1",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-merge-request.webp",
+      "rgb_sha256": "39021185e4d3686578fd26ad2e1e95e4bc0b835b60add4a2d915f138412cda64"
+    },
+    {
+      "page": "wiki",
+      "viewport": "desktop",
+      "entry": "/uiparity/interface-parity/-/wikis/home",
+      "status": 200,
+      "title": "Home · interface-parity · Forge",
+      "headings": [
+        "interface-parity",
+        "Home",
+        "Project handbook"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/uiparity/interface-parity/-/wikis/home",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "desktop-wiki.webp",
+      "rgb_sha256": "82957c064f5f6e33681969175281ed8fc4d9a5c702beeb1dc694cb25b244500a"
+    },
+    {
+      "page": "sign-in",
+      "viewport": "mobile",
+      "entry": "/users/sign_in",
+      "status": 200,
+      "title": "Sign in · GitLab",
+      "headings": [
+        "GitLab Community Edition"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/users/sign_in",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-sign-in.webp",
+      "rgb_sha256": "efd2b82c249341d46fab89f356518c77437d3a87a96bbab20f6ea9667e4ffcaf"
+    },
+    {
+      "page": "home",
+      "viewport": "mobile",
+      "entry": "/",
+      "status": 200,
+      "title": "Home · GitLab",
+      "headings": [
+        "uiparity",
+        "Items that need your attention",
+        "Follow the latest updates",
+        "Use GitLab locally",
+        "Merge requests",
+        "Quick access"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-home.webp",
+      "rgb_sha256": "53159d44a75a2ed5cb36e96b044045b892ba6ec76e8b8c1c3626cba9afac287e"
+    },
+    {
+      "page": "projects",
+      "viewport": "mobile",
+      "entry": "/dashboard/projects",
+      "status": 200,
+      "title": "Projects · GitLab",
+      "headings": [
+        "Projects"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/dashboard/projects",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-projects.webp",
+      "rgb_sha256": "6a3e5ae81393c859f249bcf288dc14b8cdbf1247c97f8c8978678cb46040e43e"
+    },
+    {
+      "page": "project",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "I\ninterface-parity",
+        "Interface parity",
+        "Project information",
+        "Created on"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-project.webp",
+      "rgb_sha256": "e82256b083c94d6941e9f2283c5c80c1e6c5b11c1e47437aaec76f46113dc5f6"
+    },
+    {
+      "page": "tree",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/tree/main/src",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "src"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/tree/main/src",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-tree.webp",
+      "rgb_sha256": "ec92bb1e58d56c42df6326df5bac0ccadc204e38df50c0429287178c14196470"
+    },
+    {
+      "page": "blob",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/blob/main/src/main.rs",
+      "status": 200,
+      "title": "uiparity / interface-parity · Forge",
+      "headings": [
+        "main.rs"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/blob/main/src/main.rs",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-blob.webp",
+      "rgb_sha256": "aac1a417394011da7731a787976e9dfe26dadb3ca1f2274643d0f040ffb7de89"
+    },
+    {
+      "page": "issues",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "status": 200,
+      "title": "Work items · interface-parity",
+      "headings": [
+        "Work items"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/work_items",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-issues.webp",
+      "rgb_sha256": "754f586d66be009e006e4d6d13a2c91bdb26960440b526780a17b151ea539cae"
+    },
+    {
+      "page": "issue",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/issues/1",
+      "status": 200,
+      "title": "Improve the installation guide (#1) · interface-parity",
+      "headings": [
+        "Improve the installation guide"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/work_items/1",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-issue.webp",
+      "rgb_sha256": "c7abea028d25d48712a56765ab8d4dcad8bd27277450a427a4961acece4225d6"
+    },
+    {
+      "page": "merge-requests",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "status": 200,
+      "title": "Merge requests · uiparity/interface-parity",
+      "headings": [],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/merge_requests",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-merge-requests.webp",
+      "rgb_sha256": "b2c33ffef2bfbe3d67017dbbdee8b5fb4c8687b48bc6ff397d8fb100b823460d"
+    },
+    {
+      "page": "merge-request",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/merge_requests/1",
+      "status": 200,
+      "title": "Document the configuration file (!1) · uiparity/interface-parity",
+      "headings": [
+        "Document the configuration file",
+        "Activity"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/merge_requests/1",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-merge-request.webp",
+      "rgb_sha256": "b005704c82f6b306b222015e661f3ed5b1d181993f8ad5b7697f4adf04f9e407"
+    },
+    {
+      "page": "wiki",
+      "viewport": "mobile",
+      "entry": "/uiparity/interface-parity/-/wikis/home",
+      "status": 200,
+      "title": "Home · interface-parity · Forge",
+      "headings": [
+        "interface-parity",
+        "Home",
+        "Project handbook"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/uiparity/interface-parity/-/wikis/home",
+      "missing": [],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "observed",
+      "image": "mobile-wiki.webp",
+      "rgb_sha256": "65e1e9d6dcd0cf3ccae37890306238360f5df3460bece45d2c8ffcd6096fc763"
+    }
+  ],
+  "chromium": "156.0.8078.79",
+  "executable_sha256": "a73c4ae557521cb75a7c04ed19d7ae3d488cc2ae754cdf73666d0c4a3ea51f97"
+}

@@ -1,0 +1,2 @@
+[advisories]
+db-urls = ["https://github.com/rustsec/advisory-db"]

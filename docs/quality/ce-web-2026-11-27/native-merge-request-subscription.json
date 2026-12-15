@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "rust_candidate": "f1bc052ecb88fe27dca42cebc48c71b453d10052",
+  "work_item_library_sha256": "23480b6bc7712833c0014687c3e95224e381e34e8432ca124153191148be10d9",
+  "paired_test": "tests/visual/ce_merge_request_subscription.py",
+  "paired_results": {
+    "original_notifications_button_creates_and_changes_subscription_in_rust": true,
+    "removed_member_cannot_subscribe_to_private_merge_request": true,
+    "reporter_changes_only_own_subscription": true,
+    "graphql_independent_rest_and_reloaded_button_match": true,
+    "subscription_insert_and_update_roll_back_in_rails_transaction": true,
+    "private_fixture_projects_removed": true
+  },
+  "regressions": {
+    "rust_unit_tests_passed": 16,
+    "strict_clippy": "passed",
+    "native_merge_request_milestone": "matched the previously accepted paired result"
+  },
+  "scope": "Original CE Chromium interface, disposable private project, selected Reporter and merge request. Rust writes the project-scoped subscription using the Rails PostgreSQL transaction. Rails still provides authorization, routing and callbacks.",
+  "reproduce": [
+    "cargo build --manifest-path interop/ce-work-items/Cargo.toml --locked",
+    "python3 tests/visual/ce_merge_request_subscription.py --gateway <gateway> --gitaly <gitaly> --ce <owner-fixture> --peer-ce <reporter-fixture> --work-item-library <rust-library> --upstream <pinned-ce-checkout> --container <disposable-ce-container>"
+  ]
+}

@@ -1,0 +1,22 @@
+<div class="profile-settings">
+  {notice}
+  <section class="settings-section js-search-settings-section">
+    <div class="settings-sticky-header"><h2 class="gl-mb-0">Email addresses</h2></div>
+    <p class="gl-text-subtle">Control emails linked to your account</p>
+    {warning}
+    <section class="crud gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-p-2" data-testid="haml-crud">
+      <header class="crud-header gl-flex gl-items-center gl-justify-between gl-px-3 gl-py-2">
+        <h2 class="gl-m-0 gl-text-base" data-testid="crud-title">Linked emails <span class="gl-text-subtle gl-font-normal" data-testid="crud-count">{count}</span></h2>
+      </header>
+      <details class="gl-p-3">
+        <summary class="btn btn-default btn-sm gl-button gl-w-fit" data-testid="toggle-email-address-field">Add new email</summary>
+        <form class="gl-mt-3 gl-max-w-80" action="/-/profile/emails" method="post">
+          <label for="email_email">Email address</label>
+          <input id="email_email" type="email" name="email[email]" autocomplete="email" class="gl-form-input gl-form-input-xl" data-testid="email-address-field" maxlength="254" required>
+          <button class="btn btn-confirm btn-md gl-button gl-mt-3" data-testid="add-email-address-button">Add email address</button>
+        </form>
+      </details>
+      <ul class="content-list gl-bg-default gl-rounded-lg" data-testid="crud-body">{rows}</ul>
+    </section>
+  </section>
+</div>

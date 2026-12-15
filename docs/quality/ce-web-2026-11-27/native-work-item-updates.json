@@ -1,0 +1,19 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "reproduce": "tests/visual/ce_work_item_updates.py",
+  "scope": "Original WorkItemUpdate for title, Markdown description, close and reopen on one issue and account in a private project.",
+  "database": "Rust supplies the bound PostgreSQL UPDATE through the active Rails connection",
+  "schema": "spec/fixtures/api/schemas/public_api/v4/issue.json",
+  "chromium_and_postgresql": {
+    "original_graphql_form_and_reloaded_ui_match": true,
+    "rust_title_and_description_read_through_independent_stock_rest": true,
+    "both_issue_responses_pass_original_ce_schema": true,
+    "system_notes_and_rendered_markdown_match": true,
+    "close_reopen_closer_and_state_events_match": true,
+    "guest_ui_and_graphql_refusal_match": true,
+    "stale_revision_rejected_and_outer_transaction_rolled_back": true,
+    "fixtures_removed": true
+  },
+  "rust_unit_tests": 1,
+  "clippy_all_targets": "passed"
+}

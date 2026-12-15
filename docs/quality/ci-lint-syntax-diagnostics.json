@@ -1,0 +1,81 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-02",
+  "rust_baseline": "90584836a0ff20d529927e402f10ff004cde5c86",
+  "baseline_observations": {
+    "ce": {
+      "cases": {
+        "unclosed_yaml_sequence": {
+          "errors": [
+            "(): did not find expected ',' or ']' while parsing a flow sequence at line 2 column 11"
+          ],
+          "merged_yaml_present": false
+        },
+        "unclosed_yaml_mapping": {
+          "errors": [
+            "(): did not find expected ',' or '}' while parsing a flow mapping at line 1 column 8"
+          ],
+          "merged_yaml_present": false
+        },
+        "unclosed_exists_character_class": {
+          "errors": [
+            "jobs:build:rules:rule:exists regexp is invalid: premature end of char-class: /[/"
+          ],
+          "merged_yaml_present": true
+        },
+        "unclosed_changes_group": {
+          "errors": [
+            "jobs:build:rules:rule:changes regexp is invalid: end pattern with unmatched parenthesis: /(/"
+          ],
+          "merged_yaml_present": true
+        }
+      },
+      "pipeline_count": 0
+    },
+    "rust": {
+      "cases": {
+        "unclosed_yaml_sequence": {
+          "errors": [
+            "CI configuration .gitlab-ci.yml: expected a CI YAML mapping: did not find expected ',' or ']' at line 3 column 1, while parsing a flow sequence at line 2 column 11"
+          ],
+          "merged_yaml_present": false
+        },
+        "unclosed_yaml_mapping": {
+          "errors": [
+            "CI configuration .gitlab-ci.yml: expected a CI YAML mapping: did not find expected ',' or '}' at line 2 column 1, while parsing a flow mapping at line 1 column 8"
+          ],
+          "merged_yaml_present": false
+        },
+        "unclosed_exists_character_class": {
+          "errors": [
+            "rules:exists:regexp is invalid or exceeds the compiled size limit"
+          ],
+          "merged_yaml_present": true
+        },
+        "unclosed_changes_group": {
+          "errors": [
+            "rules:changes:regexp is invalid or exceeds the compiled size limit"
+          ],
+          "merged_yaml_present": true
+        }
+      },
+      "pipeline_count": 0
+    }
+  },
+  "scope": "Dry-run CI Lint for one disposable private project on each instance. A valid control lists its job, and every malformed case has invalid status and no jobs. The pipeline list remains empty. The test checks exact CE output for malformed flow collections in submitted YAML and records the remaining regexp text differences.",
+  "reproduce": [
+    "python3 tests/compat/ci_lint_syntax_diagnostics.py --upstream <ce-checkout> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<token> python3 tests/compat/ci_lint_syntax_diagnostics.py --base <disposable-ce> --upstream <ce-checkout> --output ce.json"
+  ],
+  "yaml_after_spec": {
+    "baseline": "8286b67",
+    "paired_result": {
+      "errors": [
+        "(): did not find expected ',' or ']' while parsing a flow sequence at line 2 column 11"
+      ],
+      "merged_yaml_present": false
+    },
+    "pipelines_created": 0,
+    "test": "tests/compat/ci_lint_syntax_diagnostics.py"
+  }
+}

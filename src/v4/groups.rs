@@ -1,0 +1,1052 @@
+mod archive;
+mod lifecycle;
+pub(crate) mod mfa;
+mod transfer;
+use super::{Pagination, Project, VISIBLE_PROJECTS, bad_request, issues, project_page_sql};
+use crate::{
+    App,
+    access::{WebError, WebResult, identify_v4, internal, missing},
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{OriginalUri, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    routing::get,
+};
+pub(crate) use lifecycle::purge_due;
+pub(crate) use mfa::{mfa_requirement, start_mfa_grace};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+
+pub(crate) fn route_error(error: sqlx::Error) -> WebError {
+    if error
+        .as_database_error()
+        .is_some_and(|e| e.is_unique_violation())
+    {
+        WebError(
+            StatusCode::CONFLICT,
+            "Namespace or project path is already in use",
+        )
+    } else {
+        internal(error)
+    }
+}
+pub(crate) async fn lock(conn: &mut PgConnection) -> WebResult<()> {
+    // Serialize ancestry and grant changes with administrator checks. Regular
+    // repository traffic reads the effective grants without taking this lock.
+    sqlx::query("SELECT pg_advisory_xact_lock(734902,1)")
+        .execute(conn)
+        .await
+        .map_err(internal)?;
+    Ok(())
+}
+pub(crate) async fn lock_shared(conn: &mut PgConnection) -> WebResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(734902,1)")
+        .execute(conn)
+        .await
+        .map_err(internal)?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Collection {
+    Groups,
+    Namespaces,
+    Children,
+    Descendants,
+}
+#[derive(Clone, Copy)]
+struct AllMembers(bool);
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route(
+            "/groups",
+            get(list).post(create).layer(Extension(Collection::Groups)),
+        )
+        .route(
+            "/groups/{group}",
+            get(detail)
+                .put(edit)
+                .delete(lifecycle::delete)
+                .layer(Extension(Collection::Groups)),
+        )
+        .route(
+            "/groups/{group}/restore",
+            axum::routing::post(lifecycle::restore),
+        )
+        .route(
+            "/groups/{group}/transfer",
+            axum::routing::post(transfer::schedule),
+        )
+        .route(
+            "/groups/{group}/transfer_locations",
+            get(transfer::locations),
+        )
+        .route(
+            "/namespaces",
+            get(list).layer(Extension(Collection::Namespaces)),
+        )
+        .route(
+            "/namespaces/{group}",
+            get(detail).layer(Extension(Collection::Namespaces)),
+        )
+        .route(
+            "/groups/{group}/subgroups",
+            get(children).layer(Extension(Collection::Children)),
+        )
+        .route(
+            "/groups/{group}/descendant_groups",
+            get(children).layer(Extension(Collection::Descendants)),
+        )
+        .route(
+            "/groups/{group}/archive",
+            axum::routing::post(archive::change).layer(Extension(true)),
+        )
+        .route(
+            "/groups/{group}/unarchive",
+            axum::routing::post(archive::change).layer(Extension(false)),
+        )
+        .route("/groups/{group}/projects", get(projects))
+        .route(
+            "/groups/{group}/members",
+            get(members)
+                .post(add_member)
+                .layer(Extension(AllMembers(false))),
+        )
+        .route(
+            "/groups/{group}/members/all",
+            get(members).layer(Extension(AllMembers(true))),
+        )
+        .route(
+            "/groups/{group}/members/{user}",
+            get(member)
+                .put(change_member)
+                .delete(remove_member)
+                .layer(Extension(AllMembers(false))),
+        )
+        .route(
+            "/groups/{group}/members/all/{user}",
+            get(member).layer(Extension(AllMembers(true))),
+        )
+}
+#[derive(sqlx::FromRow)]
+pub(super) struct Namespace {
+    pub(super) id: i64,
+    pub(super) archived: bool,
+    description: Option<String>,
+    deletion_marked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pending_deletion: bool,
+    permanent_deletion_date: Option<chrono::NaiveDate>,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+    path: String,
+    pub(super) name: String,
+    pub(super) full_path: String,
+    kind: String,
+    visibility: String,
+    parent_id: Option<i64>,
+    pub(super) access_level: i32,
+    pub(super) full_name: String,
+    project_creation_level: String,
+    subgroup_creation_level: String,
+    require_two_factor_authentication: bool,
+    two_factor_grace_period: i32,
+    lfs_enabled: bool,
+    allow_mfa_for_subgroups: bool,
+}
+pub(super) fn web_url(app: &App, kind: &str, path: &str) -> String {
+    if kind == "group" {
+        format!("{}groups/{path}", app.origin)
+    } else {
+        format!("{}?namespace={path}", app.origin)
+    }
+}
+impl Namespace {
+    fn json(&self, app: &App) -> Value {
+        let mut value = json!({"id":self.id,"name":self.name,"path":self.path,"full_path":self.full_path,"full_name":self.full_name,"kind":self.kind,
+            "parent_id":self.parent_id,"visibility":self.visibility,"web_url":web_url(app,&self.kind,&self.full_path),"access_level":self.access_level});
+        if self.kind == "group" {
+            value["created_at"] = json!(self.created_at);
+            value["lfs_enabled"] = json!(self.lfs_enabled);
+            value["archived"] = json!(self.archived);
+            value["description"] = json!(self.description);
+            value["marked_for_deletion_on"] =
+                json!(self.deletion_marked_at.map(|t| t.date_naive()));
+            value["pending_deletion"] = json!(self.pending_deletion);
+            value["permanent_deletion_date"] = json!(self.permanent_deletion_date);
+            value["project_creation_level"] = json!(self.project_creation_level);
+            value["subgroup_creation_level"] = json!(self.subgroup_creation_level);
+            value["require_two_factor_authentication"] =
+                json!(self.require_two_factor_authentication);
+            value["two_factor_grace_period"] = json!(self.two_factor_grace_period);
+        }
+        value
+    }
+}
+const SELECT:&str="SELECT n.id,n.path,n.name,n.full_path,n.kind,n.visibility,forge_group_archived(n.id) AS archived,n.created_at,n.parent_id,coalesce(a.access_level,0) AS access_level,n.project_creation_level,n.subgroup_creation_level,n.require_two_factor_authentication,n.two_factor_grace_period,n.lfs_enabled,n.allow_mfa_for_subgroups,
+    n.description,n.deletion_marked_at,forge_group_pending_deletion(n.id) AS pending_deletion,
+    (n.deletion_marked_at AT TIME ZONE 'UTC')::date+forge_deletion_days() AS permanent_deletion_date,
+    (SELECT string_agg(p.name,' / ' ORDER BY k.ordinality) FROM unnest(n.traversal_ids) WITH ORDINALITY k(id,ordinality)
+    JOIN namespaces p ON p.id=k.id) AS full_name";
+const FROM: &str =
+    "FROM namespaces n JOIN namespace_access a ON a.namespace_id=n.id WHERE a.actor=$1";
+const READABLE: &str =
+    "FROM namespaces n LEFT JOIN namespace_access a ON a.namespace_id=n.id AND a.actor=$1
+    WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1)))))";
+const VISIBLE_GROUPS: &str =
+    "FROM namespaces n LEFT JOIN namespace_membership a ON a.namespace_id=n.id AND a.actor=$1
+    WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (
+        n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1))
+        OR EXISTS(SELECT FROM project_membership p
+                  JOIN namespaces project_ns ON project_ns.id=p.namespace_id
+                  WHERE n.id=ANY(project_ns.traversal_ids) AND p.actor=$1 AND p.direct_level IS NOT NULL))))";
+
+pub(super) async fn visible_access(db: &sqlx::PgPool, actor: &str, path: &str) -> WebResult<i32> {
+    sqlx::query_scalar(&format!(
+        "SELECT coalesce(a.access_level,0) {VISIBLE_GROUPS} AND n.kind='group' AND n.full_path=$2"
+    ))
+    .bind(actor)
+    .bind(path)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)
+}
+
+async fn viewer(app: &App, headers: &HeaderMap, groups: bool) -> WebResult<String> {
+    if groups {
+        return super::viewer(app, headers).await;
+    }
+    identify_v4(&app.db, headers).await
+}
+
+pub(super) async fn lookup(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+    groups: bool,
+) -> WebResult<Namespace> {
+    lookup_from(conn, actor, id, groups, FROM).await
+}
+
+pub(super) async fn profile_group_nodes(
+    db: &sqlx::PgPool,
+    actor: &str,
+    search: Option<String>,
+) -> WebResult<Vec<Namespace>> {
+    sqlx::query_as(&format!(
+        "{SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND a.access_level IS NOT NULL
+         AND ($2::text IS NULL OR strpos(lower(n.name),lower($2))>0 OR strpos(lower(n.full_path),lower($2))>0)
+         ORDER BY lower(n.name),n.id LIMIT 100"
+    )).bind(actor).bind(search).fetch_all(db).await.map_err(internal)
+}
+
+pub(super) async fn planning(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+) -> WebResult<Namespace> {
+    let group = lookup_from(conn, actor, id, true, VISIBLE_GROUPS).await?;
+    if group.visibility == "private" && group.access_level == 0 {
+        return Err(missing());
+    }
+    Ok(group)
+}
+
+pub(super) async fn variable_owner(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+) -> WebResult<i64> {
+    lock_shared(conn).await?;
+    let group = lookup_from(conn, actor, id, true, READABLE).await?;
+    require_owner(&group)?;
+    if group.archived || group.pending_deletion {
+        return Err(issues::forbidden());
+    }
+    Ok(group.id)
+}
+
+async fn lookup_from(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+    groups: bool,
+    scope: &str,
+) -> WebResult<Namespace> {
+    sqlx::query_as(&format!(
+        "{SELECT} {scope} AND (n.id=$2 OR n.full_path=$3) AND (NOT $4 OR n.kind='group')"
+    ))
+    .bind(actor)
+    .bind(id.parse::<i64>().ok())
+    .bind(id)
+    .bind(groups)
+    .fetch_optional(conn)
+    .await
+    .map_err(internal)?
+    .ok_or_else(|| {
+        if groups {
+            lifecycle::not_found()
+        } else {
+            missing()
+        }
+    })
+}
+#[derive(Deserialize)]
+struct Filter {
+    #[serde(flatten)]
+    pagination: Pagination,
+    search: Option<String>,
+    #[serde(default, deserialize_with = "super::boolean")]
+    top_level_only: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    owned: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    include_subgroups: bool,
+    #[serde(default, deserialize_with = "super::boolean")]
+    simple: bool,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    active: Option<bool>,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    archived: Option<bool>,
+}
+async fn listing(
+    app: &App,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+    q: Filter,
+    collection: Collection,
+    parent: Option<String>,
+) -> WebResult<Response> {
+    let groups = !matches!(collection, Collection::Namespaces);
+    let actor = viewer(app, &headers, groups).await?;
+    let source = if groups { VISIBLE_GROUPS } else { FROM };
+    let page = q.pagination.validate()?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let parent = if let Some(id) = parent {
+        Some(lookup_from(&mut tx, &actor, &id, true, source).await?.id)
+    } else {
+        None
+    };
+    let scope = match collection {
+        Collection::Groups => "AND n.kind='group' AND $2::bigint IS NULL",
+        Collection::Namespaces => "AND $2::bigint IS NULL",
+        Collection::Children => "AND n.parent_id=$2",
+        Collection::Descendants => "AND n.id<>$2 AND $2=ANY(n.traversal_ids)",
+    };
+    let filter = format!(
+        "{source} {scope} AND (NOT $3 OR n.parent_id IS NULL) AND (NOT $4 OR a.access_level=50)
+        AND (strpos(lower(n.full_path),lower($5))>0 OR strpos(lower(n.name),lower($5))>0)
+        AND ($6::boolean IS NULL OR (NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id))=$6)
+        AND ($7::boolean IS NULL OR forge_group_archived(n.id)=$7)"
+    );
+    let search = q.search.unwrap_or_default();
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(&actor)
+        .bind(parent)
+        .bind(q.top_level_only)
+        .bind(q.owned)
+        .bind(&search)
+        .bind(q.active)
+        .bind(q.archived)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let rows: Vec<Namespace> = sqlx::query_as(&format!(
+        "{SELECT} {filter} ORDER BY n.full_path,n.id LIMIT $8 OFFSET $9"
+    ))
+    .bind(actor)
+    .bind(parent)
+    .bind(q.top_level_only)
+    .bind(q.owned)
+    .bind(search)
+    .bind(q.active)
+    .bind(q.archived)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(
+        &app.origin,
+        &uri,
+        rows.iter().map(|n| n.json(app)).collect(),
+        total as u64,
+    )
+}
+async fn list(
+    State(app): State<App>,
+    Extension(k): Extension<Collection>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<Filter>,
+) -> WebResult<Response> {
+    listing(&app, headers, uri, q, k, None).await
+}
+async fn children(
+    State(app): State<App>,
+    Extension(k): Extension<Collection>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<Filter>,
+) -> WebResult<Response> {
+    listing(&app, headers, uri, q, k, Some(id)).await
+}
+async fn detail(
+    State(app): State<App>,
+    Extension(k): Extension<Collection>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> WebResult<Json<Value>> {
+    let groups = matches!(k, Collection::Groups);
+    let actor = viewer(&app, &headers, groups).await?;
+    let mut conn = app.db.acquire().await.map_err(internal)?;
+    Ok(Json(
+        lookup_from(
+            &mut conn,
+            &actor,
+            &id,
+            groups,
+            if groups { VISIBLE_GROUPS } else { FROM },
+        )
+        .await?
+        .json(&app),
+    ))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewGroup {
+    #[serde(default, deserialize_with = "super::boolean")]
+    require_two_factor_authentication: bool,
+    two_factor_grace_period: Option<i32>,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    lfs_enabled: Option<bool>,
+    avatar: Option<String>,
+    description: Option<String>,
+    name: String,
+    path: String,
+    parent_id: Option<i64>,
+    visibility: Option<String>,
+    setup_for_company: Option<bool>,
+    jobs_to_be_done: Option<String>,
+    #[serde(flatten)]
+    levels: CreationLevels,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditGroup {
+    name: Option<String>,
+    description: Option<String>,
+    path: Option<String>,
+    visibility: Option<String>,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    require_two_factor_authentication: Option<bool>,
+    two_factor_grace_period: Option<i32>,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    lfs_enabled: Option<bool>,
+    #[serde(flatten)]
+    levels: CreationLevels,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreationLevels {
+    project_creation_level: Option<String>,
+    subgroup_creation_level: Option<String>,
+}
+impl CreationLevels {
+    fn validate(&self) -> WebResult<()> {
+        if self
+            .project_creation_level
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "noone" | "owner" | "maintainer" | "developer"))
+            || self
+                .subgroup_creation_level
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "owner" | "maintainer"))
+        {
+            return Err(bad_request("Unsupported creation level"));
+        }
+        Ok(())
+    }
+}
+fn require_owner(ns: &Namespace) -> WebResult<()> {
+    if ns.access_level == 50 {
+        Ok(())
+    } else {
+        Err(issues::forbidden())
+    }
+}
+pub(crate) fn validate_name(name: &str) -> WebResult<()> {
+    if name.trim().is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
+        return Err(bad_request("Invalid group name"));
+    }
+    Ok(())
+}
+async fn create(
+    State(app): State<App>,
+    headers: HeaderMap,
+    crate::v4::input::Input(input): crate::v4::input::Input<NewGroup>,
+) -> WebResult<(StatusCode, Json<Value>)> {
+    if input
+        .avatar
+        .as_deref()
+        .is_some_and(|avatar| !avatar.is_empty())
+    {
+        return Err(bad_request("Avatar uploads are unavailable"));
+    }
+    let (actor, token) = crate::access::authenticated_v4(&app.db, &headers).await?;
+    validate_name(&input.name)?;
+    if let Some(text) = &input.description {
+        issues::validate_text(text, 2000, false)?;
+    }
+    input.levels.validate()?;
+    mfa::validate_grace(input.two_factor_grace_period)?;
+    let visibility = input.visibility.as_deref().unwrap_or("private");
+    if !crate::namespaces::group_slug(&input.path, input.parent_id.is_none())
+        || !matches!(visibility, "private" | "internal" | "public")
+    {
+        return Err(bad_request("Invalid group path or visibility"));
+    }
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    lock(&mut tx).await?;
+    crate::access::lock_token(&mut tx, &actor, &token).await?;
+    if super::resource_credentials::bot_account(&mut tx, &actor).await? {
+        return Err(super::resource_credentials::ROLE_DENIED);
+    }
+    if let Some(id) = input.parent_id {
+        let parent = lookup(&mut tx, &actor, &id.to_string(), true).await?;
+        if parent.archived || parent.pending_deletion {
+            return Err(lifecycle::forbidden());
+        }
+        if (visibility == "public" && parent.visibility != "public")
+            || (visibility == "internal" && parent.visibility == "private")
+        {
+            return Err(bad_request(
+                "A subgroup cannot be more visible than its parent",
+            ));
+        }
+        let minimum = if parent.subgroup_creation_level == "maintainer" {
+            40
+        } else {
+            50
+        };
+        if parent.access_level < minimum {
+            return Err(issues::forbidden());
+        }
+        if parent.full_path.split('/').count() >= 20 {
+            return Err(bad_request("Namespace depth exceeds 20"));
+        }
+        if input.require_two_factor_authentication {
+            mfa::validate_parent(&mut tx, parent.id).await?;
+        }
+    } else {
+        super::admin_accounts::require_group_creation(&mut tx, &actor).await?;
+    }
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO namespaces(kind,path,name,parent_id,project_creation_level,subgroup_creation_level,visibility,setup_for_company,jobs_to_be_done,require_two_factor_authentication,two_factor_grace_period,description,lfs_enabled) VALUES('group',$1,$2,$3,coalesce($4,'maintainer'),coalesce($5,'owner'),$6,$7,$8,$9,coalesce($10,48),$11,coalesce($12,true)) RETURNING id",
+    )
+    .bind(input.path)
+    .bind(input.name)
+    .bind(input.parent_id)
+    .bind(input.levels.project_creation_level)
+    .bind(input.levels.subgroup_creation_level)
+    .bind(visibility).bind(input.setup_for_company).bind(input.jobs_to_be_done)
+    .bind(input.require_two_factor_authentication).bind(input.two_factor_grace_period)
+    .bind(input.description).bind(input.lfs_enabled)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(route_error)?;
+    {
+        sqlx::query(
+            "INSERT INTO group_members(namespace_id,username,access_level) VALUES($1,$2,50)",
+        )
+        .bind(id)
+        .bind(&actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    }
+    let group = lookup(&mut tx, &actor, &id.to_string(), true).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok((StatusCode::CREATED, Json(group.json(&app))))
+}
+async fn edit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    crate::v4::input::Input(input): crate::v4::input::Input<EditGroup>,
+) -> super::input::WriteResult<Json<Value>> {
+    if let Some(name) = &input.name {
+        validate_name(name)?;
+    }
+    if let Some(text) = &input.description {
+        issues::validate_text(text, 2000, false)?;
+    }
+    input.levels.validate()?;
+    mfa::validate_grace(input.two_factor_grace_period)?;
+    let (mut tree, actor, group) = lifecycle::acquire(&app, &headers, &id).await?;
+    lifecycle::edit(&mut tree, &group, &input).await?;
+    let mut tx = tree.tx;
+    if input.require_two_factor_authentication == Some(true)
+        && let Some(parent) = group.parent_id
+    {
+        mfa::validate_parent(&mut tx, parent).await?;
+    }
+    sqlx::query("UPDATE namespaces SET name=coalesce($2,name),project_creation_level=coalesce($3,project_creation_level),subgroup_creation_level=coalesce($4,subgroup_creation_level),require_two_factor_authentication=coalesce($5,require_two_factor_authentication),two_factor_grace_period=coalesce($6,two_factor_grace_period),description=coalesce($7,description),visibility=coalesce($8,visibility),lfs_enabled=coalesce($9,lfs_enabled) WHERE id=$1")
+        .bind(group.id)
+        .bind(input.name)
+        .bind(input.levels.project_creation_level)
+        .bind(input.levels.subgroup_creation_level)
+        .bind(input.require_two_factor_authentication)
+        .bind(input.two_factor_grace_period)
+        .bind(input.description)
+        .bind(input.visibility)
+        .bind(input.lfs_enabled)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let group = lifecycle::owner(&mut tx, &actor, &group.id.to_string()).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(group.json(&app)))
+}
+async fn projects(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<Filter>,
+) -> WebResult<Response> {
+    let actor = super::viewer(&app, &headers).await?;
+    let page = q.pagination.validate()?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let ns = lookup_from(&mut tx, &actor, &id, true, VISIBLE_GROUPS).await?;
+    let filter=format!("{VISIBLE_PROJECTS} WHERE p.actor=$1
+      AND (n.id=$2 OR ($3 AND $2=ANY(n.traversal_ids))) AND (strpos(lower(p.name),lower($4))>0 OR strpos(lower(p.display_name),lower($4))>0)");
+    let search = q.search.unwrap_or_default();
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(&actor)
+        .bind(ns.id)
+        .bind(q.include_subgroups)
+        .bind(&search)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let rows: Vec<Project> =
+        sqlx::query_as(&project_page_sql(&filter, "ASC", "LIMIT $5 OFFSET $6"))
+            .bind(&actor)
+            .bind(ns.id)
+            .bind(q.include_subgroups)
+            .bind(search)
+            .bind(i64::from(page.size))
+            .bind(page.offset() as i64)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(
+        &app.origin,
+        &uri,
+        super::project_summary::page(&app, &actor, &rows, q.simple || actor.is_empty()).await?,
+        total as u64,
+    )
+}
+fn member_from(all: bool) -> &'static str {
+    if all {
+        "FROM namespace_membership g JOIN accounts u ON u.username=g.actor WHERE g.namespace_id=$1"
+    } else {
+        "FROM group_members g JOIN accounts u ON u.username=g.username WHERE g.namespace_id=$1 AND forge_membership_active(g.expires_at)"
+    }
+}
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct Member {
+    id: i64,
+    username: String,
+    name: String,
+    access_level: i32,
+    state: String,
+    expires_at: Option<chrono::NaiveDate>,
+}
+const MEMBER: &str = "SELECT u.api_id AS id,u.username,coalesce(u.display_name,u.username) AS name,g.access_level,'active'::text AS state";
+fn member_expiry(all: bool) -> &'static str {
+    if all {
+        "(SELECT until_date FROM forge_group_member_term(g.namespace_id,u.username))"
+    } else {
+        "g.expires_at"
+    }
+}
+async fn member_row(db: &mut PgConnection, group: i64, user: i64, all: bool) -> WebResult<Member> {
+    sqlx::query_as(&format!(
+        "{MEMBER}, {} AS expires_at {} AND u.api_id=$2",
+        member_expiry(all),
+        member_from(all)
+    ))
+    .bind(group)
+    .bind(user)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)
+}
+#[derive(Deserialize)]
+struct MemberFilter {
+    #[serde(flatten)]
+    pagination: Pagination,
+    query: Option<String>,
+}
+async fn visible_members_group(
+    db: &mut PgConnection,
+    actor: &str,
+    id: &str,
+) -> WebResult<Namespace> {
+    let group = lookup_from(db, actor, id, true, VISIBLE_GROUPS).await?;
+    if group.access_level == 0 {
+        // A direct project member can navigate the private group without reading its members.
+        let visible = group.visibility == "public"
+            || group.visibility == "internal"
+                && sqlx::query_scalar("SELECT forge_can_read_internal($1)")
+                    .bind(actor)
+                    .fetch_one(db)
+                    .await
+                    .map_err(internal)?;
+        if !visible {
+            return Err(issues::forbidden());
+        }
+    }
+    Ok(group)
+}
+async fn members(
+    State(app): State<App>,
+    Extension(AllMembers(all)): Extension<AllMembers>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<MemberFilter>,
+) -> WebResult<Response> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let page = q.pagination.validate()?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let ns = visible_members_group(&mut tx, &actor, &id).await?;
+    let filter = format!(
+        "{} AND (strpos(lower(u.username),lower($2))>0 OR strpos(lower(u.display_name),lower($2))>0)",
+        member_from(all)
+    );
+    let search = q.query.unwrap_or_default();
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(ns.id)
+        .bind(&search)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let rows: Vec<Member> = sqlx::query_as(&format!(
+        "{MEMBER}, {} AS expires_at {filter} ORDER BY u.username LIMIT $3 OFFSET $4",
+        member_expiry(all)
+    ))
+    .bind(ns.id)
+    .bind(search)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(&app.origin, &uri, rows, total as u64)
+}
+async fn member(
+    State(app): State<App>,
+    Extension(AllMembers(all)): Extension<AllMembers>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+) -> WebResult<Json<Member>> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let ns = visible_members_group(&mut tx, &actor, &id).await?;
+    Ok(Json(member_row(&mut tx, ns.id, user, all).await?))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMember {
+    #[serde(default, deserialize_with = "crate::membership::expiry")]
+    expires_at: crate::membership::Expiry,
+    user_id: Option<i64>,
+    username: Option<String>,
+    access_level: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Level {
+    #[serde(default, deserialize_with = "crate::membership::expiry")]
+    expires_at: crate::membership::Expiry,
+    access_level: i32,
+}
+enum Change {
+    Add(i32),
+    Set(i32),
+    Remove { skip_subresources: bool },
+}
+async fn membership(
+    app: &App,
+    headers: HeaderMap,
+    id: String,
+    user: i64,
+    change: Change,
+    expires_at: crate::membership::Expiry,
+) -> WebResult<Option<Member>> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    lock(&mut tx).await?;
+    let row = change_membership(&mut tx, &actor, &id, user, change, expires_at).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(row)
+}
+
+pub(super) async fn invitation_group(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+) -> WebResult<i64> {
+    let ns = lookup_from(conn, actor, id, true, READABLE).await?;
+    require_owner(&ns)?;
+    if ns.archived || ns.pending_deletion {
+        return Err(issues::forbidden());
+    }
+    Ok(ns.id)
+}
+
+pub(super) async fn accept_invitation(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: i64,
+    user: i64,
+    level: i32,
+    expires_at: crate::membership::Expiry,
+) -> WebResult<()> {
+    change_membership(
+        conn,
+        actor,
+        &id.to_string(),
+        user,
+        Change::Add(level),
+        expires_at,
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn change_membership(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+    user: i64,
+    change: Change,
+    expires_at: crate::membership::Expiry,
+) -> WebResult<Option<Member>> {
+    let ns = lookup(conn, actor, id, true).await?;
+    require_owner(&ns)?;
+    // CE still permits an owner to edit or revoke an existing membership.
+    if matches!(change, Change::Add(_)) && (ns.archived || ns.pending_deletion) {
+        return Err(lifecycle::forbidden());
+    }
+    let username: String = sqlx::query_scalar("SELECT username FROM accounts WHERE api_id=$1")
+        .bind(user)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    if let Change::Add(level) | Change::Set(level) = change
+        && !matches!(level, 10 | 15 | 20 | 30 | 40 | 50)
+    {
+        return Err(bad_request(
+            "Supported group levels are 10, 15, 20, 30, 40 and 50",
+        ));
+    }
+    crate::membership::validate_expiry(conn, expires_at).await?;
+    if let Change::Add(level) | Change::Set(level) = change
+        && let Some(parent_id) = ns.parent_id
+    {
+        let (direct, higher_inherited): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS(SELECT FROM group_members WHERE namespace_id=$1 AND username=$2 AND forge_membership_active(expires_at)),
+                    EXISTS(SELECT FROM namespace_membership WHERE namespace_id=$3 AND actor=$2 AND access_level>$4)",
+        )
+        .bind(ns.id)
+        .bind(&username)
+        .bind(parent_id)
+        .bind(level)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(internal)?;
+        if higher_inherited
+            && matches!(
+                (&change, direct),
+                (Change::Add(_), false) | (Change::Set(_), true)
+            )
+        {
+            return Err(bad_request(
+                "Access level cannot be lower than inherited membership",
+            ));
+        }
+    }
+    let result = match change {
+        Change::Add(level) => sqlx::query(
+            "INSERT INTO group_members(namespace_id,username,access_level,expires_at) VALUES($1,$2,$3,$4)
+             ON CONFLICT(namespace_id,username) DO UPDATE SET access_level=excluded.access_level,
+             expires_at=excluded.expires_at WHERE NOT forge_membership_active(group_members.expires_at)",
+        )
+        .bind(ns.id).bind(&username).bind(level).bind(expires_at.flatten()).execute(&mut *conn).await,
+        Change::Set(level) => sqlx::query(
+            "UPDATE group_members SET access_level=$3,expires_at=CASE WHEN $4 THEN $5 ELSE expires_at END
+             WHERE namespace_id=$1 AND username=$2 AND forge_membership_active(expires_at)",
+        )
+        .bind(ns.id).bind(&username).bind(level).bind(expires_at.is_some()).bind(expires_at.flatten()).execute(&mut *conn).await,
+        Change::Remove { .. } => sqlx::query("DELETE FROM group_members WHERE namespace_id=$1 AND username=$2")
+        .bind(ns.id).bind(&username).execute(&mut *conn).await,
+    }.map_err(internal)?;
+    if result.rows_affected() == 0 {
+        return Err(if matches!(change, Change::Add(_)) {
+            WebError(
+                StatusCode::CONFLICT,
+                "User is already a direct group member",
+            )
+        } else {
+            WebError(StatusCode::NOT_FOUND, "404 Not found")
+        });
+    }
+    if ns.parent_id.is_none() {
+        let owns: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM group_members WHERE namespace_id=$1 AND access_level=50 AND expires_at IS NULL)",
+        )
+        .bind(ns.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(internal)?;
+        if !owns {
+            return Err(bad_request(
+                "A root group needs at least one owner without an expiration date",
+            ));
+        }
+    }
+    if matches!(
+        change,
+        Change::Remove {
+            skip_subresources: false
+        }
+    ) {
+        sqlx::query(
+            "DELETE FROM group_members g USING namespaces n
+             WHERE g.namespace_id=n.id AND g.username=$2 AND n.id<>$1 AND $1=ANY(n.traversal_ids)",
+        )
+        .bind(ns.id)
+        .bind(&username)
+        .execute(&mut *conn)
+        .await
+        .map_err(internal)?;
+        sqlx::query(
+            "DELETE FROM members m USING projects p, namespaces n
+             WHERE m.project_id=p.id AND p.namespace_id=n.id AND m.username=$2
+             AND $1=ANY(n.traversal_ids)",
+        )
+        .bind(ns.id)
+        .bind(&username)
+        .execute(&mut *conn)
+        .await
+        .map_err(internal)?;
+    }
+    let row = if matches!(change, Change::Remove { .. }) {
+        None
+    } else {
+        let row = sqlx::query_as(&format!(
+            "{MEMBER},g.expires_at FROM group_members g JOIN accounts u ON u.username=g.username
+             WHERE g.namespace_id=$1 AND u.api_id=$2",
+        ))
+        .bind(ns.id)
+        .bind(user)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(internal)?;
+        Some(row)
+    };
+    Ok(row)
+}
+async fn add_member(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    crate::v4::input::Input(input): crate::v4::input::Input<NewMember>,
+) -> WebResult<(StatusCode, Json<Member>)> {
+    let user_id = match (input.user_id, input.username.as_deref()) {
+        (Some(id), None) => id,
+        (None, Some(name)) => {
+            let actor = identify_v4(&app.db, &headers).await?;
+            let mut conn = app.db.acquire().await.map_err(internal)?;
+            require_owner(&lookup(&mut conn, &actor, &id, true).await?)?;
+            sqlx::query_scalar("SELECT api_id FROM accounts WHERE username=$1")
+                .bind(name)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(internal)?
+                .ok_or_else(missing)?
+        }
+        _ => return Err(bad_request("Provide one user_id or username")),
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            membership(
+                &app,
+                headers,
+                id,
+                user_id,
+                Change::Add(input.access_level),
+                input.expires_at,
+            )
+            .await?
+            .ok_or_else(missing)?,
+        ),
+    ))
+}
+async fn change_member(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+    Json(input): Json<Level>,
+) -> WebResult<Json<Member>> {
+    Ok(Json(
+        membership(
+            &app,
+            headers,
+            id,
+            user,
+            Change::Set(input.access_level),
+            input.expires_at,
+        )
+        .await?
+        .ok_or_else(missing)?,
+    ))
+}
+#[derive(Deserialize)]
+struct RemoveMember {
+    #[serde(default, deserialize_with = "super::boolean")]
+    skip_subresources: bool,
+}
+
+async fn remove_member(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+    Query(input): Query<RemoveMember>,
+) -> WebResult<StatusCode> {
+    membership(
+        &app,
+        headers,
+        id,
+        user,
+        Change::Remove {
+            skip_subresources: input.skip_subresources,
+        },
+        None,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -1,0 +1,18 @@
+{
+  "examples": [
+    "Create Branch with unusual name when branch name contains slash, hash, double dash, and capital letter renders repository file tree correctly",
+    "Create Git push over HTTP user pushes code to the repository"
+  ],
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "target": "forge:f73fe0e",
+  "runner": "bin/qa Test::Instance::All",
+  "specs": [
+    "qa/specs/features/browser_ui/3_create/repository/branch_with_unusual_name_spec.rb",
+    "qa/specs/features/browser_ui/3_create/repository/push_over_http_spec.rb:6"
+  ],
+  "group_visibility": "public",
+  "exit": 0,
+  "rspec": [
+    "2 examples, 0 failures"
+  ]
+}

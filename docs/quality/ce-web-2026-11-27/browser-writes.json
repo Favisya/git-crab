@@ -1,0 +1,143 @@
+{
+  "version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "kas": {
+      "enabled": false,
+      "externalUrl": null,
+      "externalK8sProxyUrl": null,
+      "version": null
+    },
+    "enterprise": false,
+    "plan": "free"
+  },
+  "project": "uiparity/interface-parity",
+  "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+  "browser": "156.0.8078.79",
+  "observed": [
+    {
+      "viewport": "desktop",
+      "page": "profile",
+      "marker": "users:show",
+      "title": "uiparity \u00b7 GitLab",
+      "url": "/uiparity",
+      "asset_count": 33
+    },
+    {
+      "viewport": "desktop",
+      "page": "profile-settings",
+      "marker": "user_settings:profiles:show",
+      "title": "Edit Profile \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/profile",
+      "asset_count": 34
+    },
+    {
+      "viewport": "desktop",
+      "page": "project",
+      "marker": "projects:show",
+      "title": "uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity",
+      "asset_count": 39
+    },
+    {
+      "viewport": "desktop",
+      "page": "commits",
+      "marker": "projects:commits:show",
+      "title": "Commits \u00b7 main \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commits/main",
+      "asset_count": 36
+    },
+    {
+      "viewport": "desktop",
+      "page": "pipelines",
+      "marker": "projects:pipelines:index",
+      "title": "Pipelines \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/pipelines",
+      "asset_count": 38
+    },
+    {
+      "viewport": "desktop",
+      "page": "work-items",
+      "marker": "projects:work_items:index",
+      "title": "Work items \u00b7 interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/work_items",
+      "asset_count": 51
+    },
+    {
+      "viewport": "desktop",
+      "page": "merge-requests",
+      "marker": "projects:merge_requests:index",
+      "title": "Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests",
+      "asset_count": 52
+    },
+    {
+      "viewport": "mobile",
+      "page": "profile",
+      "marker": "users:show",
+      "title": "uiparity \u00b7 GitLab",
+      "url": "/uiparity",
+      "asset_count": 33
+    },
+    {
+      "viewport": "mobile",
+      "page": "profile-settings",
+      "marker": "user_settings:profiles:show",
+      "title": "Edit Profile \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/profile",
+      "asset_count": 34
+    },
+    {
+      "viewport": "mobile",
+      "page": "project",
+      "marker": "projects:show",
+      "title": "uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity",
+      "asset_count": 39
+    },
+    {
+      "viewport": "mobile",
+      "page": "commits",
+      "marker": "projects:commits:show",
+      "title": "Commits \u00b7 main \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commits/main",
+      "asset_count": 36
+    },
+    {
+      "viewport": "mobile",
+      "page": "pipelines",
+      "marker": "projects:pipelines:index",
+      "title": "Pipelines \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/pipelines",
+      "asset_count": 38
+    },
+    {
+      "viewport": "mobile",
+      "page": "work-items",
+      "marker": "projects:work_items:index",
+      "title": "Work items \u00b7 interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/work_items",
+      "asset_count": 51
+    },
+    {
+      "viewport": "mobile",
+      "page": "merge-requests",
+      "marker": "projects:merge_requests:index",
+      "title": "Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests",
+      "asset_count": 52
+    }
+  ],
+  "identical_original_assets": [
+    "/assets/application-df5bda75fdb94e7f3e9e97781f24b25015267fef9c8ef3211582a22b5ea85b20.css",
+    "/assets/webpack/16542.3f3b9d90.chunk.js"
+  ],
+  "git_clone_sha_matches": true,
+  "assets_from_local_ce_build": false,
+  "write_flow": {
+    "project": "uiparity/commit-migration-44142168",
+    "branch": "ce-gateway-write-1f2e19b7",
+    "sha": "e67b699a16270239d14b83ef88534b3034915e32",
+    "visible_in_original_commit_history": true
+  }
+}

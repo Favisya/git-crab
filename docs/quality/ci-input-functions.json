@@ -1,0 +1,42 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "Disposable private project using the original root spec:inputs format. CI Lint verifies the expanded job name, array-form needs and escaped command. A real Git push and REST request start the two jobs, and Runner confirms the input stays one literal shell argument.",
+  "reproduce": "python3 tests/compat/ci_input_functions.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+  "ce_options": "Add --base STOCK_CE_URL with disposable QA_USERNAME and QA_TOKEN.",
+  "same_results": {
+    "lint_matches_unicode_truncation_typed_split_and_posix_escape": true,
+    "invalid_interpolation_function_chains_rejected": 5,
+    "runner_executes_the_escaped_argument_and_the_split_dependency": true,
+    "successful_runner_jobs": 2
+  },
+  "rust_checks": {
+    "server_unit_tests_passed": 27,
+    "clippy_warnings_denied": true
+  },
+  "forge_regressions": {
+    "include_inputs": {
+      "local_and_private_project_inputs_match": true,
+      "repeated_includes_have_independent_parameters": true,
+      "nested_interpolation_and_typed_defaults_match": true,
+      "boolean_whole_node_number_string_and_array_splicing_match": true,
+      "rejects_seven_invalid_input_configurations": true,
+      "official_runner_parent_jobs": 7,
+      "official_runner_runs_static_child_with_inputs": true
+    },
+    "pipeline_and_schedule_inputs": {
+      "rest_pipeline_json_and_urlencoded_inputs": true,
+      "invalid_root_inputs_are_rejected_without_creating_a_pipeline": 4,
+      "schedule_inputs_create_list_read_update_delete_and_rollback": true,
+      "other_developer_cannot_read_or_modify_schedule_inputs": true,
+      "maintainer_can_read_but_cannot_modify_owner_inputs": true,
+      "manual_schedule_play_uses_updated_inputs_and_rest_history": true,
+      "official_runner_successful_jobs": 8,
+      "value_encrypted_at_rest": true,
+      "due_schedule_used_inputs_and_advanced_once": true
+    }
+  },
+  "remaining": [
+    "expand_vars, feature-gated default, input indexing and spec:include still require compatibility coverage."
+  ]
+}

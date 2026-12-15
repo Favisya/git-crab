@@ -1,0 +1,46 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": [
+    "E04.01.01-01",
+    "E04.01.02-02"
+  ],
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "rust_baseline": "242304f created no bridge for a string trigger:project fixture.",
+  "paired_checks": {
+    "shorthand_runs_target_default_branch": true,
+    "explicit_branch_and_forwarded_yaml_variable_choose_target_configuration": true,
+    "official_runner_checks_out_target_revision": true,
+    "explicit_downstream_input_reaches_target_and_default_applies_to_shorthand": true,
+    "source_developer_without_target_access_cannot_trigger_target": true,
+    "target_developer_cannot_trigger_protected_target_ref": true,
+    "target_variable_policy_blocks_forwarding_without_creating_jobs": true,
+    "bridge_metadata_visible_to_source_only_member": true
+  },
+  "official_runner_jobs_per_target": [
+    "run_default",
+    "run_selected"
+  ],
+  "source": "pipeline",
+  "failure_reasons": {
+    "missing_target_permissions": "downstream_bridge_project_not_found",
+    "protected_target_ref": "insufficient_bridge_permissions",
+    "target_variable_policy": "insufficient_bridge_permissions"
+  },
+  "scope": "Two private projects and two regular users on each server. Rejected bridges create no target pipeline. A source-only Developer can read the bridge summary while the target project API independently applies target access control.",
+  "reproduce": [
+    "python3 tests/compat/ci_cross_project_trigger.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<owner-token> QA_PEER_USERNAME=<developer> QA_PEER_TOKEN=<developer-token> python3 tests/compat/ci_cross_project_trigger.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "rust_regressions": [
+    "Same-project child pipelines, variable includes and pinned checkout",
+    "Same-project mirror strategy with manual, success, failure and cancellation states",
+    "Git, SSH, PostgreSQL and python-gitlab smoke",
+    "Clippy with warnings denied"
+  ],
+  "remaining": [
+    "Project and branch interpolation",
+    "Paired strategy, cancel, retry, hierarchy size, cross-project artifact, and webhook contracts",
+    "CE checksum-based cycle semantics. The current Rust guard rejects a destination already present in the upstream chain."
+  ]
+}

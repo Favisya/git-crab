@@ -1,0 +1,746 @@
+use super::{Postgres, checked, request, serve};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn original_release_mutations_preserve_authorization_and_writes() {
+    let root = tempfile::tempdir().unwrap();
+    let postgres = Postgres::start(root.path());
+    let credential = |user: &str| {
+        let token =
+            String::from_utf8(checked(postgres.forge().args(["create-user", user]))).unwrap();
+        let file = root.path().join(user);
+        fs::write(&file, format!("Authorization: Bearer {}\n", token.trim())).unwrap();
+        format!("@{}", file.display())
+    };
+    let owner = credential("owner");
+    let writer = credential("writer");
+    let reader = credential("reader");
+    let outsider = credential("outsider");
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let post = |path: &str, body: Value| {
+        let (status, response) = request(
+            &base,
+            &format!("/api/v4{path}"),
+            &["--header", &owner, "--json", &body.to_string()],
+        );
+        assert_eq!(status, 201, "{path}: {response}");
+        serde_json::from_str::<Value>(&response).unwrap()
+    };
+    let project = post(
+        "/projects",
+        json!({"name":"release-graphql","visibility":"private","initialize_with_readme":true}),
+    );
+    let scope = format!("/projects/{}", project["id"]);
+    for (user, level) in [("writer", 30), ("reader", 20)] {
+        post(
+            &format!("{scope}/members"),
+            json!({"username":user,"access_level":level}),
+        );
+    }
+    let milestones = post(&format!("{scope}/milestones"), json!({"title":"Stable"}));
+    for tag in ["stable/one", "protected/one"] {
+        post(
+            &format!("{scope}/releases"),
+            json!({"tag_name":tag,"ref":project["default_branch"],"name":"Original"}),
+        );
+    }
+    post(
+        &format!("{scope}/protected_tags"),
+        json!({"name":"protected/*","create_access_level":40}),
+    );
+    const UPDATE: &str = "mutation updateRelease($input: ReleaseUpdateInput!) {\n  releaseUpdate(input: $input) {\n    errors\n    __typename\n  }\n}";
+    const CREATE: &str = "mutation createRelease($input: ReleaseCreateInput!) {
+        releaseCreate(input: $input) {
+            release { id links { selfUrl __typename } __typename }
+            warnings @gl_introduced(version: \"19.6.0\")
+            errors
+        }
+    }";
+    let mutation =
+        |auth: Option<&str>, operation: &str, query: &str, tag: &str, mut input: Value| {
+            input["projectPath"] = json!("owner/release-graphql");
+            input["tagName"] = json!(tag);
+            let payload =
+                json!({"operationName":operation,"query":query,"variables":{"input":input}});
+            let payload = payload.to_string();
+            let mut options = vec!["--json", payload.as_str()];
+            if let Some(auth) = auth {
+                options.extend(["--header", auth]);
+            }
+            let (status, response) = request(&base, "/api/graphql", &options);
+            assert_eq!(status, 200, "{response}");
+            serde_json::from_str::<Value>(&response).unwrap()
+        };
+    let query = |auth, tag, input| mutation(auth, "updateRelease", UPDATE, tag, input);
+    let stable = || {
+        let path = format!("/api/v4{scope}/releases/stable%2Fone");
+        let (status, body) = request(&base, &path, &["--header", &owner]);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let fields = json!({"name":"Edited","description":"Edited notes","releasedAt":"2026-03-15T08:00:00Z","milestones":["Stable"]});
+    for denied in [None, Some(reader.as_str()), Some(outsider.as_str())] {
+        let response = query(denied, "stable/one", fields.clone());
+        assert!(response["data"]["releaseUpdate"].is_null());
+        assert_eq!(response["errors"][0]["path"], json!(["releaseUpdate"]));
+        assert_eq!(
+            response["errors"][0]["message"],
+            "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+        );
+    }
+    assert_eq!(stable()["name"], "Original");
+    let protected = query(Some(&writer), "protected/one", fields.clone());
+    assert_eq!(
+        protected["data"]["releaseUpdate"]["errors"],
+        json!(["Access Denied"])
+    );
+    assert!(protected.get("errors").is_none());
+    for (key, expected) in [
+        (
+            "releasedAt",
+            "if the releasedAt argument is provided, it cannot be null",
+        ),
+        (
+            "milestones",
+            "if the milestones argument is provided, it cannot be null",
+        ),
+        ("description", "A null release description is not supported"),
+    ] {
+        let mut invalid = fields.clone();
+        invalid[key] = Value::Null;
+        let response = query(Some(&writer), "stable/one", invalid);
+        assert_eq!(response["errors"][0]["message"], expected);
+    }
+    let mut invalid = fields.clone();
+    invalid["assets"] = json!({"links":[]});
+    assert!(
+        query(Some(&writer), "stable/one", invalid)["errors"]
+            .as_array()
+            .is_some_and(|errors| !errors.is_empty())
+    );
+    assert_eq!(stable()["name"], "Original");
+    let saved = query(Some(&writer), "stable/one", fields);
+    assert_eq!(
+        saved,
+        json!({"data":{"releaseUpdate":{"errors":[],"__typename":"ReleaseUpdatePayload"}}})
+    );
+    let saved = stable();
+    assert_eq!(saved["name"], "Edited");
+    assert_eq!(saved["description"], "Edited notes");
+    assert_eq!(saved["milestones"][0]["id"], milestones["id"]);
+    assert!(
+        saved["released_at"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-03-15T08:00:00")
+    );
+    let restored_title = query(Some(&writer), "stable/one", json!({"name":null}));
+    assert_eq!(restored_title["data"]["releaseUpdate"]["errors"], json!([]));
+    assert_eq!(stable()["name"], "stable/one");
+
+    let branch = project["default_branch"].as_str().unwrap();
+    let create = |auth, tag, input| mutation(auth, "createRelease", CREATE, tag, input);
+    let input = json!({"name":"Published", "description":"Release notes", "milestones":["Stable"],
+        "ref":branch, "releasedAt":null, "tagMessage":"", "assets":{"links":[]}});
+    for denied in [None, Some(reader.as_str()), Some(outsider.as_str())] {
+        let response = create(denied, "unpublished", input.clone());
+        assert!(response["data"]["releaseCreate"].is_null());
+        assert_eq!(response["errors"][0]["path"], json!(["releaseCreate"]));
+        assert_eq!(
+            response["errors"][0]["message"],
+            "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+        );
+    }
+    let mut missing_ref = input.clone();
+    missing_ref["ref"] = Value::Null;
+    for (tag, input, message) in [
+        (
+            "protected/new",
+            input.clone(),
+            "You are not allowed to create this tag as it is protected.",
+        ),
+        ("missing-ref", missing_ref, "Ref is not specified"),
+        ("stable/one", input.clone(), "Release already exists"),
+    ] {
+        let response = create(Some(&writer), tag, input);
+        assert_eq!(
+            response,
+            json!({"data":{"releaseCreate":{
+            "release":null,"warnings":[],"errors":[message]}}})
+        );
+    }
+    assert_eq!(stable()["description"], "Edited notes");
+    for tag in ["protected%2Fnew", "missing-ref", "unpublished"] {
+        for route in ["releases", "repository/tags"] {
+            assert_eq!(
+                request(
+                    &base,
+                    &format!("/api/v4{scope}/{route}/{tag}"),
+                    &["--header", &owner]
+                )
+                .0,
+                404
+            );
+        }
+    }
+
+    let tag = post(
+        &format!("{scope}/repository/tags"),
+        json!({"tag_name":"existing/one","ref":branch}),
+    );
+    let original_commit = &tag["commit"]["id"];
+    let existing = create(Some(&writer), "existing/one", input.clone());
+    let mut annotated = input;
+    annotated["tagMessage"] = json!("Synthetic tag annotation");
+    annotated["releasedAt"] = json!("2024-05-01T10:00:00Z");
+    annotated["assets"] = json!({"links":[{"name":"Notes","url":"https://example.invalid/docs",
+        "linkType":"RUNBOOK","directAssetPath":"/docs/notes"}]});
+    let added = create(Some(&writer), "new/annotated", annotated);
+    for (tag, response) in [("existing%2Fone", existing), ("new%2Fannotated", added)] {
+        assert!(response.get("errors").is_none(), "{response}");
+        let release = &response["data"]["releaseCreate"];
+        assert_eq!(release["errors"], json!([]));
+        assert_eq!(release["warnings"], json!([]));
+        assert_eq!(release["release"]["__typename"], "Release");
+        assert!(
+            release["release"]["id"]
+                .as_str()
+                .unwrap()
+                .starts_with("gid://gitlab/Release/")
+        );
+        assert_eq!(release["release"]["links"]["__typename"], "ReleaseLinks");
+        assert_eq!(
+            release["release"]["links"]["selfUrl"],
+            format!("{base}/owner/release-graphql/-/releases/{tag}")
+        );
+        let get = |route: &str| {
+            let (status, body) = request(
+                &base,
+                &format!("/api/v4{scope}/{route}/{tag}"),
+                &["--header", &owner],
+            );
+            assert_eq!(status, 200, "{body}");
+            serde_json::from_str::<Value>(&body).unwrap()
+        };
+        let metadata = get("releases");
+        let saved_tag = get("repository/tags");
+        assert_eq!(&metadata["commit"]["id"], original_commit);
+        assert_eq!(&saved_tag["commit"]["id"], original_commit);
+        assert_eq!(metadata["description"], "Release notes");
+        assert_eq!(metadata["milestones"][0]["id"], milestones["id"]);
+        if tag == "new%2Fannotated" {
+            assert_eq!(
+                saved_tag["message"].as_str().unwrap().trim(),
+                "Synthetic tag annotation"
+            );
+            assert!(
+                metadata["released_at"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("2024-05-01T10:00:00")
+            );
+            assert_eq!(metadata["assets"]["links"][0]["link_type"], "runbook");
+            assert_eq!(
+                metadata["assets"]["links"][0]["direct_asset_path"],
+                "/docs/notes"
+            );
+        }
+    }
+}
+
+fn response_header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, curl and tar"]
+fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
+    let root = tempfile::Builder::new()
+        .prefix("forge-release-assets-")
+        .tempdir()
+        .unwrap();
+    let postgres = Postgres::start(root.path());
+    let credential = |user: &str| {
+        let token =
+            String::from_utf8(checked(postgres.forge().args(["create-user", user]))).unwrap();
+        let file = root.path().join(user);
+        fs::write(&file, format!("Authorization: Bearer {}\n", token.trim())).unwrap();
+        format!("@{}", file.display())
+    };
+    let owner = credential("owner");
+    let reader = credential("reader");
+    let outsider = credential("outsider");
+    let password_file = root.path().join("password");
+    fs::write(&password_file, "local-test-password").unwrap();
+    checked(
+        postgres
+            .forge()
+            .args(["set-password", "reader"])
+            .stdin(fs::File::open(password_file).unwrap()),
+    );
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let cookies = root.path().join("reader.cookies");
+    let cookies = cookies.to_str().unwrap();
+    let (status, html) = request(&base, "/users/sign_in", &["--cookie-jar", cookies]);
+    assert_eq!(status, 200);
+    let csrf = html
+        .split_once("name=\"csrf-token\" content=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0;
+    assert_eq!(
+        request(
+            &base,
+            "/users/sign_in",
+            &[
+                "--cookie",
+                cookies,
+                "--cookie-jar",
+                cookies,
+                "--header",
+                &format!("Origin: {base}"),
+                "--data-urlencode",
+                "user[login]=reader",
+                "--data-urlencode",
+                "user[password]=local-test-password",
+                "--data-urlencode",
+                &format!("authenticity_token={csrf}"),
+            ],
+        )
+        .0,
+        303
+    );
+    let reader_session = ["--cookie", cookies];
+
+    let write = |path: &str, method: &str, input: Value, expected: u16| {
+        let input = input.to_string();
+        let (status, body) = request(
+            &base,
+            &format!("/api/v4{path}"),
+            &["--header", &owner, "--request", method, "--json", &input],
+        );
+        assert_eq!(status, expected, "{method} {path}: {body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let post = |path: &str, input: Value| write(path, "POST", input, 201);
+    let response_headers = |path: &str, options: &[&str]| {
+        let mut args = options.to_vec();
+        args.extend(["--dump-header", "-", "--output", "/dev/null"]);
+        request(&base, path, &args)
+    };
+    let assert_redirect = |path: &str, destination: &str, auth: &[&str]| {
+        let (status, headers) = response_headers(path, auth);
+        assert_eq!(status, 302, "{path}: {headers}");
+        assert_eq!(response_header(&headers, "Location"), Some(destination));
+    };
+
+    let group = post("/groups", json!({"name":"team","path":"team"}));
+    let child = post(
+        "/groups",
+        json!({"name":"tools","path":"tools","parent_id":group["id"]}),
+    );
+    let private = post(
+        "/projects",
+        json!({"name":"demo","namespace_id":child["id"],"initialize_with_readme":true}),
+    );
+    let id = private["id"].as_i64().unwrap();
+    post(
+        &format!("/projects/{id}/members"),
+        json!({"username":"reader","access_level":20}),
+    );
+    let releases = format!("/projects/{id}/releases");
+    let branch = private["default_branch"].as_str().unwrap();
+    let archive_url = format!("{base}/api/v4/projects/{id}/repository/archive.tar.gz");
+    let release = |tag: &str, date: &str| {
+        post(
+            &releases,
+            json!({"tag_name":tag,"ref":branch,"released_at":date}),
+        )
+    };
+    let latest = release("stable/current", "2024-06-02T00:00:00Z");
+    let previous = release("old", "2024-06-01T00:00:00Z");
+    for source in latest["assets"]["sources"].as_array().unwrap() {
+        let url = source["url"].as_str().unwrap();
+        let path = url.strip_prefix(base.as_str()).unwrap();
+        let filename = format!("demo-stable-current.{}", source["format"].as_str().unwrap());
+        assert_eq!(
+            path,
+            format!("/team/tools/demo/-/archive/stable/current/{filename}")
+        );
+        let media = if source["format"] == "zip" {
+            "application/zip"
+        } else {
+            "application/octet-stream"
+        };
+        for options in [
+            vec!["--header", owner.as_str()],
+            vec!["--header", owner.as_str(), "--head"],
+        ] {
+            let (status, headers) = response_headers(path, &options);
+            assert_eq!(status, 200, "{path}: {headers}");
+            assert_eq!(response_header(&headers, "Content-Type"), Some(media));
+            let disposition = response_header(&headers, "Content-Disposition").unwrap();
+            assert!(disposition.starts_with(&format!("attachment; filename=\"{filename}\"")));
+            assert_eq!(
+                response_header(&headers, "x-commit-id"),
+                latest["commit"]["id"].as_str()
+            );
+        }
+        assert_redirect(path, "/users/sign_in", &[]);
+        assert_eq!(response_headers(path, &reader_session).0, 200);
+        assert_eq!(
+            response_headers(
+                &path.replace("/stable/current/", "/stable%2Fcurrent/"),
+                &reader_session
+            )
+            .0,
+            200
+        );
+        assert_eq!(response_headers(path, &["--header", &outsider]).0, 404);
+    }
+    let attach = |tag: &str, release: &Value| {
+        let commit = release["commit"]["id"].as_str().unwrap();
+        let target = format!("{archive_url}?sha={commit}");
+        let link = post(
+            &format!("{releases}/{tag}/assets/links"),
+            json!({"name":"Archive","url":target,"direct_asset_path":"/bin/source.tar.gz"}),
+        );
+        (link, target)
+    };
+    let (link, archive) = attach("stable%2Fcurrent", &latest);
+    let (_, old_archive) = attach("old", &previous);
+    let prefix = "/team/tools/demo/-/releases";
+    let tag_page = format!("{prefix}/stable%2Fcurrent");
+    let latest_page = format!("{prefix}/permalink/latest");
+    for form in [format!("{prefix}/new"), format!("{tag_page}/edit")] {
+        assert_redirect(&form, "/users/sign_in", &[]);
+        assert_eq!(request(&base, &form, &reader_session).0, 404);
+    }
+    assert_eq!(latest["_links"]["self"], format!("{base}{tag_page}"));
+    for path in [prefix, &tag_page, &tag_page.replace("%2F", "/")] {
+        let (status, html) = request(&base, path, &reader_session);
+        assert_eq!(status, 200);
+        assert!(html.contains("id=\"release-view\""));
+        assert_redirect(path, "/users/sign_in", &[]);
+    }
+    assert_redirect(&latest_page, "/users/sign_in", &[]);
+    assert_redirect(
+        &format!("{latest_page}?order_by=created_at&sample=1"),
+        &format!("{base}{tag_page}?sample=1"),
+        &reader_session,
+    );
+    let latest_link = format!("{prefix}/permalink/latest/downloads/bin/source.tar.gz");
+    let tagged_link = format!("{prefix}/stable%2Fcurrent/downloads/bin/source.tar.gz");
+    let reader_auth = ["--header", reader.as_str()];
+    assert_redirect(
+        &format!("{latest_link}?order_by=created_at&view=files"),
+        &format!("{base}{tagged_link}?view=files"),
+        &reader_session,
+    );
+    assert_redirect(&latest_link, "/users/sign_in", &reader_auth);
+    let (status, headers) = response_headers(
+        &format!("{latest_link}?private_token=local-marker&access_token=local-marker&view=files"),
+        &[],
+    );
+    assert_eq!(status, 302);
+    let return_path = response_header(&headers, "Set-Cookie")
+        .unwrap()
+        .split_once(';')
+        .unwrap()
+        .0
+        .strip_prefix("forge_return_to=")
+        .unwrap();
+    let return_path = String::from_utf8(URL_SAFE_NO_PAD.decode(return_path).unwrap()).unwrap();
+    assert_eq!(return_path.split_once('?').unwrap().1, "view=files");
+    assert_redirect(&tagged_link, &archive, &reader_auth);
+    assert_redirect(&tagged_link.replace("%2F", "/"), &archive, &reader_auth);
+    let api_latest_asset = format!("/api/v4{releases}/permalink/latest/downloads/bin");
+    let api_tagged_asset = format!("/api/v4{releases}/stable%2Fcurrent/downloads/bin");
+    assert_redirect(
+        &format!("{api_latest_asset}/source.tar.gz?order_by=created_at&sample=1"),
+        &format!("{api_tagged_asset}/source.tar.gz?sample=1"),
+        &reader_auth,
+    );
+    assert_redirect(
+        &format!("{api_tagged_asset}/source.tar.gz?sample=1"),
+        &archive,
+        &reader_auth,
+    );
+    assert_redirect(
+        &format!("{api_latest_asset}/missing.zip"),
+        &format!("{api_tagged_asset}/missing.zip"),
+        &reader_auth,
+    );
+    assert_eq!(
+        request(
+            &base,
+            &format!("{api_tagged_asset}/missing.zip"),
+            &reader_auth
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        link["direct_asset_url"],
+        format!("{base}/api/v4{releases}/stable%2Fcurrent/downloads/bin/source.tar.gz")
+    );
+    for path in [
+        latest_link.as_str(),
+        tagged_link.as_str(),
+        "/owner/missing/-/releases/v1/downloads/asset",
+    ] {
+        assert_redirect(path, "/users/sign_in", &[]);
+    }
+    assert_eq!(
+        request(&base, &tagged_link, &["--header", &outsider]).0,
+        404
+    );
+    let archive_file = root.path().join("source.tar.gz");
+    assert_eq!(
+        request(
+            &base,
+            &latest_link,
+            &[
+                "--cookie",
+                cookies,
+                "--location",
+                "--max-redirs",
+                "2",
+                "--output",
+                archive_file.to_str().unwrap(),
+            ],
+        )
+        .0,
+        200
+    );
+    let files = checked(Command::new("tar").arg("-tzf").arg(archive_file));
+    assert!(
+        String::from_utf8(files)
+            .unwrap()
+            .lines()
+            .any(|entry| entry.ends_with("/README.md"))
+    );
+
+    let link_api = format!("{releases}/stable%2Fcurrent/assets/links/{}", link["id"]);
+    write(
+        &link_api,
+        "PUT",
+        json!({"direct_asset_path":"/bin/new.tar.gz"}),
+        200,
+    );
+    assert_eq!(request(&base, &tagged_link, &reader_auth).0, 404);
+    assert_redirect(
+        &tagged_link.replace("source.tar.gz", "new.tar.gz"),
+        &archive,
+        &reader_auth,
+    );
+    write(&link_api, "DELETE", Value::Null, 200);
+    assert_eq!(
+        request(
+            &base,
+            &tagged_link.replace("source.tar.gz", "new.tar.gz"),
+            &reader_auth
+        )
+        .0,
+        404
+    );
+    write(
+        &format!("{releases}/stable%2Fcurrent"),
+        "DELETE",
+        Value::Null,
+        200,
+    );
+    let old_link = format!("{prefix}/old/downloads/bin/source.tar.gz");
+    assert_eq!(request(&base, &tag_page, &reader_session).0, 404);
+    assert_redirect(
+        &latest_page,
+        &format!("{base}{prefix}/old"),
+        &reader_session,
+    );
+    assert_redirect(&latest_link, &format!("{base}{old_link}"), &reader_session);
+    assert_redirect(&old_link, &old_archive, &reader_auth);
+
+    let git_directory = root.path().join("tag-deletion-client");
+    checked(Command::new("git").arg("init").arg(&git_directory));
+    let token = fs::read_to_string(root.path().join("owner")).unwrap();
+    let token = token.trim().strip_prefix("Authorization: Bearer ").unwrap();
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("owner:{token}"));
+    let owner_auth = ["--header", owner.as_str()];
+    let refs = format!("/api/v4/projects/{id}/repository");
+    for tag in ["delete-rest", "delete-git"] {
+        let created = release(tag, "2024-06-03T00:00:00Z");
+        let archive = created["assets"]["sources"][0]["url"].as_str().unwrap();
+        let archive = archive.strip_prefix(base.as_str()).unwrap();
+        assert_eq!(response_headers(archive, &owner_auth).0, 200);
+        let tag_api = format!("{refs}/tags/{tag}");
+        if tag == "delete-rest" {
+            assert_eq!(
+                request(
+                    &base,
+                    &tag_api,
+                    &["--header", &owner, "--request", "DELETE"]
+                )
+                .0,
+                204
+            );
+        } else {
+            checked(
+                Command::new("git")
+                    .current_dir(&git_directory)
+                    .env("GIT_CONFIG_COUNT", "1")
+                    .env("GIT_CONFIG_KEY_0", "http.extraHeader")
+                    .env(
+                        "GIT_CONFIG_VALUE_0",
+                        format!("Authorization: Basic {basic}"),
+                    )
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .args([
+                        "push",
+                        &format!("{base}/team/tools/demo.git"),
+                        &format!(":refs/tags/{tag}"),
+                    ]),
+            );
+        }
+        let release_api = format!("/api/v4{releases}/{tag}");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        loop {
+            let status = request(&base, &release_api, &owner_auth).0;
+            if status == 404 {
+                break;
+            }
+            assert!(tag == "delete-git" && status == 200 && std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(request(&base, &tag_api, &owner_auth).0, 404);
+        assert_eq!(response_headers(archive, &owner_auth).0, 404);
+        assert_eq!(
+            request(&base, &format!("{refs}/tags/old"), &owner_auth).0,
+            200
+        );
+        assert_eq!(
+            request(&base, &format!("{refs}/branches/{branch}"), &owner_auth).0,
+            200
+        );
+        assert_redirect(
+            &latest_page,
+            &format!("{base}{prefix}/old"),
+            &reader_session,
+        );
+    }
+
+    let public = post(
+        "/projects",
+        json!({"name":"public","visibility":"public","initialize_with_readme":true}),
+    );
+    let public_page = "/owner/public/-/releases";
+    assert_eq!(request(&base, &format!("{public_page}/new"), &[]).0, 404);
+    assert_eq!(request(&base, public_page, &[]).0, 200);
+    assert_eq!(
+        request(&base, &format!("{public_page}/permalink/latest"), &[]).0,
+        404
+    );
+    post(
+        &format!("/projects/{}/releases", public["id"]),
+        json!({
+            "tag_name":"v1","ref":public["default_branch"],
+            "assets":{"links":[{
+                "name":"Public asset",
+                "url":"https://example.invalid/release?x=1&y=2",
+                "direct_asset_path":"/asset"
+            }]}
+        }),
+    );
+    let (status, html) = request(&base, &format!("{public_page}/v1"), &[]);
+    assert_eq!(status, 200);
+    assert!(html.contains("id=\"release-view\"") && html.contains("guest=true"));
+    assert_redirect(
+        &format!("{public_page}/permalink/latest"),
+        &format!("{base}{public_page}/v1"),
+        &[],
+    );
+    for suffix in ["", "/v1"] {
+        let api = format!("/api/v4/projects/{}/releases{suffix}", public["id"]);
+        assert_eq!(request(&base, &api, &[]).0, 200);
+    }
+    post("/projects", json!({"name":"empty","visibility":"public"}));
+    for suffix in ["", "/v1", "/permalink/latest"] {
+        let path = format!("/owner/empty/-/releases{suffix}");
+        let (status, headers) = response_headers(&path, &[]);
+        assert_eq!(status, 303);
+        assert_eq!(
+            response_header(&headers, "Location"),
+            Some(format!("{base}/owner/empty").as_str())
+        );
+    }
+    let link = "/owner/public/-/releases/v1/downloads/asset";
+    let (status, headers) = response_headers(link, &[]);
+    assert_eq!(status, 200, "{headers}");
+    assert!(response_header(&headers, "Location").is_none());
+    assert_eq!(
+        response_header(&headers, "Cache-Control"),
+        Some("private, no-store")
+    );
+    assert_eq!(
+        response_header(&headers, "Referrer-Policy"),
+        Some("no-referrer")
+    );
+    let (status, body) = request(&base, link, &[]);
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("href=\"https://example.invalid/release?x=1&amp;y=2\" target=\"_blank\" rel=\"noopener noreferrer\"")
+    );
+    let public_id = public["id"].as_i64().unwrap();
+    let public_project = format!("/projects/{public_id}");
+    let archive_page = "/owner/public/-/archive/v1/public-v1.zip";
+    let archive_commit = || {
+        let (status, headers) = response_headers(archive_page, &["--head"]);
+        assert_eq!(status, 200, "{headers}");
+        response_header(&headers, "x-commit-id").unwrap().to_owned()
+    };
+    let original = archive_commit();
+    post(
+        &format!("{public_project}/repository/files/release-change.txt"),
+        json!({"branch":public["default_branch"],"content":"New commit","commit_message":"Move tag target"}),
+    );
+    let tag_path = format!("/api/v4{public_project}/repository/tags/v1");
+    assert_eq!(
+        request(
+            &base,
+            &tag_path,
+            &["--header", &owner, "--request", "DELETE"]
+        )
+        .0,
+        204
+    );
+    assert_eq!(response_headers(archive_page, &["--head"]).0, 404);
+    let moved = post(
+        &format!("{public_project}/repository/tags"),
+        json!({"tag_name":"v1","ref":public["default_branch"]}),
+    );
+    let moved_commit = moved["commit"]["id"].as_str().unwrap();
+    assert_ne!(moved_commit, original);
+    assert_eq!(archive_commit(), moved_commit);
+    assert_eq!(
+        request(&base, &format!("/api/v4{public_project}/releases/v1"), &[]).0,
+        404
+    );
+    post(
+        &format!("{public_project}/releases"),
+        json!({"tag_name":"v1","name":"Replacement release"}),
+    );
+    write(
+        &format!("{public_project}/releases/v1"),
+        "DELETE",
+        Value::Null,
+        200,
+    );
+    assert_eq!(archive_commit(), moved_commit);
+}

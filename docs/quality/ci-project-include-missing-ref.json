@@ -1,0 +1,65 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-02",
+  "rust_baseline": "c665edd",
+  "baseline_observations": {
+    "ce": {
+      "errors": {
+        "unpublished-include-ref": [
+          "Project `<template>` reference `unpublished-include-ref` does not exist!"
+        ],
+        "refs/heads/unpublished-include-ref": [
+          "Project `<template>` reference `refs/heads/unpublished-include-ref` does not exist!"
+        ],
+        "0123456789abcdef0123456789abcdef01234567": [
+          "Project `<template>` reference `0123456789abcdef0123456789abcdef01234567` does not exist!"
+        ],
+        "no_template_access": [
+          "Project `<template>` not found or access denied! Make sure any includes in the pipeline configuration are correctly defined."
+        ]
+      },
+      "masked_value_absent_from_response": true
+    },
+    "rust": {
+      "errors": {
+        "unpublished-include-ref": [
+          "project include ref could not be resolved"
+        ],
+        "refs/heads/unpublished-include-ref": [
+          "project include ref could not be resolved"
+        ],
+        "0123456789abcdef0123456789abcdef01234567": [
+          "project include ref could not be resolved"
+        ],
+        "no_template_access": [
+          "Project `<template>` not found or access denied! Make sure any includes in the pipeline configuration are correctly defined."
+        ]
+      },
+      "masked_value_absent_from_response": true
+    }
+  },
+  "scope": "Project CI Lint with two private projects and a Developer of the source project. The diagnostic tests use no Runner and create no pipelines. The masked variable check covers absence of the synthetic plaintext from the response.",
+  "reproduce": [
+    "python3 tests/compat/ci_project_include_missing_ref.py --upstream <ce-checkout> --output forge.json",
+    "QA_USERNAME=<owner> QA_TOKEN=<owner-token> QA_PEER_TOKEN=<developer-token> python3 tests/compat/ci_project_include_missing_ref.py --base <disposable-ce> --upstream <ce-checkout> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "paired_checks": {
+    "errors": {
+      "unpublished-include-ref": [
+        "Project `<template>` reference `unpublished-include-ref` does not exist!"
+      ],
+      "refs/heads/unpublished-include-ref": [
+        "Project `<template>` reference `refs/heads/unpublished-include-ref` does not exist!"
+      ],
+      "0123456789abcdef0123456789abcdef01234567": [
+        "Project `<template>` reference `0123456789abcdef0123456789abcdef01234567` does not exist!"
+      ],
+      "no_template_access": [
+        "Project `<template>` not found or access denied! Make sure any includes in the pipeline configuration are correctly defined."
+      ]
+    },
+    "masked_value_absent_from_response": true
+  },
+  "verified_with": "Combined Rust candidate containing the diagnostic, dynamic destinations and cross-project mirror changes"
+}

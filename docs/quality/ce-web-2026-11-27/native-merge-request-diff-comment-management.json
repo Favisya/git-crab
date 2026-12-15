@@ -1,0 +1,44 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Original Changes tab of a disposable private merge request. The selected owner edits and deletes a single-line diff comment and, in a separate thread, a reply. A Reporter can read both and cannot change either. Independent REST checks and PostgreSQL savepoints cover persisted position, author, parent and sibling.",
+  "reproduce": "python3 tests/visual/ce_merge_request_comment_management.py --diff --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce OWNER_JSON --peer-ce REPORTER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Use two disposable CE test users, Chromium and json_schemer 2.4.0. Private JSON contains base, username, password and token. Set GITALY_STORAGE_ROOT for a nondefault repository location.",
+  "checks": {
+    "original_changes_forms_edit_and_delete_diff_notes_and_replies": true,
+    "markdown_editor_identity_diff_position_and_original_rest_schema_diagnostics_match": true,
+    "reporter_cannot_edit_or_delete_another_author_note": true,
+    "rest_and_reload_confirm_deletion_and_leave_parent_and_sibling_intact": true,
+    "update_and_delete_roll_back_with_the_postgresql_savepoint": true,
+    "fixture_marked_for_deletion": true
+  },
+  "regressions": {
+    "overview_comments": {
+      "original_overview_forms_edit_and_delete_existing_notes_and_replies": true,
+      "markdown_editor_identity_and_original_rest_schema_match": true,
+      "reporter_cannot_edit_or_delete_another_author_note": true,
+      "rest_and_reload_confirm_deletion_and_leave_parent_and_sibling_intact": true,
+      "update_and_delete_roll_back_with_the_postgresql_savepoint": true,
+      "fixture_marked_for_deletion": true
+    },
+    "work_item_comments": {
+      "original_comment_editor_and_delete_modal_persist_via_rust_for_selected_author": true,
+      "markdown_editor_identity_and_original_rest_schema_match": true,
+      "existing_note_updated_in_place_and_deleted_only_from_selected_issue": true,
+      "reporter_reads_the_comment_but_cannot_edit_or_delete_it": true,
+      "sibling_comment_survives_and_original_rendering_matches_after_reload": true,
+      "editing_and_deleting_reply_preserves_its_original_discussion_parent": true,
+      "rust_edit_and_delete_rolled_back_with_rails_savepoints": true,
+      "fixture_notes_and_membership_removed": true
+    }
+  },
+  "rust_checks": {
+    "unit_tests_passed": 9,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "schema_difference": "Both modes report the same disallowed properties (commit_id, position, suggestions) in the unchanged generic REST notes schema for DiffNote.",
+  "remaining": [
+    "Only single-line text comments and replies authored by the selected actor are routed to Rust using manage_merge_request_diff_comments.",
+    "Multiline, file and image comments and moderation by another author require separate comparisons."
+  ],
+  "follow_up": "native-merge-request-diff-ranges.json records the later paired rollout for multiline comments."
+}

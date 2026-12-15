@@ -1,0 +1,160 @@
+<!-- GitLab CE user_settings/profiles/show.html.haml (default HAML branch), _name.html.haml and _private_profile.html.haml. -->
+<div class="profile-settings gl-@container/panel">
+  {notice}
+  <form id="edit_user_{id}" action="/-/user_settings/profile" method="post" enctype="multipart/form-data" data-remote="true" class="edit-user js-edit-user js-quick-submit gl-show-field-errors">
+    <input type="hidden" name="_method" value="put">
+    <section class="settings-section js-search-settings-section">
+      <div class="settings-sticky-header"><h2 class="gl-mb-0">Public avatar</h2></div>
+      <div class="gl-mt-3" data-testid="settings-section-body">
+        <div class="avatar-image"><img src="{avatar_url}" width="96" height="96" alt="" class="gl-avatar gl-avatar-s96 gl-avatar-circle"></div>
+        {avatar_controls}
+      </div>
+    </section>
+
+    <section class="settings-section js-search-settings-section">
+      <div class="settings-sticky-header"><h2 class="gl-mb-0">Current status</h2></div>
+      <div class="settings-sticky-header-description gl-mb-6"><p class="gl-text-subtle gl-mb-0">This emoji and message will appear on your profile and throughout the interface.</p></div>
+      <div class="gl-mt-3" data-testid="settings-section-body">
+        <div id="js-user-profile-set-status-form" class="gl-max-w-80" {status_fields}>
+          {status_control}
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section js-search-settings-section">
+      <div class="settings-sticky-header"><h2 class="gl-mb-0">Time settings</h2></div>
+      <div class="gl-mt-3" data-testid="settings-section-body">
+        <label for="user_timezone">Time zone</label>
+        <select id="user_timezone" name="user[timezone]" class="gl-form-select gl-md-form-input-lg">
+          <option value="">Default time zone</option>
+          {timezones}
+        </select>
+      </div>
+    </section>
+
+    <section class="settings-section js-search-settings-section">
+      <div class="settings-sticky-header"><h2 class="gl-mb-0">Main settings</h2></div>
+      <div class="settings-sticky-header-description gl-mb-6"><p class="gl-text-subtle gl-mb-0">This information will appear on your profile.</p></div>
+      <div class="gl-mt-3" data-testid="settings-section-body">
+        <div class="form-group gl-form-group rspec-full-name gl-max-w-80">
+          <label for="user_name">Full name</label>
+          <input id="user_name" name="user[name]" type="text" class="gl-form-input form-control" required value="{full_name}" title="Using emoji in names seems fun, but please try to set a status message instead" aria-describedby="user_name_help">
+          <p id="user_name_help" class="form-text gl-text-subtle">Enter your name, so people you know can recognize you. No "&lt;" or "&gt;" characters, please.</p>
+        </div>
+        <div class="form-group gl-form-group gl-md-form-input-lg">
+          <label for="user_id">User ID</label>
+          <input id="user_id" name="user[id]" type="text" class="gl-form-input form-control" value="{id}" readonly>
+        </div>
+        <div class="form-group gl-form-group">
+          <label for="user_pronouns">Pronouns</label>
+          <input id="user_pronouns" name="user[pronouns]" type="text" class="gl-form-input form-control gl-md-form-input-lg" value="{pronouns}" aria-describedby="user_pronouns_help">
+          <p id="user_pronouns_help" class="form-text gl-text-subtle">Enter your pronouns to let people know how to refer to you.</p>
+        </div>
+        <div class="form-group gl-form-group">
+          <label for="user_pronunciation">Pronunciation</label>
+          <input id="user_pronunciation" name="user[pronunciation]" type="text" class="gl-form-input form-control gl-md-form-input-lg" value="{pronunciation}" aria-describedby="user_pronunciation_help">
+          <p id="user_pronunciation_help" class="form-text gl-text-subtle">Enter how your name is pronounced to help people address you correctly.</p>
+        </div>
+        {email_fields}
+        <div class="form-group gl-form-group">
+          <label for="user_website_url">Website URL</label>
+          <input id="user_website_url" name="user[website_url]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="https://website.com" value="{website_url}">
+        </div>
+        <div class="form-group gl-form-group">
+          <label for="user_location">Location</label>
+          <input id="user_location" name="user[location]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="City, country" value="{location}">
+        </div>
+        <div class="form-group gl-form-group">
+          <label for="user_job_title">Job title</label>
+          <input id="user_job_title" name="user[job_title]" type="text" class="gl-form-input form-control gl-md-form-input-lg" value="{job_title}">
+        </div>
+        <div class="form-group gl-form-group">
+          <label for="user_company">Organization</label>
+          <input id="user_company" name="user[company]" type="text" class="gl-form-input form-control gl-md-form-input-lg" value="{company}" aria-describedby="user_company_help">
+          <p id="user_company_help" class="form-text gl-text-subtle">Who you represent or work for.</p>
+        </div>
+        <div class="form-group gl-form-group gl-mb-6 gl-max-w-80">
+          <label for="user_bio">Bio</label>
+          <textarea id="user_bio" name="user[bio]" class="gl-form-input gl-form-textarea form-control" rows="4" maxlength="250" aria-describedby="user_bio_help">{bio}</textarea>
+          <p id="user_bio_help" class="form-text gl-text-subtle">Tell us about yourself in fewer than 250 characters.</p>
+        </div>
+
+        <section id="social-accounts" class="crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2" data-testid="haml-crud">
+          <header class="crud-header gl-flex gl-flex-wrap gl-justify-between gl-pr-2 gl-pl-3">
+            <div class="gl-grow gl-self-center gl-py-3"><h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-text-base gl-font-bold gl-leading-normal" data-testid="crud-title">Social accounts</h2></div>
+          </header>
+          <div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg" data-testid="crud-body">
+            <ul class="content-list">
+              <li class="form-group gl-form-group">
+                <label for="user_linkedin">LinkedIn</label>
+                <input id="user_linkedin" name="user[linkedin]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="profilename" value="{linkedin}" aria-describedby="user_linkedin_help">
+                <p id="user_linkedin_help" class="form-text gl-text-subtle">Your LinkedIn profile name from linkedin.com/in/profilename</p>
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_twitter">X (formerly Twitter)</label>
+                <input id="user_twitter" name="user[twitter]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="@username" value="{twitter}">
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_discord">Discord</label>
+                <input id="user_discord" name="user[discord]" type="text" class="gl-form-input form-control gl-md-form-input-lg js-validate-length" placeholder="User ID" value="{discord}" data-min-length="17" data-max-length="20" data-min-length-message="Discord ID is too short (minimum is 17 characters)." data-max-length-message="Discord ID is too long (maximum is 20 characters)." data-allow-empty="true" aria-describedby="user_discord_help user_discord_error">
+                <span id="user_discord_error" class="gl-field-error hide" aria-live="polite"></span>
+                <p id="user_discord_help" class="form-text gl-text-subtle">Your Discord user ID.</p>
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_bluesky">Bluesky</label>
+                <input id="user_bluesky" name="user[bluesky]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="did:plc:ewvi7nxzyoun6zhxrhs64oiz" value="{bluesky}">
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_mastodon">Mastodon</label>
+                <input id="user_mastodon" name="user[mastodon]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="@username@server_name" value="{mastodon}">
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_github">GitHub</label>
+                <input id="user_github" name="user[github]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="username" value="{github}">
+              </li>
+              <li class="form-group gl-form-group">
+                <label for="user_orcid">ORCID</label>
+                <input id="user_orcid" name="user[orcid]" type="text" class="gl-form-input form-control gl-md-form-input-lg" placeholder="1234-1234-1234-1234" value="{orcid}">
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <div class="gl-pt-6">
+          <fieldset class="form-group gl-form-group">
+            <legend class="col-form-label">Private profile</legend>
+            <input type="hidden" name="user[private_profile]" value="0">
+            <div class="form-check">
+              <input id="user_private_profile" name="user[private_profile]" type="checkbox" value="1" {private_checked} aria-describedby="user_private_profile_help">
+              <label for="user_private_profile">Don't display activity-related personal information on your profile.</label>
+              <a id="user_private_profile_help" href="/help/user/profile/_index.md#make-your-user-profile-page-private">What information is hidden?</a>
+            </div>
+          </fieldset>
+          <fieldset class="form-group gl-form-group">
+            <legend class="col-form-label">Private contributions</legend>
+            <input type="hidden" name="user[include_private_contributions]" value="0">
+            <label class="form-check">
+              <input type="checkbox" name="user[include_private_contributions]" value="1" {private_contributions_checked}>
+              Include private contributions on your profile
+            </label>
+          </fieldset>
+          <fieldset class="form-group gl-form-group gl-mb-0">
+            <legend class="col-form-label">Achievements</legend>
+            <input type="hidden" name="user[achievements_enabled]" value="0">
+            <label class="form-check">
+              <input type="checkbox" name="user[achievements_enabled]" value="1" {achievements_checked}>
+              Notify me when I am awarded an achievement
+            </label>
+          </fieldset>
+        </div>
+      </div>
+    </section>
+
+    <div class="js-hide-when-nothing-matches-search settings-sticky-footer">
+      <button type="submit" class="btn btn-confirm btn-md gl-button gl-mr-3 js-password-prompt-btn">Update profile settings</button>
+      <a href="/?profile={id}" class="btn btn-default btn-md gl-button">Cancel</a>
+    </div>
+  </form>
+  <form id="remove-avatar" action="/-/profile/avatar" method="post"><input type="hidden" name="_method" value="delete"></form>
+  {avatar_crop}
+</div>

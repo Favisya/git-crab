@@ -1,0 +1,17 @@
+{
+  "examples": [
+    "Create Download merge request patch and diff views the merge request patches",
+    "Create Download merge request patch and diff views the merge request plain diff"
+  ],
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "target": "forge:b1e5724",
+  "runner": "bin/qa Test::Instance::All",
+  "specs": [
+    "qa/specs/features/browser_ui/3_create/merge_request/view_merge_request_diff_patch_spec.rb"
+  ],
+  "group_visibility": "public",
+  "exit": 0,
+  "rspec": [
+    "2 examples, 0 failures"
+  ]
+}

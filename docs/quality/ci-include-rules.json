@@ -1,0 +1,53 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "reproduce": "python3 tests/compat/ci_include_rules.py --upstream PINNED_CHECKOUT --runner RUNNER --lint-samples 20 --output REPORT",
+  "ce_options": "Add --base for the disposable stock CE instance using QA_USERNAME and QA_TOKEN",
+  "scope": "Two private repositories, one with a pinned include library. Real Git publishes pushes with and without matching file changes. REST starts a third pipeline with a variable override. The three runs use independent refs or sources. The filtered-case probe verifies the Git ref and waits for its visibility to CI Lint.",
+  "same_results": {
+    "first_matching_rule_filters_before_fetch": true,
+    "exists_uses_the_containing_repository_and_pinned_commit": true,
+    "changes_compares_the_previous_git_push": true,
+    "pipeline_source_and_project_variables_select_files": true,
+    "api_overrides_take_precedence_over_project_variables": true,
+    "nested_fully_filtered_file_is_a_noop": true,
+    "all_filtered_creates_no_pipeline_and_lint_reports_empty": true,
+    "lint_reports_selected_sources_and_rejects_invalid_when": true,
+    "official_runner_jobs": {
+      "push_with_changes": 4,
+      "push_without_changes": 3,
+      "api": 2
+    }
+  },
+  "lint_latency": {
+    "method": "Sequential loopback POST to REST CI Lint dry run of the four-job config, including JSON decoding and token authorization. Three warmups and 20 measured requests per engine, no concurrent test requests or active Runner. p50 is median, p95 uses nearest rank.",
+    "environment": "Shared Linux x86_64, Intel Xeon Platinum 8573C, 4 CPU cgroup quota and 16 GiB cgroup memory limit. Stock CE in Docker with 10 GiB memory limit, Rust dev profile (rustc 1.100.0, debug info disabled), local Git and PostgreSQL. No TLS.",
+    "ce": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 168.14,
+      "p95_ms": 283.03
+    },
+    "forge": {
+      "samples": 20,
+      "warmups": 3,
+      "p50_ms": 70.2,
+      "p95_ms": 96.54
+    }
+  },
+  "forge_checks": {
+    "unit_tests_passed": 23,
+    "clippy_all_targets_with_warnings_denied": true,
+    "regressions": {
+      "job-paths": true,
+      "job-vars": true,
+      "include-vars": true,
+      "remote": true,
+      "child": true
+    }
+  },
+  "remaining": [
+    "Explicit changes:compare_to, exists:project and ref, and path regular expressions are outside this tested implementation.",
+    "Compare static lint, tag, schedule and merge-request sources, and group and instance variables separately. The API variable override was checked in rule conditions, not replacement inside include locators."
+  ]
+}

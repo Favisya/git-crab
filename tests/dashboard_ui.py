@@ -1,0 +1,101 @@
+"""Exercise the home and project dashboard on real PG, Chromium and Git."""
+import json
+import os
+import secrets
+import subprocess
+from pathlib import Path
+import tempfile
+
+from playwright.sync_api import expect, sync_playwright
+
+import smoke
+
+
+def application(root, env):
+    with smoke.cluster(root, env) as dsn:
+        env = env | {"DATABASE_URL": dsn}
+        tokens = {
+            name: smoke.run(smoke.BINARY, "create-user", name, env=env).stdout.decode().strip()
+            for name in ("alice", "bob")
+        }
+        users = {name: smoke.auth(name, token) for name, token in tokens.items()}
+        password = secrets.token_urlsafe(24)
+        subprocess.run([smoke.BINARY, "set-password", "alice"], input=password+"\n", text=True,
+                       env=env, check=True, stdout=subprocess.DEVNULL)
+        with smoke.application(root, env) as base:
+            def api(path, who=None, method="GET", data=None):
+                code, raw = smoke.api(base, path, users.get(who), method, data)
+                assert 200 <= code < 300, (path, code, raw[:400])
+                return json.loads(raw) if raw else None
+
+            def project(name, owner, visibility="private"):
+                return api("/api/v4/projects", owner, "POST", {
+                    "name": name, "path": name, "visibility": visibility, "initialize_with_readme": True,
+                })
+
+            private = project("confidential", "alice")
+            shared = project("shared-example", "bob", "public")
+            archived = project("retired", "alice")
+            api("/api/v4/projects/"+str(archived["id"])+"/archive", "alice", "POST")
+            api("/api/v4/projects/"+str(shared["id"])+"/star", "alice", "POST")
+            api("/api/v4/projects/"+str(private["id"])+"/issues", "alice", "POST", {"title":"Show on home"})
+            result = lambda tab, user: api("/api/dashboard/projects?tab="+tab, user)
+            assert result("personal", "alice")["counts"]["personal"] == 1
+            assert [p["name"] for p in result("inactive", "alice")["items"]] == ["retired"]
+            assert [p["name"] for p in result("starred", "alice")["items"]] == ["shared-example"]
+            assert result("contributed", "alice")["items"][0]["id"] == private["id"]
+            assert result("contributed", "bob")["items"] == [] or all(
+                p["name"] == "shared-example" for p in result("contributed", "bob")["items"])
+            anon = result("explore-active", None)
+            assert anon["viewer"] is None and anon["counts"] == {}
+            assert [p["name"] for p in anon["items"]] == ["shared-example"]
+            assert smoke.api(base, "/api/dashboard/projects?tab=inactive")[0] == 401
+            assert result("personal&namespace_path=alice&visibility_level=public", "alice")["total"] == 0
+            assert smoke.api(base,"/api/dashboard/projects?sort=unknown",users["alice"])[0] == 400
+            assert any("Show on home" in e["title"] for e in api("/api/dashboard/activity","alice"))
+            assert all("Show on home" not in e["title"] for e in api("/api/dashboard/activity","bob"))
+            with sync_playwright() as driver:
+                browser = driver.chromium.launch(executable_path=env.get("CHROMIUM"))
+                page = browser.new_page(locale="en-US")
+                page.goto(base+"/users/sign_in")
+                page.get_by_test_id("username-field").fill("alice")
+                page.get_by_test_id("password-field").fill(password)
+                page.get_by_test_id("sign-in-button").click()
+                expect(page).to_have_url(base+"/")
+                expect(page.get_by_test_id("greeting-name")).to_have_text("alice")
+                expect(page.get_by_text("All your to-do items are done.",exact=False)).to_be_visible()
+                expect(page.get_by_test_id("homepage-activity-widget").get_by_text("#1 Show on home")).to_be_visible()
+                page.get_by_role("tab",name="Build failed").click()
+                expect(page.get_by_text("Sorry, your filter produced no results")).to_be_visible()
+                page.get_by_role("tab", name="Projects", exact=True).click()
+                expect(page.get_by_test_id("homepage-quick-access-widget").get_by_role("link", name="alice / confidential")).to_be_visible()
+                page.goto(base+"/dashboard/projects")
+                expect(page.get_by_role("heading",name="Projects",exact=True)).to_be_visible()
+                page.get_by_test_id("projects-dashboard-tab-title").filter(has_text="Starred").click()
+                expect(page).to_have_url(base+"/dashboard/projects/starred")
+                expect(page.get_by_role("link",name="bob / shared-example",exact=True)).to_be_visible()
+                page.get_by_role("searchbox").fill("no-such-project")
+                page.locator("#dashboard").get_by_test_id("search-button").click()
+                expect(page.get_by_role("heading",name="No results found")).to_be_visible()
+                page.get_by_test_id("new-project-button").click()
+                page.get_by_test_id("panel-link").filter(has_text="Create blank project").click()
+                page.get_by_test_id("project-name").fill("Desk Project")
+                expect(page.get_by_test_id("project-path")).to_have_value("desk-project")
+                page.get_by_test_id("project-create-button").click()
+                expect(page).to_have_url(base+"/alice/desk-project")
+                assert smoke.git(env, "ls-remote", base+"/alice/desk-project.git","refs/heads/main",
+                                 credentials=users["alice"]).stdout
+                anonymous = browser.new_page()
+                assert anonymous.goto(base+"/explore").status == 200
+                expect(anonymous).to_have_url(base+"/explore/projects/active")
+                expect(anonymous.get_by_role("link",name="bob / shared-example",exact=True)).to_be_visible()
+                expect(anonymous.get_by_text("alice / confidential")).to_have_count(0)
+                anonymous.goto(base+"/dashboard/projects/personal")
+                expect(anonymous).to_have_url(base+"/users/sign_in")
+                browser.close()
+    print("PASS: Chromium home/activity, canonical project tabs, search, personal/inactive/starred/contributed membership, private ACL, anonymous explore, create blank project and clone")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="forge-dashboard-") as tmp:
+        application(Path(tmp), os.environ.copy())

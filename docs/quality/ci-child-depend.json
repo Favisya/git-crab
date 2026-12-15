@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (shell executor)",
+  "reproduce": "tests/compat/ci_child_mirror.py --strategy depend",
+  "scope": "Same-project local child with strategy: depend",
+  "same_results": {
+    "required_manual_child_blocks_next_stage": true,
+    "runner_success_releases_next_stage": true,
+    "runner_failure_skips_next_stage": true,
+    "child_cancellation_updates_parent": true,
+    "parent_cancellation_cascades_to_child": true,
+    "skipped_child_fails_dependent_trigger": true
+  },
+  "forge_regressions": {
+    "default_child_strategy": "passed",
+    "mirror_strategy": "passed on Forge and CE",
+    "literal_variable_forwarding": "passed"
+  },
+  "postgres_upgrade": {
+    "from": "b14f3af4b0a5d8d696a1127a49f614e0ed777cb9",
+    "procedure": "Start the mirror fixture with the previous build and wait for its manual child. Restart Forge with the new build and reuse the PostgreSQL database and repositories. Play the existing child job and execute it with Runner.",
+    "existing_mirror_kept_manual_then_inherited_success": true
+  }
+}

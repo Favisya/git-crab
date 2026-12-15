@@ -1,0 +1,73 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-01",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "paired_checks": {
+    "variables_from_project_settings_choose_the_private_project_pinned_sha_and_file_list": true,
+    "nested_local_includes_inherit_the_pipeline_project_variables": true,
+    "simulated_ci_lint_reports_the_resolved_paths_and_pinned_context_sha": true,
+    "private_include_requires_separate_repository_access_even_with_consumer_developer_role": true,
+    "official_runner_jobs": {
+      "push": [
+        "local_default",
+        "template_default"
+      ],
+      "api": [
+        "local_api",
+        "template_api"
+      ],
+      "schedule": [
+        "local_scheduled",
+        "template_scheduled"
+      ],
+      "trigger": [
+        "local_triggered",
+        "template_triggered"
+      ],
+      "web": [
+        "local_web_form",
+        "template_web_form"
+      ]
+    },
+    "predefined_include_variables_regression": true,
+    "browser_selects_branch_and_overrides_include_paths": "Original Run new pipeline form on CE and the upstream Vue form backed by Rust. Both create the web-source pipeline for the selected branch SHA."
+  },
+  "forge_checks": {
+    "masked_project_values_cannot_appear_in_include_paths_or_errors": true,
+    "generated_child_pipeline_with_official_runner_regression": true,
+    "rust_unit_tests_passed": 34,
+    "clippy_with_warnings_denied": true
+  },
+  "scope": "Two private fixture projects. Project variables choose the root selections. API, schedule, trigger-token and browser form values take precedence over the project value for their respective runs. The YAML job variable of the same name is unavailable during include resolution.",
+  "remaining": [
+    "Masked and hidden values use an explicit rejection in Forge. This check does not establish parity for CE masked variable handling.",
+    "Verify instance variables, remote and component include locations and expanded error contracts. Test static bridge and generated child contexts separately."
+  ],
+  "reproduce": "Run python3 tests/compat/ci_include_settings.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. For stock CE add --base CE_URL and use QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN from disposable test accounts. Add --web to run the Chromium form. For stock CE also set QA_PASSWORD from the disposable owner account. Add --group to exercise group inheritance and administration. For a stock CE that restricts top-level group creation, set QA_GROUP_ID to a newly seeded disposable private parent group owned by the test account with path include-settings-fixture- followed by ten lowercase hex digits. The harness archives and schedules deletion of this fixture.",
+  "web_check_candidate": "e822b12, local Chromium and official Runner 19.6.0 on a dedicated fixture",
+  "group_checks": {
+    "fixture": "Private parent, child group, project and a separate private template repository.",
+    "paired": {
+      "owner_manages_group_variables_with_scoped_lookup": true,
+      "group_maintainer_cannot_read_or_mutate_variables": true,
+      "archived_ancestor_disallows_variable_management": true,
+      "inherited_group_variables_resolve_includes_and_reach_runner": true,
+      "project_and_nearest_group_precedence_and_scope_match": true
+    },
+    "official_runner_sources": [
+      "push",
+      "api",
+      "schedule",
+      "trigger"
+    ],
+    "protected_parent_value_absent_on_unprotected_branch": true,
+    "forge_only_masked_group_value_absent_from_include_errors": true,
+    "migration": "0134_ci_group_variables.sql",
+    "remaining": "Instance variables, child pipeline contexts, and the CE legacy update of an ambiguous group key without a scope filter.",
+    "forge_regressions": {
+      "unit_tests": 36,
+      "clippy_with_warnings_denied": true,
+      "project_and_browser_includes": true
+    }
+  }
+}

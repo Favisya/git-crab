@@ -1,0 +1,124 @@
+{
+  "format_version": 1,
+  "project_policies": {
+    "ci_pipeline_variables_minimum_override_role": {
+      "source": "developer",
+      "status": "no_import_receipt",
+      "target": "developer"
+    },
+    "package_registry_access_level": {
+      "source": "enabled",
+      "status": "no_import_receipt",
+      "target": "enabled"
+    },
+    "packages_enabled": {
+      "source": null,
+      "status": "source_value_absent",
+      "target": true
+    }
+  },
+  "relations": {
+    "auto_devops": {
+      "imported_present": 0,
+      "null_placeholders": 1,
+      "reasons": {},
+      "records": 0
+    },
+    "ci_cd_settings": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "relation_not_yet_audited": 1
+      },
+      "records": 1
+    },
+    "container_expiration_policy": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "relation_not_yet_audited": 1
+      },
+      "records": 1
+    },
+    "error_tracking_setting": {
+      "imported_present": 0,
+      "null_placeholders": 1,
+      "reasons": {},
+      "records": 0
+    },
+    "issues": {
+      "imported_present": 2,
+      "null_placeholders": 0,
+      "reasons": {},
+      "records": 2
+    },
+    "labels": {
+      "imported_present": 1,
+      "null_placeholders": 0,
+      "reasons": {},
+      "records": 1
+    },
+    "merge_requests": {
+      "imported_present": 1,
+      "null_placeholders": 0,
+      "reasons": {},
+      "records": 1
+    },
+    "milestones": {
+      "imported_present": 1,
+      "null_placeholders": 0,
+      "reasons": {},
+      "records": 1
+    },
+    "project_feature": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "relation_not_yet_audited": 1
+      },
+      "records": 1
+    },
+    "project_members": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "missing_project_scope": 1
+      },
+      "records": 1
+    },
+    "protected_branches": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "relation_not_yet_audited": 1
+      },
+      "records": 1
+    },
+    "protected_tags": {
+      "imported_present": 0,
+      "null_placeholders": 0,
+      "reasons": {
+        "relation_not_yet_audited": 1
+      },
+      "records": 1
+    },
+    "service_desk_setting": {
+      "imported_present": 0,
+      "null_placeholders": 1,
+      "reasons": {},
+      "records": 0
+    },
+    "user_contributions": {
+      "imported_present": 0,
+      "null_placeholders": 1,
+      "reasons": {},
+      "records": 0
+    }
+  },
+  "scope": "top-level project NDJSON records",
+  "source_project": 81,
+  "target": "owner/imported",
+  "tracked_relations_absent_from_export": [
+    "releases"
+  ]
+}

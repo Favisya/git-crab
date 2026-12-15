@@ -1,0 +1,66 @@
+[workspace]
+members = ["interop/ce-web"]
+default-members = [".", "interop/ce-web"]
+exclude = ["interop/gitaly", "interop/ce-work-items"]
+resolver = "3"
+
+[package]
+name = "forge-server"
+default-run = "forge-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+flate2 = "1"
+sha2 = "0.10"
+
+[dependencies]
+anyhow = "1"
+anstyle-parse = "1"
+argon2 = "0.6"
+async-graphql = { version = "7.2", default-features = false }
+async-stream = "0.3"
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+fancy-regex = { version = "0.20", default-features = false, features = ["std", "unicode", "perf"] }
+futures-util = "0.3"
+globset = "0.4"
+indexmap = { version = "2", features = ["serde"] }
+libc = "0.2"
+md5 = "0.8"
+serde = { version = "1", features = ["derive", "rc"] }
+sha2 = "0.10"
+hmac = "0.12"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+chrono-tz = "0.10"
+croner = "3.0.1"
+data-encoding = "2"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "uuid", "migrate", "macros", "json"] }
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+serde_json = "1"
+semver = "1"
+url = "2"
+percent-encoding = "2"
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
+mime_guess = { version = "2", default-features = false }
+regex = "1"
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+russh = { version = "0.65.4", default-features = false, features = ["ring","rsa"] }
+rand = "0.10"
+ring = "0.17"
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+bzip2 = "0.6"
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+yaml_serde = "0.10.7"
+crc32fast = "1"
+serde_qs = "1"
+webauthn-rs = { version = "=0.6.2", default-features = false, features = ["conditional-ui"] }
+x509-cert = { version = "0.3", default-features = false, features = ["pem"] }
+qrcodegen = "=1.8.0"

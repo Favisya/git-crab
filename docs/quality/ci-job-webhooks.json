@@ -1,0 +1,33 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "One private project on each server, two successful API pipelines with an actual Git checkout and one job each. The webhook subscribed to both pipeline and job events for the first run and only pipeline events for the second run.",
+  "paired_checks": {
+    "project_hook_crud_passes_original_schema_with_job_events_enabled": true,
+    "developer_cannot_manage_hooks": 403,
+    "url_update_clears_token_and_token_stays_out_of_responses": true,
+    "real_runner_completion_delivers_job_and_pipeline_hooks": true,
+    "job_header_identity_pipeline_sha_ref_and_author_match": true,
+    "successful_job_failure_reason": "unknown_failure",
+    "disabling_job_events_preserves_pipeline_subscription_and_delivery": true
+  },
+  "reference_delivery": "A scoped CE process used the stock Build and Pipeline data builders and WebHookService on the persisted Runner results. The reference test uses a fixture-only local callback and leaves the CE background worker path for a separate run.",
+  "forge_delivery": {
+    "mode": "background_worker",
+    "statuses": ["created", "pending", "running", "success"],
+    "http_503_retried_with_identical_body_and_idempotency_key": true,
+    "job_events_absent_from_later_pipeline_after_disabling_flag": true
+  },
+  "regressions": {
+    "pipeline_hooks_still_deliver_and_retry": true,
+    "rust_unit_tests_passed": 31,
+    "clippy_with_warnings_denied": true,
+    "git_and_postgresql_smoke": true
+  },
+  "remaining": [
+    "Match the remaining job payload metadata. Same-project child ancestry is covered in ci-child-job-webhooks.json.",
+    "Verify other event types, signed job payloads, delivery history and redelivery. Job-backed Deployment Hook and signed Pipeline Hook coverage are recorded in ci-deployment-webhooks.json and ci-signed-webhooks.json."
+  ],
+  "follow_up": "ci-job-webhook-attempts.json records the stock background run for failed, retried and canceled jobs.",
+  "reproduce": "Run tests/compat/ci_pipeline_webhooks.py with --job-events --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. For CE add --base CE_URL --container CE_CONTAINER --callback-host CALLBACK_BIND_IPV4 --ce-inline and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN to disposable CE accounts."
+}

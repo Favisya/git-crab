@@ -1,0 +1,27 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "A private project on each server, a completed API pipeline and a callback that returns HTTP 503 on the first successful pipeline event and HTTP 200 on the next attempt.",
+  "paired_checks": {
+    "separate_attempts_have_the_same_idempotency_key": true,
+    "response_status_filters_support_categories_codes_and_arrays": true,
+    "pagination_and_invalid_status_and_page_size_match": true,
+    "developer_denied_and_project_scope_enforced": true,
+    "request_legacy_token_redacted_and_utf8_response_limited_to_8k": true,
+    "deleted_hook_history_is_inaccessible": true
+  },
+  "forge_delivery": "The background worker persisted each attempt in the same transaction as its retry decision. The PostgreSQL history excludes entries before the seven-day date boundary. Forge stores the dispatched JSON and normalizes NUL and invalid UTF-8 bytes in response previews.",
+  "reference_delivery": "The stock CE sender logged separate 503 and 200 responses in two scoped sends for the persisted Runner result with one idempotency key. The reference wire body and stored request_data differ at the top-level commit field. The comparison verifies the pipeline identity, SHA, ref, source and status independently of this representation.",
+  "regressions": {
+    "rust_unit_tests_passed": 34,
+    "clippy_with_warnings_denied": true,
+    "signed_delivery_and_retry": true,
+    "remote_include_download_redirect_and_integrity": true,
+    "git_and_postgresql_smoke": true
+  },
+  "remaining": [
+    "Manual redelivery and signed history for two successful manual retries are covered in ci-webhook-resend.json. Verify history persistence across restart.",
+    "Compare the history of the stock background worker against a stable callback address."
+  ],
+  "reproduce": "Run tests/compat/ci_webhook_history.py with --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. For CE add --base CE_URL --container CE_CONTAINER --callback-host CALLBACK_BIND_IPV4 --ce-inline and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN to disposable CE credentials."
+}

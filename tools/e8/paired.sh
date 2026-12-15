@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# The A instance must be a fresh, isolated CE lab created by reverse/fixture.sh.
+# All outputs are private. The source stays fenced even on a failed transfer.
+set -euo pipefail
+umask 077
+source tools/e8/exchange.sh
+: "${E8_LAB:?fresh private directory outside the repository}" "${E7_CE_CONTAINER:?}" "${E8_DISPOSABLE_CE_ID:?}"
+: "${E7_CE_CREDS:?four confirmed fixture users}" "${E8_CI_EXE:?}" "${E8_EXE:?}"
+[[ $E8_LAB =~ ^/[a-zA-Z0-9._/-]+$ && ! -L $E8_LAB && ${#E8_LAB} -lt 65 ]]
+[[ $(realpath -m "$E8_LAB")/ != "$PWD/"* && $E8_DISPOSABLE_CE_ID =~ ^[0-9a-f]{64}$ ]]
+[[ $(docker inspect -f '{{.Id}}' "$E7_CE_CONTAINER") == "$E8_DISPOSABLE_CE_ID" ]]
+[[ -x $E8_CI_EXE && -x $E8_EXE && -x $FORGE_BIN && -x $E7_EXE ]]
+export CE_REVERSE_CONTAINER=$E8_DISPOSABLE_CE_ID CE_REVERSE_URL=http://127.0.0.1:3457
+export E8_OUTPUT=$E8_LAB/converted FBASE=$E8_LAB/reverse E8_CE_HTTP_PORT=3457
+export E7_RUN=$E8_LAB/a E8_CHECKPOINT=${E8_CHECKPOINT:-$E8_LAB/checkpoint} E8_PAIRED=1
+[[ $E8_CHECKPOINT =~ ^/[a-zA-Z0-9._/-]+$ && ! -L $E8_CHECKPOINT ]]
+export E8_A=$E7_RUN/results/input.json CHECKPOINT=$E8_CHECKPOINT E8_MANIFEST=$E7_RUN/ce/manifest.json
+unset E8_TRACE_SUPPLEMENT E8_REPLAY PGOPTIONS E8_PAIR_ID
+source tools/e8/reverse/slot.sh
+docker exec "$E8_DISPOSABLE_CE_ID" test -f "/var/opt/gitlab/$e8_original/db.oid"
+if [[ $# == 0 ]]; then
+    [[ ! -e $E8_LAB && ! -e $E8_CHECKPOINT ]]
+    [[ $(docker exec "$E8_DISPOSABLE_CE_ID" gitlab-psql -XAt -d gitlabhq_production -c 'SELECT count(*) FROM projects') == 0 ]]
+    mkdir -m 700 "$E8_LAB"
+    echo "Private paired run in $E8_LAB"
+
+    # A alone is intentionally nonzero. Continue only on a complete, fenced A.
+    # A checkpoint restart must never join two different recovery intervals.
+    attempt=$(< /proc/sys/kernel/random/uuid)
+    export E8_PAIR_ID=${attempt//-/}
+    status=0
+    bash tools/e7/run.sh exchange || status=$?
+    [[ $status == 1 ]]
+else
+    [[ $# == 1 && $1 == --from-checkpoint ]]
+    [[ -O $E8_LAB && -O $E8_CHECKPOINT && $(stat -c %a "$E8_LAB") == 700 ]]
+    [[ ! -e $E8_OUTPUT && ! -e $FBASE && ! -e $E8_LAB/b && ! -e $E8_CHECKPOINT/reader ]]
+    [[ $(docker exec "$E8_DISPOSABLE_CE_ID" gitlab-ctl status | awk -F'[: ]+' '/^run:/{print $2}' || true) == postgresql ]]
+fi
+[[ $(jq -er .environment.forge.revision "$E8_A") == "$E8_FORGE_SHA" ]]
+[[ $(sha256sum < "$FORGE_BIN" | cut -d' ' -f1) == "$(jq -er .environment.forge.sha256 "$E8_A")" ]]
+jq -e '.error=="" and .rounds.B==null and .rounds.A!=null and
+    ([.exchange.ce_to_forge,.exchange.forge_to_ce] | all(.direct |
+        .restore=="passed" and .passed==false and .projects==4)) and
+    .exchange.ce_to_forge.direct.startup=="failed in SQLx migration" and
+    .exchange.forge_to_ce.direct.sqlstate=="42P07"' "$E8_A" >/dev/null
+E7_LABEL=$(jq -er .run_id "$E8_A")
+export E7_LABEL
+[[ $E7_LABEL =~ ^e7[a-f0-9]{8}$ ]]
+(cd "$CHECKPOINT" && sha256sum --quiet -c SHA256SUMS && cd direct && sha256sum --quiet -c SHA256SUMS)
+export PGHOST=$FBASE PGPORT=18559 PGUSER=bench PGDATABASE=postgres
+export CE_REVERSE_CREDS=$FBASE/creds.json E8_SLOT=b
+mkdir -m700 "$FBASE"
+
+convert_ce() (
+    local reader=$CHECKPOINT/reader
+    mkdir -m700 "$reader"
+    initdb --locale=C.UTF-8 -D "$reader/db" -U bench > "$reader/init.log"
+    pg_ctl -D "$reader/db" -l "$reader/log" -o "-h '' -k $reader -p 18555" -w start
+    trap 'pg_ctl -D "$reader/db" -m fast -w stop' EXIT
+    psql -Xq -h "$reader" -p 18555 -U bench -d postgres -v ON_ERROR_STOP=1 \
+        -f "$E8_CHECKPOINT/direct/ce.sql" > "$reader/restore.log"
+    psql -Xq -h "$reader" -p 18555 -U bench -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE observer LOGIN;
+GRANT pg_read_all_data TO observer;
+ALTER ROLE observer SET default_transaction_read_only=on;
+SQL
+    export E8_SOURCE="postgresql://observer@localhost/postgres?host=$reader&port=18555"
+    bash tools/e8/forward.sh import
+)
+forward_target() {
+    convert_ce
+    bash tools/e8/forward.sh start
+    bash tools/e8/forward.sh verify > "$E8_LAB/forward.json"
+    bash tools/e8/forward.sh replay-stop
+}
+reverse_target() {
+    bash tools/e8/reverse/fixture.sh --rotate-synthetic
+    bash tools/e8/reverse/driver.sh rehearse > "$E8_LAB/reverse.log"
+    pg_ctl -D "$FBASE/db" -m fast -w stop
+}
+started=$(e8_clock_ms)
+forward_target > "$E8_LAB/forward.log" 2>&1 &
+left=$!
+reverse_target > "$E8_LAB/ce.log" 2>&1 &
+right=$!
+failed=0
+wait "$left" || failed=1
+wait "$right" || failed=1
+(( failed == 0 ))
+finished=$(e8_clock_ms)
+E8_CONVERSION_MS=$((finished - started))
+export E8_CONVERSION_MS
+echo "$E8_CONVERSION_MS" > "$E8_LAB/transfer.ms"
+for dir in "$FBASE" "$E8_OUTPUT"; do
+    jq -e '.complete and .reconciled and .restarted and .original_isolated' "$dir/proof.json" >/dev/null
+done
+(cd "$CHECKPOINT" && sha256sum --quiet -c SHA256SUMS && cd direct && sha256sum --quiet -c SHA256SUMS)
+unset E8_PAIRED PGHOST PGPORT PGUSER PGDATABASE E7_CE_CREDS E8_MANIFEST E8_CHECKPOINT
+export E7_RUN=$E8_LAB/b
+bash tools/e8/resume.sh

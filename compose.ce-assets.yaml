@@ -1,0 +1,13 @@
+services:
+  app:
+    environment:
+      FORGE_REQUIRE_CE_ASSETS: "true"
+      FORGE_STOCK_ASSETS_DIR: /opt/forge/ce-web
+      FORGE_GRAVATAR_ENABLED: "false"
+    volumes:
+      - type: bind
+        source: ${FORGE_STOCK_ASSETS_DIR:?Set FORGE_STOCK_ASSETS_DIR to the unpacked CE browser package}
+        target: /opt/forge/ce-web
+        read_only: true
+        bind:
+          create_host_path: false

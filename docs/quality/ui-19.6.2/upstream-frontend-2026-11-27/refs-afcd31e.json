@@ -1,0 +1,118 @@
+{
+  "reference": "19.6.2",
+  "candidate": "afcd31e",
+  "repeat_reference": false,
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "chromium": "156.0.8078.79",
+  "settings": {
+    "locale": "en-US",
+    "time_zone": "UTC",
+    "color_scheme": "light",
+    "device_scale_factor": 1,
+    "viewports": {
+      "desktop": [
+        1440,
+        900
+      ],
+      "mobile": [
+        390,
+        844
+      ]
+    },
+    "mobile_emulation": true,
+    "reduced_motion": true,
+    "masked_regions": []
+  },
+  "counts": {
+    "visually-different": 4
+  },
+  "results": [
+    {
+      "viewport": "desktop",
+      "page": "branches",
+      "entry": "/uiparity/interface-parity/-/branches",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/branches",
+      "candidate_url": "/uiparity/interface-parity/-/branches",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 1296000,
+      "different_pixels": 126639,
+      "pixels_over_16": 69905,
+      "over_16_percent": 5.394,
+      "mean_absolute_channel_delta": 3.6483,
+      "difference_image": "desktop-branches-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "desktop",
+      "page": "tags",
+      "entry": "/uiparity/interface-parity/-/tags",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/tags",
+      "candidate_url": "/uiparity/interface-parity/-/tags",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 1296000,
+      "different_pixels": 78304,
+      "pixels_over_16": 51934,
+      "over_16_percent": 4.007,
+      "mean_absolute_channel_delta": 3.2867,
+      "difference_image": "desktop-tags-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "mobile",
+      "page": "branches",
+      "entry": "/uiparity/interface-parity/-/branches",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/branches",
+      "candidate_url": "/uiparity/interface-parity/-/branches",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 329160,
+      "different_pixels": 48003,
+      "pixels_over_16": 31712,
+      "over_16_percent": 9.634,
+      "mean_absolute_channel_delta": 9.4267,
+      "difference_image": "mobile-branches-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "mobile",
+      "page": "tags",
+      "entry": "/uiparity/interface-parity/-/tags",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/tags",
+      "candidate_url": "/uiparity/interface-parity/-/tags",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 329160,
+      "different_pixels": 26486,
+      "pixels_over_16": 23760,
+      "over_16_percent": 7.218,
+      "mean_absolute_channel_delta": 8.3393,
+      "difference_image": "mobile-tags-diff.png",
+      "grade": "visually-different"
+    }
+  ]
+}

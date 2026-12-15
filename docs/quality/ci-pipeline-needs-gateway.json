@@ -1,0 +1,33 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "gateway_source": "a37570043218477622306c76ac66141003633863",
+  "gateway_sha256": "cd9074baa9e9e49ff6557e431a1adcf4bf4f9504b873e7ae724dd5a8ea8164bb",
+  "forge_source": "75d98ac94807b1056173d21cef514b900690d3bc",
+  "forge_sha256": "00babf47ccf2f165aac4b25c7022a2a86d0f1ea134623ab8933934f7c7c12336",
+  "fixture_revision": "344838de798a303e9ce006a5d37d8c1493357bb2",
+  "stock_output_sha256": "c2bcd27b9256e1e61ffbc6fd5612a9f819a39f43ff70722a6f7a81b496d96af0",
+  "paired_output_sha256": "77b01b1c56cdf39dea843099463fe2fafbd1c0fbd60bf73b45cfcb6a1f0f1ade",
+  "browser": "Headless Chromium 156.0.8078.79",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "An explicitly bound private project and pipeline pair with the same Git commit and different service IDs and IIDs. CE provides the original HTML, session, pipeline details and cache IDs. The gateway verifies both authenticated identities and pipeline bindings, then transfers Rust scheduling types and dependencies into the original response shape.",
+  "verified": {
+    "unchanged_browser_operation": "getPipelineNeeds as a singleton POST /api/graphql with Apollo type names and a CE session",
+    "matching_visible_job_names": ["assemble", "independent", "verify"],
+    "matching_visible_dependency_links": 1,
+    "official_runner_successful_jobs_per_service": 3,
+    "unbound_iid_and_project_stay_on_ce": true,
+    "signed_out_denied_without_fallback": 403,
+    "different_topology_at_the_same_commit_denied_without_fallback": 409,
+    "forge_unit_tests_passed": 38,
+    "gateway_unit_test_and_protocol_regression": true,
+    "strict_forge_and_gateway_clippy": true
+  },
+  "reproduce": [
+    "CHROMIUM=<chromium> FORGE_BIN=<forge-server> python3 tests/visual/ce_pipeline_needs_gateway.py --gateway <forge-ce-web> --ce <private-ce-user-credentials.json> --upstream <ce-checkout> --runner <gitlab-runner> --output paired.json",
+    "python3 tests/ce_web_gateway.py <forge-ce-web>"
+  ],
+  "remaining": [
+    "This loopback pilot requires an explicit CE/Rust pipeline pair. The current Forge-created pipeline submit result still uses its authenticated status JSON.",
+    "Pipeline HTML, CE authorization, header, jobs and mutations remain separate contracts. No autonomous Rust result page or downstream topology is covered by this fixture."
+  ]
+}

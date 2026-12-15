@@ -1,0 +1,185 @@
+{
+  "issue": 37,
+  "criterion": "E06.01.03-01",
+  "date": "2026-12-12",
+  "reference": {
+    "version": "GitLab CE 19.6.2",
+    "sha": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "transport": "ActionMailer test deliveries in separate Rails processes, no SMTP, application workers invoked synchronously, REST through the local CE instance."
+  },
+  "candidate": {
+    "sha": "884a7a26fd4b1eed946bfabf31d6c43edbaa1ff6",
+    "binary_sha256": "de18f195cc02acdaaf07746606bd38713a391f132b174b4f83db3b01fbc02da6",
+    "migration": 276,
+    "transport": "Local sendmail capture or exit 75, real PostgreSQL, disposable repositories, loopback HTTP, MailRoom HS256."
+  },
+  "fixture": {
+    "visibility": "private",
+    "author": "Owner",
+    "mentioned": "Developer",
+    "excluded": "Non-member",
+    "internal_excluded": "Guest"
+  },
+  "comparisons": [
+    {
+      "check": "pending to-dos for repeated mention of the same Developer in the description",
+      "ce": [
+        "mentioned"
+      ],
+      "forge": [
+        "mentioned"
+      ]
+    },
+    {
+      "check": "recipient selected by notification service",
+      "ce": [
+        "Developer"
+      ],
+      "forge": [
+        "Developer"
+      ]
+    },
+    {
+      "check": "initial successful mail deliveries after transient failure",
+      "ce": 1,
+      "forge": 1
+    },
+    {
+      "check": "mail includes issue title, keyed Reply-To, and List-Unsubscribe",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "check": "pending to-dos for non-member",
+      "ce": [],
+      "forge": []
+    },
+    {
+      "check": "GET issue as non-member",
+      "ce": 404,
+      "forge": 404
+    },
+    {
+      "check": "POST subscribe as non-member",
+      "ce": 404,
+      "forge": 404
+    },
+    {
+      "check": "subscribed after mention",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "check": "reply by mail creates a note by Developer",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "check": "state of to-do after reply",
+      "ce": "done",
+      "forge": "done"
+    },
+    {
+      "check": "subscribe, unsubscribe, unsubscribe, subscribe, subscribe",
+      "ce": [
+        304,
+        201,
+        304,
+        201,
+        304
+      ],
+      "forge": [
+        304,
+        201,
+        304,
+        201,
+        304
+      ]
+    },
+    {
+      "check": "ordinary note after opting out, mail count",
+      "ce": 0,
+      "forge": 0
+    },
+    {
+      "check": "two further comments, explicit address followed by mention, pending actions oldest first",
+      "ce": [
+        "directly_addressed",
+        "mentioned"
+      ],
+      "forge": [
+        "directly_addressed",
+        "mentioned"
+      ]
+    },
+    {
+      "check": "two further comments, mail count",
+      "ce": 2,
+      "forge": 2
+    },
+    {
+      "check": "note body and permalink with note fragment",
+      "ce": true,
+      "forge": true
+    },
+    {
+      "check": "internal note for a Guest, visible to-dos",
+      "ce": 0,
+      "forge": 0
+    },
+    {
+      "check": "disabled notifications, mention creates a to-do but sends no mail",
+      "ce": [
+        1,
+        0
+      ],
+      "forge": [
+        1,
+        0
+      ]
+    },
+    {
+      "check": "explicit subscription at disabled level, ordinary comment mail count",
+      "ce": 1,
+      "forge": 1
+    },
+    {
+      "check": "restart with no new events, additional deliveries",
+      "ce": 0,
+      "forge": 0
+    }
+  ],
+  "differences": [
+    {
+      "case": "Same Message-ID processed twice",
+      "ce": "EmailReceiverWorker created two notes",
+      "forge": "One note, second submission acknowledged. The unique message digest is committed with the note."
+    },
+    {
+      "case": "Same outbound event replayed twice",
+      "ce": "Calling NotificationService.new.new_issue twice in a fresh Rails process added two deliveries.",
+      "forge": "Reinserting an already delivered event at the PostgreSQL queue boundary added zero deliveries.",
+      "limits": "The CE service was explicitly invoked twice, not a spontaneous retry. An abrupt shutdown after successful SMTP acceptance but before database commit can still cause a duplicate with the same Message-ID."
+    }
+  ],
+  "forge_only": [
+    "Wrong signature, stale MailRoom timestamp: 401. Sender mismatch and revoked membership: 404.",
+    "Per-message unsubscribe link requires POST. Reading it does not change subscription state.",
+    "A previously issued reply address for an internal comment stops working after demotion to Guest. Once restored to Developer, a reply remains internal.",
+    "Changing an issue description only notifies newly mentioned members. Closing the issue notifies participants.",
+    "A merge request email reply creates a review comment. An explicit unsubscribe/subscribe disables/restores mail for subsequent notes.",
+    "Access revocation during a sendmail outage suppresses the deferred delivery and hides items in the inbox.",
+    "Chromium: sign in as Developer, display three reminders including a comment body, complete all, verify three done items and toggle subscriptions on both issue and MR pages."
+  ],
+  "limits": [
+    "Restarted dedicated CE Rails workers, not the shared CE services.",
+    "No third-party SMTP, IMAP, remote webhook, HTML-only reply, attachment forwarding, Service Desk or ES256 verification.",
+    "Verified issue and merge request threads, not label subscriptions or group mentions."
+  ],
+  "verification": {
+    "notification_unit_passed": 2,
+    "notification_server_passed": 2,
+    "assignment_todos": "passed",
+    "clippy_deny_warnings": "failed on pre-existing lines"
+  }
+}

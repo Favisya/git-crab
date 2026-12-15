@@ -1,0 +1,1267 @@
+{
+  "gitlab_ce": {
+    "version": "19.6.2",
+    "revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d"
+  },
+  "forge": {
+    "revision": "08db2280afaea5ae8bf124fe35280fd69b47cea9",
+    "binary_sha256": "52bb2566dc2bded79551ba4d0eae4c83dc458d8ebf0af1d9a7a0a1e284327ffe"
+  },
+  "sample_ref": "173f629058e8d84969a84183f4d2ced41c692613",
+  "rest_and_browser_routes": [
+    "blob",
+    "branch_one",
+    "branches",
+    "commit",
+    "commits",
+    "compare",
+    "containing_refs",
+    "default_branch_visible",
+    "file",
+    "fork_list",
+    "home",
+    "issue",
+    "merge_base",
+    "mr_detail",
+    "mr_diffs",
+    "mr_list",
+    "project",
+    "raw",
+    "sequence",
+    "tag_one",
+    "tags",
+    "tree",
+    "web_branches",
+    "web_tag_one",
+    "web_tags"
+  ],
+  "states": {
+    "internal:disabled": {
+      "settings": {
+        "builds_access_level": "disabled",
+        "merge_requests_access_level": "disabled",
+        "repository_access_level": "disabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "owner": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        }
+      }
+    },
+    "internal:enabled": {
+      "settings": {
+        "builds_access_level": "enabled",
+        "merge_requests_access_level": "enabled",
+        "repository_access_level": "enabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "internal:private": {
+      "settings": {
+        "builds_access_level": "private",
+        "merge_requests_access_level": "private",
+        "repository_access_level": "private"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 403, 403, 403, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "private:disabled": {
+      "settings": {
+        "builds_access_level": "disabled",
+        "merge_requests_access_level": "disabled",
+        "repository_access_level": "disabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "owner": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        }
+      }
+    },
+    "private:enabled": {
+      "settings": {
+        "builds_access_level": "enabled",
+        "merge_requests_access_level": "enabled",
+        "repository_access_level": "enabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [404, 403, 403, 403, 403, 403, 403, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 403, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "private:private": {
+      "settings": {
+        "builds_access_level": "private",
+        "merge_requests_access_level": "private",
+        "repository_access_level": "private"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [302, 404, 404, 404, 404, 404, 404, false, 404, 404, 302, 404, 404, 404, 404, 404, 404, 302, 404, 404, 404, 404, 302, 302, 302],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "guest": {
+          "rest_and_browser": [404, 403, 403, 403, 403, 403, 403, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 403, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 404, 404, false, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404],
+          "graphql": null,
+          "git_http": {
+            "ref_visible": false,
+            "status": 404
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "public:disabled": {
+      "settings": {
+        "builds_access_level": "disabled",
+        "merge_requests_access_level": "disabled",
+        "repository_access_level": "disabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "guest": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "owner": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        }
+      }
+    },
+    "public:enabled": {
+      "settings": {
+        "builds_access_level": "enabled",
+        "merge_requests_access_level": "enabled",
+        "repository_access_level": "enabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": true,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "external": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "guest": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "public:enabled:restored": {
+      "settings": {
+        "builds_access_level": "enabled",
+        "merge_requests_access_level": "enabled",
+        "repository_access_level": "enabled"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": true,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "external": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "guest": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    },
+    "public:private": {
+      "settings": {
+        "builds_access_level": "private",
+        "merge_requests_access_level": "private",
+        "repository_access_level": "private"
+      },
+      "roles": {
+        "anonymous": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 401
+          }
+        },
+        "external": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "guest": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 403, 403, 403, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "outsider": {
+          "rest_and_browser": [404, 404, 404, 404, 404, 403, 404, false, 403, 200, 200, 200, 403, 403, 403, 403, 200, 404, 404, 403, 403, 403, 404, 404, 404],
+          "graphql": {
+            "blob": false,
+            "commit": false,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": false,
+              "downloadCode": false,
+              "forkProject": false,
+              "pushCode": false
+            },
+            "repository_present": false,
+            "root": null
+          },
+          "git_http": {
+            "ref_visible": false,
+            "status": 403
+          }
+        },
+        "owner": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": true
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        },
+        "reporter": {
+          "rest_and_browser": [200, 200, 200, 200, 200, 200, 200, true, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+          "graphql": {
+            "blob": true,
+            "commit": true,
+            "metadata": true,
+            "permissions": {
+              "createMergeRequestIn": true,
+              "downloadCode": true,
+              "forkProject": true,
+              "pushCode": false
+            },
+            "repository_present": true,
+            "root": "main"
+          },
+          "git_http": {
+            "ref_visible": true,
+            "status": 200
+          }
+        }
+      }
+    }
+  },
+  "runner": {
+    "accepted_commit_preserved": true,
+    "branch_after": 404,
+    "ci_disabled_http": 403,
+    "job_finished": true,
+    "project_and_wiki_after": 200,
+    "runner_repository_after": "denied",
+    "runner_repository_before": "allowed"
+  },
+  "ssh": {
+    "disabled": {
+      "guest": {
+        "exit": 128,
+        "reference_returned": false
+      },
+      "outsider": {
+        "exit": 128,
+        "reference_returned": false
+      },
+      "owner": {
+        "exit": 128,
+        "reference_returned": false
+      },
+      "reporter": {
+        "exit": 128,
+        "reference_returned": false
+      }
+    },
+    "enabled": {
+      "guest": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "outsider": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "owner": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "reporter": {
+        "exit": 0,
+        "reference_returned": true
+      }
+    },
+    "private": {
+      "guest": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "outsider": {
+        "exit": 128,
+        "reference_returned": false
+      },
+      "owner": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "reporter": {
+        "exit": 0,
+        "reference_returned": true
+      }
+    },
+    "reenabled": {
+      "guest": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "outsider": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "owner": {
+        "exit": 0,
+        "reference_returned": true
+      },
+      "reporter": {
+        "exit": 0,
+        "reference_returned": true
+      }
+    }
+  },
+  "forge_lfs_with_prior_grant": {
+    "disabled": 403,
+    "enabled": 200,
+    "private": 200,
+    "reenabled": 200
+  },
+  "forge_settings_http": {
+    "creates": {
+      "explicit_null": 400,
+      "invalid": 400,
+      "repository_only": 400,
+      "with_children": 201
+    },
+    "edits": {
+      "explicit_null": 400,
+      "invalid": 400,
+      "maintainer": {
+        "repository_only": 400,
+        "with_children": 200
+      },
+      "outsider": {
+        "repository_only": 403,
+        "with_children": 403
+      },
+      "owner": {
+        "repository_only": 400,
+        "with_children": 200
+      },
+      "reporter": {
+        "repository_only": 403,
+        "with_children": 403
+      }
+    }
+  }
+}

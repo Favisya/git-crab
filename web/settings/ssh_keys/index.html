@@ -1,0 +1,31 @@
+<!-- GitLab CE user_settings/ssh_keys/index.html.haml and Layouts::SettingsSectionComponent / CrudComponent -->
+<div class="ssh-key-settings gl-@container/panel">
+  <section class="settings-section js-search-settings-section">
+    <div class="settings-sticky-header"><h2 class="gl-mb-0">SSH keys</h2></div>
+    <div class="settings-sticky-header-description gl-mb-6">
+      <p class="gl-text-subtle gl-mb-0">SSH keys allow you to establish a secure connection between your computer and GitLab. SSH fingerprints verify that the client is connecting to the correct host. Check the <a href="/help/instance_configuration" target="_blank" rel="noopener noreferrer">current instance configuration</a>.</p>
+    </div>
+    <div class="gl-mt-3" data-testid="settings-section-body">
+      <section id="your-ssh-keys" class="crud js-toggle-container gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2" data-testid="haml-crud">
+        <header class="crud-header gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-py-0 gl-pr-2 gl-pl-3">
+          <div class="gl-grow gl-self-center gl-py-3">
+            <h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Your SSH keys
+              <span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+                <svg class="gl-icon s16" aria-hidden="true" width="16" height="16"><use href="/assets/gitlab-ui/icons.svg#key"></use></svg><span>{count}</span>
+              </span>
+            </h2>
+          </div>
+          <div class="gl-flex gl-items-start gl-my-3" data-testid="crud-actions">
+            <button type="button" class="btn btn-default btn-sm gl-button js-toggle-button js-toggle-content" data-testid="crud-action-toggle" aria-controls="ssh-key-create-panel" aria-expanded="false" {toggle_hidden}>Add new key</button>
+          </div>
+        </header>
+        <div id="ssh-key-create-panel" class="js-toggle-content gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3" data-testid="crud-form" {form_hidden}>
+          <h4 class="gl-mt-0">Add an SSH key</h4>
+          <p>Add an SSH key for secure access to GitLab. <a href="/help/user/ssh.md" target="_blank" rel="noopener noreferrer">Learn more</a>.</p>
+          {form}
+        </div>
+        <div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg" data-testid="crud-body">{body}</div>
+      </section>
+    </div>
+  </section>
+</div>

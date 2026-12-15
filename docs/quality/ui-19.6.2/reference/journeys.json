@@ -1,0 +1,82 @@
+{
+  "side": "ce",
+  "chromium": "156.0.8078.79",
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "results": [
+    {
+      "viewport": "desktop",
+      "flow": "browse-source",
+      "entry": "/uiparity/interface-parity",
+      "clicks": [
+        "src",
+        "main.rs"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/blob/main/src/main.rs?ref_type=heads",
+      "deep_link_destination": "/uiparity/interface-parity/-/blob/main/src/main.rs?ref_type=heads"
+    },
+    {
+      "viewport": "desktop",
+      "flow": "open-issue",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "clicks": [
+        "Improve the installation guide"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/work_items?sort=created_date&state=opened&first_page_size=20&show=eyJpaWQiOiIxIiwiZnVsbF9wYXRoIjoidWlwYXJpdHkvaW50ZXJmYWNlLXBhcml0eSIsImlkIjozMn0%3D",
+      "deep_link_destination": "/uiparity/interface-parity/-/work_items?sort=created_date&state=opened&first_page_size=20&show=eyJpaWQiOiIxIiwiZnVsbF9wYXRoIjoidWlwYXJpdHkvaW50ZXJmYWNlLXBhcml0eSIsImlkIjozMn0%3D"
+    },
+    {
+      "viewport": "desktop",
+      "flow": "open-merge-request",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "clicks": [
+        "Document the configuration file"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/merge_requests/1",
+      "deep_link_destination": "/uiparity/interface-parity/-/merge_requests/1"
+    },
+    {
+      "viewport": "mobile",
+      "flow": "browse-source",
+      "entry": "/uiparity/interface-parity",
+      "clicks": [
+        "src",
+        "main.rs"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/blob/main/src/main.rs?ref_type=heads",
+      "deep_link_destination": "/uiparity/interface-parity/-/blob/main/src/main.rs?ref_type=heads"
+    },
+    {
+      "viewport": "mobile",
+      "flow": "open-issue",
+      "entry": "/uiparity/interface-parity/-/issues",
+      "clicks": [
+        "Improve the installation guide"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/work_items?sort=created_date&state=opened&first_page_size=20&show=eyJpaWQiOiIxIiwiZnVsbF9wYXRoIjoidWlwYXJpdHkvaW50ZXJmYWNlLXBhcml0eSIsImlkIjozMn0%3D",
+      "deep_link_destination": "/uiparity/interface-parity/-/work_items?sort=created_date&state=opened&first_page_size=20&show=eyJpaWQiOiIxIiwiZnVsbF9wYXRoIjoidWlwYXJpdHkvaW50ZXJmYWNlLXBhcml0eSIsImlkIjozMn0%3D"
+    },
+    {
+      "viewport": "mobile",
+      "flow": "open-merge-request",
+      "entry": "/uiparity/interface-parity/-/merge_requests",
+      "clicks": [
+        "Document the configuration file"
+      ],
+      "result": "passed",
+      "destination": "/uiparity/interface-parity/-/merge_requests/1",
+      "deep_link_destination": "/uiparity/interface-parity/-/merge_requests/1"
+    }
+  ]
+}

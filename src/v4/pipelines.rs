@@ -1,0 +1,343 @@
+use super::{Pagination, bad_request, ci_jobs, issues, repository, tree};
+use crate::{
+    App,
+    access::{Permission, WebResult, internal, missing},
+};
+use axum::{
+    Json, Router,
+    extract::{OriginalUri, Path, Query, State},
+    http::HeaderMap,
+    response::Response,
+    routing::get,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub(in crate::v4) mod test_reports;
+
+pub(super) const SAME_PROJECT_CHILD_PIPELINE: &str = "
+    SELECT child.id,child.child_depth FROM hierarchy parent
+    JOIN ci_jobs bridge ON bridge.pipeline_id=parent.id AND NOT bridge.retried
+    JOIN ci_pipelines child ON child.id=bridge.downstream_pipeline_id
+    WHERE child.project_id=$1 AND child.child_depth=parent.child_depth+1";
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/projects/{id}/pipelines", get(list))
+        .route("/projects/{id}/pipelines/latest", get(latest))
+        .route(
+            "/projects/{id}/pipelines/{number}/variables",
+            get(super::pipeline_variables::list),
+        )
+        .route("/projects/{id}/pipelines/{number}", get(detail))
+        .route(
+            "/projects/{id}/pipelines/{number}/test_report",
+            get(test_reports::detail),
+        )
+        .route(
+            "/projects/{id}/pipelines/{number}/test_report_summary",
+            get(test_reports::summary),
+        )
+        .route("/projects/{id}/jobs", get(ci_jobs::project_list))
+        .route(
+            "/projects/{id}/pipelines/{number}/jobs",
+            get(ci_jobs::pipeline_list),
+        )
+        .route(
+            "/projects/{id}/pipelines/{number}/bridges",
+            get(ci_jobs::bridges),
+        )
+        .route(
+            "/projects/{id}/pipelines/{number}/trigger_jobs",
+            get(ci_jobs::bridges),
+        )
+}
+
+#[derive(sqlx::FromRow, Serialize)]
+struct StageJob {
+    id: i64,
+    name: String,
+    stage: String,
+    status: String,
+    allow_failure: bool,
+    playable: bool,
+    scheduled_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    external: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip)]
+    cross_project: bool,
+}
+
+#[derive(Serialize)]
+struct PipelineStages {
+    can_manage: bool,
+    status: String,
+    jobs: Vec<StageJob>,
+}
+
+pub(crate) async fn stage_jobs(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, number)): Path<(String, i64)>,
+) -> WebResult<Response> {
+    use axum::{http::header, response::IntoResponse};
+
+    let (project, repo) = repository(&app, &headers, &id).await?;
+    super::ci_visibility::existing_reader(&app.db, &project).await?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let (branch, is_tag, status): (String, bool, String) =
+        sqlx::query_as("SELECT branch,tag,status FROM ci_pipelines WHERE id=$1 AND project_id=$2")
+            .bind(number)
+            .bind(project.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .ok_or_else(missing)?;
+    let mut jobs: Vec<StageJob> = sqlx::query_as(
+        "SELECT id,name,stage,status,allow_failure,scheduled_at,target_url,description,
+           EXISTS(SELECT FROM ci_external_statuses e WHERE e.id=s.id) AS external,
+           coalesce(jsonb_typeof(bridge_includes)='object',false) AS cross_project,
+           (status IN ('manual','scheduled') AND downstream_pipeline_id IS NULL
+            AND NOT ci_job_has_outdated_deployment(id)) AS playable FROM ci_commit_statuses s
+         WHERE pipeline_id=$1 AND NOT retried ORDER BY stage_index,id",
+    )
+    .bind(number)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let can_manage = repo.permission >= Permission::Write
+        && super::pipeline_create::ref_allowed(&repo, &branch, is_tag, repo.permission).await?;
+    for job in jobs
+        .iter_mut()
+        .filter(|job| can_manage && job.playable && job.cross_project)
+    {
+        job.playable = crate::ci::children::manual_bridge_can_play(
+            &app,
+            &mut tx,
+            project.id,
+            number,
+            job.id,
+            &repo.actor,
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PipelineStages {
+            can_manage,
+            status,
+            jobs,
+        }),
+    )
+        .into_response())
+}
+
+pub(crate) async fn index_page(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((owner, name)): Path<(String, String)>,
+    OriginalUri(uri): OriginalUri,
+) -> WebResult<Response> {
+    web_page(&app, &headers, &owner, &name, "pipelines", None, &uri).await
+}
+
+pub(crate) async fn web_page(
+    app: &App,
+    headers: &HeaderMap,
+    owner: &str,
+    name: &str,
+    kind: &str,
+    number: Option<i64>,
+    uri: &axum::http::Uri,
+) -> WebResult<Response> {
+    use axum::response::{IntoResponse, Redirect};
+
+    let ctx = issues::Context::load(app, headers, &format!("{owner}/{name}")).await?;
+    let is_new = kind == "new-pipeline";
+    let kind = if is_new { "pipelines" } else { kind };
+    let creation = if is_new {
+        Some(
+            super::pipeline_create::creation_policy(&app.db, ctx.project.id, ctx.permission)
+                .await?,
+        )
+    } else {
+        None
+    };
+    if let Some(id) = number {
+        let lookup = match kind {
+            "pipelines" => {
+                "SELECT EXISTS(SELECT 1 FROM ci_pipelines WHERE project_id=$1 AND id=$2)"
+            }
+            "jobs" => {
+                "SELECT EXISTS(SELECT 1 FROM ci_jobs j JOIN ci_pipelines p ON p.id=j.pipeline_id WHERE p.project_id=$1 AND j.id=$2)"
+            }
+            _ => return Err(missing()),
+        };
+        let exists: bool = sqlx::query_scalar(lookup)
+            .bind(ctx.project.id)
+            .bind(id)
+            .fetch_one(&app.db)
+            .await
+            .map_err(internal)?;
+        if !exists {
+            return Err(missing());
+        }
+    }
+    if ctx.project.owner == owner {
+        if let Some(role) = creation
+            && super::web_repository::stock_pipeline::new_enabled(app)
+        {
+            return super::web_repository::stock_pipeline::new_page(app, headers, &ctx, uri, role)
+                .await;
+        }
+        return Ok(crate::web::page(headers));
+    }
+    let mut url = app.origin.clone();
+    {
+        let mut path = url
+            .path_segments_mut()
+            .map_err(|_| internal("Invalid project URL"))?;
+        path.clear()
+            .extend(ctx.project.owner.split('/'))
+            .extend([name, "-", kind])
+            .extend(number.map(|id| id.to_string()));
+        if is_new {
+            path.push("new");
+        }
+    }
+    url.set_query(uri.query());
+    Ok(Redirect::temporary(url.as_str()).into_response())
+}
+
+pub(super) const PIPELINE:&str="jsonb_build_object('id',c.id,'iid',c.iid,'project_id',p.api_id,'sha',c.sha,'ref',coalesce(c.merge_request_ref,c.branch),
+    'status',c.status,'source',c.source,'created_at',c.created_at,'updated_at',c.updated_at,'name',NULL,
+    'web_url',$1||p.owner||'/'||p.name||'/-/pipelines/'||c.id)";
+
+pub(super) async fn last_for_commit(app: &App, project: uuid::Uuid, sha: &str) -> WebResult<Value> {
+    let row = sqlx::query_scalar(&format!(
+        "SELECT ({PIPELINE})-'name' FROM ci_pipelines c JOIN projects p ON p.id=c.project_id
+        WHERE c.project_id=$2 AND c.sha=$3 AND c.source<>'parent_pipeline' ORDER BY c.id DESC LIMIT 1"
+    ))
+    .bind(app.origin.as_str())
+    .bind(project)
+    .bind(sha)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?;
+    Ok(row.unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct Filter {
+    #[serde(flatten)]
+    paging: Pagination,
+    #[serde(rename = "ref")]
+    branch: Option<String>,
+    sha: Option<String>,
+    source: Option<String>,
+    status: Option<String>,
+    order_by: Option<String>,
+    sort: Option<String>,
+}
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<Filter>,
+) -> WebResult<Response> {
+    let ctx = issues::Context::load(&app, &headers, &id).await?;
+    super::ci_visibility::existing_reader(&app.db, &ctx.project).await?;
+    let page = q.paging.validate()?;
+    if q.order_by.as_deref().is_some_and(|k| k != "id") {
+        return Err(bad_request("Supported pipeline order is id"));
+    }
+    let sort = issues::direction(q.sort.as_deref())?;
+    let mut tx = issues::snapshot(&app.db).await?;
+    let scope="FROM ci_pipelines c JOIN projects p ON p.id=c.project_id WHERE c.project_id=$1
+        AND ($2::text IS NULL OR coalesce(c.merge_request_ref,c.branch)=$2) AND ($3::text IS NULL OR c.sha=$3) AND ($4::text IS NULL OR c.status=$4)
+        AND (($5::text IS NULL AND c.source<>'parent_pipeline') OR c.source=$5)";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {scope}"))
+        .bind(ctx.project.id)
+        .bind(&q.branch)
+        .bind(&q.sha)
+        .bind(&q.status)
+        .bind(&q.source)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let fields = PIPELINE.replace("$1||", "$6||");
+    let rows: Vec<Value> = sqlx::query_scalar(&format!(
+        "SELECT {fields} {scope} ORDER BY c.id {sort} LIMIT $7 OFFSET $8"
+    ))
+    .bind(ctx.project.id)
+    .bind(&q.branch)
+    .bind(&q.sha)
+    .bind(&q.status)
+    .bind(&q.source)
+    .bind(app.origin.as_str())
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(&app.origin, &uri, rows, total as u64)
+}
+
+async fn detail(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, number)): Path<(String, i64)>,
+) -> WebResult<Json<Value>> {
+    let ctx = issues::Context::load(&app, &headers, &id).await?;
+    super::ci_visibility::existing_reader(&app.db, &ctx.project).await?;
+    by_id(&app, ctx.project.id, number).await
+}
+
+pub(super) async fn by_id(app: &App, project: uuid::Uuid, number: i64) -> WebResult<Json<Value>> {
+    let row = sqlx::query_scalar(&format!("SELECT {PIPELINE} || jsonb_build_object('before_sha',coalesce(c.before_sha,repeat('0',40)),
+        'config_error',c.config_error,'tag',c.tag,'user',jsonb_build_object('id',u.api_id,'username',u.username,'name',u.username))
+        FROM ci_pipelines c JOIN projects p ON p.id=c.project_id JOIN accounts u ON u.username=c.actor
+        WHERE c.id=$2 AND p.id=$3")).bind(app.origin.as_str()).bind(number).bind(project)
+        .fetch_optional(&app.db).await.map_err(internal)?.ok_or_else(missing)?;
+    Ok(Json(row))
+}
+
+#[derive(Deserialize)]
+struct Latest {
+    #[serde(rename = "ref")]
+    reference: Option<String>,
+}
+
+async fn latest(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<Latest>,
+) -> WebResult<Json<Value>> {
+    let (project, repo) = repository(&app, &headers, &id).await?;
+    super::ci_visibility::existing_reader(&app.db, &project).await?;
+    let branch = query
+        .reference
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .unwrap_or(&project.default_branch);
+    let sha = tree::resolve(&repo, Some(branch)).await.map_err(|err| {
+        if err.0 == axum::http::StatusCode::NOT_FOUND {
+            issues::forbidden()
+        } else {
+            err
+        }
+    })?;
+    let number = sqlx::query_scalar("SELECT id FROM ci_pipelines WHERE project_id=$1 AND coalesce(merge_request_ref,branch)=$2 AND sha=$3 AND source<>'parent_pipeline' ORDER BY id DESC LIMIT 1")
+        .bind(project.id).bind(branch).bind(sha).fetch_optional(&app.db).await.map_err(internal)?.ok_or_else(issues::forbidden)?;
+    by_id(&app, project.id, number).await
+}

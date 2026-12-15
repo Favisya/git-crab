@@ -1,0 +1,207 @@
+{
+  "gitlab_version": "19.6.2",
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge": "1ef34b58c7e10b6ca72691db020ea14d023a8511",
+  "results": {
+    "forge": {
+      "contracts": [
+        {
+          "schema": "public_api/v4/projects.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/branches.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/branch.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commits.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commit/detail.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commits_with_stats.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/tags.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/tag.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/issues.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/issue.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/milestones.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/milestone.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/releases.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/release.json",
+          "http": 200,
+          "errors": []
+        }
+      ],
+      "rspec_with_fixture_adapter_exit": 0,
+      "native_qa": [
+        {
+          "cli": "bin/qa Test::Instance::All",
+          "specs": [
+            "qa/specs/features/api/3_create/repository/add_list_delete_branches_spec.rb",
+            "qa/specs/features/api/2_plan/closes_issue_via_pushing_a_commit_spec.rb"
+          ],
+          "fixture_visibility": "public",
+          "exit": 0,
+          "rspec": [
+            "2 examples, 0 failures"
+          ]
+        },
+        {
+          "cli": "bin/qa Test::Instance::All",
+          "specs": [
+            "qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_spec.rb"
+          ],
+          "fixture_visibility": "public",
+          "exit": 0,
+          "rspec": [
+            "1 example, 0 failures"
+          ]
+        }
+      ]
+    },
+    "ce": {
+      "contracts": [
+        {
+          "schema": "public_api/v4/projects.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/branches.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/branch.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commits.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commit/detail.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/commits_with_stats.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/tags.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/tag.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/issues.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/issue.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/milestones.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/milestone.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/releases.json",
+          "http": 200,
+          "errors": []
+        },
+        {
+          "schema": "public_api/v4/release.json",
+          "http": 200,
+          "errors": []
+        }
+      ],
+      "rspec_with_fixture_adapter_exit": 0,
+      "native_qa": [
+        {
+          "cli": "bin/qa Test::Instance::All",
+          "specs": [
+            "qa/specs/features/api/3_create/repository/add_list_delete_branches_spec.rb",
+            "qa/specs/features/api/2_plan/closes_issue_via_pushing_a_commit_spec.rb"
+          ],
+          "fixture_visibility": "public",
+          "exit": 0,
+          "rspec": [
+            "2 examples, 0 failures"
+          ]
+        },
+        {
+          "cli": "bin/qa Test::Instance::All",
+          "specs": [
+            "qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_spec.rb"
+          ],
+          "fixture_visibility": "public",
+          "exit": 0,
+          "rspec": [
+            "1 example, 0 failures"
+          ]
+        }
+      ]
+    }
+  }
+}

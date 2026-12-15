@@ -1,0 +1,22 @@
+{
+  "profile": {
+    "bio": "Test migration **profile**",
+    "location": "Migration Lab",
+    "pronouns": "",
+    "website_url": "https://example.test/profile",
+    "organization": "Migration Testing",
+    "job_title": "Release Test"
+  },
+  "self": {
+    "bio": "Test migration **profile**",
+    "location": "Migration Lab",
+    "pronouns": "",
+    "website_url": "https://example.test/profile",
+    "organization": "Migration Testing",
+    "job_title": "Release Test",
+    "preferred_language": "en",
+    "private_profile": true
+  },
+  "reader_has_account_settings": false,
+  "reader_has_primary_email": false
+}

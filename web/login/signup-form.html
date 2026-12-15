@@ -1,0 +1,12 @@
+<form method="post" action="/users" class="signup" data-testid="signup-form">
+  <div class="names">
+    <div class="group"><label for="new_user_first_name">{{first-name}}</label><input id="new_user_first_name" name="new_user[first_name]" autocomplete="given-name" data-testid="new-user-first-name-field" value="{{first-value}}" maxlength="128" autofocus required></div>
+    <div class="group"><label for="new_user_last_name">{{last-name}}</label><input id="new_user_last_name" name="new_user[last_name]" autocomplete="family-name" data-testid="new-user-last-name-field" value="{{last-value}}" maxlength="128" required></div>
+  </div>
+  <div class="group"><label for="new_user_username">{{username}}</label><input id="new_user_username" name="new_user[username]" autocomplete="username" autocapitalize="off" spellcheck="false" data-testid="new-user-username-field" value="{{username-value}}" maxlength="64" required></div>
+  <div class="group"><label for="new_user_email">Email</label><input id="new_user_email" type="email" name="new_user[email]" autocomplete="email" data-testid="new-user-email-field" value="{{email-value}}" maxlength="254" required><small>{{email-hint}}</small></div>
+  <div class="group"><label for="user_password">{{password}}</label><div class="secret"><input id="user_password" type="password" name="new_user[password]" autocomplete="new-password" data-testid="new-user-password-field" minlength="8" required>
+    <button type="button" id="reveal" aria-label="{{reveal}}" data-show="{{reveal}}" data-hide="{{hide}}">◉</button></div><small>{{password-hint}}</small></div>
+  <button type="submit" class="primary" data-testid="new-user-register-button">{{continue}}</button>
+</form>
+<p class="register">{{already}} <a href="/users/sign_in">{{sign-in}}</a></p>

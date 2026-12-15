@@ -1,0 +1,44 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Original Overview resolve and reopen actions with one private merge request and explicitly selected actor, an ordinary two-author discussion, a separate thread, and a Reporter who can read and reply.",
+  "reproduce": "python3 tests/visual/ce_merge_request_discussion_resolution.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce OWNER_JSON --peer-ce REPORTER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Run with two disposable test users. The owner creates a private project and the script adds the second user as Reporter. Private JSON configuration contains base, username, password and token. The browser run uses Chromium and json_schemer 2.4.0. Set GITALY_STORAGE_ROOT if the instance uses a nondefault repository location.",
+  "checks": {
+    "original_overview_resolves_and_reopens_the_selected_thread": true,
+    "rest_and_reloaded_ui_agree_on_two_authors_and_resolver": true,
+    "repeat_actions_keep_timestamps_and_sibling_thread_unchanged": true,
+    "reporter_can_read_and_reply_but_cannot_resolve_or_reopen": true,
+    "reopened_notes_pass_the_original_schema": true,
+    "both_resolved_responses_reproduce_the_stock_resolved_by_schema_mismatch": true,
+    "both_writes_roll_back_to_postgresql_savepoints": true,
+    "fixture_marked_for_deletion": true
+  },
+  "rust_checks": {
+    "unit_tests_passed": 7,
+    "clippy_all_targets_with_warnings_denied": true
+  },
+  "regressions": {
+    "create_comment_thread_reply": {
+      "original_comment_thread_reply_forms_write_through_rust": true,
+      "markdown_rendering_and_thread_identity_match_after_reload": true,
+      "independent_rest_reads_match_and_pass_stock_schema": true,
+      "invalid_comment_and_nonmember_refusals_match": true,
+      "outer_rails_transaction_rolls_back_rust_insert": true,
+      "fixture_marked_for_deletion": true
+    },
+    "manage_comments_and_replies": {
+      "original_overview_forms_edit_and_delete_existing_notes_and_replies": true,
+      "markdown_editor_identity_and_original_rest_schema_match": true,
+      "reporter_cannot_edit_or_delete_another_author_note": true,
+      "rest_and_reload_confirm_deletion_and_leave_parent_and_sibling_intact": true,
+      "update_and_delete_roll_back_with_the_postgresql_savepoint": true,
+      "fixture_marked_for_deletion": true
+    }
+  },
+  "schema_difference": "Both stock CE and Rust-enabled CE return a user object as resolved_by on resolved notes. The original REST notes schema allows a string or null. Reopened notes validate in both runs.",
+  "follow_up": "native-merge-request-diff-resolution.json records the paired browser verification for text diff thread resolution.",
+  "remaining": [
+    "Resolution while submitting a reply, internal threads, bulk actions, and REST or GraphQL resolution writes still use CE.",
+    "The integration invokes original CE policy and notifications. Dedicated notification delivery and the queued auto-merge workflow were outside this paired test."
+  ]
+}

@@ -1,0 +1,38 @@
+\set ON_ERROR_STOP on
+\if :{?username}
+\else
+  \set username ''
+\endif
+\if :{?include_verified_email}
+\else
+  \set include_verified_email false
+\endif
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+SELECT json_build_object(
+    'id', u.id,
+    'username', u.username,
+    'name', u.name,
+    'state', u.state,
+    'user_type', u.user_type,
+    'external', u.external,
+    'verified_primary_email', CASE
+        WHEN :'include_verified_email'::boolean AND u.confirmed_at IS NOT NULL THEN u.email
+    END,
+    'profile', json_build_object(
+        'bio', coalesce(d.bio, ''),
+        'location', coalesce(d.location, ''),
+        'website_url', coalesce(d.website_url, ''),
+        'organization', coalesce(d.company, ''),
+        'job_title', coalesce(d.job_title, ''),
+        'pronouns', d.pronouns,
+        'preferred_language', u.preferred_language,
+        'private_profile', u.private_profile
+    )
+)
+FROM users u
+LEFT JOIN user_details d ON d.user_id = u.id
+WHERE (:'username' = '' OR u.username = :'username')
+ORDER BY u.id;
+
+COMMIT;

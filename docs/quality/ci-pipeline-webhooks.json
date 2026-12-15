@@ -1,0 +1,24 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "paired_checks": {
+    "project_hook_crud_passes_original_schema": true,
+    "developer_cannot_manage_hooks": 403,
+    "url_update_clears_token_and_token_stays_out_of_responses": true,
+    "real_runner_completion_delivers_pipeline_hook": true,
+    "deleting_hook_stops_subsequent_pipeline_delivery": true
+  },
+  "reference_delivery": "The normal CE worker reached URL validation and rejected local addresses. The stock WebHookService delivered the persisted, Runner-completed pipeline in a scoped CE process, with its exact fixture destination allowed for that call.",
+  "forge_delivery": "The PostgreSQL outbox and background worker delivered the completed event. A 503 caused redelivery with the same body and idempotency key. Both servers passed the unchanged API project webhook schema.",
+  "forge_checks": [
+    "31 Rust unit tests",
+    "Clippy with warnings denied",
+    "smoke with Git and PostgreSQL"
+  ],
+  "remaining": [
+    "Reference background delivery against an endpoint accepted by the CE instance.",
+    "Other event types, complete payload parity, HMAC signatures, delivery history and redelivery API.",
+    "Delivery across restart and HTTPS failure scenarios."
+  ],
+  "reproduce": "python3 tests/compat/ci_pipeline_webhooks.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. For the stock comparison add --base CE_URL --container CE_CONTAINER --callback-host CALLBACK_BIND_IPV4 --ce-inline, and set QA_USERNAME, QA_TOKEN and QA_PEER_TOKEN to disposable CE accounts."
+}

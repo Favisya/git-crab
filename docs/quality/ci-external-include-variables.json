@@ -1,0 +1,35 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_server": "d15401a, dev profile, temporary PostgreSQL 17.12",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "issue": 28,
+  "remote": {
+    "project_variables_expand_address_sha256_integrity_and_shorthand": true,
+    "api_overrides_change_address_digest_and_selected_jobs": ["api_parent", "leaf", "root"],
+    "nested_remote_has_no_access_to_project_variables": true,
+    "redirect_integrity_404_and_nested_permissions_regressions": true,
+    "remote_fixture_received_no_git_authorization_headers_or_cookies": true,
+    "forge_only": ["per-file size limit", "TLS rejects the untrusted certificate and accepts the configured CA"]
+  },
+  "component": {
+    "project_variables_select_private_component_and_pinned_revision": true,
+    "ci_lint_matches_component_addresses_context_sha_and_metadata": true,
+    "rejects_access_until_the_consumer_developer_receives_library_access": true,
+    "keeps_the_release_revision_after_the_tag_moves": true,
+    "official_runner_jobs": ["current_component", "directory_component", "nested_component", "pinned_component", "root_job"],
+    "warm_ci_lint_http_ms": {
+      "conditions": "20 sequential requests per instance after three warm-ups on each. Three components and a nested include. HTTP on the same host, runs started in parallel. Measures the complete CI Lint request for this fixture.",
+      "ce": {"p50": 162.5, "p95": 287.16},
+      "forge_dev": {"p50": 100.01, "p95": 126.69}
+    }
+  },
+  "remaining": [
+    "Group and instance variables, input and rule combinations, original web pipeline starts and separate child contexts.",
+    "The remote fixture runs from the API. This report makes no claim about real external hosts or a stock push worker with the same network configuration."
+  ],
+  "reproduce": {
+    "component": "python3 tests/compat/ci_component_include.py --location-variables --context --released-tag --lint-samples 20 --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+    "remote": "python3 tests/compat/ci_remote_include.py --location-variables --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+    "stock_ce": "Add --base CE_URL and the disposable QA_USERNAME and QA_TOKEN credentials. For component add QA_PEER_TOKEN. For remote use the dedicated local CE with --ce-container CONTAINER --fixture-host PRIVATE_IP."
+  }
+}

@@ -1,0 +1,260 @@
+use super::{
+    Postgres, checked,
+    deploy_keys::{api, auth_for},
+    request, serve,
+};
+use chrono::{Days, Utc};
+use serde_json::json;
+use std::{io::Write, process::Command};
+
+fn header(value: &str) -> tempfile::NamedTempFile {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "{value}").unwrap();
+    file
+}
+
+#[test]
+#[ignore = "requires PostgreSQL, curl and Git"]
+fn resource_credentials_follow_source_membership_and_revocation() {
+    let root = tempfile::tempdir().unwrap();
+    let postgres = Postgres::start(root.path());
+    let owner = auth_for(&postgres, "owner");
+    let stranger = auth_for(&postgres, "stranger");
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let group = api(
+        &base,
+        "/api/v4/groups",
+        &owner,
+        "POST",
+        Some(json!({"name":"Group","path":"group","visibility":"private"})),
+        201,
+    );
+    let group_id = group["id"].as_i64().unwrap();
+    let create = |name, namespace| {
+        api(
+            &base,
+            "/api/v4/projects",
+            &owner,
+            "POST",
+            Some(json!({
+                "name":name,"namespace_id":namespace,"initialize_with_readme":true,"visibility":"private"
+            })),
+            201,
+        )
+    };
+    let first = create("first", Some(group_id));
+    let sibling = create("sibling", Some(group_id));
+    let outside = create("outside", None);
+    let project = |row: &serde_json::Value| format!("/api/v4/projects/{}", row["id"]);
+    let expires = (Utc::now().date_naive() + Days::new(7)).to_string();
+    for (scope, group_token) in [
+        (project(&first), false),
+        (format!("/api/v4/groups/{group_id}"), true),
+    ] {
+        let tokens = format!("{scope}/access_tokens");
+        let input =
+            json!({"name":"Reporter","scopes":["api"],"access_level":20,"expires_at":expires});
+        api(&base, &tokens, &stranger, "POST", Some(input.clone()), 404);
+        let issued = api(&base, &tokens, &owner, "POST", Some(input), 201);
+        let secret = issued["token"].as_str().unwrap();
+        let bot = header(&format!("PRIVATE-TOKEN: {secret}"));
+        assert_eq!(
+            api(&base, "/api/v4/user", &bot, "GET", None, 200)["bot"],
+            true
+        );
+        api(&base, &project(&first), &bot, "GET", None, 200);
+        api(
+            &base,
+            &project(&sibling),
+            &bot,
+            "GET",
+            None,
+            if group_token { 200 } else { 404 },
+        );
+        api(&base, &project(&outside), &bot, "GET", None, 404);
+        let id = issued["id"].as_i64().unwrap();
+        assert!(
+            api(&base, &format!("{tokens}/{id}"), &owner, "GET", None, 200)
+                .get("token")
+                .is_none()
+        );
+        let rotated = api(
+            &base,
+            &format!("{tokens}/{id}/rotate"),
+            &owner,
+            "POST",
+            None,
+            200,
+        );
+        assert_eq!(rotated["user_id"], issued["user_id"]);
+        api(&base, "/api/v4/user", &bot, "GET", None, 401);
+        let replacement = header(&format!(
+            "PRIVATE-TOKEN: {}",
+            rotated["token"].as_str().unwrap()
+        ));
+        api(&base, &project(&first), &replacement, "GET", None, 200);
+        api(
+            &base,
+            &format!("{tokens}/{}", rotated["id"]),
+            &owner,
+            "DELETE",
+            None,
+            204,
+        );
+        api(&base, "/api/v4/user", &replacement, "GET", None, 401);
+
+        let deploy = format!("{scope}/deploy_tokens");
+        let issued = api(
+            &base,
+            &deploy,
+            &owner,
+            "POST",
+            Some(json!({"name":"Deploy","scopes":["read_repository"]})),
+            201,
+        );
+        let username = issued["username"].as_str().unwrap();
+        let token = issued["token"].as_str().unwrap();
+        let auth = header(&format!("PRIVATE-TOKEN: {token}"));
+        api(&base, "/api/v4/user", &auth, "GET", None, 401);
+        let git = |row: &serde_json::Value| {
+            let url = format!(
+                "{}/{}.git",
+                base,
+                row["path_with_namespace"].as_str().unwrap()
+            );
+            // Supply test credentials through process configuration so no error logs include the secret.
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            let credentials = STANDARD.encode(format!("{username}:{token}"));
+            Command::new("git")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .env("GIT_CONFIG_COUNT", "1")
+                .env("GIT_CONFIG_KEY_0", "http.extraHeader")
+                .env(
+                    "GIT_CONFIG_VALUE_0",
+                    format!("Authorization: Basic {credentials}"),
+                )
+                .args(["ls-remote", &url, "HEAD"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(git(&first));
+        assert_eq!(git(&sibling), group_token);
+        assert!(!git(&outside));
+        api(
+            &base,
+            &format!("{deploy}/{}", issued["id"]),
+            &owner,
+            "DELETE",
+            None,
+            204,
+        );
+        assert!(!git(&first));
+    }
+}
+
+#[test]
+#[ignore = "requires PostgreSQL and curl"]
+fn oauth_exchange_checks_redirect_and_revokes_refresh_with_access() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    let root = tempfile::tempdir().unwrap();
+    let postgres = Postgres::start(root.path());
+    let actor = auth_for(&postgres, "owner");
+    checked(postgres.forge().args(["grant-instance-admin", "owner"]));
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let callback = "http://127.0.0.1:39101/oauth/callback";
+    let client = api(
+        &base,
+        "/api/v4/applications",
+        &actor,
+        "POST",
+        Some(
+            json!({"name":"Client","redirect_uri":callback,"scopes":"read_user","confidential":true}),
+        ),
+        201,
+    );
+    let client_id = client["application_id"].as_str().unwrap();
+    let secret = client["secret"].as_str().unwrap();
+    let verifier = "o".repeat(50);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    // Seed a grant from the authorization half to exercise the protocol's atomic exchange.
+    let code = "one-use-test-code";
+    let hashed = format!("{:x}", Sha256::digest(code.as_bytes()));
+    let id = client["id"].as_i64().unwrap();
+    checked(Command::new("psql").args(["-Xq",postgres.dsn.as_str(),"-v","ON_ERROR_STOP=1","-c",&format!(
+        "INSERT INTO oauth_authorization_codes(digest,application_id,username,redirect_uri,scopes,challenge)\
+         VALUES (decode('{hashed}','hex'),{id},'owner','{callback}',ARRAY['read_user'],'{challenge}')"
+    )]));
+    let form = |url: &str, fields: &[(&str, &str)]| {
+        let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
+        request(
+            &base,
+            url,
+            &[
+                "-X",
+                "POST",
+                "-H",
+                "Content-Type: application/x-www-form-urlencoded",
+                "--data",
+                &encoded,
+            ],
+        )
+    };
+    let exchange = |redirect: &str, proof: &str| {
+        form(
+            "/oauth/token",
+            &[
+                ("client_id", client_id),
+                ("client_secret", secret),
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", redirect),
+                ("code_verifier", proof),
+            ],
+        )
+    };
+    assert_eq!(
+        exchange("https://example.invalid/another", &verifier).0,
+        400
+    );
+    assert_eq!(exchange(callback, &"x".repeat(50)).0, 400);
+    let (status, response) = exchange(callback, &verifier);
+    assert_eq!(status, 200);
+    let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(exchange(callback, &verifier).0, 400);
+    let access = response["access_token"].as_str().unwrap();
+    let refresh = response["refresh_token"].as_str().unwrap();
+    let bearer = header(&format!("Authorization: Bearer {access}"));
+    api(&base, "/api/v4/user", &bearer, "GET", None, 200);
+    api(&base, "/api/v4/projects", &bearer, "GET", None, 403);
+    assert_eq!(
+        form(
+            "/oauth/revoke",
+            &[
+                ("client_id", client_id),
+                ("client_secret", secret),
+                ("token", access)
+            ]
+        )
+        .0,
+        200
+    );
+    api(&base, "/api/v4/user", &bearer, "GET", None, 401);
+    assert_eq!(
+        form(
+            "/oauth/token",
+            &[
+                ("client_id", client_id),
+                ("client_secret", secret),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh)
+            ]
+        )
+        .0,
+        400
+    );
+}

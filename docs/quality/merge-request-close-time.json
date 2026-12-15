@@ -1,0 +1,28 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_source": "892ce01a6aa454f2bde2a7c1bcc31926401a2f9c",
+  "forge_binary_sha256": "547cb2818dd15095ad355bdd54c6803878127da17a52372c10fcfc6e078ad9fa",
+  "scope": "Native merge request closed_at in the GitLab REST detail and state update responses",
+  "matched_close_lifecycle": {
+    "merge_is_null": true,
+    "open_is_null": true,
+    "reclose_records_time": true,
+    "reopen_clears_time": true,
+    "retry_preserves_time": true,
+    "time_is_observed_during_close": true
+  },
+  "close_marker_compatibility": [
+    "New closes record a timestamp blob in the same Git ref transaction as the closed state.",
+    "A legacy empty-tree marker still closes the merge request and yields unknown time.",
+    "Reopen deletes the marker. Existing imported history keeps the original CE close timestamp and remains immutable."
+  ],
+  "forge_regressions_passed": [
+    "Locked Rust build and Clippy all targets/all features with warnings denied.",
+    "PostgreSQL and Git smoke, including the legacy empty-tree marker and exact native close time after backup and restore.",
+    "Imported historical merge requests keep their original close timestamps after Git GC and backup and restore."
+  ],
+  "remaining": [
+    "Close timestamps in REST lists and the identity of the user who closed the request.",
+    "Retargeting and durable historical diff versions remain open, with stock edge cases recorded in merge-request-metadata-native.json."
+  ]
+}

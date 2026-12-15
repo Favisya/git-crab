@@ -1,0 +1,14 @@
+{
+  "/assets/page_bundles/settings-0a85475764aef5d8a80b73119c49c8580f964282e87b0e6ba3802792c53f78e9.css": {
+    "bytes": 2249,
+    "sha256": "0a85475764aef5d8a80b73119c49c8580f964282e87b0e6ba3802792c53f78e9"
+  },
+  "/assets/webpack/34844.bacb95fb.chunk.js": {
+    "bytes": 69163,
+    "sha256": "e03e701eb34b35d3f7c7b49f9bd7c797b73d8ad39fac2b14e8f3e14198dd8746"
+  },
+  "/assets/webpack/pages.projects.hooks.4fc1c1a5.chunk.js": {
+    "bytes": 36550,
+    "sha256": "17b614dd424fd34d0bc2a07d0a19f56bc919009a21c725cde57ca0e22e11b7a2"
+  }
+}

@@ -1,0 +1,44 @@
+@use 'mixins_and_variables_and_functions' as *;
+@import '../../vendor/gitlab/app/assets/stylesheets/components/user_status_bubble';
+
+.profile-settings {
+  color: var(--gl-text-color-default, #18171d);
+  font-size: 14px;
+  line-height: 1.5;
+  container-type: inline-size;
+  container-name: panel;
+
+  form { display: block; margin: 0; }
+  header { background: transparent; }
+  a:not(.gl-button) { color: var(--gl-text-color-link, #1f75cb); }
+  .settings-section { margin-block: 16px 32px; }
+  .settings-sticky-header h2 { font-size: 1.5rem; margin: 0 0 12px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; margin-bottom: 6px; }
+  .form-text { margin: 4px 0 0; }
+  .gl-md-form-input-lg { max-width: 320px; }
+  .avatar-image img { display: block; }
+  .content-list { list-style: none; padding: 0; margin: 0; }
+  .form-check label { display: inline; }
+  .form-check input { vertical-align: baseline; }
+  .gl-field-error { color: var(--gl-text-color-danger, #a31723); }
+  .hide { display: none; }
+
+  .settings-sticky-footer {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--shell-line, #dcdcde);
+    background: var(--gl-background-color-default, #fff);
+  }
+
+  #profile-notice {
+    width: 100%;
+    border-radius: 8px;
+    background: var(--gl-background-color-info-subtle, #e9f3fc);
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    &:empty { display: none; }
+    &.gl-alert-danger { background: var(--gl-background-color-danger-subtle, #fdf2f5); }
+  }
+}

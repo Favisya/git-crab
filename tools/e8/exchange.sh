@@ -1,0 +1,370 @@
+# shellcheck shell=bash
+# Loaded by tools/e7/run.sh exchange. Only a disposable, synthetic Omnibus is safe.
+# All processes share the Linux host's boot clock, including time spent suspended.
+e8_clock_ms() {
+    LC_ALL=C awk 'NR==1 && $1 ~ /^[0-9]+[.][0-9]+$/ {printf "%.0f\n",$1*1000; ok=1} END{exit !ok}' /proc/uptime
+}
+
+e8_prepare() {
+    : "${E8_DISPOSABLE_CE_ID:?full ID of the disposable CE container}" "${E8_EXE:?}" "${E8_FORGE_SHA:?}"
+    [[ $E8_DISPOSABLE_CE_ID =~ ^[0-9a-f]{64}$ && $E8_FORGE_SHA =~ ^[0-9a-f]{40}$ && -x $E8_EXE ]]
+    [[ -f tools/e8/fence.sh && -x $CHROMIUM ]]
+    [[ $(docker inspect -f '{{.Id}}' "$E7_CE_CONTAINER") == "$E8_DISPOSABLE_CE_ID" ]]
+    [[ $(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}' "$E8_DISPOSABLE_CE_ID") == '0 0 0 ' ]]
+    export E7_CE_CONTAINER=$E8_DISPOSABLE_CE_ID FORGE_REQUIRE_CE_ASSETS=true
+    export FORGE_WEBHOOK_LOCAL_ORIGINS=http://127.0.0.1:39623
+    local limits=(/sys/fs/cgroup/{cpu.max,memory.max,cpuset.cpus.effective})
+    docker exec "$E7_CE_CONTAINER" cat "${limits[@]}" | cmp - <(cat "${limits[@]}")
+    # Restrict the stop/start to the tested Omnibus profile, including cleanup after interruption.
+    local services=(nginx sshd gitlab-kas gitlab-workhorse puma registry sidekiq gitaly redis logrotate postgresql)
+    docker exec "$E7_CE_CONTAINER" gitlab-ctl status | awk -F'[: ]+' '/^run:/{print $2}' |
+        sort | diff -u <(printf '%s\n' "${services[@]}" | sort) -
+    : "${E8_CHECKPOINT:?new private absolute directory outside the checkout}"
+    [[ $E8_CHECKPOINT =~ ^/[a-zA-Z0-9._/-]+$ && ! -e $E8_CHECKPOINT ]]
+    case $(realpath -m "$E8_CHECKPOINT")/ in "$PWD/"* ) return 1 ;; esac
+    mkdir -m700 "$E8_CHECKPOINT"
+    e8_results=$E7_RUN/results
+    jq -n --arg image "$(docker inspect -f '{{.Image}}' "$E7_CE_CONTAINER")" --arg driver "$(git rev-parse HEAD)" \
+        --arg sha "$E8_FORGE_SHA" --arg digest "$(sha256sum < "$FORGE_BIN" | cut -d' ' -f1)" \
+        --arg git "$(git --version)" --arg lfs "$(git lfs version)" --arg node "$(node --version)" --arg chromium "$("$CHROMIUM" --version)" \
+        --arg playwright "$(node -p "require('playwright/package.json').version")" \
+        --arg postgres "$(postgres --version)" --arg cpu "$(<"${limits[0]}")" \
+        --arg memory "$(<"${limits[1]}")" --arg cpus "$(<"${limits[2]}")" \
+        '{driver_revision:$driver,ce:{revision:"1d622aeef067af01274e9569ac3760c8c15c7e1d",image:$image,version:"19.6.2"},
+          forge:{revision:$sha,sha256:$digest,postgres:$postgres,require_ce_assets:true},
+          clients:{git:$git,lfs:$lfs,node:$node,chromium:$chromium,playwright:$playwright,runner:"19.6.0",registry:"v4.43.0-gitlab"},
+          limits:{cpu_max:$cpu,memory_max:$memory,cpus:$cpus,shared:true},
+          profile:{warmups:{api:8,other:2}, repetitions:{api:80,registry:100,other:20},
+            concurrency:{api:[1,4],other:1},cache:"warm services, browser HTTP cache disabled",
+            projects:4,git:{commits:64,branches:32,file_bytes:8192},payload_bytes:65536}}' > "$e8_results/environment.json"
+    e8_stopped=0
+    e8_step='setup or paired workload'
+    trap e8_exit EXIT
+}
+
+# Write the marker through the real UI project API. A denied update must leave it untouched.
+e8_api() {
+    local expected=$1 role=$2 method=$3 path=$4 status
+    shift 4
+    if [[ $path != groups && $path != groups/* ]]; then path=projects/$path; fi
+    status=$(jq -er --arg role "$role" '"PRIVATE-TOKEN: " + .[$role].token' "$E7_CREDS" |
+        curl -qsS --noproxy '*' --cacert "$E7_CA" --max-time 30 --header @- -o "$E7_ROOT/response" \
+          -w '%{http_code}' -X "$method" "$E7_BASE/api/v4/$path" "$@")
+    if [[ -n ${witness:-} ]]; then echo "$((10#$status))" >> "$witness"; fi
+    if [[ $status != "$expected" ]]; then
+        echo "Unexpected status $status for $E7_SIDE $method $path, expected $expected" >&2
+        return 1
+    fi
+}
+
+e8_marker() {
+    local project marker iid deleted witness=
+    project=$(jq -er '.id | tonumber' "$E7_ROOT/ui.json")
+    marker="$E7_LABEL-$E7_SIDE"
+    e8_api 201 owner POST "$project/issues" --json '{"title":"Origin pending"}'
+    iid=$(jq -er '.iid | tonumber' "$E7_ROOT/response")
+    for _ in 1 2; do
+        e8_api 200 owner PUT "$project/issues/$iid" --json "{\"title\":\"$marker\"}"
+        jq -e --arg marker "$marker" '.title==$marker' "$E7_ROOT/response" >/dev/null
+    done
+    e8_api 404 outsider PUT "$project/issues/$iid" --json '{"title":"Denied"}'
+    e8_api 201 owner POST "$project/issues" --json '{"title":"Disposable"}'
+    deleted=$(jq -er '.iid | tonumber' "$E7_ROOT/response")
+    e8_api 204 owner DELETE "$project/issues/$deleted"
+    e8_api 404 owner GET "$project/issues/$deleted"
+    e8_api 200 owner GET "$project/issues"
+    jq -e --arg title "$marker" --argjson iid "$iid" --argjson deleted "$deleted" \
+        'select(length==2 and all(.[]; .iid!=$deleted)) | map(select(.title==$title and .iid==$iid)) |
+        select(length==1) | .[0] | {origin:.title,marker:{id,iid,project_id,deleted:$deleted,retried:true,outsider:404}}' \
+        "$E7_ROOT/response" > "$E7_ROOT/marker.json"
+}
+
+# Start each independent scenario on both stacks before scheduling the next.
+e8_project() {
+    local name=$1 passed=true
+    echo '{}' > "$E7_ROOT/detail.json"
+    if ! bash tools/e8/project.sh "$name" >/dev/null; then passed=false; fi
+    jq -s --arg name "$name" --argjson passed "$passed" --slurpfile detail "$E7_ROOT/detail.json" \
+      '{($name):({passed:$passed,statuses:.}+$detail[0])}' "$E7_ROOT/statuses" >> "$E7_ROOT/checks.jsonl"
+}
+
+e8_checks() {
+    local name left right
+    for name in $(jq -er '.supplemental | keys_unsorted[]' tools/e8/coverage.json); do
+        (target ce; e8_project "$name") &
+        left=$!
+        (target forge; e8_project "$name") &
+        right=$!
+        wait "$left"
+        wait "$right"
+    done
+}
+
+e8_source() {
+    target "$1"
+    client ui capture > "$E7_ROOT/capture.json" || echo null > "$E7_ROOT/capture.json"
+    e8_marker
+}
+
+e8_reads() (
+    set -euo pipefail
+    local side=$1 state=$e8_results/$1-state.json
+    target "$side"
+    "$E8_EXE" --reads "$state" > "$E7_ROOT/reads.json" || {
+        # A complete observation with contract failures still belongs in the report.
+        [[ $? == 2 ]] || exit 1
+    }
+    local browser=$E7_ROOT/browser.json
+    if ! NODE_EXTRA_CA_CERTS="$E7_CA" node tools/e8/browser.cjs > "$browser" ||
+        ! jq -se 'length == 1 and (.[0] | type) == "object"' "$browser" >/dev/null; then
+        echo "$side: missing browser evidence" >&2
+        echo null > "$browser"
+    fi
+    jq -e --slurpfile reads "$E7_ROOT/reads.json" --slurpfile browser "$browser" \
+        'select(($reads | length) == 1 and ($reads[0] | type) == "object")
+         | .reads=$reads[0] | .browser=$browser[0]' \
+        "$state" > "$E7_ROOT/paired-state.json"
+    mv "$E7_ROOT/paired-state.json" "$state"
+)
+
+# Collect both role checks outside the timed workloads. Route mismatches are
+# recorded for the final verdict. A wrong identity or origin aborts the round.
+e8_paired_reads() {
+    local left right failed=0
+    e8_reads ce &
+    left=$!
+    e8_reads forge &
+    right=$!
+    wait "$left" || failed=1
+    wait "$right" || failed=1
+    return "$failed"
+}
+
+e8_round() {
+    local side name
+    node tools/e8/compare-ui.cjs "$E7_RUN/ce" "$E7_RUN/forge" > "$e8_results/ui-comparison.json"
+    for side in ce forge; do
+        target "$side"
+        jq -n --slurpfile marker "$E7_ROOT/marker.json" --slurpfile ui "$E7_ROOT/ui.json" \
+            --argjson git "$(<"$E7_ROOT/git/id")" --argjson registry "$(<"$E7_ROOT/registry/project")" \
+            --argjson ci "$(<"$E7_ROOT/ci/project")" --argjson first "$(<"$E7_ROOT/ci/first")" --argjson last "$(<"$E7_ROOT/ci/last")" \
+            --arg artifact "$(sha256sum < "$E7_ROOT/ci/expected" | cut -d' ' -f1)" \
+            '$marker[0]+{projects:{git:$git,registry:$registry,ci:$ci,ui:$ui[0].id},work_item:$ui[0].iid,
+              events:($ui[0].cycles*2),pipelines:{first:$first,last:$last,last_artifact_sha256:$artifact}}' > "$E7_ROOT/manifest.json"
+        {
+            jq -s '{supplemental:add}' "$E7_ROOT/checks.jsonl"
+            jq '{capture:.}' "$E7_ROOT/capture.json"
+            for name in "${workloads[@]}"; do
+                jq -c --arg name "$name" '{($name):.}' "$e8_results/$side-$name.json"
+            done
+        } | jq -s --slurpfile manifest "$E7_ROOT/manifest.json" 'add + $manifest[0]' > "$e8_results/$side-state.json"
+    done
+    e8_paired_reads
+}
+
+# Preserve all complete client observations when a later operation or transfer fails.
+e8_collect() {
+    local side phase
+    for side in ce forge; do
+        if [[ $side == ce && -s $e8_results/ui-comparison.json ]]; then
+            jq -c '{ui_comparison:.}' "$e8_results/ui-comparison.json"
+        fi
+        for phase in warm load; do
+            if compgen -G "$e8_results/$side-$phase-*.jsonl" >/dev/null; then
+                jq -cs --arg s "$side" --arg phase "$phase" \
+                  '{raw:{($s):{($phase):.}}}' "$e8_results/$side-$phase-"*.jsonl
+            fi
+        done
+        for phase in idle load; do
+            if [[ -s $e8_results/$side-$phase.json ]]; then
+                jq -c --arg s "$side" --arg phase "$phase" \
+                    '{resources:{($phase):{($s):.}}}' "$e8_results/$side-$phase.json"
+            fi
+        done
+        if [[ -s $e8_results/$side-state.json ]]; then
+            jq -c --arg s "$side" '{state:{($s):.}}' "$e8_results/$side-state.json"
+        fi
+    done | jq -s 'reduce .[] as $r (null; (. // {}) * $r)'
+}
+
+# Snapshot only the benchmark users and personal projects. Compare the effective
+# grants separately so a stale authorization or an extra grant fails conversion.
+e8_access_snapshot() {
+    local source=$1 projects=$2 user id
+    shift 2
+    while read -r user; do
+        "$@" -v username="$user" < scripts/export-account-ssh-keys.sql
+    done < <(jq -er '.[].username' "$E7_CE_CREDS") > "$source/keys"
+    while read -r id; do
+        "$@" -v project_id="$id" < scripts/export-project-protected-branches.sql > "$source/branches-$id"
+    done < <(jq -er '.projects[] | tonumber' "${E8_MANIFEST:-$E7_RUN/ce/manifest.json}")
+    "$@" -c "SELECT json_build_object(
+        'id',m.id,'source_id',m.source_id,'source_type',m.source_type,'user_id',m.user_id,
+        'access_level',m.access_level,'state',m.state,'expires_at',m.expires_at,
+        'forge_import_restricted',m.type<>'ProjectMember' OR m.requested_at IS NOT NULL
+          OR m.invite_token IS NOT NULL OR m.invite_email IS NOT NULL OR m.ldap IS TRUE OR m.override IS TRUE
+          OR m.member_role_id IS NOT NULL OR u.state<>'active' OR u.user_type<>0)
+        FROM members m JOIN users u ON u.id=m.user_id
+        WHERE m.source_type='Project' AND m.source_id IN ($projects) ORDER BY m.id" > "$source/members"
+    "$@" -F $'\t' -c "SELECT a.project_id,u.username,a.access_level
+        FROM project_authorizations a JOIN users u ON u.id=a.user_id
+        WHERE a.project_id IN ($projects) ORDER BY a.project_id,u.username COLLATE \"C\"" > "$source/grants"
+}
+
+# Trace archival is asynchronous. Pin every finished log before stopping CE so
+# the restored job can be compared whether the bytes were live or archived.
+e8_trace_hashes() {
+    local project job digest witness=
+    target ce
+    project=$(jq -er '.projects.ci | tonumber' "$E7_ROOT/manifest.json")
+    e8_api 200 owner GET "$project/jobs?per_page=100"
+    jq -er 'select(length>0 and length<100 and all(.[]; .status=="success")) | .[].id' \
+        "$E7_ROOT/response" > "$E7_ROOT/trace-jobs"
+    while read -r job; do
+        [[ $job =~ ^[1-9][0-9]*$ ]]
+        e8_api 200 owner GET "$project/jobs/$job/trace"
+        [[ -s $E7_ROOT/response ]]
+        digest=$(sha256sum < "$E7_ROOT/response")
+        printf '%s  %s.log\n' "${digest%% *}" "$job"
+    done < "$E7_ROOT/trace-jobs" > "$E7_ROOT/traces.sha256"
+}
+
+# Export only the four fixture projects for a conversion attempt after direct interchange.
+e8_export() {
+    local source=$E8_CHECKPOINT/ce projects ui user registry ci
+    mkdir "$source"
+    cp "$E7_RUN/ce/traces.sha256" "$source/"
+    projects=$(jq -er '.projects | [ .[] | tonumber ] | join(",")' "$E7_RUN/ce/manifest.json")
+    ui=$(jq -er '.projects.ui|tonumber' "$E7_RUN/ce/manifest.json")
+    ci=$(jq -er '.projects.ci|tonumber' "$E7_RUN/ce/manifest.json")
+    registry=$(jq -er '.projects.registry|tonumber' "$E7_RUN/ce/manifest.json")
+    local sql=(docker exec -i "$E7_CE_CONTAINER" gitlab-psql -XqAt -v ON_ERROR_STOP=1 -d gitlabhq_production)
+    e8_access_snapshot "$source" "$projects" "${sql[@]}"
+    while read -r user; do
+        "${sql[@]}" -v username="$user" < scripts/export-accounts.sql
+    done < <(jq -r '.[].username' "$E7_CE_CREDS") > "$source/accounts"
+    "${sql[@]}" -F' ' -c "SELECT project_id,disk_path FROM project_repositories WHERE project_id IN ($projects)" > "$source/repositories"
+    "${sql[@]}" -v project_id="$registry" < scripts/export-lfs-manifest.sql > "$source/lfs"
+    "${sql[@]}" -v project_id="$ci" < scripts/export-project-ci-history.sql > "$source/pipelines"
+    "${sql[@]}" -c "SELECT to_jsonb(i) || jsonb_build_object(
+        'created_at',i.created_at AT TIME ZONE 'UTC','updated_at',i.updated_at AT TIME ZONE 'UTC',
+        'state', CASE i.state_id WHEN 1 THEN 'opened' WHEN 2 THEN 'closed' END,
+        'resource_state_events', coalesce((SELECT jsonb_agg(to_jsonb(e) || jsonb_build_object(
+            'state', CASE e.state WHEN 2 THEN 'closed' WHEN 5 THEN 'reopened' END) ORDER BY e.id)
+          FROM resource_state_events e WHERE e.issue_id=i.id),'[]'))
+        FROM issues i WHERE i.project_id=$ui ORDER BY iid" > "$source/issues"
+    chmod 400 "$source"/*
+}
+
+e8_fence() {
+    local side
+    e8_fence_start=$(e8_clock_ms)
+    for side in ce forge; do
+        target "$side"
+        client ci stop
+    done
+    e8_trace_hashes
+    e8_started=$(e8_clock_ms)
+    for side in ce forge; do
+        stop_child "$E7_RUN/$side/proxy.pid"
+        stop_child "$E7_RUN/$side/tcp.pid"
+    done
+    docker stop "$(<"$E7_RUN/ssh.id")" >/dev/null
+    : > "$E7_RUN/ssh.id"
+    stop_child "$E7_RUN/forge/forge.pid"
+    registry_stop
+    e8_stopped=1
+    e8_snapshot
+}
+
+e8_snapshot() {
+    local dir=$E8_CHECKPOINT
+    bash tools/e8/fence.sh --stop-synthetic "$dir/fence"
+    jq -Rse 'split("\n") | map(capture("^(?<key>[a-z_]+) (?<value>[0-9]+)$") | .value |= tonumber) |
+        from_entries | select(.pending_authz_events==0 and .ready==(.idle_authz_poller // 0)
+          and (.schedule|type)=="number" and (.retry|type)=="number")' "$dir/fence/queues" > "$dir/queue"
+    e8_export
+    docker exec "$E7_CE_CONTAINER" tar -C /var/opt/gitlab -cf - git-data/repositories \
+        gitlab-ci/builds gitlab-rails/shared gitlab-rails/uploads redis/dump.rdb -C /etc/gitlab gitlab-secrets.json > "$dir/ce.tar"
+    tar -C "$E7_RUN/forge" -cf "$dir/forge.tar" repos registry/blobs registry/issuer.key
+    tar -C "$E7_RUN/ce" -cf "$dir/ce-registry.tar" registry/blobs
+    chmod 400 "$dir"/*.tar
+    (cd "$dir" && sha256sum ./*.tar ce/* fence/{queues,watermark} > SHA256SUMS)
+    e8_fenced=$(e8_clock_ms)
+}
+
+e8_exchange() {
+    local dir=$E8_CHECKPOINT left right
+    e8_step='origin markers and source manifests'
+    e8_source ce &
+    left=$!
+    e8_source forge &
+    right=$!
+    wait "$left"
+    wait "$right"
+    e8_checks
+    e8_round
+    e8_step='writer fence and storage checkpoints'
+    e8_fence
+    e8_probe_copies
+}
+
+e8_probe_copies() {
+    local dir=$E8_CHECKPOINT
+    e8_step='direct interchange on disposable copies'
+    forge_env 18452
+    CE_CONTAINER=$E7_CE_CONTAINER bash tools/e8/direct.sh "$dir/direct" "$e8_results/direct.json"
+    local direct_end converted_end
+    direct_end=$(e8_clock_ms)
+    e8_step='partial conversion'
+    if ! bash tools/e8/convert-ce.sh > "$dir/partial.json" 2> "$dir/conversion.log"; then
+        echo '{"error":"subset conversion failed"}' > "$dir/partial.json"
+        echo 'See private conversion.log' >&2
+    fi
+    converted_end=$(e8_clock_ms)
+    (cd "$dir" && sha256sum -c SHA256SUMS)
+    (cd "$dir/direct" && sha256sum -c SHA256SUMS)
+    # A converted subset cannot authorize round B. The isolated converters run after both direct probes.
+    jq --slurpfile subset "$dir/partial.json" --slurpfile queue "$dir/queue" --rawfile hashes "$dir/SHA256SUMS" \
+       --argjson start "$e8_fence_start" --argjson freeze "$((e8_fenced-e8_started))" --argjson direct "$((direct_end-e8_fenced))" \
+       --argjson convert "$((converted_end-direct_end))" '
+       .ce_to_forge.converted={passed:false,subset:$subset[0],reason:"Awaiting the full CE fixture converter"} |
+       .forge_to_ce.converted={passed:false,reason:"Awaiting the isolated Forge fixture converter"} |
+       .checkpoint={attempt:env.E8_PAIR_ID,fence_start_ms:$start,
+         freeze_and_storage_ms:$freeze,dump_and_direct_ms:$direct,conversion_ms:$convert,
+         ce:$queue[0],sha256:($hashes|split("\n")|map(select(length>0)|split("  "))|map({key:.[1],value:.[0]})|from_entries)} |
+       .round_b="blocked before writes"' "$e8_results/direct.json" > "$e8_results/exchange.json"
+    e8_step=''
+}
+
+e8_exit() {
+    local status=$? code=0
+    trap - EXIT
+    set +e
+    if (( e8_stopped )) && [[ ${E8_PAIRED:-0} == 1 ]]; then
+        # The next phase rotates the fenced CE instance. Never start the
+        # original writers or delete the projects between dump and conversion.
+        active=()
+    elif (( e8_stopped )); then
+        docker exec "$E7_CE_CONTAINER" gitlab-ctl start >/dev/null || code=1
+        for _ in {1..180}; do
+            curl -qfs --noproxy '*' --max-time 2 http://127.0.0.1:3457/users/sign_in -o /dev/null && break
+            sleep 1
+        done
+        curl -qfs --noproxy '*' --max-time 2 http://127.0.0.1:3457/users/sign_in -o /dev/null || code=1
+        edge ce || code=1
+        # The local Forge is disposable. Keep its stopped source storage closed after the dump.
+        active=(ce)
+    fi
+    cleanup
+    if (( code )); then e8_step='CE recovery failed'; fi
+    if (( status )) && [[ -z $e8_step ]]; then e8_step='driver failed'; fi
+    e8_collect > "$e8_results/a.json" || exit 1
+    [[ -s $e8_results/exchange.json ]] || echo '{}' > "$e8_results/exchange.json"
+    jq -n --arg error "$e8_step" --arg id "$E7_LABEL" --slurpfile environment "$e8_results/environment.json" \
+       --slurpfile round "$e8_results/a.json" --slurpfile exchange "$e8_results/exchange.json" \
+       '{run_id:$id,error:$error,environment:$environment[0],rounds:{A:$round[0],B:null},exchange:$exchange[0]}' > "$e8_results/input.json" || exit 1
+    "$E8_EXE" "$e8_results/input.json" > "$e8_results/report.json" || code=1
+    echo "Exchange report: $e8_results/report.json"
+    exit "$code"
+}

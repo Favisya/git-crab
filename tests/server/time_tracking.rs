@@ -1,0 +1,181 @@
+use super::{Postgres, checked, request, serve};
+use serde_json::{Value, json};
+use std::io::Write;
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_and_merge_request_time_tracking_matches_the_sidebar() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let postgres = Postgres::start(root);
+    let account = |username| {
+        let bytes = checked(postgres.forge().args(["create-user", username]));
+        let token = std::str::from_utf8(&bytes).unwrap().trim();
+        let mut file = tempfile::NamedTempFile::new_in(root).unwrap();
+        writeln!(file, "Authorization: Bearer {token}").unwrap();
+        let arg = format!("@{}", file.path().display());
+        (file, arg)
+    };
+    let (_owner_file, owner) = account("owner");
+    let (_dev_file, dev) = account("developer");
+    let (_reporter_file, reporter) = account("reporter");
+    let (_app, base) = serve(postgres.forge(), root);
+    let api = |actor: &str, path: &str, data: Option<Value>, expected| {
+        let mut args = Vec::new();
+        if !actor.is_empty() {
+            args.extend(["-H", actor]);
+        }
+        let body = data.map(|data| data.to_string());
+        if let Some(data) = body.as_deref() {
+            args.extend(["--json", data]);
+        }
+        let (status, response) = request(&base, path, &args);
+        assert_eq!(status, expected, "{path} {response}");
+        serde_json::from_str::<Value>(&response).unwrap_or(Value::Null)
+    };
+    let post = |path: &str, data| api(&owner, path, Some(data), 201);
+    let project = post(
+        "/api/v4/projects",
+        json!({
+            "name":"timing","initialize_with_readme":true,"default_branch":"main","visibility":"public"
+        }),
+    );
+    let scope = format!("/api/v4/projects/{}", project["id"]);
+    for (actor, level) in [(&dev, 30), (&reporter, 20)] {
+        let id = api(actor, "/api/v4/user", None, 200)["id"].clone();
+        post(
+            &format!("{scope}/members"),
+            json!({"user_id":id,"access_level":level}),
+        );
+    }
+    post(&format!("{scope}/issues"), json!({"title":"Issue"}));
+    post(
+        &format!("{scope}/issues"),
+        json!({"title":"Hidden","confidential":true}),
+    );
+    post(
+        &format!("{scope}/repository/branches"),
+        json!({"branch":"sample","ref":"main"}),
+    );
+    post(
+        &format!("{scope}/repository/files/example"),
+        json!({"branch":"sample","content":"Sample","commit_message":"Add sample"}),
+    );
+    post(
+        &format!("{scope}/merge_requests"),
+        json!({"title":"Review","source_branch":"sample","target_branch":"main"}),
+    );
+    api("", &format!("{scope}/issues/2/time_stats"), None, 404);
+
+    for (kind, node) in [("issues", "WorkItemTimelog"), ("merge_requests", "Timelog")] {
+        let path = format!("{scope}/{kind}/1");
+        let read = || api("", &format!("{path}/time_stats"), None, 200);
+        let write = |actor: &str, endpoint: &str, entry: Value, status| {
+            api(actor, &format!("{path}/{endpoint}"), Some(entry), status)
+        };
+        let log_query =
+            r#"timelogs { __typename count totalSpentTime nodes { ...TimelogFragment } }"#;
+        let selection = if kind == "issues" {
+            format!(
+                "namespace(fullPath:$fullPath) {{ workItem(iid:$iid) {{ features {{ timeTracking {{ type timeEstimate totalTimeSpent humanReadableAttributes {{ timeEstimate totalTimeSpent }} {log_query} }} }} }} }}"
+            )
+        } else {
+            format!(
+                "project(fullPath:$fullPath) {{ mergeRequest(iid:$iid) {{ timeEstimate humanTimeEstimate totalTimeSpent humanTotalTimeSpent {log_query} }} }}"
+            )
+        };
+        let query = format!(
+            r#"query($fullPath:ID!, $iid:String!) {{ {selection} }}
+            fragment TimelogFragment on {node} {{
+                __typename id timeSpent user {{ id name }} spentAt note {{ id body }} summary
+                userPermissions {{ deleteTimelog @gl_introduced(version: "19.6.0") }}
+            }}"#
+        );
+        let graphql = |actor: &str| {
+            let response = api(
+                actor,
+                "/api/graphql",
+                Some(json!({
+                    "query":query,"variables":{"fullPath":project["path_with_namespace"],"iid":"1"}
+                })),
+                200,
+            );
+            assert!(response.get("errors").is_none(), "{response}");
+            let key = if kind == "issues" {
+                "/data/namespace/workItem/features/timeTracking"
+            } else {
+                "/data/project/mergeRequest"
+            };
+            response.pointer(key).unwrap().clone()
+        };
+        let empty = json!({"time_estimate":0,"total_time_spent":0,"human_time_estimate":null,"human_total_time_spent":null});
+        assert_eq!(read(), empty);
+        assert_eq!(graphql(&owner)["timelogs"]["nodes"], json!([]));
+        write(
+            &reporter,
+            "time_estimate",
+            json!({"duration":"1d"}),
+            if kind == "issues" { 200 } else { 403 },
+        );
+        write(&owner, "time_estimate", json!({"duration":"-1h"}), 400);
+        let estimate = write(&dev, "time_estimate", json!({"duration":"1w2d3h4m5s"}), 200);
+        assert_eq!(estimate["time_estimate"], 212645);
+        assert_eq!(estimate["human_time_estimate"], "1w 2d 3h 4m 5s");
+        for invalid in ["bad", "0", "-1h", "5y"] {
+            write(&owner, "add_spent_time", json!({"duration":invalid}), 400);
+        }
+        write(
+            &owner,
+            "add_spent_time",
+            json!({"duration":"1h30m","summary":"Review"}),
+            201,
+        );
+        write(&dev, "add_spent_time", json!({"duration":"-15m"}), 201);
+        assert_eq!(read()["human_total_time_spent"], "1h 15m");
+        let current = graphql(&dev);
+        assert_eq!(current["timeEstimate"], 212645);
+        assert_eq!(current["totalTimeSpent"], 4500);
+        if kind == "issues" {
+            assert_eq!(current["type"], "TIME_TRACKING");
+            assert_eq!(
+                current["humanReadableAttributes"]["timeEstimate"],
+                "1w 2d 3h 4m 5s"
+            );
+        } else {
+            assert_eq!(current["humanTotalTimeSpent"], "1h 15m");
+        }
+        let logs = &current["timelogs"];
+        assert_eq!(logs["count"], 2);
+        assert_eq!(logs["totalSpentTime"], "4500");
+        assert_eq!(logs["__typename"], format!("{node}Connection"));
+        let nodes = &logs["nodes"];
+        assert_eq!(nodes[0]["__typename"], node);
+        assert!(
+            nodes[0]["id"]
+                .as_str()
+                .unwrap()
+                .starts_with("gid://gitlab/Timelog/")
+        );
+        assert_eq!(nodes[0]["timeSpent"], -900);
+        assert_eq!(nodes[0]["user"]["name"], "developer");
+        assert!(nodes[0]["note"].is_null());
+        assert!(nodes[0]["spentAt"].is_string());
+        assert_eq!(nodes[1]["summary"], "Review");
+        assert_eq!(nodes[0]["userPermissions"]["deleteTimelog"], true);
+        assert_eq!(nodes[1]["userPermissions"]["deleteTimelog"], false);
+        assert_eq!(
+            graphql("")["timelogs"]["nodes"][0]["userPermissions"]["deleteTimelog"],
+            false
+        );
+        assert_eq!(
+            graphql(&owner)["timelogs"]["nodes"][0]["userPermissions"]["deleteTimelog"],
+            true
+        );
+        write(&owner, "reset_spent_time", json!({}), 200);
+        write(&owner, "reset_time_estimate", json!({}), 200);
+        assert_eq!(read(), empty);
+        let reset = graphql(&owner);
+        assert_eq!(reset["timelogs"]["count"], 3);
+        assert_eq!(reset["timelogs"]["nodes"][0]["timeSpent"], -4500);
+    }
+}

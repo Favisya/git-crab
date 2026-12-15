@@ -1,0 +1,232 @@
+use super::{Postgres, checked, request, serve};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde_json::{Value, json};
+use std::io::Write;
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_cursors_counts_and_mutations_recheck_access() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let postgres = Postgres::start(root);
+    let credential = |token: &str| {
+        let mut headers = tempfile::NamedTempFile::new_in(root).unwrap();
+        writeln!(headers, "PRIVATE-TOKEN: {}", token.trim()).unwrap();
+        let argument = format!("@{}", headers.path().display());
+        (headers, argument)
+    };
+    let account = |username| {
+        let bytes = checked(postgres.forge().args(["create-user", username]));
+        credential(std::str::from_utf8(&bytes).unwrap())
+    };
+    let (_owner_headers, owner) = account("owner");
+    let (_peer_headers, peer) = account("visitor");
+    let (_app, base) = serve(postgres.forge(), root);
+    let api = |actor: &str, path: &str, data: Option<Value>, expected| {
+        let mut options = vec![];
+        if !actor.is_empty() {
+            options.extend(["-H", actor]);
+        }
+        let body = data.map(|body| body.to_string());
+        if let Some(data) = &body {
+            options.extend(["--json", data]);
+        }
+        let (status, reply) = request(&base, path, &options);
+        assert_eq!(status, expected, "{path}: {reply}");
+        serde_json::from_str::<Value>(&reply).unwrap()
+    };
+    let graph = |actor: &str, query: &str, variables| {
+        let reply = api(
+            actor,
+            "/api/graphql",
+            Some(json!({"query":query,"variables":variables})),
+            200,
+        );
+        assert!(reply.get("errors").is_none(), "{reply}");
+        reply["data"].clone()
+    };
+    let metadata = api(&owner, "/api/v4/version", None, 200);
+    assert_eq!(api(&peer, "/api/v4/metadata", None, 200), metadata);
+    for path in ["/api/v4/version", "/api/v4/metadata"] {
+        assert_eq!(
+            api("", path, None, 401),
+            json!({"message":"401 Unauthorized"})
+        );
+    }
+    let meta_query = "{metadata{version revision enterprise plan kas {enabled version externalUrl externalK8sProxyUrl}}}";
+    assert_eq!(graph(&peer, meta_query, json!({}))["metadata"], metadata);
+    assert!(graph("", meta_query, json!({}))["metadata"].is_null());
+    let peer_id = api(&peer, "/api/v4/user", None, 200)["id"].clone();
+    let mut ids = Vec::new();
+    for (name, level) in [("Gamma", 20), ("Alpha", 30), ("Beta", 40)] {
+        let project = api(
+            &owner,
+            "/api/v4/projects",
+            Some(json!({"name":name,"default_branch":"main",
+            "path":format!("glrs26-141cd6dd-{}",name.to_lowercase()),"visibility":"private"})),
+            201,
+        );
+        let id = project["id"].as_i64().unwrap();
+        ids.push(id);
+        api(
+            &owner,
+            &format!("/api/v4/projects/{id}/members"),
+            Some(json!({"user_id":peer_id,"access_level":level})),
+            201,
+        );
+    }
+    let query = r#"query($search:String, $sort:String, $first:Int, $after:String="", $before:String, $last:Int,
+                       $minAccessLevel:AccessLevelEnum, $ids:[ID!]){
+        projects(search:$search,sort:$sort,first:$first,after:$after,last:$last,before:$before,
+                 membership:true,minAccessLevel:$minAccessLevel,ids:$ids,active:true,visibilityLevel:private){
+            count limited:count(limit:1) pageInfo{hasPreviousPage hasNextPage startCursor endCursor}
+            edges{cursor node{name}} nodes{name starCount openIssuesCount}
+        }}"#;
+    let page = |variables| graph(&peer, query, variables)["projects"].clone();
+    let first = page(json!({"first":2,"search":"glrs26-141cd6dd"}));
+    assert_eq!(first["count"], 3);
+    assert_eq!(first["limited"], 2);
+    assert_eq!(first["nodes"][0]["name"], "Gamma");
+    assert_eq!(first["pageInfo"]["hasNextPage"], true);
+    assert_eq!(
+        first["pageInfo"]["startCursor"],
+        first["edges"][0]["cursor"]
+    );
+    assert_eq!(
+        first["pageInfo"]["startCursor"],
+        URL_SAFE_NO_PAD.encode(format!(r#"{{"similarity":"0.8","id":"{}"}}"#, ids[0]))
+    );
+    let next =
+        page(json!({"first":2,"search":"glrs26-141cd6dd","after":first["pageInfo"]["endCursor"]}));
+    assert_eq!(next["count"], 3);
+    assert_eq!(next["nodes"][0]["name"], "Alpha");
+    assert_eq!(next["pageInfo"]["hasPreviousPage"], true);
+    let back =
+        page(json!({"last":2,"search":"glrs26-141cd6dd","before":next["pageInfo"]["startCursor"]}));
+    assert_eq!(back["nodes"], first["nodes"]);
+    let empty = page(json!({"first":0}));
+    assert_eq!(empty["count"], 3);
+    assert_eq!(empty["nodes"], json!([]));
+    assert_eq!(empty["pageInfo"]["hasNextPage"], true);
+    assert_eq!(page(json!({"ids":[]}))["count"], 0);
+    for variables in [
+        json!({"after":"invalid"}),
+        json!({"ids":["42"]}),
+        json!({"sort":"name_asc","after":first["pageInfo"]["endCursor"]}),
+        json!({"first":1,"last":1}),
+    ] {
+        let invalid = api(
+            &peer,
+            "/api/graphql",
+            Some(json!({"query":query,"variables":variables})),
+            200,
+        );
+        assert!(invalid.get("errors").is_some(), "{invalid}");
+        assert!(invalid["data"]["projects"].is_null());
+    }
+    assert_eq!(
+        page(json!({"sort":"stars_asc"}))["nodes"][0]["name"],
+        "Beta"
+    );
+    let filter = json!({"minAccessLevel":"DEVELOPER","sort":"name_asc"});
+    let filtered = page(filter.clone());
+    assert_eq!(filtered["count"], 2);
+    assert_eq!(filtered["nodes"][0]["name"], "Alpha");
+    let star = "mutation($input:StarProjectInput!){starProject(input:$input){count errors}}";
+    let project = format!("gid://gitlab/Project/{}", ids[1]);
+    let path = format!("/api/v4/projects/{}", ids[1]);
+    let edit = |actor: &str, description: Value, expected| {
+        let payload = json!({"description":description}).to_string();
+        let (status, body) = request(
+            &base,
+            &path,
+            &["-H", actor, "-X", "PUT", "--json", &payload],
+        );
+        assert_eq!(status, expected, "{body}");
+        let reply = serde_json::from_str::<Value>(&body).unwrap();
+        if status == 200 {
+            assert_eq!(reply["description"], description);
+            assert_eq!(api(&owner, &path, None, 200)["description"], description);
+        }
+        reply
+    };
+    edit(&owner, json!("Обновлённое описание"), 200);
+    assert_eq!(
+        edit(&peer, json!("denied"), 403)["message"],
+        "403 Forbidden"
+    );
+    assert_eq!(
+        api(&owner, &path, None, 200)["description"],
+        "Обновлённое описание"
+    );
+    edit(&owner, json!(""), 200);
+    edit(&owner, Value::Null, 200);
+    assert_eq!(
+        edit(&owner, json!("x".repeat(2001)), 400)["message"]["description"],
+        json!(["is too long (maximum is 2000 characters)"])
+    );
+    assert!(api(&owner, &path, None, 200)["description"].is_null());
+    api(
+        &owner,
+        &format!("/api/v4/projects/{}/repository/files/lib.rs", ids[1]),
+        Some(
+            json!({"branch":"main","content":"pub fn version() {}","commit_message":"Add Rust source"}),
+        ),
+        201,
+    );
+    let languages = r#"{projects(programmingLanguageName:"RuSt"){count nodes{name}}}"#;
+    assert_eq!(
+        graph(&peer, languages, json!({}))["projects"],
+        json!({"count":1,"nodes":[{"name":"Alpha"}]})
+    );
+    let input = json!({"input":{"projectId":project,"starred":true}});
+    assert_eq!(graph(&peer, star, input)["starProject"]["count"], "1");
+    assert_eq!(page(filter.clone())["nodes"][0]["starCount"], 1);
+    let (status, body) = request(
+        &base,
+        &format!("/api/v4/projects/{}/members/{peer_id}", ids[1]),
+        &["-H", &owner, "-X", "DELETE"],
+    );
+    assert_eq!(status, 204, "{body}");
+    let revoked = page(filter);
+    assert_eq!(revoked["count"], 1);
+    assert_eq!(revoked["nodes"][0]["name"], "Beta");
+    assert_eq!(graph(&peer, languages, json!({}))["projects"]["count"], 0);
+    assert_eq!(page(json!({"ids":[project]}))["count"], 0);
+    assert_eq!(
+        edit(&peer, json!("revoked"), 404)["message"],
+        "404 Project Not Found"
+    );
+    assert!(api(&owner, &path, None, 200)["description"].is_null());
+    let denied = api(
+        &peer,
+        "/api/graphql",
+        Some(json!({"query":star,"variables":{"input":{"projectId":project,"starred":false}}})),
+        200,
+    );
+    assert!(denied.get("errors").is_some());
+    checked(postgres.forge().args(["grant-instance-admin", "owner"]));
+    let owner_id = api(&owner, "/api/v4/user", None, 200)["id"].clone();
+    let pat = api(
+        &owner,
+        &format!("/api/v4/users/{owner_id}/personal_access_tokens"),
+        Some(json!({"name":"project-list-reader","scopes":["read_api"]})),
+        201,
+    );
+    let (_reader_headers, reader) = credential(pat["token"].as_str().unwrap());
+    assert_eq!(
+        graph(&reader, query, json!({"ids":[project]}))["projects"]["nodes"][0]["starCount"],
+        1
+    );
+    let mixed = json!([{"query":meta_query},{"query":star,"variables":{"input":{"projectId":project,"starred":true}}}]);
+    let (status, body) = request(
+        &base,
+        "/api/graphql",
+        &["-H", &reader, "--json", &mixed.to_string()],
+    );
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(
+        graph(&owner, query, json!({"ids":[project]}))["projects"]["nodes"][0]["starCount"],
+        1
+    );
+}

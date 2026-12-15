@@ -1,0 +1,127 @@
+{
+  "side": "forge",
+  "revision": "75dc39b",
+  "fixture": {
+    "empty_profile": "uiparityempty"
+  },
+  "captured_at": "2026-11-26T16:02:52.864997+00:00",
+  "account": {
+    "username": "uiparityempty",
+    "name": "uiparityempty"
+  },
+  "settings": {
+    "locale": "en-US",
+    "time_zone": "UTC",
+    "color_scheme": "light",
+    "device_scale_factor": 1,
+    "viewports": {
+      "desktop": [
+        1440,
+        900
+      ],
+      "mobile": [
+        390,
+        844
+      ]
+    },
+    "mobile_emulation": true,
+    "reduced_motion": true,
+    "masked_regions": []
+  },
+  "results": [
+    {
+      "page": "home-empty",
+      "viewport": "desktop",
+      "entry": "/",
+      "status": 200,
+      "title": "Проекты · Forge",
+      "headings": [
+        "Проекты",
+        "Группы"
+      ],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/",
+      "missing": [
+        "Good job! All your to-do items are done.",
+        "No merge requests assigned to you."
+      ],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "content-mismatch",
+      "image": "desktop-home-empty.webp",
+      "rgb_sha256": "db9f24ca2673e7fb284cc796cf44474c6b1cea85e18f7781b2b994a9c27bd38c"
+    },
+    {
+      "page": "projects-empty",
+      "viewport": "desktop",
+      "entry": "/dashboard/projects",
+      "status": 404,
+      "title": "",
+      "headings": [],
+      "width": 1440,
+      "height": 900,
+      "scroll_width": 1440,
+      "destination": "/dashboard/projects",
+      "missing": [
+        "Welcome to GitLab, uiparityempty!",
+        "Create a project",
+        "Create a group"
+      ],
+      "target_visible": false,
+      "visible_loaders": 0,
+      "result": "http-error",
+      "image": "desktop-projects-empty.webp",
+      "rgb_sha256": "652d802f83130278dd37d1706379022ef90af9f5186b3f4dd572b5fbcf455175"
+    },
+    {
+      "page": "home-empty",
+      "viewport": "mobile",
+      "entry": "/",
+      "status": 200,
+      "title": "Проекты · Forge",
+      "headings": [
+        "Проекты",
+        "Группы"
+      ],
+      "width": 390,
+      "height": 844,
+      "scroll_width": 390,
+      "destination": "/",
+      "missing": [
+        "Good job! All your to-do items are done.",
+        "No merge requests assigned to you."
+      ],
+      "target_visible": true,
+      "visible_loaders": 0,
+      "result": "content-mismatch",
+      "image": "mobile-home-empty.webp",
+      "rgb_sha256": "e9a0f87acd68c5ef7be7db09bdcc15d7a86fa8fe7d4f173565e6265bea862784"
+    },
+    {
+      "page": "projects-empty",
+      "viewport": "mobile",
+      "entry": "/dashboard/projects",
+      "status": 404,
+      "title": "",
+      "headings": [],
+      "width": 980,
+      "height": 2121,
+      "scroll_width": 980,
+      "destination": "/dashboard/projects",
+      "missing": [
+        "Welcome to GitLab, uiparityempty!",
+        "Create a project",
+        "Create a group"
+      ],
+      "target_visible": false,
+      "visible_loaders": 0,
+      "result": "http-error",
+      "image": "mobile-projects-empty.webp",
+      "rgb_sha256": "eec3f9fa7890931c2e8a5d38455a360079deba68940e50025ccf32301b7cf72c"
+    }
+  ],
+  "chromium": "156.0.8078.79",
+  "executable_sha256": "742b8a1c2e7fe090d2171d42087ba9dd009f15b37c3138bdc25e629fb6ce1669"
+}

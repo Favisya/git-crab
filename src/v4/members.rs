@@ -1,0 +1,371 @@
+use super::{
+    PROJECT_MEMBERSHIP, Pagination, bad_request, find_from_connection,
+    issues::{Context, snapshot},
+};
+use crate::membership::{Expiry, expiry};
+use crate::{
+    App,
+    access::{WebResult, identify_v4, internal, missing},
+};
+use axum::{
+    Json,
+    extract::{OriginalUri, Path, Query, State},
+    http::HeaderMap,
+    response::Response,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+#[derive(Clone, Copy)]
+pub(super) struct Inherited(pub bool);
+impl Inherited {
+    fn level(self) -> &'static str {
+        if self.0 {
+            "greatest(p.direct_level,p.group_level)"
+        } else {
+            "p.direct_level"
+        }
+    }
+}
+#[derive(sqlx::FromRow)]
+struct Member {
+    id: i64,
+    username: String,
+    name: String,
+    access_level: i32,
+    expires_at: Option<chrono::NaiveDate>,
+}
+impl Member {
+    fn json(&self, app: &App) -> Value {
+        let mut member = super::profiles::basic(app, self.id, &self.username);
+        member["name"] = json!(self.name);
+        member["access_level"] = json!(self.access_level);
+        member["expires_at"] = json!(self.expires_at);
+        member
+    }
+}
+#[derive(Deserialize)]
+pub(super) struct List {
+    #[serde(flatten)]
+    pagination: Pagination,
+    query: Option<String>,
+}
+const FROM: &str = "FROM project_membership p JOIN accounts a ON a.username=p.actor WHERE p.id=$1";
+const ACCOUNT: &str = "a.api_id AS id,a.username,coalesce(a.display_name,a.username) AS name";
+pub(super) async fn list(
+    State(app): State<App>,
+    axum::Extension(scope): axum::Extension<Inherited>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path(id): Path<String>,
+    Query(q): Query<List>,
+) -> WebResult<Response> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let page = q.pagination.validate()?;
+    let mut tx = snapshot(&app.db).await?;
+    let project = find_from_connection(&mut *tx, &actor, &id, PROJECT_MEMBERSHIP).await?;
+    let query = q.query.as_deref().unwrap_or("");
+    let level = scope.level();
+    let all = scope.0;
+    let filter = format!(
+        "{FROM} AND {level} IS NOT NULL
+         AND (strpos(lower(a.username),lower($2))>0 OR strpos(lower(a.display_name),lower($2))>0)"
+    );
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
+        .bind(project.id)
+        .bind(query)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let members: Vec<Member> = sqlx::query_as(&format!(
+        "SELECT {ACCOUNT},{level} AS access_level,forge_project_member_expiry(p.id,p.actor,{all}) AS expires_at {filter}
+        ORDER BY a.username LIMIT $3 OFFSET $4"
+    ))
+    .bind(project.id)
+    .bind(query)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    page.response(
+        &app.origin,
+        &uri,
+        members.iter().map(|member| member.json(&app)).collect(),
+        total as u64,
+    )
+}
+
+pub(super) async fn get(
+    State(app): State<App>,
+    axum::Extension(scope): axum::Extension<Inherited>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+) -> WebResult<Json<Value>> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    let mut tx = snapshot(&app.db).await?;
+    let project = find_from_connection(&mut *tx, &actor, &id, PROJECT_MEMBERSHIP).await?;
+    let level = scope.level();
+    let all = scope.0;
+    let member: Member = sqlx::query_as(&format!(
+        "SELECT {ACCOUNT},{level} AS access_level,forge_project_member_expiry(p.id,p.actor,{all}) AS expires_at {FROM} AND {level} IS NOT NULL AND a.api_id=$2"
+    ))
+    .bind(project.id)
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(member.json(&app)))
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum IdList {
+    List(Vec<i64>),
+    Text(String),
+}
+#[derive(Default, Deserialize)]
+pub(super) struct Assignment {
+    assignee_id: Option<i64>,
+    assignee_ids: Option<IdList>,
+}
+impl Assignment {
+    pub(super) fn single(id: Option<i64>) -> Self {
+        Self {
+            assignee_id: id,
+            assignee_ids: None,
+        }
+    }
+
+    pub(super) fn requested(&self) -> bool {
+        self.assignee_id.is_some() || self.assignee_ids.is_some()
+    }
+
+    pub(super) async fn lock_assignee_and_actor(
+        &self,
+        conn: &mut PgConnection,
+        project: Uuid,
+        actor: &str,
+    ) -> WebResult<()> {
+        // Reciprocal assignments must take the actor and target account locks in the same order.
+        sqlx::query(
+            "SELECT FROM accounts a WHERE a.username=$1 OR (a.api_id=$2 AND EXISTS (
+                SELECT FROM project_access p WHERE p.id=$3 AND p.actor=a.username
+             )) ORDER BY a.username FOR NO KEY UPDATE OF a",
+        )
+        .bind(actor)
+        .bind(self.selected()?)
+        .bind(project)
+        .execute(conn)
+        .await
+        .map_err(internal)?;
+        Ok(())
+    }
+
+    fn selected(&self) -> WebResult<Option<i64>> {
+        let list = match &self.assignee_ids {
+            Some(IdList::List(v)) => Some(v.clone()),
+            Some(IdList::Text(v)) if v.trim().is_empty() => Some(vec![]),
+            Some(IdList::Text(v)) => Some(
+                v.split(',')
+                    .map(|s| {
+                        s.trim()
+                            .parse::<i64>()
+                            .map_err(|_| bad_request("Invalid assignee ID"))
+                    })
+                    .collect::<WebResult<_>>()?,
+            ),
+            None => None,
+        };
+        let selected = match list.as_deref() {
+            None => self.assignee_id.unwrap_or(0),
+            Some([]) => 0,
+            Some([id]) => *id,
+            _ => return Err(bad_request("Only one assignee is supported")),
+        };
+        if selected < 0 || self.assignee_id.is_some_and(|id| id != selected) {
+            return Err(bad_request("Invalid or conflicting assignee IDs"));
+        }
+        Ok((selected > 0).then_some(selected))
+    }
+    pub(super) async fn apply(
+        &self,
+        conn: &mut PgConnection,
+        project: Uuid,
+        kind: super::metadata::Kind,
+        iid: i64,
+        actor: &str,
+    ) -> WebResult<bool> {
+        if !self.requested() {
+            return Ok(false);
+        }
+        let table = kind.prefix();
+        let Some(id) = self.selected()? else {
+            return Ok(sqlx::query(&format!(
+                "DELETE FROM {table}_assignees WHERE project_id=$1 AND {table}_iid=$2"
+            ))
+            .bind(project)
+            .bind(iid)
+            .execute(conn)
+            .await
+            .map_err(internal)?
+            .rows_affected()
+                > 0);
+        };
+        let scope = match kind {
+            super::metadata::Kind::Issue => "project_membership",
+            super::metadata::Kind::Review => "project_access",
+        };
+        let (user, role): (String, String) = sqlx::query_as(&format!(
+            "SELECT a.username,p.role FROM {scope} p
+            JOIN accounts a ON a.username=p.actor WHERE p.id=$1 AND a.api_id=$2 FOR NO KEY UPDATE OF a"
+        ))
+        .bind(project)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| bad_request("Assignee is not a project member"))?;
+        let result=sqlx::query(&format!("INSERT INTO {table}_assignees(project_id,{table}_iid,member_name,owner_name) VALUES($1,$2,$3,$4)
+            ON CONFLICT(project_id,{table}_iid) DO UPDATE SET member_name=excluded.member_name,owner_name=excluded.owner_name
+            WHERE ({table}_assignees.member_name,{table}_assignees.owner_name) IS DISTINCT FROM (excluded.member_name,excluded.owner_name)"))
+            .bind(project).bind(iid).bind((role!="owner").then_some(&user)).bind((role=="owner").then_some(&user))
+            .execute(&mut *conn).await.map_err(|err| if err.as_database_error().is_some_and(|e|e.is_foreign_key_violation()){
+                bad_request("Assignee is no longer a project member")
+            }else{internal(err)})?;
+        if result.rows_affected() > 0 {
+            super::personal::notify(conn, project, kind, iid, &user, actor, "assigned").await?;
+        }
+        Ok(result.rows_affected() > 0)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Add {
+    #[serde(default, deserialize_with = "expiry")]
+    expires_at: Expiry,
+    user_id: Option<i64>,
+    username: Option<String>,
+    access_level: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    #[serde(default, deserialize_with = "expiry")]
+    expires_at: Expiry,
+    access_level: i32,
+}
+async fn modify(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    user_id: Option<i64>,
+    username: Option<String>,
+    change: crate::projects::MemberChange,
+    expires_at: Expiry,
+) -> WebResult<Option<Json<Value>>> {
+    let ctx = Context::load(app, headers, id).await?;
+    if ctx.permission < crate::access::Permission::Maintain {
+        return Err(super::issues::forbidden());
+    }
+    if user_id.is_some() == username.is_some() {
+        return Err(bad_request("Provide one user_id or username"));
+    }
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    let (uid, user): (i64, String) =
+        sqlx::query_as("SELECT api_id,username FROM accounts WHERE api_id=$1 OR username=$2")
+            .bind(user_id)
+            .bind(username)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .ok_or_else(missing)?;
+    let deleted = matches!(change, crate::projects::MemberChange::Remove { .. });
+    crate::projects::change_member(
+        &mut tx,
+        &ctx.actor,
+        &ctx.project.owner,
+        &ctx.project.name,
+        &user,
+        change,
+        expires_at,
+    )
+    .await?;
+    let out = if deleted {
+        None
+    } else {
+        let row: Member = sqlx::query_as(&format!(
+            "SELECT {ACCOUNT},m.expires_at,forge_project_member_level(m.role) AS access_level
+             FROM members m JOIN accounts a ON a.username=m.username WHERE m.project_id=$1 AND a.api_id=$2"
+        ))
+        .bind(ctx.project.id)
+        .bind(uid)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        Some(Json(row.json(app)))
+    };
+    tx.commit().await.map_err(internal)?;
+    Ok(out)
+}
+pub(super) async fn add(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<Add>,
+) -> WebResult<(axum::http::StatusCode, Json<Value>)> {
+    let role = crate::projects::Role::from_level(input.access_level)?;
+    let out = modify(
+        &app,
+        &headers,
+        &id,
+        input.user_id,
+        input.username,
+        crate::projects::MemberChange::Add(role),
+        input.expires_at,
+    )
+    .await?;
+    Ok((axum::http::StatusCode::CREATED, out.ok_or_else(missing)?))
+}
+pub(super) async fn edit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+    Json(input): Json<Edit>,
+) -> WebResult<Json<Value>> {
+    let role = crate::projects::Role::from_level(input.access_level)?;
+    modify(
+        &app,
+        &headers,
+        &id,
+        Some(user),
+        None,
+        crate::projects::MemberChange::Set(role),
+        input.expires_at,
+    )
+    .await?
+    .ok_or_else(missing)
+}
+pub(super) async fn remove(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+) -> WebResult<axum::http::StatusCode> {
+    modify(
+        &app,
+        &headers,
+        &id,
+        Some(user),
+        None,
+        crate::projects::MemberChange::Remove { required: true },
+        None,
+    )
+    .await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}

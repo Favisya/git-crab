@@ -1,0 +1,45 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "reference_documents": [
+    "app/assets/javascripts/ci/pipeline_schedules/graphql/queries/get_pipeline_schedules.query.graphql",
+    "app/assets/javascripts/graphql_shared/fragments/page_info.fragment.graphql"
+  ],
+  "paired_checks": {
+    "unchanged_ce_table_query_and_fragment": true,
+    "description_and_datetime_keyset_pages_filter_sort_and_count": true,
+    "tag_ref_path_and_read_only_actions_match": true,
+    "reporter_cannot_read_inputs_or_variables": true,
+    "completed_official_runner_pipeline_visible_in_table": true,
+    "default_project_limit_enforced": true,
+    "last_pipeline_links_to_details": true,
+    "after_page_has_previous": true,
+    "before_page_has_next": true,
+    "owner_avatar_present": true
+  },
+  "forge_schedule_edit_regression": {
+    "original_graphql_create_and_play_with_official_runner": true,
+    "original_graphql_update_changes_typed_inputs_and_renames_adds_edits_and_deletes_variables": true,
+    "nonowner_protected_ref_and_variable_policy_prevent_updates": true,
+    "failed_variable_update_rolls_back_all_fields_and_inputs": true,
+    "duplicate_variable_update": [
+      "Variables key has already been taken"
+    ],
+    "reporter_outsider_and_variable_policy_denied": true,
+    "protected_ref_denies_developer": true,
+    "typed_inputs_env_and_file_variables_delivered": true,
+    "invalid_cron_and_duplicate_variables_leave_no_schedule": true,
+    "invalid_cron": [
+      "Cron syntax is invalid"
+    ],
+    "duplicate_variables": [
+      "Variables have duplicate values (QA_FROM_SCHEDULE)"
+    ]
+  },
+  "remaining": [
+    "See ci-schedule-browser.json for the paired Chromium run with a test-only request adapter. Production routing and authorization of the original schedule pages remain open.",
+    "Forge uses the account username as the display name and its local avatar. The reference uses the stored display name and Gravatar for the test account.",
+    "The fixture covers the default CE plan limit. Custom instance limits and pipeline status decorators such as success with warnings need separate coverage."
+  ],
+  "reproduce": "python3 tests/compat/ci_schedule_table_graphql.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT. Repeat with --base STOCK_CE_URL and QA_USERNAME, QA_TOKEN, QA_PEER_TOKEN for disposable accounts."
+}

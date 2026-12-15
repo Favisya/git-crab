@@ -1,0 +1,14 @@
+<form action="/{path}" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="_method" value="patch">
+  <input type="hidden" name="authenticity_token" value="{csrf}">
+  <input type="hidden" name="update_section" value="js-permissions-settings">
+  <fieldset>
+    <legend class="gl-heading-4">Two-factor authentication</legend>
+    <input type="hidden" name="group[require_two_factor_authentication]" value="0">
+    <p><label><input type="checkbox" name="group[require_two_factor_authentication]" value="1" data-testid="require-2fa-checkbox" {required}> All users in this group must set up two-factor authentication</label></p>
+    <p><label for="group_two_factor_grace_period">Delay 2FA enforcement (hours)</label></p>
+    <p><input class="gl-form-input gl-w-auto" type="number" id="group_two_factor_grace_period" name="group[two_factor_grace_period]" min="0" max="2147483647" value="{grace}" required></p>
+    {subgroups}
+  </fieldset>
+  <button type="submit" class="btn btn-confirm btn-md gl-button" data-testid="save-permissions-changes-button">Save changes</button>
+</form>

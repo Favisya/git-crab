@@ -1,0 +1,30 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "baseline": "cf7ab90 exposed the Run pipeline input query. Its GraphQL schema lacked pipelineCreate, which the original form submits as internalPipelineCreate.",
+  "rust_candidate": "aba0972ca1431689197b885b72e0427da76e4e87",
+  "browser_fixture_revision": "32301bb05a527ee4bca62a444ae23c19fedb0ce9",
+  "forge_server_sha256": "a8cf7b826743bb9e22d3b875e3ff97ddda2f580e7a86641ef7fa25ec7739b9d8",
+  "paired_output_sha256": "1c7c54e915153feb3ae7577069d1e001d51ec0556caadec96330a1297bf45225",
+  "browser": "Headless Chromium 156.0.8078.79",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "The original stock CE page serves the browser. Each private fixture has the same repository commit. In the Rust case, Playwright forwards the original ciPipelineCreationInputs and internalPipelineCreate requests to the isolated Rust backend. Git, REST and Runner also use that backend in the Rust case.",
+  "paired_checks": {
+    "graphql_rejects_inactive_option_without_pipeline": true,
+    "navigates_to_pipeline_path": true,
+    "original_form_initial_defaults": ["development", "small"],
+    "pipeline_source": "web",
+    "runner_completed_job": true,
+    "selecting_production_changes_size_default_and_options": true,
+    "submitted_inputs": {"environment": "production", "size": "xlarge"}
+  },
+  "reproduce": "CHROMIUM=<chromium> FORGE_BIN=<forge-server> python3 tests/visual/ce_conditional_pipeline_browser.py --ce <private-ce-credentials.json> --upstream <ce-checkout> --runner <gitlab-runner> --output browser.json",
+  "forge_regressions": [
+    "Eight conditional-input jobs completed through REST and the official Runner. CI Lint rejected five invalid configurations and the REST rejection left no pipeline.",
+    "The original pipeline creation input query returned the same JSON as the prior stock CE run."
+  ],
+  "remaining": [
+    "Production routing of the original form and GraphQL requests to Rust, including real session identity and pipeline detail rendering.",
+    "Native integration of the conditional component in the standalone Rust web entry point.",
+    "GraphQL asynchronous and merge-request pipeline creation modes."
+  ]
+}

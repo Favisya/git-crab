@@ -1,0 +1,31 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "query": "app/assets/javascripts/ci/pipeline_details/header/graphql/queries/get_pipeline_header_data.query.graphql",
+  "document_sha256": "30a4cc92b641864805484bfa63ded8ff796ecb359fb9da336585115b837a74d6",
+  "fixture_git_commit": "823c3f00be35cd4472301941495764504dfc40d8",
+  "forge_source": "159b02ecd990c1402b98bf4742e9a001fb7d0b28",
+  "forge_sha256": "9338e799b59b36c790ebe08c593cfba2c6b16c142de364c04b296f9d46dd0d82",
+  "fixture_revision": "66bc85016cc53487c148eedf7f0fe86f7aa7ebbf",
+  "paired_output_sha256": "171b4bc00aab933991b140dd3da3a8a2e8c8e71b7751ec4b8d44984231a0dd23",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "Direct GraphQL run of the unchanged query and its original fragment, including @gl_introduced on commitTitle. A disposable private project at the same commit ran three jobs per service. The fixture validates role, profile, current Git ref, running intervals, IDs and links before normalizing per-service values.",
+  "verified": {
+    "official_runner_successful_jobs_per_service": 3,
+    "owner_and_reporter_permissions_match_ce": true,
+    "nonmember_before_reporter_grant": "project: null",
+    "public_profile_status_and_no_private_email": true,
+    "job_interval_union_and_queue_duration": true,
+    "latest_changes_when_main_advances": true,
+    "original_png_is_served_at_its_digest_path": "8451333011eee8ce9f2ab25dc487fe24a8758c694827a582f17f42b0a90446a2",
+    "normalized_responses_match_byte_for_byte": true
+  },
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/ci_pipeline_header_graphql.py --upstream <ce-checkout> --runner <gitlab-runner> --label pipeline-header-f28b1cd2 --output forge.json",
+    "python3 tests/compat/ci_pipeline_header_graphql.py --ce <private-ce-owner-and-reporter-credentials.json> --upstream <ce-checkout> --runner <gitlab-runner> --label pipeline-header-f28b1cd2 --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "remaining": [
+    "Rust uses its local REST avatar endpoint while the stock fixture uses Gravatar. Each returned URL was validated against the server's own account response.",
+    "The successful branch pipeline fixture checks permission metadata. The actual original header UI, lifecycle mutations, downstream timing and other pipeline states require separate acceptance checks."
+  ]
+}

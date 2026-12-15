@@ -1,0 +1,33 @@
+{
+  "issue": 40,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "main_baseline": "80cf61cf6d0d2858b0ec10544312554afc3a13f0",
+  "baseline_binary_source": "1b46871051731f7dfad447d8c215008278878076",
+  "baseline_binary_sha256": "f82ccf3497947372484cd8d18d37566223d072af89c22af8db9ab623c03bc57a",
+  "baseline_report_sha256": "a538af07633adb1ae8c5ecf2e833f43cd972a07ba381bf709706df8e43c575ec",
+  "baseline_difference": "Forge left the cleanup job manual after a Developer deleted the deployed branch. CE queued the job and the environment stopped after Runner executed it.",
+  "tested_rust": "af1029d6c542dff5b1025339a59fc04cd81bb659",
+  "forge_binary_sha256": "29480ddf041f04389f1cabf436a225d5428cbba410967572d7f07ad6690c4848",
+  "paired_report_sha256": "d2069e1dfe64d852e3003ed7c40008ac9198b93722d4ed274d8c7935f062681a",
+  "paired_checks": {
+    "reporter_cannot_delete_branch_or_queue_stop": true,
+    "developer_branch_delete_queues_stop": true,
+    "successful_stop_runs_after_ref_is_gone": true,
+    "stop_preserves_deployment_actor": true,
+    "stopped_environment_expiry_cleared": true,
+    "newer_deployment_on_surviving_ref_untouched": true
+  },
+  "forge_regressions": {
+    "ci_environment_branch_delete": "b0e067cc9cdf09aa9d8800934c8b4cb1846068b14522f366aee7e541b93dd1c2",
+    "ci_environment_graphql": "b5e151f56b7587b82091e367bb739e89903bdb1a39ac03152e08539ed67555d4",
+    "ci_environment_stop_jobs": "ab2730f9ba3f78b58dbc5d506ab6e3510ebe37268bbf90fed8cecece484ad5e0",
+    "strict_clippy": "cargo clippy --locked --offline -p forge-server --all-targets -- -D warnings passed"
+  },
+  "scope": "The pair uses a private project with two members, two branches, three deployments and a successful manual on_stop action with GIT_STRATEGY=none. The original deployer pushes both branches and registers the Runner. The Developer deletes the deployed ref using Git. Forge uses one receipt transaction and checks current role, protected-ref policy and the latest deployment before queueing. Previously completed stop-job retries and competing deployments while a stop job runs remain open.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/ci_environment_branch_stop_action.py --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<fixture-owner> QA_TOKEN=<fixture-owner-token> QA_PEER_TOKEN=<fixture-peer-token> python3 tests/compat/ci_environment_branch_stop_action.py --base http://127.0.0.1:29841 --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output stock.json",
+    "cmp stock.json forge.json"
+  ]
+}

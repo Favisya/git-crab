@@ -1,0 +1,21 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "One private merge request, its owner and a Reporter. The unchanged Overview and review drawer create two drafts, edit one, remove the other and publish the edited text as a note.",
+  "reproduce": "python3 tests/visual/ce_merge_request_drafts.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --work-item-library LIBFORGE_CE_WORK_ITEMS --ce OWNER_JSON --peer-ce REPORTER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "setup": "Use Chromium, two disposable CE accounts, and a dedicated CE laboratory. Set GITALY_STORAGE_ROOT for a nondefault storage location. Build the shared Rust library from the same checkout as the bridge.",
+  "paired_checks": {
+    "draft_create_update_delete_and_publish_match": true,
+    "reporter_reads_published_note_only": true,
+    "reporter_cannot_edit_another_authors_draft": 404,
+    "outer_transaction_rolls_back_rust_writes": true,
+    "fixture_marked_for_deletion": true
+  },
+  "rust_checks": {
+    "ffi_unit_tests_passed": 10,
+    "ffi_clippy_all_targets_warnings_denied": true
+  },
+  "remaining": [
+    "Original CE creates the review record, handles permissions and notifications, and clears the published drafts. Rust writes the ordinary drafts and the corresponding published notes for the configured actor and merge request.",
+    "Positioned drafts, replies to existing discussions, internal notes, batch failure handling, and reviewer approval state require separate paired coverage."
+  ]
+}

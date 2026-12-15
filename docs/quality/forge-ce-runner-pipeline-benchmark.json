@@ -1,0 +1,259 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "forge_source": "e10695ce62e640faf950b835f69267be4fda3def",
+  "forge_binary_sha256": "561285e3cbf9de5f362406ef57a14071d90b0537d18acee4c1dff7de779dd7cf",
+  "benchmark_harness_git_blob": "d6344f7a04355e10aef8d84cadddda1d7e8aba22",
+  "fixture_head": "8bba7f2b97a58ecb7577f6bd8c696cfbf069e546",
+  "runner": {
+    "version": "19.6.0",
+    "git_revision": "9e4c6b50",
+    "binary_sha256": "295f0d264b540286e1d1ede2bd572f890269e2a4977c7a656a3f71280845bc2f",
+    "platform": "linux/amd64",
+    "executor": "shell"
+  },
+  "conditions": {
+    "cpu": "Intel Xeon Platinum 8573C, x86_64, CPUs 0-4 visible",
+    "cpu_quota": "400000 100000",
+    "outer_memory_cgroup_bytes": 17179869184,
+    "stock_docker_memory_limit_bytes": 10737418240,
+    "kernel": "6.18.57",
+    "git": "2.56.1",
+    "transport": "Loopback HTTP with persistent API connections and official Runner polling defaults.",
+    "stock_build": "Packaged GitLab CE in Docker with its default service stack.",
+    "forge_build": "Unoptimized Cargo dev profile, CARGO_PROFILE_DEV_DEBUG=0, CARGO_INCREMENTAL=0. Direct Rust HTTP listener and disposable local PostgreSQL 17.12 via UNIX socket.",
+    "stock_window_utc": [
+      "2026-11-28T20:42:52Z",
+      "2026-11-28T20:46:09Z"
+    ],
+    "forge_window_utc": [
+      "2026-11-28T20:46:15Z",
+      "2026-11-28T20:47:47Z"
+    ],
+    "ordering": "Stock then Forge on the same shared host. Each system ran one pipeline at a time with a re-used Runner working directory. The stock services remained online.",
+    "samples_per_server": 20,
+    "warmups_per_server": 2,
+    "status_poll_ms": 200,
+    "timing_boundary": "API submission ends at the POST response. Completion ends when the client first observes success. Artifact and trace verification follows the timed completion.",
+    "percentiles": "p50 is the median. p95 is the 19th sorted value out of 20.",
+    "limitation": "One warm run per system with different build profiles and service topology. Results apply to this short two-stage workflow and small artifact."
+  },
+  "validation": {
+    "private_repositories": true,
+    "both_jobs_checkout_exact_commit": true,
+    "producer_input_bytes": 65536,
+    "producer_zip_contents_match_byte_for_byte": true,
+    "consumer_trace_contains_expected_sha256": true,
+    "project_runner_deleted_after_measurement": true
+  },
+  "measurements": {
+    "gitlab_ce": {
+      "target": "gitlab-ce-19.6.2",
+      "head": "8bba7f2b97a58ecb7577f6bd8c696cfbf069e546",
+      "payload_bytes": 65536,
+      "warmup": 2,
+      "poll_ms": 200,
+      "executor": "shell",
+      "samples": [
+        {
+          "submit_ms": 205.542,
+          "submit_to_success_ms": 8551.254
+        },
+        {
+          "submit_ms": 173.774,
+          "submit_to_success_ms": 8646.878
+        },
+        {
+          "submit_ms": 191.013,
+          "submit_to_success_ms": 8778.132
+        },
+        {
+          "submit_ms": 190.375,
+          "submit_to_success_ms": 8311.142
+        },
+        {
+          "submit_ms": 207.525,
+          "submit_to_success_ms": 8313.944
+        },
+        {
+          "submit_ms": 339.196,
+          "submit_to_success_ms": 8530.606
+        },
+        {
+          "submit_ms": 256.99,
+          "submit_to_success_ms": 11593.113
+        },
+        {
+          "submit_ms": 193.311,
+          "submit_to_success_ms": 8728.814
+        },
+        {
+          "submit_ms": 183.442,
+          "submit_to_success_ms": 8294.753
+        },
+        {
+          "submit_ms": 175.803,
+          "submit_to_success_ms": 8308.201
+        },
+        {
+          "submit_ms": 272.98,
+          "submit_to_success_ms": 8547.887
+        },
+        {
+          "submit_ms": 232.763,
+          "submit_to_success_ms": 8255.194
+        },
+        {
+          "submit_ms": 186.394,
+          "submit_to_success_ms": 8149.489
+        },
+        {
+          "submit_ms": 306.529,
+          "submit_to_success_ms": 8153.833
+        },
+        {
+          "submit_ms": 177.693,
+          "submit_to_success_ms": 8026.986
+        },
+        {
+          "submit_ms": 191.819,
+          "submit_to_success_ms": 8095.189
+        },
+        {
+          "submit_ms": 182.439,
+          "submit_to_success_ms": 8631.886
+        },
+        {
+          "submit_ms": 176.125,
+          "submit_to_success_ms": 8511.927
+        },
+        {
+          "submit_ms": 185.144,
+          "submit_to_success_ms": 8188.605
+        },
+        {
+          "submit_ms": 181.879,
+          "submit_to_success_ms": 8473.796
+        }
+      ],
+      "summary": {
+        "submit_ms": {
+          "n": 20,
+          "p50_ms": 190.694,
+          "p95_ms": 306.529
+        },
+        "submit_to_success_ms": {
+          "n": 20,
+          "p50_ms": 8393.87,
+          "p95_ms": 8778.132
+        }
+      }
+    },
+    "forge_dev": {
+      "target": "forge-dev-561285e3",
+      "head": "8bba7f2b97a58ecb7577f6bd8c696cfbf069e546",
+      "payload_bytes": 65536,
+      "warmup": 2,
+      "poll_ms": 200,
+      "executor": "shell",
+      "samples": [
+        {
+          "submit_ms": 31.109,
+          "submit_to_success_ms": 4112.447
+        },
+        {
+          "submit_ms": 35.865,
+          "submit_to_success_ms": 4120.031
+        },
+        {
+          "submit_ms": 37.632,
+          "submit_to_success_ms": 3974.777
+        },
+        {
+          "submit_ms": 33.787,
+          "submit_to_success_ms": 4123.34
+        },
+        {
+          "submit_ms": 31.119,
+          "submit_to_success_ms": 4114.477
+        },
+        {
+          "submit_ms": 36.716,
+          "submit_to_success_ms": 4126.705
+        },
+        {
+          "submit_ms": 34.186,
+          "submit_to_success_ms": 4319.287
+        },
+        {
+          "submit_ms": 31.892,
+          "submit_to_success_ms": 4135.947
+        },
+        {
+          "submit_ms": 40.235,
+          "submit_to_success_ms": 3982.033
+        },
+        {
+          "submit_ms": 35.171,
+          "submit_to_success_ms": 4133.327
+        },
+        {
+          "submit_ms": 36.876,
+          "submit_to_success_ms": 4550.12
+        },
+        {
+          "submit_ms": 37.008,
+          "submit_to_success_ms": 3991.214
+        },
+        {
+          "submit_ms": 30.624,
+          "submit_to_success_ms": 4182.033
+        },
+        {
+          "submit_ms": 35.033,
+          "submit_to_success_ms": 4174.563
+        },
+        {
+          "submit_ms": 31.743,
+          "submit_to_success_ms": 4109.352
+        },
+        {
+          "submit_ms": 32.36,
+          "submit_to_success_ms": 4111.632
+        },
+        {
+          "submit_ms": 28.803,
+          "submit_to_success_ms": 3901.494
+        },
+        {
+          "submit_ms": 55.16,
+          "submit_to_success_ms": 4178.547
+        },
+        {
+          "submit_ms": 42.221,
+          "submit_to_success_ms": 4112.497
+        },
+        {
+          "submit_ms": 30.813,
+          "submit_to_success_ms": 4100.085
+        }
+      ],
+      "summary": {
+        "submit_ms": {
+          "n": 20,
+          "p50_ms": 34.609,
+          "p95_ms": 42.221
+        },
+        "submit_to_success_ms": {
+          "n": 20,
+          "p50_ms": 4117.254,
+          "p95_ms": 4319.287
+        }
+      }
+    }
+  },
+  "reproduce": [
+    "Set BENCH_USER, BENCH_TOKEN for disposable project creation and GITLAB_RUNNER to the official shell Runner path.",
+    "For each instance run python3 tests/pipeline_performance.py --base INSTANCE_URL --label TARGET --output REPORT --warmup 2 --samples 20 --poll-ms 200.",
+    "Compare the Git commit, Runner release, polling, database, server build profile, and topology before comparing percentiles."
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "paired_test": "tests/visual/ce_work_item_discussion_lock.py",
+  "paired_results": {
+    "original_menu_locks_and_unlocks_in_rust": true,
+    "initial_null_lock_matches_ce": true,
+    "guest_cannot_change_discussion_lock": true,
+    "guest_project_member_can_comment_before_during_and_after_lock": true,
+    "rest_graphql_and_system_notes_match_ce": true,
+    "discussion_lock_rollback_in_rails_transaction": true,
+    "issues_and_membership_removed": true
+  },
+  "confidentiality_regression": "The paired result matched native-work-item-confidentiality.json."
+}

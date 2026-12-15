@@ -1,0 +1,13 @@
+{
+  "project": "uiparity/commit-migration-44142168",
+  "original_ce_merge_button": true,
+  "native_gitaly_fast_forward": true,
+  "merge_worker_in_process": true,
+  "same_target_through_stock_rest": true,
+  "rest_merge_commit_sha": null,
+  "old": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+  "new": "c33b07b8ad3bcffb9f4c08f949c203795284339f",
+  "fast_forward_stale_ref_denied": true,
+  "non_fast_forward_denied": true,
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d"
+}

@@ -1,0 +1,18 @@
+Fri Nov 27 09:56:07 UTC 2026
+951fab7c33c386cc3921eda8a91e8e3810232ee3
+e295a04fd6307b85894ad56eb142d283a5f9e3002c13606dfffafa96f9128f9d  /dev/shm/forge-ui-release-test/release-951
+e295a04fd6307b85894ad56eb142d283a5f9e3002c13606dfffafa96f9128f9d  /proc/1/exe
+/forge-ce-1962-lab image=postgres:17-trixie cpus=0 memory=10737418240
+/forge-day-bench-app-1 image=forge-night-test-app:latest cpus=0 memory=0
+/forge-day-bench-db-1 image=postgres:17-trixie cpus=0 memory=0
+Filesystem     Type    1K-blocks     Used Available Use% Mounted on
+overlay        overlay  32978704 31199684     84916 100% /
+tmpfs          tmpfs     1536000   580772    955228  38% /var/opt/gitlab
+Filesystem     Type    1K-blocks     Used Available Use% Mounted on
+overlay        overlay  32978704 31199684     84916 100% /
+Filesystem     Type  1K-blocks   Used Available Use% Mounted on
+tmpfs          tmpfs    524288 131252    393036  26% /var/lib/postgresql/data
+400000 100000
+17179869184
+model name	: INTEL(R) XEON(R) PLATINUM 8573C
+3.07 2.76 2.46 1/5899 1743192

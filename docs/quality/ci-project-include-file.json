@@ -1,0 +1,30 @@
+{
+  "issue": 28,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "8551e64f2860b93ca40242f6f2ca03123c18e88b",
+  "baseline_binary_sha256": "58604f2c15a1bc23386c5e0a041a4543a286b764f030701c90d9f566b8e3428d",
+  "baseline_report_sha256": "0fd15afb4cfed91daa3c5e2c76cc8d5dd984a58125735746a3acd435cc153712",
+  "baseline_difference": "Forge used the local-file diagnostic for an absent external file, accepted a zero-byte external file, and returned a generic YAML parser error for blank whitespace.",
+  "tested_rust": "e10695ce62e640faf950b835f69267be4fda3def",
+  "forge_binary_sha256": "561285e3cbf9de5f362406ef57a14071d90b0537d18acee4c1dff7de779dd7cf",
+  "paired_report_sha256": "ee36f25ceae94598a57c0a48ffab0adc5e8d4e965ed641cebcc0f7836636b54c",
+  "paired_checks": {
+    "missing": ["Project `<template>` file `absent.yml` does not exist!"],
+    "empty": ["Project `<template>` file `empty.yml` is empty!"],
+    "whitespace": ["Project `<template>` file `whitespace.yaml` is empty!"],
+    "nested_local": ["Local file `absent.yml` does not exist!"],
+    "rules_exclude_missing": true,
+    "valid_file_included": true,
+    "lint_created_no_pipelines": true
+  },
+  "forge_regressions": {
+    "ci_project_include_missing_ref_sha256": "62b111835099a5c17be64e8f962a0a9c134d2ea575ea21a05c1da2b0add1e33c",
+    "ci_lint_get_and_post": "passed"
+  },
+  "scope": "CI Lint was called via HTTP POST with a pinned SHA and template files published via Git to an authorized private project. Stock CE and fresh Forge PostgreSQL both returned HTTP 200 for each lint request. The diagnostic checks distinguish a direct project include from a nested local include in that same project.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/ci_project_include_file.py --upstream <pinned-ce-checkout> --output forge.json",
+    "QA_USERNAME=<fixture-owner> QA_TOKEN=<fixture-owner-token> python3 tests/compat/ci_project_include_file.py --base http://127.0.0.1:29841 --upstream <pinned-ce-checkout> --output stock.json",
+    "cmp stock.json forge.json"
+  ]
+}

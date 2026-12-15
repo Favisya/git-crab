@@ -1,0 +1,17 @@
+{
+  "examples": [
+    "Create Commit data user views raw email patch",
+    "Create Commit data user views raw commit diff"
+  ],
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "target": "forge:23c6539",
+  "runner": "bin/qa Test::Instance::All",
+  "specs": [
+    "qa/specs/features/browser_ui/3_create/repository/user_views_commit_diff_patch_spec.rb"
+  ],
+  "group_visibility": "public",
+  "exit": 1,
+  "rspec": [
+    "2 examples, 1 failure"
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "inventory": {
+    "revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "registered_get_actions": 1126,
+    "matched_get_actions": 123,
+    "source_entries": 358,
+    "matched_entries": 105,
+    "states": 130,
+    "categories": {
+      "upstream": 32,
+      "component": 20,
+      "local": 70,
+      "missing": 8
+    }
+  },
+  "role": "private project owner and anonymous visitor",
+  "offline": {
+    "date": "2026-12-14 UTC",
+    "server_sha256": "3e681a8d5867d59c4cf5ca789df36366920bfb1234dd1fe1ec88cfa9730a5cdf",
+    "asset_index_sha256": "0477f81d3b0a6e9cdcf9299d7bec99e0aed18827d12cdbdd379a511bdd0d5c51",
+    "ce_stopped": "18:19:36",
+    "ce_connection_check": "curl exit 7",
+    "forge_start": "18:19:39",
+    "forge_end": "18:21:31",
+    "ce_restart": "18:21:49"
+  },
+  "controls": {
+    "removed_route": "rejected /P/-/releases projects/releases/index",
+    "substitute_200": "rejected unexpected page or fallback"
+  },
+  "without_assets": [
+    {
+      "path": "/webparity/interface-parity",
+      "status": 200,
+      "page_id": null,
+      "entries": []
+    },
+    {
+      "path": "/webparity/interface-parity/-/tree/main",
+      "status": 200,
+      "page_id": null,
+      "entries": []
+    },
+    {
+      "path": "/webparity/interface-parity/-/blob/main/README.md",
+      "status": 200,
+      "page_id": null,
+      "entries": []
+    },
+    {
+      "path": "/-/user_settings/profile",
+      "status": 200,
+      "page_id": null,
+      "entries": []
+    }
+  ],
+  "fields": [
+    "viewport",
+    "check",
+    "ce_status",
+    "forge_status",
+    "ce_page",
+    "forge_page",
+    "ce_lang",
+    "forge_lang",
+    "over_16_percent",
+    "known"
+  ],
+  "chromium": "156.0.8078.79",
+  "ce": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge": "68ef5d99f4a64b39692acd70c4d5d8e7ab999c72",
+  "fixture": {
+    "path": "webparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "pairs": [
+    { "state": "empty", "locale": "en-US", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","en",13.505,[]],
+      ["desktop","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","en","en",5.306,[]],
+      ["desktop","profile",200,200,"users:show",null,"en","ru",24.881,["profile-url-405","legacy-profile","russian-legacy-page-in-english"]],
+      ["desktop","profile-reload",200,200,"users:show",null,"en","ru",20.735,["legacy-profile","russian-legacy-page-in-english"]],
+      ["desktop","releases",200,200,"projects:releases:index",null,"en","ru",6.119,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","profile-menu",200,200,"users:show",null,"en","ru",24.881,["legacy-profile","russian-legacy-page-in-english"]],
+      ["desktop","release-new",200,200,"projects:releases:new",null,"en","ru",7.632,["legacy-empty-list","legacy-release-create","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","releases-back",200,200,"projects:releases:index",null,"en","ru",6.119,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","release-forward",200,200,"projects:releases:new",null,"en","ru",7.632,["legacy-release-create","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","releases-reload",200,200,"projects:releases:index",null,"en","ru",6.109,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","en",37.131,[]],
+      ["mobile","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","en","en",15.791,[]],
+      ["mobile","profile",200,200,"users:show",null,"en","ru",31.735,["profile-url-405","legacy-profile","russian-legacy-page-in-english"]],
+      ["mobile","profile-reload",200,200,"users:show",null,"en","ru",27.889,["legacy-profile","russian-legacy-page-in-english"]],
+      ["mobile","releases",200,200,"projects:releases:index",null,"en","ru",15.189,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","profile-menu",200,200,"users:show",null,"en","ru",31.735,["legacy-profile","russian-legacy-page-in-english"]],
+      ["mobile","release-new",200,200,"projects:releases:new",null,"en","ru",18.275,["legacy-empty-list","legacy-release-create","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","releases-back",200,200,"projects:releases:index",null,"en","ru",15.19,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","release-forward",200,200,"projects:releases:new",null,"en","ru",18.15,["legacy-release-create","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","releases-reload",200,200,"projects:releases:index",null,"en","ru",15.317,["legacy-empty-list","duplicate-project-navigation","russian-legacy-page-in-english"]]
+    ] },
+    { "state": "empty", "locale": "ru-RU", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","ru",13.847,["russian-private-redirect"]],
+      ["desktop","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","ru","ru",6.119,["english-editor-in-russian"]],
+      ["desktop","profile",200,200,"users:show",null,"ru","ru",25.119,["profile-url-405","legacy-profile"]],
+      ["desktop","profile-reload",200,200,"users:show",null,"ru","ru",25.119,["legacy-profile"]],
+      ["desktop","releases",200,200,"projects:releases:index",null,"ru","ru",7.051,["legacy-empty-list","duplicate-project-navigation"]],
+      ["desktop","profile-menu",200,200,"users:show",null,"ru","ru",25.119,["legacy-profile"]],
+      ["desktop","release-new",200,200,"projects:releases:new",null,"ru","ru",8.757,["legacy-empty-list","legacy-release-create","duplicate-project-navigation"]],
+      ["desktop","releases-back",200,200,"projects:releases:index",null,"ru","ru",7.051,["legacy-empty-list","duplicate-project-navigation"]],
+      ["desktop","release-forward",200,200,"projects:releases:new",null,"ru","ru",8.628,["legacy-release-create","duplicate-project-navigation"]],
+      ["desktop","releases-reload",200,200,"projects:releases:index",null,"ru","ru",7.042,["legacy-empty-list","duplicate-project-navigation"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","ru",37.003,["russian-private-redirect"]],
+      ["mobile","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","ru","ru",17.095,["english-editor-in-russian"]],
+      ["mobile","profile",200,200,"users:show",null,"ru","ru",31.966,["profile-url-405","legacy-profile"]],
+      ["mobile","profile-reload",200,200,"users:show",null,"ru","ru",31.966,["legacy-profile"]],
+      ["mobile","releases",200,200,"projects:releases:index",null,"ru","ru",15.752,["legacy-empty-list","duplicate-project-navigation"]],
+      ["mobile","profile-menu",200,200,"users:show",null,"ru","ru",31.966,["legacy-profile"]],
+      ["mobile","release-new",200,200,"projects:releases:new",null,"ru","ru",18.774,["legacy-empty-list","legacy-release-create","duplicate-project-navigation"]],
+      ["mobile","releases-back",200,200,"projects:releases:index",null,"ru","ru",15.752,["legacy-empty-list","duplicate-project-navigation"]],
+      ["mobile","release-forward",200,200,"projects:releases:new",null,"ru","ru",18.657,["legacy-release-create","duplicate-project-navigation"]],
+      ["mobile","releases-reload",200,200,"projects:releases:index",null,"ru","ru",15.844,["legacy-empty-list","duplicate-project-navigation"]]
+    ] },
+    { "state": "populated", "locale": "en-US", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","en",13.505,[]],
+      ["desktop","releases",200,200,"projects:releases:index",null,"en","ru",10.074,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","release-detail",200,200,"projects:releases:show",null,"en","ru",9.874,["legacy-release-detail","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","releases-back",200,200,"projects:releases:index",null,"en","ru",10.074,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","release-forward",200,200,"projects:releases:show",null,"en","ru",9.872,["legacy-release-detail","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["desktop","releases-reload",200,200,"projects:releases:index",null,"en","ru",10.075,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","en",37.131,[]],
+      ["mobile","releases",200,200,"projects:releases:index",null,"en","ru",17.77,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","release-detail",200,200,"projects:releases:show",null,"en","ru",18.021,["legacy-release-detail","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","releases-back",200,200,"projects:releases:index",null,"en","ru",17.77,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","release-forward",200,200,"projects:releases:show",null,"en","ru",18.021,["legacy-release-detail","duplicate-project-navigation","russian-legacy-page-in-english"]],
+      ["mobile","releases-reload",200,200,"projects:releases:index",null,"en","ru",17.802,["legacy-release-list","duplicate-project-navigation","russian-legacy-page-in-english"]]
+    ] },
+    { "state": "populated", "locale": "ru-RU", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","ru",13.847,["russian-private-redirect"]],
+      ["desktop","releases",200,200,"projects:releases:index",null,"ru","ru",10.915,["legacy-release-list","duplicate-project-navigation"]],
+      ["desktop","release-detail",200,200,"projects:releases:show",null,"ru","ru",10.722,["legacy-release-detail","duplicate-project-navigation"]],
+      ["desktop","releases-back",200,200,"projects:releases:index",null,"ru","ru",13.42,["legacy-release-list","duplicate-project-navigation"]],
+      ["desktop","release-forward",200,200,"projects:releases:show",null,"ru","ru",10.722,["legacy-release-detail","duplicate-project-navigation"]],
+      ["desktop","releases-reload",200,200,"projects:releases:index",null,"ru","ru",10.923,["legacy-release-list","duplicate-project-navigation"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","ru",37.003,["russian-private-redirect"]],
+      ["mobile","releases",200,200,"projects:releases:index",null,"ru","ru",18.904,["legacy-release-list","duplicate-project-navigation"]],
+      ["mobile","release-detail",200,200,"projects:releases:show",null,"ru","ru",18.088,["legacy-release-detail","duplicate-project-navigation"]],
+      ["mobile","releases-back",200,200,"projects:releases:index",null,"ru","ru",17.961,["legacy-release-list","duplicate-project-navigation"]],
+      ["mobile","release-forward",200,200,"projects:releases:show",null,"ru","ru",18.086,["legacy-release-detail","duplicate-project-navigation"]],
+      ["mobile","releases-reload",200,200,"projects:releases:index",null,"ru","ru",18.006,["legacy-release-list","duplicate-project-navigation"]]
+    ] },
+    { "state": "profile", "locale": "en-US", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","en",13.505,[]],
+      ["desktop","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","en","en",5.184,[]],
+      ["desktop","profile",200,200,"users:show",null,"en","ru",12.828,["profile-url-405","legacy-profile","russian-legacy-page-in-english"]],
+      ["desktop","profile-reload",200,200,"users:show",null,"en","ru",12.828,["legacy-profile","russian-legacy-page-in-english"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","en",37.131,[]],
+      ["mobile","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","en","en",15.422,[]],
+      ["mobile","profile",200,200,"users:show",null,"en","ru",16.602,["profile-url-405","legacy-profile","russian-legacy-page-in-english"]],
+      ["mobile","profile-reload",200,200,"users:show",null,"en","ru",16.6,["legacy-profile","russian-legacy-page-in-english"]]
+    ] },
+    { "state": "profile", "locale": "ru-RU", "unexpected": [], "rows": [
+      ["desktop","denied",200,200,"sessions:new",null,"en","ru",13.847,["russian-private-redirect"]],
+      ["desktop","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","ru","ru",6.119,["english-editor-in-russian"]],
+      ["desktop","profile",200,200,"users:show",null,"ru","ru",13.186,["profile-url-405","legacy-profile"]],
+      ["desktop","profile-reload",200,200,"users:show",null,"ru","ru",13.186,["legacy-profile"]],
+      ["mobile","denied",200,200,"sessions:new",null,"en","ru",37.003,["russian-private-redirect"]],
+      ["mobile","edit-profile",200,200,"user_settings:profiles:show","user_settings:profiles:show","ru","ru",17.103,["english-editor-in-russian"]],
+      ["mobile","profile",200,200,"users:show",null,"ru","ru",17.163,["profile-url-405","legacy-profile"]],
+      ["mobile","profile-reload",200,200,"users:show",null,"ru","ru",17.163,["legacy-profile"]]
+    ] }
+  ]
+}

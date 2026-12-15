@@ -1,0 +1,615 @@
+{
+  "tested_utc": "2026-12-14",
+  "scope": "Original CE schemas and bin/qa against native Forge with new PostgreSQL data per suite. No live CE request or production migration.",
+  "source": {
+    "forge": "c458583bd06fbd9d09de7af7703b442b88af0ba2",
+    "release_sha256": "2fef089b756fe4099d9cdaa540ba37f435529ad2c4395ca8ae6f697b02444986",
+    "gitlab_foss": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "asset_archive_sha256": "9021817fc030366410c5ee79c439bf519a114133ec49995c35cfd290f10d7f6e"
+  },
+  "tools": {
+    "postgresql": "17.12",
+    "ruby": "3.4.10",
+    "json_schemer": "2.4.0",
+    "chromium": "156.0.8078.79",
+    "chromedriver": "156.0.8078.79"
+  },
+  "server": {
+    "FORGE_REQUIRE_CE_ASSETS": true,
+    "FORGE_GRAVATAR_ENABLED": false
+  },
+  "route_inventory": {
+    "registered_unique_method_paths": 1544,
+    "explicit_forge": 552,
+    "same_signature": 501,
+    "groups": {
+      "admin_internal": {
+        "installed_ce": 69,
+        "same_signature": 5
+      },
+      "groups_namespaces": {
+        "installed_ce": 284,
+        "same_signature": 68
+      },
+      "instance_other": {
+        "installed_ce": 199,
+        "same_signature": 43
+      },
+      "instance_runner": {
+        "installed_ce": 26,
+        "same_signature": 9
+      },
+      "project_ci": {
+        "installed_ce": 56,
+        "same_signature": 48
+      },
+      "project_other": {
+        "installed_ce": 444,
+        "same_signature": 123
+      },
+      "project_planning": {
+        "installed_ce": 81,
+        "same_signature": 57
+      },
+      "project_registries": {
+        "installed_ce": 150,
+        "same_signature": 35
+      },
+      "project_repository": {
+        "installed_ce": 69,
+        "same_signature": 41
+      },
+      "project_reviews": {
+        "installed_ce": 72,
+        "same_signature": 45
+      },
+      "users_credentials": {
+        "installed_ce": 94,
+        "same_signature": 27
+      }
+    }
+  },
+  "rest": {
+    "schemas": [
+      {
+        "schema": "public_api/v4/projects.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/branches.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/branch.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/commits.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/commit/detail.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/commits_with_stats.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/tags.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/tag.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/issues.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/issue.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/milestones.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/milestone.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/releases.json",
+        "http": 200,
+        "errors": []
+      },
+      {
+        "schema": "public_api/v4/release.json",
+        "http": 200,
+        "errors": []
+      }
+    ]
+  },
+  "qa": {
+    "runner": "bin/qa Test::Instance::All",
+    "suites": [
+      {
+        "suite": "api",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ],
+        "examples": [
+          "Create Create, Retrieve and Delete branches via API creates, retrieves and deletes branches",
+          "Plan Issue closes via pushing a commit"
+        ],
+        "specs": [
+          "qa/specs/features/api/3_create/repository/add_list_delete_branches_spec.rb",
+          "qa/specs/features/api/2_plan/closes_issue_via_pushing_a_commit_spec.rb"
+        ]
+      },
+      {
+        "suite": "browser",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "1 example, 0 failures"
+        ],
+        "examples": [
+          "Software Supply Chain Security basic user login user logs in using basic credentials and logs out"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_spec.rb"
+        ]
+      },
+      {
+        "suite": "issue-all",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 1,
+        "rspec": [
+          "4 examples, 1 failure"
+        ],
+        "examples": [
+          "Plan Issue creation creates an issue and updates the description",
+          "Plan Issue creation closes an issue",
+          "Plan Issue creation creates an issue",
+          "Plan Issue creation when using attachments in comments comments on an issue with an attachment"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/2_plan/issue/create_issue_spec.rb"
+        ]
+      },
+      {
+        "suite": "mfa",
+        "flags": [
+          "--instance-admin"
+        ],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ],
+        "examples": [
+          "Software Supply Chain Security 2FA allows using 2FA recovery code once only",
+          "Software Supply Chain Security 2FA allows enforcing 2FA via UI and logging in with 2FA"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_with_2fa_spec.rb",
+          "qa/specs/features/browser_ui/10_software_supply_chain_security/login/2fa_recovery_spec.rb"
+        ]
+      },
+      {
+        "suite": "mr-create-metadata",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 1,
+        "rspec": [
+          "1 example, 1 failure"
+        ],
+        "examples": [
+          "Create Create a new merge request creates a merge request with a milestone and label"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/merge_request/create_merge_request_spec.rb:45"
+        ]
+      },
+      {
+        "suite": "mr-create",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 1,
+        "rspec": [
+          "1 example, 1 failure"
+        ],
+        "examples": [
+          "Create Create a new merge request creates a basic merge request"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/merge_request/create_merge_request_spec.rb:22"
+        ]
+      },
+      {
+        "suite": "mr-download",
+        "flags": [
+          "--instance-admin"
+        ],
+        "group_visibility": "public",
+        "exit": 1,
+        "rspec": [
+          "2 examples, 2 failures"
+        ],
+        "examples": [
+          "Create Download merge request patch and diff views the merge request patches",
+          "Create Download merge request patch and diff views the merge request plain diff"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/merge_request/view_merge_request_diff_patch_spec.rb"
+        ]
+      },
+      {
+        "suite": "repository-browser",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ],
+        "examples": [
+          "Create Branch with unusual name when branch name contains slash, hash, double dash, and capital letter renders repository file tree correctly",
+          "Create Git push over HTTP user pushes code to the repository"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/repository/branch_with_unusual_name_spec.rb",
+          "qa/specs/features/browser_ui/3_create/repository/push_over_http_spec.rb:6"
+        ]
+      },
+      {
+        "suite": "repository-clone",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ],
+        "examples": [
+          "Create Git clone over HTTP user performs a deep clone",
+          "Create Git clone over HTTP user performs a shallow clone"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/repository/clone_spec.rb"
+        ]
+      },
+      {
+        "suite": "repository-commit",
+        "flags": [
+          "--preload-user"
+        ],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ],
+        "examples": [
+          "Create Commit data user views raw email patch",
+          "Create Commit data user views raw commit diff"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/repository/user_views_commit_diff_patch_spec.rb"
+        ]
+      },
+      {
+        "suite": "repository-template",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "1 example, 0 failures"
+        ],
+        "examples": [
+          "Create File templates user adds .gitlab-ci.yml via file template Julia"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/3_create/repository/add_file_template_spec.rb"
+        ]
+      },
+      {
+        "suite": "wiki-all",
+        "flags": [],
+        "group_visibility": "public",
+        "exit": 0,
+        "rspec": [
+          "14 examples, 0 failures"
+        ],
+        "examples": [
+          "Plan Testing project wiki can delete a page with spaces in the path",
+          "Plan Testing project wiki can delete a page",
+          "Plan Testing project wiki file upload by creating a formatted page with an image uploaded",
+          "Plan A project wiki can change the directory path of a page",
+          "Plan Testing wiki content manipulation inside a project by manipulating content on the page with spaces",
+          "Plan Testing wiki content manipulation inside a project by manipulating content on the page",
+          "Plan Testing wiki content manipulation inside a project by manipulating content on the page using git push",
+          "Plan Project Wiki with Wiki Page List has all expected links that work",
+          "Plan Project Wiki with Wiki Sidebar has all expected links that work",
+          "Plan Testing wiki content creation inside a project by adding a second page to the wiki using git push",
+          "Plan Testing wiki content creation inside a project by adding a wiki page with spaces in the path using git push",
+          "Plan Testing wiki content creation inside a project by adding a home page to the wiki using git push",
+          "Plan Testing wiki content creation inside a project by adding a home page to the wiki",
+          "Plan Testing wiki content creation inside a project by adding a second page to the wiki"
+        ],
+        "specs": [
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_content_creation_spec.rb",
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_content_manipulation_spec.rb",
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_directory_management_spec.rb",
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_file_upload_spec.rb",
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_list_spec.rb",
+          "qa/specs/features/browser_ui/2_plan/project_wiki/project_based_page_deletion_spec.rb"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "issue": 311,
+        "suite": "issue-all",
+        "example": "Plan Issue creation creates an issue and updates the description",
+        "assertion": "create_issue_spec.rb:69",
+        "observed": "The editor stayed open after Save. A fresh private project reproduced HTTP 200 with a GraphQL error and unchanged REST data.",
+        "operation": "workItemUpdate",
+        "input_fields": [
+          "id",
+          "descriptionWidget"
+        ],
+        "error": "Invalid value for argument \"input\", unknown field \"descriptionWidget\" of type \"WorkItemUpdateInput\"",
+        "repeats_excluded_from_totals": [
+          {
+            "suite": "issue-edit-close",
+            "rspec": "2 examples, 1 failure"
+          },
+          {
+            "suite": "issue-all",
+            "rspec": "4 examples, 1 failure"
+          }
+        ]
+      },
+      {
+        "issue": 314,
+        "suites": [
+          "mr-create",
+          "mr-create-metadata"
+        ],
+        "assertions": [
+          "create_merge_request_spec.rb:32",
+          "create_merge_request_spec.rb:63"
+        ],
+        "observed": "Both create actions opened the new MR page. Each DOM contained the expected description at .detail-page-description > .md > p and lacked the CE description-content element."
+      },
+      {
+        "issue": 315,
+        "suite": "mr-download",
+        "assertions": [
+          "view_merge_request_diff_patch_spec.rb:16",
+          "view_merge_request_diff_patch_spec.rb:24"
+        ],
+        "observed": "The stock page had no mr-code-dropdown element. Neither example could follow its download link."
+      }
+    ],
+    "summary": {
+      "examples": 34,
+      "passed": 29,
+      "failed": 5
+    }
+  },
+  "targeted_retest": {
+    "scope": "Original examples, flags and PostgreSQL setup as in qa.suites, restricted to the four named suites. No exchange or resource measurements on this build.",
+    "build": "cargo build --locked --offline --bin forge-server",
+    "environment": {
+      "CARGO_PROFILE_DEV_DEBUG": 0,
+      "CARGO_INCREMENTAL": 1
+    },
+    "tree": "1e04869d744ffa5ab169966868bd14fdeffad80d",
+    "source_trees": {
+      "src": "5c373f1c9e807ced402b3b7f7144cb6c9dde231d",
+      "migrations": "1c15b9955af1849227c53fe1005c2b208a14a36a",
+      "web": "d3ed67e70fbcd45ccecbee1a1455be846d2db2d3"
+    },
+    "binary_sha256": "2ba7af742ebc29e3a9d3dad7563f4b1f8ea7ae16612e2d6c777a901d749ae94d",
+    "suites": [
+      {
+        "suite": "issue-all",
+        "flags": [],
+        "exit": 0,
+        "rspec": [
+          "4 examples, 0 failures"
+        ]
+      },
+      {
+        "suite": "mr-create",
+        "flags": [],
+        "exit": 0,
+        "rspec": [
+          "1 example, 0 failures"
+        ]
+      },
+      {
+        "suite": "mr-create-metadata",
+        "flags": [],
+        "exit": 1,
+        "rspec": [
+          "1 example, 1 failure"
+        ]
+      },
+      {
+        "suite": "mr-download",
+        "flags": [
+          "--instance-admin"
+        ],
+        "exit": 0,
+        "rspec": [
+          "2 examples, 0 failures"
+        ]
+      }
+    ],
+    "summary": {
+      "examples": 8,
+      "passed": 7,
+      "failed": 1
+    },
+    "original_flags_failure": {
+      "suite": "mr-create-metadata",
+      "assertion": "create_merge_request_spec.rb:64",
+      "observed": "The description check passed. The assignee field showed the login. QA expected a generated name because its predefined user had no loaded profile."
+    },
+    "matching_runtime_revision": "05b680192803d57a615fe092cf245a1c0a9a2672",
+    "unit": {
+      "command": "cargo test --locked --offline --bin forge-server",
+      "passed": 142,
+      "failed": 0,
+      "ignored": 3
+    }
+  },
+  "metadata_control": {
+    "suite": "mr-create-metadata",
+    "flags": [
+      "--preload-user"
+    ],
+    "setup": "preload the predefined QA user's original API client before examples",
+    "release": {
+      "exit": 1,
+      "rspec": [
+        "1 example, 1 failure"
+      ],
+      "assertion": "create_merge_request_spec.rb:63"
+    },
+    "targeted_retest": {
+      "exit": 0,
+      "rspec": [
+        "1 example, 0 failures"
+      ]
+    },
+    "accounting": "Both runs repeat an existing example. They are excluded from the release and targeted suite totals."
+  },
+  "merged_runtime_check": {
+    "revision": "05b680192803d57a615fe092cf245a1c0a9a2672",
+    "binary_sha256": "2ba7af742ebc29e3a9d3dad7563f4b1f8ea7ae16612e2d6c777a901d749ae94d",
+    "build": "debug",
+    "scope": "Fresh databases. Same 34 upstream examples as the release, with the original user API client initialized for mr-create-metadata as well as repository-commit. Separate from release and performance results.",
+    "rest": {
+      "passed": 14,
+      "failed": 0
+    },
+    "qa": {
+      "passed": 34,
+      "failed": 0,
+      "suites": [
+        {
+          "suite": "api",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "browser",
+          "examples": 1,
+          "rspec": "1 example, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "issue-all",
+          "examples": 4,
+          "rspec": "4 examples, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "mfa",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": [
+            "--instance-admin"
+          ]
+        },
+        {
+          "suite": "mr-create-metadata",
+          "examples": 1,
+          "rspec": "1 example, 0 failures",
+          "flags": [
+            "--preload-user"
+          ]
+        },
+        {
+          "suite": "mr-create",
+          "examples": 1,
+          "rspec": "1 example, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "mr-download",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": [
+            "--instance-admin"
+          ]
+        },
+        {
+          "suite": "repository-browser",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "repository-clone",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "repository-commit",
+          "examples": 2,
+          "rspec": "2 examples, 0 failures",
+          "flags": [
+            "--preload-user"
+          ]
+        },
+        {
+          "suite": "repository-template",
+          "examples": 1,
+          "rspec": "1 example, 0 failures",
+          "flags": []
+        },
+        {
+          "suite": "wiki-all",
+          "examples": 14,
+          "rspec": "14 examples, 0 failures",
+          "flags": []
+        }
+      ]
+    },
+    "rust_integration": {
+      "passed": 9,
+      "failed": 0,
+      "filtered": 116,
+      "selection": [
+        "project_search_filters_before_pagination",
+        "work_item_widgets::",
+        "lfs_policy::",
+        "repository_access::repository_feature",
+        "project_merge_request_visibility_controls_direct"
+      ]
+    }
+  }
+}

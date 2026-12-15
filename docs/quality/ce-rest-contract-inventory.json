@@ -1,0 +1,252 @@
+{
+  "criterion": "#11 E01.01.03-01",
+  "ce_image": "gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba",
+  "ce": {
+    "version": "19.6.2",
+    "edition": "CE",
+    "revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "installed_revision": "1d622aeef06",
+    "registry_sha256": "856ad451dd1965e390574b351506a71d8881f2ba6dc97809a85bb55485d9c749",
+    "normalized_sha256": "8b52ec46680c3b508ef1bbd0d61e36eb38e410615de0c04fc380f22b8b6b57e3",
+    "checked_in_registry_sha256": "ea2df148f4020cf13a2ca06acf2e98932114d237af368902dedc29e72ddfdece",
+    "live_routes_equal_checked_in_registry": true
+  },
+  "forge": {
+    "revision": "8293d8190eaaf4058ad9b845571fd1381f5b5223",
+    "v4_source_dirty": false,
+    "normalized_sha256": "39e5f614ea82122fb3b84e91984182204d9c97dd4f89c758c1e1b98477514b38"
+  },
+  "normalization": {
+    "ce_export": "strip /api/:version and trailing (.:format); deduplicate method/path pairs",
+    "path_parameters": "replace named parameters by : and named wildcards by *",
+    "optional_namespace_alias": "(-/) matches only when Forge registers both concrete templates",
+    "scope": "explicit v4 registrations; signature match does not establish behavior"
+  },
+  "totals": {
+    "ce_routes": 1544,
+    "forge_routes": 423,
+    "matching_signatures": 397,
+    "forge_probe_sources": 87,
+    "ce_doc_or_spec_sources": 1467,
+    "ce_browser_observed": 4,
+    "ce_handler_sources": 1544,
+    "applicability": {
+      "conditional": 322,
+      "documented_ce": 1072,
+      "internal": 70,
+      "request_spec": 1,
+      "required": 79
+    },
+    "client_status": {
+      "documented_or_tested_in_source": 1380,
+      "known": 85,
+      "observed": 4,
+      "protocol_or_service": 75
+    }
+  },
+  "catalog_sha256": "b969c038f5e20111350c916fe2a0aa4a0d95bed078972e3da18a664a59ad6572",
+  "ce_browser_capture_sha256": "bd78df9ac75f3f357c09d7189c59fbdd7c2d642e61365857fce9657503a00c52",
+  "ce_browser_clients": [
+    {
+      "method": "GET",
+      "template": "/namespaces/:/-/work_items",
+      "ce_browser": [
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "issues",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "issues",
+          "viewport": "mobile",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "template": "/projects/:/merge_requests/:/award_emoji",
+      "ce_browser": [
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "merge-request",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "merge-request",
+          "viewport": "mobile",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "template": "/projects/:/repository/branches",
+      "ce_browser": [
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "blob",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "blob",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "commits",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "commits",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "project",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "project",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "readme",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "readme",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "tree",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "tree",
+          "viewport": "mobile",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "template": "/projects/:/repository/tags",
+      "ce_browser": [
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "blob",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "blob",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "commits",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "commits",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "project",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "project",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "readme",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "readme",
+          "viewport": "mobile",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "tree",
+          "viewport": "desktop",
+          "status": 200
+        },
+        {
+          "client": "GitLab CE frontend in Chromium",
+          "page": "tree",
+          "viewport": "mobile",
+          "status": 200
+        }
+      ]
+    }
+  ],
+  "paired_http": {
+    "client": "Python urllib",
+    "role": "anonymous",
+    "forge_binary_sha256": "9183d9760bd63ece252c8a989e55bfd52244da9d144c78b8118a1aa1deffb0cb",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/version",
+        "ce_status": 401,
+        "forge_status": 404,
+        "tracking_issue": 26
+      },
+      {
+        "method": "GET",
+        "path": "/user",
+        "ce_status": 401,
+        "forge_status": 401
+      },
+      {
+        "method": "GET",
+        "path": "/projects?per_page=1&search=issue11-rest-no-matching-project-fixture",
+        "ce_status": 200,
+        "forge_status": 200
+      },
+      {
+        "method": "HEAD",
+        "path": "/projects/0/repository/branches/main",
+        "ce_status": 404,
+        "forge_status": 404,
+        "fixture": "Project and branch are absent"
+      }
+    ]
+  }
+}

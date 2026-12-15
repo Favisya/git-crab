@@ -1,0 +1,39 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "scope": "Disposable private project with one ordinary and one protected branch. CI Lint simulates the original root configuration on each ref and checks direct, braced and percent references, one-pass expansion, protected and masked handling, and unchanged unknown references. A real Git push and REST pipeline run confirm that the override reaches Runner.",
+  "reproduce": "python3 tests/compat/ci_input_expand_vars.py --upstream PINNED_CHECKOUT --runner GITLAB_RUNNER --output REPORT",
+  "ce_options": "Add --base STOCK_CE_URL with disposable QA_USERNAME and QA_TOKEN.",
+  "same_results": {
+    "shell_braced_and_percent_references_expand_once": true,
+    "unknown_references_stay_literal_and_predefined_project_name_expands": true,
+    "masked_reference_fails_without_disclosing_value": true,
+    "protected_value_only_expands_on_a_protected_ref": true,
+    "official_runner_executes_with_rest_variable_override": true
+  },
+  "forge_checks": {
+    "unit_tests_passed": 28,
+    "clippy_warnings_denied": true
+  },
+  "forge_regressions": {
+    "interpolation_functions": {
+      "lint_matches_unicode_truncation_typed_split_and_posix_escape": true,
+      "invalid_interpolation_function_chains_rejected": 5,
+      "runner_executes_the_escaped_argument_and_the_split_dependency": true,
+      "successful_runner_jobs": 2
+    },
+    "typed_include_inputs": {
+      "local_and_private_project_inputs_match": true,
+      "repeated_includes_have_independent_parameters": true,
+      "nested_interpolation_and_typed_defaults_match": true,
+      "boolean_whole_node_number_string_and_array_splicing_match": true,
+      "rejects_seven_invalid_input_configurations": true,
+      "official_runner_parent_jobs": 7,
+      "official_runner_runs_static_child_with_inputs": true
+    }
+  },
+  "remaining": [
+    "Remote and built-in template interpolation uses an isolated variables context in this implementation; paired tests for those sources and for included files using expand_vars are pending.",
+    "Group and instance variables, scheduled-variable expansion from inputs, and read-only CI Lint roles need separate paired coverage."
+  ]
+}

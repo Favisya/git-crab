@@ -1,0 +1,87 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "paired_test": "tests/compat/ci_schedule_transfer.py",
+  "paired_results": {
+    "ce": {
+      "denials": {
+        "reporter_play": 403,
+        "reporter_take_ownership": 403,
+        "developer_take_ownership": 403,
+        "revoked_play": 404,
+        "revoked_take_ownership": 404
+      },
+      "transfer_and_idempotent_status": [
+        201,
+        200
+      ],
+      "next_run_and_variables_survive_transfer": true,
+      "revoked_owner_deactivates_schedule_without_pipeline": true,
+      "untouched_schedule_deactivated_after_membership_revocation": true,
+      "takeover_preserves_an_already_inactive_schedule": true,
+      "runner_uses_playing_actor_before_transfer_after_transfer_and_after_recovery": true
+    },
+    "forge": {
+      "denials": {
+        "reporter_play": 403,
+        "reporter_take_ownership": 403,
+        "developer_take_ownership": 403,
+        "revoked_play": 404,
+        "revoked_take_ownership": 404
+      },
+      "transfer_and_idempotent_status": [
+        201,
+        200
+      ],
+      "next_run_and_variables_survive_transfer": true,
+      "revoked_owner_deactivates_schedule_without_pipeline": true,
+      "untouched_schedule_deactivated_after_membership_revocation": false,
+      "takeover_preserves_an_already_inactive_schedule": true,
+      "runner_uses_playing_actor_before_transfer_after_transfer_and_after_recovery": true
+    }
+  },
+  "remaining": "Check CE notification behavior, group moves, and concurrent multi-worker recovery.",
+  "background_revocation": {
+    "paired_results": {
+      "denials": {
+        "reporter_play": 403,
+        "reporter_take_ownership": 403,
+        "developer_take_ownership": 403,
+        "revoked_play": 404,
+        "revoked_take_ownership": 404
+      },
+      "transfer_and_idempotent_status": [
+        201,
+        200
+      ],
+      "next_run_and_variables_survive_transfer": true,
+      "revoked_owner_deactivates_schedule_without_pipeline": true,
+      "untouched_schedule_deactivated_after_membership_revocation": true,
+      "schedule_with_valid_owner_stays_active": true,
+      "takeover_preserves_an_already_inactive_schedule": true,
+      "runner_uses_playing_actor_before_transfer_after_transfer_and_after_recovery": true
+    },
+    "forge_restart_results": {
+      "queued_group_revocation_survives_server_restart": true,
+      "deactivated_schedule_preserves_next_run_without_launching": true,
+      "locked_schedule_is_retried_after_restart": true,
+      "valid_direct_role_preserves_active_schedule": true,
+      "transfer_before_queue_drain_preserves_active_schedule": true
+    },
+    "tests": [
+      "tests/compat/ci_schedule_transfer.py",
+      "tests/compat/ci_schedule_owner_check_restart.py"
+    ]
+  },
+  "project_transfer": {
+    "paired_test": "tests/compat/ci_schedule_project_transfer.py",
+    "paired_results": {
+      "transfer_removes_inherited_project_access": true,
+      "untouched_schedule_deactivated_without_pipeline": true,
+      "deactivation_preserves_owner_and_next_run": true,
+      "direct_membership_and_active_schedule_survive_transfer": true,
+      "branch_preserved_at_destination": true,
+      "new_owner_can_take_over_and_reactivate": true
+    }
+  }
+}

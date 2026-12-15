@@ -1,0 +1,38 @@
+[
+  {
+    "examples": [
+      "Plan Issue closes via pushing a commit",
+      "Create Create, Retrieve and Delete branches via API creates, retrieves and deletes branches"
+    ],
+    "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "target": "forge",
+    "runner": "bin/qa Test::Instance::All",
+    "specs": [
+      "qa/specs/features/api/3_create/repository/add_list_delete_branches_spec.rb",
+      "qa/specs/features/api/2_plan/closes_issue_via_pushing_a_commit_spec.rb"
+    ],
+    "group_visibility": "public",
+    "exit": 0,
+    "rspec": [
+      "2 examples, 0 failures"
+    ]
+  },
+  {
+    "examples": [
+      "Create Create, Retrieve and Delete branches via API creates, retrieves and deletes branches",
+      "Plan Issue closes via pushing a commit"
+    ],
+    "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "target": "CE",
+    "runner": "bin/qa Test::Instance::All",
+    "specs": [
+      "qa/specs/features/api/3_create/repository/add_list_delete_branches_spec.rb",
+      "qa/specs/features/api/2_plan/closes_issue_via_pushing_a_commit_spec.rb"
+    ],
+    "group_visibility": "public",
+    "exit": 0,
+    "rspec": [
+      "2 examples, 0 failures"
+    ]
+  }
+]

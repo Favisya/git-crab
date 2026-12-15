@@ -1,0 +1,33 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "runner": "GitLab Runner 19.6.0, shell executor and private Git checkout",
+  "reproduce": "python3 tests/compat/ci_remote_include.py --upstream PATH --runner RUNNER --output REPORT",
+  "ce_options": "--base http://127.0.0.1:29841 --ce-container forge-ce-1962-lab --fixture-host PRIVATE_IP using QA_USERNAME and QA_TOKEN",
+  "scope": "Disposable private project and two controlled HTTP origins. A Git push publishes the YAML to the fixture branch. The paired test starts the runnable pipeline through REST and uses an exact temporary entry in the stock outbound allowlist.",
+  "same_results": {
+    "remote_and_nested_include_metadata_and_jobs_match": true,
+    "sha256_integrity_validates_exact_remote_bytes": true,
+    "redirect_and_404_behave_like_ce": true,
+    "redirect_to_disallowed_private_origin_is_blocked": true,
+    "nested_remote_cannot_inherit_private_project_access": true,
+    "no_git_credentials_sent_to_remote_yaml_host": true,
+    "official_runner_executes_jobs_from_remote_root_and_nested_yaml": true
+  },
+  "forge_only": {
+    "per_file_limit": true,
+    "tls_checks_certificate_chain_and_accepts_explicit_ca": true
+  },
+  "regressions": {
+    "private_project_include": true,
+    "built_in_template_and_lint": true,
+    "static_external_child_pipeline": true,
+    "server_unit_tests_passed": 23,
+    "clippy_with_warnings_denied": true,
+    "compose_config_valid": true
+  },
+  "remaining": [
+    "The stock push worker rejected the temporary local destination under its outbound policy while REST and CI Lint accepted it. The paired check uses a REST-triggered pipeline. Forge also executed the three jobs from a push-triggered pipeline.",
+    "The cloud executor could not connect directly to gitlab.com over HTTPS. HTTPS was verified with a local fixture and an explicit CA bundle.",
+    "Remote cache, include inputs, include rules and variables, public nested project fixtures, and large combined configurations need additional coverage."
+  ]
+}

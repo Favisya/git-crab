@@ -1,0 +1,210 @@
+{
+  "date": "2026-12-14",
+  "ce_commit": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge_commit": "c458583bd06fbd9d09de7af7703b442b88af0ba2",
+  "forge_sha256": "2fef089b756fe4099d9cdaa540ba37f435529ad2c4395ca8ae6f697b02444986",
+  "rehearsal_commit": "2c7e6d46104382ef0aaedab8afd051ae1b83877b",
+  "same_origin": {
+    "anonymous_get": {
+      "ce": {
+        "/": 404,
+        "/issues": 404,
+        "/merge_requests": 404,
+        "/packages/generic/rollback/1.0/proof.txt": 401,
+        "/pipelines": 404
+      },
+      "forge": {
+        "/": 404,
+        "/issues": 404,
+        "/merge_requests": 404,
+        "/packages/generic/rollback/1.0/proof.txt": 401,
+        "/pipelines": 401
+      }
+    },
+    "baseline": "8c187e6a7ff486bdcaa68b368d908dea4c063fbb\trefs/heads/main\n",
+    "before_write_ms": 3233,
+    "ce": "19.6.2",
+    "ce_revision": "1d622aeef06",
+    "content": {
+      "issue": {
+        "author": "root",
+        "iid": 1,
+        "state": "opened",
+        "title": "replay-1c037e913ce442719b26e6a191ef5b89"
+      },
+      "mr": {
+        "author": "root",
+        "iid": 1,
+        "sha": "5fc791578db789633ef2d5d13712e099ed1b2ee4",
+        "source": "topic",
+        "state": "opened",
+        "target": "main",
+        "title": "replay-1c037e913ce442719b26e6a191ef5b89"
+      },
+      "package": {
+        "file": "proof.txt",
+        "name": "rollback",
+        "sha256": "a77cb8270de307af85640656b8ae79a81c5cda83219733be4195ac0dbba5ad19",
+        "version": "1.0"
+      },
+      "pipeline": {
+        "actor": "root",
+        "job": {
+          "name": "verify",
+          "stage": "test",
+          "status": "canceled"
+        },
+        "ref": "main",
+        "sha": "4f4159861d5f2481a66d977927e2bd58366ca6e3",
+        "source": "api",
+        "status": "canceled"
+      },
+      "project": "root/replay-1c037e913ce442719b26e6a191ef5b89",
+      "refs": "4f4159861d5f2481a66d977927e2bd58366ca6e3\trefs/heads/main\n5fc791578db789633ef2d5d13712e099ed1b2ee4\trefs/heads/topic\n5fc791578db789633ef2d5d13712e099ed1b2ee4\trefs/tags/proof\n"
+    },
+    "forge": {
+      "file": 1,
+      "issue": 1,
+      "job": 1,
+      "mr": 1,
+      "package": 1,
+      "pipeline": 1,
+      "project": 884
+    },
+    "freeze_to_verified_ce_ms": 17528,
+    "lost_logical_writes": 0,
+    "origin": "http://127.0.0.1:45309",
+    "queued_after_drain": 0,
+    "replayed": {
+      "file": 682,
+      "issue": 755,
+      "job": 370,
+      "mr": 58,
+      "package": 519,
+      "pipeline": 242,
+      "project": 884
+    },
+    "snapshot_sha256": "50a5804e2376cd6701e6221009df689e33df1dda6bf73db41333143d39f758b9",
+    "stop_to_export_ms": 3228,
+    "webhook_attempts": 2,
+    "webhook_body_sha256": "ee0651d05d2b7fceb252e6ca40eca603f603230a0bee28fb5823055e277658bd",
+    "webhook_ids": 1
+  },
+  "independent_runner_replay": {
+    "ce_after_replay": {
+      "actor": "root",
+      "jobs": {
+        "build": {
+          "artifact_path": "output.txt",
+          "file_sha256": "67a43dda6a5da2b461f71189f81ec4a0c2ac45611586665875924cdda5892e6e",
+          "id": 368,
+          "stage": "build",
+          "status": "success",
+          "trace_sha256": "6b52bf20420ec2be6bb2d4cfa9c09090496a86f180b07f1d4541cefaf02d7caa",
+          "zip_sha256": "8f9b3b6e71c1a9566a86a8aa812778a8467812ddd4226a6a1c769b4bf932e0b8"
+        },
+        "verify": {
+          "artifact_path": "verified.txt",
+          "file_sha256": "67a43dda6a5da2b461f71189f81ec4a0c2ac45611586665875924cdda5892e6e",
+          "id": 369,
+          "stage": "verify",
+          "status": "success",
+          "trace_sha256": "daaac9a7895c06eec099e81b1de87cb5ece6fbca0890a796dea430c796b86e71",
+          "zip_sha256": "8450a17d54b6c0248843f985248309af3c702d386ac8c5d0452126f4ce6096da"
+        }
+      },
+      "pipeline": {
+        "created_at": "2026-12-14T21:14:18.738Z",
+        "id": 240,
+        "iid": 1,
+        "project_id": 883,
+        "ref": "main",
+        "sha": "ea8101e792cf32a6540eb1e8fd8ceae1c162a5b5",
+        "source": "api",
+        "status": "success"
+      }
+    },
+    "forge_before_stop": {
+      "actor": "root",
+      "jobs": {
+        "build": {
+          "artifact_path": "output.txt",
+          "file_sha256": "67a43dda6a5da2b461f71189f81ec4a0c2ac45611586665875924cdda5892e6e",
+          "id": 2,
+          "stage": "build",
+          "status": "success",
+          "trace_sha256": "d0c577398cd8918aac21e68a2297201bbf67ef992b5224e4974145848a5ba9b2",
+          "zip_sha256": "7b5984b3401851398ad4e7afb49123d6e21bb57a1d27afa22056a5c9084b2c0a"
+        },
+        "verify": {
+          "artifact_path": "verified.txt",
+          "file_sha256": "67a43dda6a5da2b461f71189f81ec4a0c2ac45611586665875924cdda5892e6e",
+          "id": 1,
+          "stage": "verify",
+          "status": "success",
+          "trace_sha256": "9c4e99725bf89b69258210a90e3a2c44f562b95aa877a076ec045906b2f3e637",
+          "zip_sha256": "f045cbea76439ec111dae03575eff3d1d991bb0a9d0dd520f59443746f8c7864"
+        }
+      },
+      "pipeline": {
+        "created_at": "2026-12-14T21:14:12.418261+00:00",
+        "id": 1,
+        "iid": 1,
+        "project_id": 1,
+        "ref": "main",
+        "sha": "ea8101e792cf32a6540eb1e8fd8ceae1c162a5b5",
+        "source": "api",
+        "status": "success"
+      }
+    },
+    "freeze_to_verified_ce_seconds": 23.613,
+    "reconciled_repeat_without_new_pipeline": true,
+    "runner_version": "19.6.0",
+    "same_trace_bytes": {
+      "build": false,
+      "verify": false
+    },
+    "same_unpacked_artifact_contents": true,
+    "same_zip_bytes": {
+      "build": false,
+      "verify": false
+    }
+  },
+  "independent_registry_replay": {
+    "forge_registry_sha256": "70c58e8c38410925901a0121d23d5141d17684bafe453b891830bc8c100451a4",
+    "ce_version": "19.6.2",
+    "ce_revision": "1d622aeef06",
+    "ce_native_registry_challenge": 401,
+    "same_repository_path_in_disposable_projects": true,
+    "same_manifest_digest": "sha256:48eed7adf19b65c82f80a670d49712aab2ef634b9e86ada1171a8dc29a442799",
+    "same_blob_digests": [
+      "sha256:b43d940c66f0d75b1a25210074b208420475ce431b7a3127cf30c04b7ca16cae",
+      "sha256:e4fd6c3f8dc709af41566931f1c92823166ea317bf166cd9b4a6bcecd6ba6538"
+    ],
+    "forge_confirmed_push": 201,
+    "ce_replayed_push": 201,
+    "auth_matrix_both": {
+      "reporter_tag": 200,
+      "reporter_digest": 200,
+      "reporter_blob_count": 2,
+      "reporter_push": 401,
+      "outsider_pull": 401
+    },
+    "exact_manifest_config_layer_bytes": true,
+    "transfer_order": "Forge confirmed → Reporter GET by tag and digest and GET blobs → CE authenticated PUT → Reporter verified",
+    "ce_fixture_cleanup_http": {
+      "project": 400,
+      "tokens": [
+        204,
+        204,
+        204
+      ],
+      "users": [
+        204,
+        204,
+        204
+      ],
+      "matching_projects_after_user_removal": 0
+    }
+  }
+}

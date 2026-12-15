@@ -1,0 +1,25 @@
+{
+  "release": "GitLab CE 19.6.2",
+  "source_project": 85,
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "archive_sha256": "7855bf6f319d69c96ad90e43a23cc4a585124fef5fc893836ae82d2c34671815",
+  "identity_manifest_sha256": "55d6e3090f14f9bb67e28ccf5d2d4234091cb880fbef03179f4cce76805d837c",
+  "cases": [
+    "source identity mismatch rejected atomically",
+    "restricted source membership skipped",
+    "two direct memberships retain expiry after restore into empty PostgreSQL and repository directory",
+    "reporter may clone and is denied a push; developer can push",
+    "anonymous clone denied",
+    "changed local access and locally removed member preserved after re-import",
+    "audit identifies still-active permission for expired source membership"
+  ],
+  "direct_membership_records": 3,
+  "direct_roles_verified": [
+    "developer",
+    "reporter"
+  ],
+  "remaining": [
+    "project ownership handled separately",
+    "group inheritance and project feature settings outside this rehearsal"
+  ]
+}

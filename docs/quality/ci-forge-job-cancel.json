@@ -1,0 +1,47 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "fixture_source": "0996c718bb844c27f619b31dd5bd91274cf0ba10",
+  "gateway_source": "fd23f61fc0e2cde39af79006d94cd2bf905e2bd7",
+  "gateway_sha256": "b621d7a1e01ac8825d2ca247152e0e684ee9b74c603d587159eed0cb6cf1ee9f",
+  "forge_source": "2e4a22fe9f5c052c0e6f14ea64d46ee46032726f",
+  "forge_binary_sha256": "58604f2c15a1bc23386c5e0a041a4543a286b764f030701c90d9f566b8e3428d",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "chromium": "156.0.8078.79",
+  "paired_browser_report_sha256": "7db939d546dd30649d1dec6e4e52052df62de036871e6cfd3bc93b235ae03f02",
+  "stock_only_browser_report_sha256": "e0c185e9d59750c14964a0b031d9f15a8da70fa2f8cb8d19948de19aa06c2234",
+  "paired_retry_regression_report_sha256": "a9e739661b257a03752bbbd228e0eb0b32ad48e55f7e86d473ea204093910876",
+  "browser_form_both_backends": {
+    "content_type": "application/x-www-form-urlencoded",
+    "continue_matches_job": true,
+    "cookie_present": true,
+    "csrf_form_value_present": true,
+    "csrf_header_present": false,
+    "form_fields": [
+      "_method",
+      "authenticity_token"
+    ],
+    "location_matches_job": true,
+    "method": "POST",
+    "navigation_request": true,
+    "origin_same_as_ce": true,
+    "referer_same_as_job": true,
+    "status": 302
+  },
+  "verified": {
+    "original_cancel_control": "Cancel",
+    "initial_status": "pending",
+    "final_status": "canceled",
+    "same_job_and_pipeline_after_redirect": true,
+    "canceled_state_survived_browser_reload": true,
+    "runner_never_claimed_canceled_job": true,
+    "successful_official_runner_jobs": {
+      "ce": 2,
+      "forge": 1
+    },
+    "signed_out_post_left_job_pending": true,
+    "ordinary_ce_donor_unchanged": true
+  },
+  "scope": "The explicit cancel_jobs option exposes the original Cancel action for pending regular jobs on the configured unprotected branch. This fixture covers the ordinary unclaimed job with one neighboring job completed by the official Runner.",
+  "reproduce": "FORGE_BIN=<forge-server> CHROMIUM=<chromium> python3 tests/visual/ce_forge_job_cancel.py --gateway <forge-ce-web> --ce <disposable-ce-owner-json> --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output paired.json"
+}

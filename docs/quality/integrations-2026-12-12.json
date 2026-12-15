@@ -1,0 +1,1847 @@
+{
+  "reference": "GitLab CE 19.6.2",
+  "source_revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "put_method": "GET before configuration, synthetic owner PUT, immediate DELETE for active entries in separate private group and project. No external delivery, real remote credentials, or account-level default changes.",
+  "exceptions": [
+    "Jira PUT and DELETE passed through GitLab Rack in a separate Rails process. Its server_info query was suppressed.",
+    "The initial pass used loopback URLs. Rejections from local-request restrictions were retried with a reserved .invalid hostname.",
+    "A 200 indicates that settings were accepted. It does not establish that the external service is usable."
+  ],
+  "inventory": {
+    "apple-app-store": {
+      "ce_put": {
+        "project": 200,
+        "group": 400
+      },
+      "forge": "service"
+    },
+    "asana": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "task"
+    },
+    "assembla": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "task"
+    },
+    "bamboo": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "bugzilla": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "buildkite": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "campfire": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "clickup": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "confluence": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "wiki"
+    },
+    "custom-issue-tracker": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "datadog": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "diffblue-cover": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "discord": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "drone-ci": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "emails-on-push": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "email"
+    },
+    "ewm": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "external-wiki": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "wiki"
+    },
+    "gitlab-slack-application": {
+      "ce_put": {
+        "project": 400,
+        "group": 400
+      },
+      "forge": "unavailable"
+    },
+    "google-play": {
+      "ce_put": {
+        "project": 200,
+        "group": 400
+      },
+      "forge": "service"
+    },
+    "hangouts-chat": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "harbor": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "irker": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "jenkins": {
+      "ce_put": {
+        "project": 200,
+        "group": 400
+      },
+      "forge": "service"
+    },
+    "jira": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "jira-cloud-app": {
+      "ce_put": {
+        "project": 400,
+        "group": 400
+      },
+      "forge": "unavailable"
+    },
+    "linear": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "matrix": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "mattermost": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "mattermost-slash-commands": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "commands"
+    },
+    "microsoft-teams": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "packagist": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "phorge": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "pipelines-email": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "email"
+    },
+    "pivotaltracker": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "task"
+    },
+    "pumble": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "pushover": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "redmine": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "slack": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "squash-tm": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "teamcity": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "service"
+    },
+    "telegram": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "unify-circuit": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "webex-teams": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "chat"
+    },
+    "youtrack": {
+      "ce_put": {
+        "project": 200,
+        "group": 200
+      },
+      "forge": "tracker"
+    },
+    "zentao": {
+      "ce_put": {
+        "project": 400,
+        "group": 200
+      },
+      "forge": "tracker"
+    }
+  },
+  "statuses": {
+    "gitlab_ce": "19.6.2",
+    "source": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "scope": [
+      "GET /api/v4/projects/:id/repository/commits/:sha/statuses",
+      "POST /api/v4/projects/:id/statuses/:sha"
+    ],
+    "roles": [
+      "owner",
+      "developer",
+      "reporter",
+      "guest",
+      "authenticated outsider",
+      "anonymous",
+      "project access token"
+    ],
+    "normalization": [
+      "Replaced synthetic author usernames with role names. Bot identities grouped under bot.",
+      "Assigned stable labels to pipeline and status IDs. Verified SHA against the local synthetic commit.",
+      "Compared presence of started_at, finished_at and created_at. Rejected revoked tokens by HTTP code.",
+      "Compared each normalized response, statuses, pipeline source, ref, and native job names."
+    ],
+    "known_differences": [
+      "Protected branches are checked before pipeline creation. Denied writes leave no empty pipeline in Forge.",
+      "Fully qualified refs are distinguished in output and checked against the protected short name in Forge."
+    ],
+    "limits": [
+      "Default self-managed quota only. Tests use synthetic data.",
+      "No comparison of CE browser screenshots, exact author avatars or absolute timestamp values."
+    ],
+    "ce_runs": {
+      "paired": {
+        "http_observations": 48,
+        "sha256": "7dca6e209ec9e20f8d7ab0a5c27234b1923287d59efa02d3de74d93e8a488a47"
+      },
+      "edge": {
+        "http_observations": 35,
+        "sha256": "8b042291e5e1c738c376b0333990d6a6f72d4049d4409ed011dbf3045e2083a4"
+      }
+    },
+    "forge_runs": {
+      "v3": {
+        "revision": "b74c068d5c6bac72334422dc063cdc1c9e23b6a4",
+        "binary_sha256": "19ca7bd3fff5c35252caa60b1a80b98d7afa79d49df529d1b119ba0ae2f7bca8",
+        "paired": {
+          "http_observations": 48,
+          "matches_ce": true,
+          "sha256": "7dca6e209ec9e20f8d7ab0a5c27234b1923287d59efa02d3de74d93e8a488a47",
+          "checks": "Roles and protected refs, pipeline creation and aggregate status, native manual job, name conflict, state transitions and retry history, form and JSON input, filtering, sorting, pagination, demotion and token revocation."
+        },
+        "concurrency": [
+          "Six concurrent submissions created one attempt and one pipeline.",
+          "After a ten second lock timeout, HTTP 409. A subsequent retry kept the same ID."
+        ],
+        "pipeline_creation": true,
+        "ci_manual_bridge_access": {
+          "statuses": {
+            "none": 403,
+            "reporter": 403,
+            "developer": 403,
+            "maintainer": 200
+          },
+          "target_pipelines": 2,
+          "projection_checked": true
+        },
+        "edge": {
+          "http_observations": 35,
+          "matches_ce": true,
+          "sha256": "8b042291e5e1c738c376b0333990d6a6f72d4049d4409ed011dbf3045e2083a4",
+          "checks": "Private-project access by outsider, Guest, Developer. Branch/tag ambiguity, literal refs and pinned pipelines. Coverage and metadata. Disabled and re-enabled CI."
+        },
+        "pipeline_index": true,
+        "mini_graph_passed": [
+          "pipeline detail",
+          "pipeline list"
+        ],
+        "equivalent_after_rebase": "c03fc690a7f6a42598d061e7be4493e2706359bd"
+      }
+    },
+    "ui": "Forge Chromium checks on pipeline list and detail pages. External status links to validated target without native actions. No target, no link to a native job. Preserved native links. Rejected unsupported URL scheme. Anonymous 401, Reporter 200 read-only, non-member 404 on UI stages.",
+    "ui_validation": "Two reproducible Vite builds from package-lock, with no bundled changes outside ci.js, its chunk and pipeline-list.js. Browser checks are against Forge. CE behavior read from lib/gitlab/ci/status/external/common.rb.",
+    "existing_tests": "pipeline_creation.py reran with Run, matching the existing accessible label. pipeline_index.py reran with can_clear_cache true, an existing part of the owner configuration response. Both existing scripts passed after re-running from the worktree against V3. Native job behavior unchanged.",
+    "protocol": "Concurrent requests raced against a disposable PostgreSQL advisory lock. Six pending submissions made one attempt and one pipeline. A held lock produced 409 after the server timeout, preserved the existing running status, and accepted a retry on the same ID."
+  },
+  "upgrade": {
+    "from": "0258",
+    "to": "0261",
+    "preserved_native_job": true,
+    "backfilled_deliveries": 0,
+    "shared_job_and_status_sequence": true,
+    "preserved_last_pipeline_result": true
+  },
+  "earlier_runs": {
+    "settings": {
+      "reference": "GitLab CE 19.6.2",
+      "revision": "07a80d50235645014c32a3cb3579019c967f7206",
+      "sha256": "a5a444e4944d3885196ded67f8eaff9a1201adae5983901762d26700ad281f14",
+      "paired_http_json": {
+        "http_matched": 84,
+        "http_checked": 84,
+        "json_matched": 35,
+        "json_checked": 36
+      },
+      "registry": {
+        "project": {
+          "active-then-disabled": 10,
+          "ce-blocked": 3,
+          "not-implemented": 32
+        },
+        "group": {
+          "active-then-disabled": 10,
+          "ce-blocked": 5,
+          "not-implemented": 30
+        }
+      },
+      "role_checks": {
+        "anonymous_public_project": 401,
+        "outsider_public_project": 403,
+        "maintainer_project": 200,
+        "developer_project": 403,
+        "maintainer_group": 403,
+        "owner_group": 200,
+        "archived_project_get_put_delete": [
+          403,
+          403,
+          204
+        ],
+        "read_api_get_put_delete": [
+          200,
+          403,
+          403
+        ],
+        "stale_if_unmodified_since": 412
+      },
+      "rotation": {
+        "configuration_kinds": [
+          "project",
+          "group"
+        ],
+        "ciphertext_changed": true,
+        "same_decrypted_response_after_restart": true,
+        "plaintext_marker_absent": true
+      },
+      "ce_available": {
+        "slugs": 45,
+        "any_scope": 43,
+        "project": 42,
+        "group": 40
+      },
+      "rest_enabled": {
+        "chat": [
+          "discord",
+          "hangouts-chat",
+          "mattermost",
+          "microsoft-teams",
+          "pumble",
+          "slack",
+          "unify-circuit",
+          "webex-teams"
+        ],
+        "links": [
+          "confluence",
+          "external-wiki"
+        ]
+      },
+      "comparison_notes": [
+        "Compared status of all replayed requests. Compared successful list and detail JSON excluding resource IDs and timestamps.",
+        "A single response when switching to inherited settings returns the parent values immediately in Forge, while CE PUT returns stale local values until the next GET. The GET matches.",
+        "Discord used a process-private hosts file mapped to loopback inside a network namespace with no external interfaces. The API rejected a non-Discord URL. No notifications were sent."
+      ],
+      "wiki_forge_browser_reference": {
+        "tested_build": "V3",
+        "rerun_on_v4": false,
+        "details": "wiki_browser",
+        "cases": [
+          "fallback",
+          "stock"
+        ]
+      },
+      "public_property_fields": {
+        "checked": 20,
+        "different": 0
+      },
+      "event_scope": "Only push, tag_push and pipeline for chat integrations. Wiki links never enqueue deliveries. This inventory does not test external delivery.",
+      "ce_scope_note": "Two disabled app installations, project-only Apple App Store, Google Play and Jenkins, group-only ZenTao. Jira was verified in the local CE Rack stack with server_info suppressed.",
+      "server_tests": {
+        "unit_passed": 104,
+        "unit_ignored": 2,
+        "selected_integration_passed": 10
+      }
+    },
+    "delivery": {
+      "revision": "b74c068d5c6bac72334422dc063cdc1c9e23b6a4",
+      "binary_sha256": "19ca7bd3fff5c35252caa60b1a80b98d7afa79d49df529d1b119ba0ae2f7bca8",
+      "environment": "Isolated PostgreSQL clusters and Forge API with HTTP receivers bound to 127.0.0.1. No SaaS endpoints called.",
+      "adapters": [
+        "slack",
+        "mattermost",
+        "pumble",
+        "microsoft-teams",
+        "hangouts-chat",
+        "unify-circuit",
+        "webex-teams"
+      ],
+      "verified_scenarios": [
+        "lookup",
+        "native_ci",
+        "refs",
+        "retries",
+        "inheritance"
+      ],
+      "scenario_checks": {
+        "lookup": "28 deliveries. Push on main, failed and recovered external CI, tag creation. Nondefault branch, repeated failure and disabled integrations suppressed. Checked channel selection, channel-specific payloads and idempotency keys.",
+        "native_ci": "14 deliveries. A real Forge pipeline from .gitlab-ci.yml, Runner API job failure, job retry and success. Slack/Mattermost failure includes commit title, failed job and pipeline failure link.",
+        "refs": "28 deliveries. Created and deleted topic/one and tag v1. Webex markdown string equals Unify text. Unify sets subject and markdown boolean.",
+        "retries": "Slack. HTTP 500 received exactly three attempts, HTTP 400 one attempt. Reused body and idempotency key. Second channel delivered once in both cases.",
+        "inheritance": "Mattermost. The group receiver failed once with 503. Project override cleared pending retry. Restoring group settings delivered only the next push."
+      },
+      "offline_reference": "GitLab CE 19.6.2 offline Rails render probes with a synthetic push for Slack, Discord, Microsoft Teams, Webex Teams and Unify Circuit. No live Discord endpoint was used.",
+      "limits": [
+        "Discord requires an approved discord.com HTTPS target and was checked offline only.",
+        "Only push, tag_push and terminal pipeline success or failure events are covered. This is not a full catalog or external service acceptance test."
+      ]
+    },
+    "wiki_browser": {
+      "revision": "b74c068d5c6bac72334422dc063cdc1c9e23b6a4",
+      "ce": {
+        "web_path": "/-/wikis/-/confluence",
+        "before_enable": 404,
+        "enabled": 200,
+        "disabled_builtin_wiki": 200,
+        "native_wiki_disabled": 404,
+        "after_removal": 404,
+        "both_menu_items": true
+      },
+      "forge": {
+        "fallback": {
+          "menu_visible": true,
+          "no_fetch_on_save": true,
+          "local_external_click": true,
+          "confluence_button": true,
+          "revoked": true,
+          "page_errors": [],
+          "blocked_network_requests": [],
+          "http_assertions": 22,
+          "private_project_navigation_denied": true
+        },
+        "stock": {
+          "menu_visible": true,
+          "no_fetch_on_save": true,
+          "confluence_button": true,
+          "revoked": true,
+          "page_errors": [],
+          "blocked_network_requests": [],
+          "http_assertions": 22,
+          "private_project_navigation_denied": true
+        }
+      }
+    },
+    "settings_23_types": {
+      "commit": "1328531932ecb9dc05d2fcd3c2eb1aa03cf5945a",
+      "binary_sha256": "3befcc7ecede39c0226fd953c3b8059070dbd99e6f84235e6f665b1b68529f12",
+      "http_json_candidate": {
+        "http_matched": 84,
+        "http_checked": 84,
+        "json_matched": 36,
+        "json_checked": 36
+      },
+      "catalog": {
+        "combined": {
+          "tested_puts": 90,
+          "matches_ce_status": 53,
+          "ce_allowed": 82,
+          "active_get_delete_disabled": 45,
+          "blocked_ce_and_forge": 8,
+          "explicit_501": 37,
+          "public_property_key_sets_matching": 45
+        },
+        "project": {
+          "tested_puts": 45,
+          "matches_ce_status": 26,
+          "ce_allowed": 42,
+          "active_get_delete_disabled": 23,
+          "blocked_ce_and_forge": 3,
+          "explicit_501": 19,
+          "public_property_key_sets_matching": 23
+        },
+        "group": {
+          "tested_puts": 45,
+          "matches_ce_status": 27,
+          "ce_allowed": 40,
+          "active_get_delete_disabled": 22,
+          "blocked_ce_and_forge": 5,
+          "explicit_501": 18,
+          "public_property_key_sets_matching": 22
+        }
+      },
+      "role_checks": {
+        "anonymous_public_project": 401,
+        "outsider_public_project": 403,
+        "maintainer_project": 200,
+        "developer_project": 403,
+        "maintainer_group": 403,
+        "owner_group": 200,
+        "archived_project_get_put_delete": [
+          403,
+          403,
+          204
+        ],
+        "read_api_get_put_delete": [
+          200,
+          403,
+          403
+        ],
+        "stale_if_unmodified_since": 412
+      },
+      "rotation": {
+        "configuration_kinds": [
+          "project",
+          "group"
+        ],
+        "ciphertext_changed": true,
+        "same_decrypted_response_after_restart": true,
+        "plaintext_marker_absent": true
+      },
+      "enabled_types": {
+        "chat": 8,
+        "links": 2,
+        "trackers": 8,
+        "services": 5
+      }
+    }
+  },
+  "upgrade_queue": {
+    "from": "0261",
+    "to": "0262",
+    "pending_row_unchanged": true,
+    "tracker_payload_empty": true,
+    "separate_chat_and_service_payloads": true,
+    "confidential_opt_out_respected": true,
+    "pending_removed_on_disable": true
+  },
+  "delivery": {
+    "revision": "1328531932ecb9dc05d2fcd3c2eb1aa03cf5945a",
+    "binary_sha256": "3befcc7ecede39c0226fd953c3b8059070dbd99e6f84235e6f665b1b68529f12",
+    "environment": "Isolated PostgreSQL clusters and Forge API with HTTP receivers bound to 127.0.0.1. No SaaS endpoints called.",
+    "adapters": [
+      "slack",
+      "mattermost",
+      "pumble",
+      "microsoft-teams",
+      "hangouts-chat",
+      "unify-circuit",
+      "webex-teams"
+    ],
+    "verified_scenarios": [
+      "discussions",
+      "privacy",
+      "lookup",
+      "native_ci",
+      "refs",
+      "retries",
+      "inheritance"
+    ],
+    "scenario_checks": {
+      "discussions": "77 deliveries with no project webhooks. Seven receivers for issue open, close and reopen, public issue comment, internal comment, confidential issue, private issue comment, merge request open and close, MR comment and commit comment. Verified event channels, escaped Slack text, no public fallback when private events disabled, and suppression of ordinary issue/MR updates.",
+      "privacy": "Mattermost. Verified match_all and match_any labels on parent issues, explicit confidential opt-in plus channel fallback, no description or email in the stored note snapshot, and purge of the pending HTTP 429 retry after an issue became private.",
+      "lookup": "28 deliveries. Push on main, failed and recovered external CI, tag creation. Nondefault branch, repeated failure and disabled integrations suppressed. Checked channel selection, channel-specific payloads and idempotency keys.",
+      "native_ci": "14 deliveries. A real Forge pipeline from .gitlab-ci.yml, Runner API job failure, job retry and success. Slack/Mattermost failure includes commit title, failed job and pipeline failure link.",
+      "refs": "28 deliveries. Created and deleted topic/one and tag v1. Webex markdown string equals Unify text. Unify sets subject and markdown boolean.",
+      "retries": "Slack. HTTP 500 received exactly three attempts, HTTP 400 one attempt. Reused body and idempotency key. Second channel delivered once in both cases.",
+      "inheritance": "Mattermost. The group receiver failed once with 503. Project override cleared pending retry. Restoring group settings delivered only the next push."
+    },
+    "offline_reference": "GitLab CE 19.6.2 offline Rails render probes with a synthetic push for Slack, Discord, Microsoft Teams, Webex Teams and Unify Circuit. The same pinned CE also rendered an issue, a merge request and a comment for Slack without making outgoing requests. No live Discord endpoint was used.",
+    "limits": [
+      "Discord requires an approved discord.com HTTPS target and was checked offline only.",
+      "Covered events are push, tag_push, terminal pipeline success or failure, issue, confidential_issue, merge_request, note and confidential_note. Other event families and external SaaS acceptance remain outside these checks."
+    ]
+  },
+  "services": {
+    "revision": "1328531932ecb9dc05d2fcd3c2eb1aa03cf5945a",
+    "binary_sha256": "3befcc7ecede39c0226fd953c3b8059070dbd99e6f84235e6f665b1b68529f12",
+    "api_calls": 56,
+    "http_status_differences": 0,
+    "successful_responses": 33,
+    "successful_body_differences": 0,
+    "validation_wording_differences": 0,
+    "loopback_deliveries": 50,
+    "delivery_field_differences": 0,
+    "all_idempotency_headers_present": true,
+    "all_credentials_verified": true,
+    "drone_source_push_while_mr_open": false,
+    "providers": {
+      "jenkins": {
+        "api_calls": 13,
+        "http_status_differences": [],
+        "successful_responses": 7,
+        "successful_body_differences": [],
+        "validation_wording_differences": [],
+        "loopback_deliveries": 14,
+        "event_type_set_differences": [],
+        "delivery_field_differences": []
+      },
+      "drone-ci": {
+        "api_calls": 11,
+        "http_status_differences": [],
+        "successful_responses": 7,
+        "successful_body_differences": [],
+        "validation_wording_differences": [],
+        "loopback_deliveries": 6,
+        "event_type_set_differences": [],
+        "delivery_field_differences": []
+      },
+      "buildkite": {
+        "api_calls": 11,
+        "http_status_differences": [],
+        "successful_responses": 7,
+        "successful_body_differences": [],
+        "validation_wording_differences": [],
+        "loopback_deliveries": 14,
+        "event_type_set_differences": [],
+        "delivery_field_differences": []
+      },
+      "packagist": {
+        "api_calls": 10,
+        "http_status_differences": [],
+        "successful_responses": 6,
+        "successful_body_differences": [],
+        "validation_wording_differences": [],
+        "loopback_deliveries": 14,
+        "event_type_set_differences": [],
+        "delivery_field_differences": []
+      },
+      "squash-tm": {
+        "api_calls": 11,
+        "http_status_differences": [],
+        "successful_responses": 6,
+        "successful_body_differences": [],
+        "validation_wording_differences": [],
+        "loopback_deliveries": 2,
+        "event_type_set_differences": [],
+        "delivery_field_differences": []
+      }
+    },
+    "ce_reference": {
+      "dispositions": 60,
+      "captured_before_post": 37,
+      "unchanged_json": 37
+    },
+    "compared_delivery_fields": [
+      "route",
+      "headers",
+      "synthetic credentials",
+      "JSON key sets",
+      "event types"
+    ],
+    "limits": [
+      "Local deliveries only. No timing, exhaustive field value comparison or live SaaS responses."
+    ],
+    "additional_run": {
+      "revision": "60a21c00c7da01078292276af15ab4bbb95dfc91",
+      "binary_sha256": "8ce6d12bd48989bcfea4dea799d781fa689bb96927fe927cb8a2bc51e33464c8",
+      "extra_checks": [
+        "private issue excluded, public issue sent via inherited group service",
+        "project override excludes inherited secret",
+        "only confidential issue delivered when configured",
+        "503 retry preserves key",
+        "endpoint change removes token and ignores redirect",
+        "remove prevents queued 429 retry",
+        "Drone subgroup path and query escaping",
+        "Jenkins rejects reuse of existing password on new endpoint"
+      ],
+      "drone_tls": {
+        "scope": "CE GET+PUT on an empty private project, all events disabled. Forge GET+PUT+push to isolated loopback TLS receiver with a self-signed certificate.",
+        "ce_settings": [
+          {
+            "host": "custom",
+            "explicit": null,
+            "enable_ssl_verification": false
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "enable_ssl_verification": true
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "enable_ssl_verification": false
+          },
+          {
+            "host": "cloud",
+            "explicit": false,
+            "enable_ssl_verification": false
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "enable_ssl_verification": false
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "enable_ssl_verification": false
+          },
+          {
+            "host": "custom",
+            "explicit": true,
+            "enable_ssl_verification": true
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "enable_ssl_verification": true
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "enable_ssl_verification": true
+          }
+        ],
+        "forge_delivery": [
+          {
+            "host": "custom",
+            "explicit": null,
+            "rejected_untrusted_tls": false
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "rejected_untrusted_tls": true
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "rejected_untrusted_tls": false
+          },
+          {
+            "host": "cloud",
+            "explicit": false,
+            "rejected_untrusted_tls": false
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "rejected_untrusted_tls": false
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "rejected_untrusted_tls": false
+          },
+          {
+            "host": "custom",
+            "explicit": true,
+            "rejected_untrusted_tls": true
+          },
+          {
+            "host": "cloud",
+            "explicit": null,
+            "rejected_untrusted_tls": true
+          },
+          {
+            "host": "custom",
+            "explicit": null,
+            "rejected_untrusted_tls": true
+          }
+        ],
+        "disabled": {
+          "drone_url": null,
+          "enable_ssl_verification": false
+        }
+      }
+    }
+  },
+  "settings": {
+    "commit": "27c6ed96237b080619fdc86bc89cf078fe8722f2",
+    "binary_sha256": "5e67291834ae7d08f80cfa8b35498840fea81e1b3ba20a1d262feb3120493bc4",
+    "http_json_candidate": {
+      "http_matched": 84,
+      "http_checked": 84,
+      "json_matched": 36,
+      "json_checked": 36
+    },
+    "catalog": {
+      "combined": {
+        "tested_puts": 90,
+        "matches_ce_status": 90,
+        "ce_allowed": 82,
+        "active_get_delete_disabled": 82,
+        "blocked_ce_and_forge": 8,
+        "explicit_501": 0,
+        "public_property_key_sets_matching_after_secret_omission": 82,
+        "public_property_key_sets_matching_raw": 80
+      },
+      "project": {
+        "tested_puts": 45,
+        "matches_ce_status": 45,
+        "ce_allowed": 42,
+        "active_get_delete_disabled": 42,
+        "blocked_ce_and_forge": 3,
+        "explicit_501": 0,
+        "public_property_key_sets_matching_after_secret_omission": 42,
+        "public_property_key_sets_matching_raw": 40
+      },
+      "group": {
+        "tested_puts": 45,
+        "matches_ce_status": 45,
+        "ce_allowed": 40,
+        "active_get_delete_disabled": 40,
+        "blocked_ce_and_forge": 5,
+        "explicit_501": 0,
+        "public_property_key_sets_matching_after_secret_omission": 40,
+        "public_property_key_sets_matching_raw": 40
+      }
+    },
+    "role_checks": {
+      "anonymous_public_project": 401,
+      "outsider_public_project": 403,
+      "maintainer_project": 200,
+      "developer_project": 403,
+      "maintainer_group": 403,
+      "owner_group": 200,
+      "archived_project_get_put_delete": [
+        403,
+        403,
+        204
+      ],
+      "read_api_get_put_delete": [
+        200,
+        403,
+        403
+      ],
+      "stale_if_unmodified_since": 412
+    },
+    "rotation": {
+      "configuration_kinds": [
+        "project",
+        "group"
+      ],
+      "ciphertext_changed": true,
+      "same_decrypted_response_after_restart": true,
+      "plaintext_marker_absent": true
+    },
+    "http_json_additional_puts": {
+      "compared": 18,
+      "matched": 17
+    },
+    "raw_public_property_key_differences": {
+      "project/apple-app-store": [
+        "app_store_private_key"
+      ],
+      "project/google-play": [
+        "service_account_key"
+      ]
+    },
+    "enabled_types": {
+      "chat": 13,
+      "commands": 1,
+      "email": 2,
+      "service": 12,
+      "task": 3,
+      "tracker": 10,
+      "wiki": 2
+    },
+    "additional_put_difference": "Datadog confidential_note_events is false on Forge and true by default on CE."
+  },
+  "trackers": {
+    "forge": {
+      "commit": "1328531932ecb9dc05d2fcd3c2eb1aa03cf5945a",
+      "sha256": "3befcc7ecede39c0226fd953c3b8059070dbd99e6f84235e6f665b1b68529f12"
+    },
+    "tracker_summary": {
+      "http": 192,
+      "statuses": 192,
+      "total": 195,
+      "equal": 194
+    },
+    "tracker_suites": [
+      "trackers",
+      "conflict",
+      "inheritance",
+      "validation",
+      "invalid",
+      "roles"
+    ],
+    "suites": {
+      "trackers": {
+        "http": 80,
+        "statuses": 80,
+        "total": 80,
+        "equal": 80
+      },
+      "conflict": {
+        "http": 16,
+        "statuses": 16,
+        "total": 19,
+        "equal": 18
+      },
+      "inheritance": {
+        "http": 17,
+        "statuses": 17,
+        "total": 17,
+        "equal": 17
+      },
+      "validation": {
+        "http": 35,
+        "statuses": 35,
+        "total": 35,
+        "equal": 35
+      },
+      "invalid": {
+        "http": 15,
+        "statuses": 15,
+        "total": 15,
+        "equal": 15
+      },
+      "roles": {
+        "http": 29,
+        "statuses": 29,
+        "total": 29,
+        "equal": 29
+      }
+    },
+    "other_probes_excluded_from_totals": {
+      "task_updates": {
+        "http": 30,
+        "statuses": 6,
+        "total": 30,
+        "equal": 6
+      },
+      "disabled": {
+        "http": 17,
+        "statuses": 9,
+        "total": 17,
+        "equal": 6
+      },
+      "owner": {
+        "http": 15,
+        "statuses": 8,
+        "total": 15,
+        "equal": 5
+      }
+    },
+    "browser_and_markdown": {
+      "settings_match": 8,
+      "markdown_samples_match": 32,
+      "references_match": 91,
+      "normalized": "Ignore id,created_at,updated_at on PUT and canonicalize synthetic origin. Compare external reference label, ID and href, not paragraph wrappers.",
+      "scenarios": {
+        "stock_and_fallback": [
+          "public navigation",
+          "work item description and note",
+          "code span excluded",
+          "native work items retained",
+          "local click",
+          "group revocation"
+        ],
+        "screens": [
+          "stock",
+          "fallback"
+        ],
+        "login": [
+          "owner",
+          "anonymous"
+        ],
+        "graphql": [
+          "descriptionHtml",
+          "bodyHtml"
+        ],
+        "anonymous_preview": "public allowed, private rejected, empty after revocation",
+        "http_failures": 0,
+        "page_errors": 0,
+        "external_requests": 0,
+        "stock_chunks": [
+          "/assets/webpack/4114.3910d631.chunk.js",
+          "/assets/webpack/81429.a6d0a5f1.chunk.js",
+          "/assets/webpack/IssuablePopoverBundle.8e56f623.chunk.js"
+        ]
+      },
+      "http_requests": 151,
+      "push": {
+        "local_head": 7,
+        "status": 503,
+        "sensitive_headers": 0,
+        "linear": "subscribed, no live request"
+      },
+      "concurrency": "one winner in 3/3 two-slug races"
+    },
+    "ce_manual_propagation": {
+      "before": [
+        "bugzilla",
+        "redmine"
+      ],
+      "before_worker": [
+        "bugzilla",
+        "redmine"
+      ],
+      "seconds_before_worker": 35.5,
+      "worker": "PropagateIntegrationWorker.new.perform(group_bugzilla_id)",
+      "after_worker": [
+        "redmine"
+      ],
+      "flags": {
+        "parent-disabled": {
+          "active": false,
+          "inherited": false
+        },
+        "child-stale": {
+          "active": true,
+          "inherited": true
+        },
+        "child-after": {
+          "active": false,
+          "inherited": true
+        }
+      },
+      "matches_forge_after_worker": true
+    }
+  },
+  "open_scope": {
+    "pending_adapters": 0,
+    "tested_chat_events": [
+      "push",
+      "tag_push",
+      "pipeline success",
+      "pipeline failure",
+      "issue",
+      "confidential_issue",
+      "merge_request",
+      "note",
+      "confidential_note"
+    ],
+    "real_external_services": false,
+    "delivery_history_parity": false,
+    "tracker_revocation": "After deleting a group tracker, CE retained the child link for at least 35 seconds. Forge removes it immediately. The CE child matched after invoking PropagateIntegrationWorker for the disabled group integration.",
+    "project_issues_disabled": "Not yet supported in Forge. Tracked in #33.",
+    "mattermost_commands": [
+      "help",
+      "issue new",
+      "issue create",
+      "issue search",
+      "issue show",
+      "issue comment",
+      "issue close",
+      "deploy",
+      "run"
+    ],
+    "mattermost_response_url": false,
+    "jira_max_references_per_event": 100,
+    "jira_max_commits_per_push": 20,
+    "jira_transition_retry": "If issue expansion does not show a relevant step, query the dedicated transitions endpoint. If still inconclusive, stop before retrying the write.",
+    "full_event_and_web_ui_parity": false,
+    "delivery_history_limits": "Six service hooks expose history. Live resends were checked on four. Forge exposes only allowlisted identifiers in HTML. The 42 editable project forms have no separate Test settings button."
+  },
+  "verification_runs": {
+    "v8": {
+      "commit": "c256b23016645819135dc0ebce95bc4d233b6fce",
+      "binary_sha256": "142d83fd02d205872d07867328e3af7d02c313502697f356d1e5d2241e432077",
+      "chat": {
+        "adapters": 9,
+        "messages_expected": 189,
+        "messages_received": 189
+      },
+      "bamboo_teamcity_diffblue": {
+        "matching_api_responses": 60,
+        "runner_checks": 4,
+        "bamboo_gets": 5,
+        "teamcity_posts": 5,
+        "tls_checks": 36
+      }
+    },
+    "v9": {
+      "commit": "c8905919bc9102a701061052a71350b8a1fc2f10",
+      "binary_sha256": "b2386d34b6ef32c1c3b54b2ea521a76ddd4542bae274452f42d470b55b951ed7",
+      "harbor_apple_google": {
+        "api_checked": 58,
+        "http_matched": 56,
+        "malformed_google_key_400_instead_of_500": 2,
+        "job_pickups": 5,
+        "runner_values_and_flags_matched": 42
+      }
+    },
+    "v10": {
+      "commit": "dd014ac44caaca0c63df6169732958db5c16ee10",
+      "binary_sha256": "24ce405daf18fe421cec7317661ac13b644383c9c477c4857f5c29e00fe5c89d",
+      "tasks": {
+        "matching_api_responses": 114,
+        "inheritance_checks": 69,
+        "delivery_scenarios": 18,
+        "https_requests": 38
+      },
+      "irker": {
+        "matching_api_responses": 13,
+        "events": 8,
+        "wire_records": 20,
+        "negative_checks": 14
+      },
+      "mail": {
+        "matching_api_responses": 145,
+        "reactivation_checks": 26
+      }
+    },
+    "v10b": {
+      "commit": "f41c5d53e7bacffd4fca94f6f615bbeaabffe38b",
+      "binary_sha256": "56df6e047bfcd4745a05cd3da618262d5d48ced9bd7dc27542e54632dbc656fe",
+      "campfire": {
+        "settings_puts": 16,
+        "room_lookups": 6,
+        "posts": 5
+      },
+      "discord_pushover": {
+        "deliveries": 9,
+        "https_requests_including_retries": 11
+      }
+    },
+    "v11": {
+      "commit": "7e6918ae17102bfb2df66222b0ddad6d4427bb94",
+      "binary_sha256": "4a13cf460e855cb0736295273ff80d8ff44a8fa31a795cf0e5252463d3bdeed2",
+      "jira_mattermost_configuration_checks": 58,
+      "tracker_browser": {
+        "stock_and_fallback_http": 158,
+        "jira_http": 68
+      },
+      "mattermost_trigger": {
+        "http_checked": 10,
+        "http_matched": 10,
+        "response_projections_matched": 9,
+        "nonexistent_hyphenated_route_404_shape_differs": true
+      },
+      "datadog": {
+        "api_checked": 45,
+        "http_matched": 40,
+        "invalid_fields_400_instead_of_500": 5,
+        "expected_events": 21,
+        "delivered": 21,
+        "event_types": 7,
+        "private_payloads_blocked": 12,
+        "public_controls_delivered": 5
+      },
+      "upgrade_from_v8": {
+        "from_schema": 263,
+        "to_schema": 267,
+        "existing_ci_fields_preserved": true,
+        "delayed_messages": 3,
+        "delivered_with_same_keys": 3,
+        "historical_events_replayed": 0
+      }
+    },
+    "v12": {
+      "commit": "94baed68ba63ac09efb7a5c1916b3d0bba84399a",
+      "binary_sha256": "894f102bf37856d750f24c1655a2f967557684c15e1983a7027721efa58469db",
+      "jira": {
+        "mutable_source_checks": 13,
+        "workflow_checks": 7,
+        "merge_closures_matched": 6,
+        "merge_closures_expected": 14
+      },
+      "slow_receiver_blocked_runner": true
+    },
+    "v13": {
+      "commit": "a6da21d06ae4479d568916e4158a196e8891b8d0",
+      "binary_sha256": "3b256a0ae10f876527c9e83f5495028c4e20d0906f02dc013ed0b9e09d82ed6b",
+      "jira": {
+        "ce_scenarios": 9,
+        "ce_requests_matched": 35,
+        "ce_closures_expected": 14,
+        "ce_closures_matched": 14,
+        "merge_variants": [
+          "fast-forward",
+          "merge commit",
+          "squash",
+          "non-default target"
+        ],
+        "chain_tests": 75,
+        "chain_tests_passed": 74,
+        "local_http_calls": 487,
+        "permissions": 14,
+        "source_rechecks": 13,
+        "workflow_checks": 7,
+        "known_difference": "Jira applied the intermediate step, returned 503 and did not report the next available step. The intermediate request was repeated.",
+        "independent_editor_author_checks": {
+          "scenarios": 36,
+          "http_assertions": 67,
+          "receiver_get": 54,
+          "receiver_post": 38,
+          "ce_editor_access_matches": 20
+        }
+      },
+      "tracker_browser": {
+        "stock_and_fallback_http": 158,
+        "jira_http": 68
+      },
+      "datadog": {
+        "api_checked": 45,
+        "http_matched": 40,
+        "invalid_fields_400_instead_of_500": 5,
+        "expected_events": 21,
+        "delivered": 21,
+        "event_types": 7,
+        "private_payloads_blocked": 12,
+        "public_controls_delivered": 5,
+        "runner_finished_during_pending_delivery": true,
+        "revoked_pending_deliveries": 8
+      },
+      "upgrade_from_v8": {
+        "from_schema": 263,
+        "to_schema": 267,
+        "existing_ci_fields_preserved": true,
+        "delayed_messages": 3,
+        "delivered_with_same_keys": 3,
+        "historical_events_replayed": 0
+      },
+      "unit_tests_passed": 130,
+      "server_tests_passed": 38
+    },
+    "v14": {
+      "commit": "27c6ed96237b080619fdc86bc89cf078fe8722f2",
+      "binary_sha256": "5e67291834ae7d08f80cfa8b35498840fea81e1b3ba20a1d262feb3120493bc4",
+      "datadog": {
+        "api_checked": 45,
+        "http_matched": 40,
+        "invalid_fields_400_instead_of_500": 5,
+        "expected_events": 21,
+        "delivered": 21,
+        "event_types": 7,
+        "private_payloads_blocked": 12,
+        "public_controls_delivered": 5,
+        "runner_finished_during_pending_delivery": true,
+        "revoked_pending_deliveries": 8,
+        "log_snapshots_checked": 21,
+        "databases": 5,
+        "private_note_or_synthetic_key_found": false,
+        "manual_resend_preserved_key_and_body": true
+      },
+      "upgrade_from_v8": {
+        "from_schema": 263,
+        "to_schema": 268,
+        "existing_ci_fields_preserved": true,
+        "delayed_messages": 3,
+        "delivered_with_same_keys": 3,
+        "historical_events_replayed": 0,
+        "pipelines_preserved": 4,
+        "jobs_preserved": 3,
+        "queued_messages_migrated_as_automatic": 3
+      },
+      "history": {
+        "active_services": [
+          "jenkins",
+          "datadog",
+          "drone-ci",
+          "packagist",
+          "buildkite",
+          "squash-tm"
+        ],
+        "stock_chromium_resends": [
+          "drone-ci",
+          "squash-tm"
+        ],
+        "http_resends": [
+          "jenkins",
+          "datadog",
+          "drone-ci",
+          "squash-tm"
+        ],
+        "page_sizes_observed": [
+          20,
+          1
+        ],
+        "resend_limit_per_actor_and_project_per_minute": 5,
+        "retention_cutoff": "CURRENT_DATE - 7",
+        "expiry_checked": true,
+        "expired_replay_rejected": true,
+        "confidentiality_change_revokes_prior_logs": true,
+        "api_request_snapshot_stored": true,
+        "html_exposes_metadata_only": true,
+        "access": {
+          "service_hooks": [
+            "buildkite",
+            "datadog",
+            "drone-ci",
+            "jenkins",
+            "packagist",
+            "squash-tm"
+          ],
+          "passed": {
+            "owner_index": 1,
+            "developer_index": 1,
+            "outsider_index": 1,
+            "owner_edit": 6,
+            "maintainer_edit": 6,
+            "developer_edit": 6,
+            "outsider_edit": 6,
+            "missing_event": 6,
+            "after_member_revocation": 6,
+            "after_disable": 6,
+            "empty_after_disable": 1
+          },
+          "total_web_get": 46,
+          "no_secret_markers_in_response": true,
+          "events_generated": false,
+          "access_levels": {
+            "owner": 50,
+            "maintainer": 40,
+            "developer": 30
+          },
+          "method": "Signed-in HTML settings views and empty history, no deliveries or resend generated."
+        }
+      },
+      "unit_tests_passed": 130,
+      "server_tests_passed": 39
+    },
+    "v15": {
+      "commit": "61fb40d94fe914ce2273546c73aede99b049a2bd",
+      "binary_sha256": "aab126ebeef29e894d8831c7ef56bb4e1cccf694bf3f5addc7040626e31ebb87",
+      "server_test_revision": "02366aff2ccefdfc17349de4f89ce9a0e786843a",
+      "history_chromium": {
+        "shells": [
+          "stock",
+          "fallback"
+        ],
+        "locales": [
+          "en-US",
+          "ru-RU"
+        ],
+        "checked": 4,
+        "passed": 4,
+        "received_replays": 8,
+        "expected_replays": 8,
+        "matched_bodies": 8,
+        "services": [
+          "drone-ci",
+          "squash-tm"
+        ],
+        "navigation_translated": true,
+        "log_contents_translated": false
+      },
+      "pipelines": {
+        "fallback_creation": true,
+        "fallback_index": true,
+        "stock_index": true,
+        "stock_detail_error_before_fix": "The CE overlay found no #favicon on the pipeline and both job pages. All three pages returned 200 but emitted an exception."
+      },
+      "unit_tests_passed": 130,
+      "other_ignored_unit_tests_not_run": 2,
+      "strict_clippy": {
+        "total": 43,
+        "changed_lines": 0
+      },
+      "server_tests_passed": 45
+    },
+    "v16": {
+      "commit": "eae3f5f1712f8c21601e93d5df7be2f5088d482d",
+      "binary_sha256": "c9ec0ef175f67614d3f368db8af4f2e2b5836f9fd01f8820b2a1ac34a19b2f49",
+      "unit_tests_passed": 130,
+      "stock_pipeline_browser": {
+        "pipeline_details_opened": true,
+        "job_links_matching_api": 2,
+        "job_http_statuses": [
+          200,
+          200
+        ],
+        "pages_with_single_favicon": 3,
+        "js_exceptions": 0
+      },
+      "strict_clippy": {
+        "total": 43,
+        "changed_lines": 0
+      },
+      "server_tests_passed": 8,
+      "server_filters": [
+        "commit_statuses::",
+        "integration_history::",
+        "integration_jira::",
+        "graphql_browser::"
+      ]
+    },
+    "v17": {
+      "binary_sha256": "4bfe248715e6293b8bb8c51f397c4a6e003b22593ba3c155938a09b4711cb20f",
+      "jira": {
+        "retries_passed": 16,
+        "workflow_checks_passed": 7,
+        "accepted_11_then_503": [
+          5,
+          11,
+          20
+        ]
+      }
+    },
+    "v18": {
+      "version": "v18",
+      "sha256": "e1dc6a9340a0c7e40867ff1b80490695b9c92e5a320059d61f62bc2b3edd3179",
+      "rest_backed_project_forms": 42,
+      "catalog_pages": 43,
+      "group_only": [
+        "zentao"
+      ],
+      "unavailable_hidden": [
+        "jira-cloud-app",
+        "gitlab-slack-application"
+      ],
+      "integration_flow": [
+        "read page",
+        "POST using session cookie, matching origin and CSRF",
+        "check masked values and visibility of service hook logs",
+        "resubmit browser form without secret values and compare GET properties",
+        "disable",
+        "reopen editor"
+      ],
+      "per_form_checks": {
+        "read": 43,
+        "create": 42,
+        "masked": 42,
+        "resave": 42,
+        "disable": 42,
+        "reopen": 42,
+        "group": 1
+      },
+      "service_logs_visible": [
+        "jenkins",
+        "datadog",
+        "drone-ci",
+        "packagist",
+        "buildkite",
+        "squash-tm"
+      ],
+      "jira_server_info_requests": 1,
+      "test_scope": "Disposable PostgreSQL, isolated network namespace with only loopback, sendmail disabled. Third-party SaaS not contacted.",
+      "server": [
+        "integration_history::jenkins_history_reports_attempts_and_revokes_resend_with_the_destination",
+        "integration_settings::integration_settings_require_a_browser_grant_and_never_copy_parent_credentials"
+      ],
+      "chromium": {
+        "stock": {
+          "binary": "forge-issue32-v18",
+          "stage": "stock",
+          "catalogue": 43,
+          "custom_inherit_disable": true,
+          "jenkins_push_resend_and_mask": true,
+          "jira_keys_and_discovery": true,
+          "errors": [],
+          "http_errors": [],
+          "blocked_external": [],
+          "control_api_count": 11
+        },
+        "fallback": {
+          "binary": "forge-issue32-v18",
+          "stage": "fallback",
+          "catalogue": 43,
+          "custom_inherit_disable": true,
+          "jenkins_push_resend_and_mask": true,
+          "jira_keys_and_discovery": true,
+          "errors": [],
+          "http_errors": [],
+          "blocked_external": [],
+          "control_api_count": 11
+        }
+      }
+    },
+    "v19": {
+      "version": "v19",
+      "base": "ff9def6cdbf7aef596a3eeace012d774567c1354",
+      "binary_sha256": "23ece8341efcbc0bf7bd66cc63587217d6dacf9e928bc6b6aba0e8bdb7ed5c8c",
+      "test_source_sha256": "f6a8b9c0d0d174cd07cfee093b56ed4ecfdc6e9abc07472a6c7c94d2f6d9eecf",
+      "passed": true,
+      "duration_seconds": 21.25,
+      "additional_coverage": [],
+      "chat_test": "integration_commands::mattermost_commands_require_a_current_project_grant_and_browser_consent"
+    },
+    "v20": {
+      "version": "v20",
+      "base": "6a4633495a7c0d2a12a5d63e1bd84b95ee00fa2f",
+      "binary_sha256": "7c8f21d83fba98650edff070fb3356abcd2c53e149554cd8fd9e406edb4b8c20",
+      "test_source_sha256": "dd00b248edfa4ce6f8c87fd9af208fd70ec042912ec46b26a2dae8670b879ae2",
+      "passed": true,
+      "duration_seconds": 35.01,
+      "additional_coverage": [
+        "Historical help-only grants cannot create or display issues or trigger jobs until fresh approval.",
+        "In-channel comment count omits internal comments, including for owner."
+      ],
+      "chat_test": "integration_commands::mattermost_commands_require_a_current_project_grant_and_browser_consent",
+      "jira": {
+        "totals": {
+          "scenarios": 75,
+          "passed": 75,
+          "requests": 488
+        },
+        "summaries": {
+          "main": {
+            "passed": 16,
+            "scenarios": 16,
+            "violations": [],
+            "failed": [],
+            "requests": 68
+          },
+          "rights": {
+            "passed": 14,
+            "scenarios": 14,
+            "violations": [],
+            "failed": [],
+            "requests": 12
+          },
+          "retry": {
+            "passed": 16,
+            "scenarios": 16,
+            "violations": [],
+            "failed": [],
+            "requests": 133
+          },
+          "workflow": {
+            "passed": 7,
+            "scenarios": 7,
+            "violations": [],
+            "failed": [],
+            "requests": 57
+          },
+          "source": {
+            "passed": 13,
+            "scenarios": 13,
+            "violations": [],
+            "failed": [],
+            "requests": 26
+          },
+          "merges": {
+            "passed": 9,
+            "scenarios": 9,
+            "violations": [],
+            "failed": [],
+            "requests": 192
+          }
+        },
+        "comparisons": {
+          "ce_cases": 9,
+          "ce_matched": 9,
+          "ce_requests": 35,
+          "ce_matched_requests": 35
+        },
+        "merge_closures": {
+          "ce_method": "MergeRequest#closes_issues",
+          "matched": {
+            "fast_forward": true,
+            "merge_commit": true,
+            "squash": true,
+            "non_default": true
+          },
+          "expected": {
+            "fast_forward": [
+              "TASK-700",
+              "TASK-701",
+              "TASK-703",
+              "TASK-704"
+            ],
+            "merge_commit": [
+              "TASK-710",
+              "TASK-711",
+              "TASK-713",
+              "TASK-714",
+              "TASK-715"
+            ],
+            "squash": [
+              "TASK-720",
+              "TASK-721",
+              "TASK-723",
+              "TASK-724",
+              "TASK-725"
+            ],
+            "non_default": []
+          },
+          "issue_count": 14,
+          "matched_issues": 14
+        }
+      },
+      "migration_0269": {
+        "base": "v18",
+        "database": "temporary PostgreSQL",
+        "network": "private namespace, loopback only",
+        "prior_grant": "Existing 0267 help-only link with username and active service, synthetic local owner.",
+        "before_0269": {
+          "issue_new_allowed": true,
+          "owner_internal_note_count": 1
+        },
+        "after_0269": {
+          "can_execute": false,
+          "channel_visible_note_count": 0
+        },
+        "verified": "Private project created by REST on V18. Applied 0269 to the existing temporary cluster, queried migrated grant and public issue query from V20. The separate V20 trigger regression checks behavior after migration."
+      }
+    },
+    "v21": {
+      "version": "v21",
+      "base": "346e70add601de748cd7a9531afd4277b3850345",
+      "binary_sha256": "63664c447383d5df50e513c750797f4b46a2076f5a5f1781c65b3bb95961b4f8",
+      "test_source_sha256": "6fbe38141d34758ecec6dc21fc33ec0cc8ee3157ebd2a50c4371071f5b181c94",
+      "passed": true,
+      "duration_seconds": 33.29,
+      "additional_coverage": [
+        "Historical help-only grants cannot create or display issues or trigger jobs until fresh approval.",
+        "In-channel comment count omits internal comments, including for owner.",
+        "Ordinary push with chat-only workflow creates no push pipeline. [skip ci] produces a skipped push and skipped chat pipeline, both with empty job lists."
+      ],
+      "chat_test": "integration_commands::mattermost_commands_require_a_current_project_grant_and_browser_consent",
+      "ce_reference": {
+        "issue_and_help_probes": 13,
+        "dag": {
+          "source": "chat",
+          "pipeline_status": "created",
+          "jobs": [
+            "report"
+          ],
+          "statuses": [
+            [
+              "report",
+              "created"
+            ]
+          ],
+          "variables": {
+            "CHAT_INPUT": "sample",
+            "CHAT_CHANNEL": "test-channel",
+            "CHAT_USER_ID": "test-user"
+          }
+        },
+        "skip": {
+          "source": "chat",
+          "pipeline_status": "skipped",
+          "jobs": [],
+          "statuses": [],
+          "variables": {
+            "CHAT_INPUT": "sample",
+            "CHAT_CHANNEL": "test-channel",
+            "CHAT_USER_ID": "test-user"
+          }
+        }
+      },
+      "chat_coverage": [
+        "browser login and consent, token rotation, invalid origin, invalid CSRF, challenge expiry and single use, account revocation and disabling the integration",
+        "issue new/create, show, search, comment, close, confidential content, protected branch, membership downgrade and removal",
+        "one selected ChatOps job on the default branch, runner assignment, literal private CHAT_INPUT, CHAT_CHANNEL and CHAT_USER_ID without command token or callback URL, variable policy, dependent and child jobs denied",
+        "manual deployment job of a database-seeded staging release moves to pending exactly once via HTTP"
+      ],
+      "limitations": [
+        "No remote chat callback delivery or real external deployment. Runner assignment verified by polling, no shell execution.",
+        "Forge uses /-/jobs/:id links in place of the older CE /builds/:id links.",
+        "No issue move command. Incident declare unavailable in the reference configuration.",
+        "Scope limited to independent jobs; child bridges and remote CI includes intentionally excluded."
+      ],
+      "jira": {
+        "totals": {
+          "scenarios": 75,
+          "passed": 75,
+          "requests": 488
+        },
+        "comparisons": {
+          "ce_cases": 9,
+          "ce_matched": 9,
+          "ce_requests": 35,
+          "ce_matched_requests": 35
+        },
+        "merge_closures": {
+          "ce_method": "MergeRequest#closes_issues",
+          "matched": {
+            "fast_forward": true,
+            "merge_commit": true,
+            "squash": true,
+            "non_default": true
+          },
+          "expected": {
+            "fast_forward": [
+              "TASK-700",
+              "TASK-701",
+              "TASK-703",
+              "TASK-704"
+            ],
+            "merge_commit": [
+              "TASK-710",
+              "TASK-711",
+              "TASK-713",
+              "TASK-714",
+              "TASK-715"
+            ],
+            "squash": [
+              "TASK-720",
+              "TASK-721",
+              "TASK-723",
+              "TASK-724",
+              "TASK-725"
+            ],
+            "non_default": []
+          },
+          "issue_count": 14,
+          "matched_issues": 14
+        }
+      },
+      "commit_statuses": {
+        "matched": 48,
+        "total": 48
+      },
+      "commit_statuses_edge": {
+        "matched": 35,
+        "total": 35
+      },
+      "browser_regressions": {
+        "pipeline_index": true,
+        "pipeline_creation": true
+      },
+      "unit": {
+        "passed": 130,
+        "ignored": 3,
+        "campfire_ignored_rerun_passed": true
+      },
+      "clippy": {
+        "diagnostics": 43,
+        "changed_lines": 0
+      },
+      "server": {
+        "passed": 46,
+        "failed": 0,
+        "filtered_out": 54
+      }
+    }
+  }
+}

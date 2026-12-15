@@ -1,0 +1,31 @@
+{
+  "issue": 38,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "gateway_source": "3753e2335e7b5d5beaa92d355a9d2728dff7a876",
+  "gateway_sha256": "f6076ad465677da5fb3a0be1448d3a61730518635019524f134dfb7299e9907f",
+  "forge_source": "1b46871051731f7dfad447d8c215008278878076",
+  "forge_binary_sha256": "f82ccf3497947372484cd8d18d37566223d072af89c22af8db9ab623c03bc57a",
+  "paired_browser_report_sha256": "3165c277da519712f78071516f5d0247695c1594346fc4fd28461190bc184096",
+  "official_runner": "19.6.0 (9e4c6b50), shell executor, two successful jobs per server",
+  "chromium": "156.0.8078.79",
+  "verified": {
+    "original_download_button_fetches_exact_forge_rest_archive": true,
+    "stock_and_forge_zip_contents_are_distinct_and_correct": true,
+    "forge_archive_bytes": 207,
+    "forge_archive_sha256": "1e308be444637ff394aa06581ff811af0cc3be9a09a2d7f989a559b52557ebbd",
+    "access_none_hides_download_on_both_servers": true,
+    "access_none_owner_web_status": {"ce": 404, "forge": 404},
+    "access_none_forge_rest_status": 403,
+    "wrong_project_wrong_pipeline_and_signed_out_denied": true
+  },
+  "same_job_html_ttfb_ms": {
+    "baseline_gateway_sha256": "8abdd7f4ef63a602e351a80b70cca30645c7d5b23653647e7469b52312fb4372",
+    "baseline_samples": [295.21, 303.86, 312.26, 289.42, 279.82],
+    "candidate_samples": [287.28, 271.71, 281.75, 271.0, 441.61],
+    "baseline_p50_p95": [295.21, 312.26],
+    "candidate_p50_p95": [281.75, 441.61],
+    "conditions": "Same Forge job, app binary, CE cookie and donor. One warmup per gateway, five serial alternating loopback requests per gateway, new Python HTTP connection per sample, no asset requests, 4-vCPU and 16-GiB cgroup. Nearest-rank p95 is the maximum at this sample size. The median improved and the observed tail worsened."
+  },
+  "scope": "An authorized user opens a completed job from the original CE graph. The gateway reuses the existing Forge REST archive policy and streams its ZIP. Browse, keep and report artifacts remain outside this pilot.",
+  "reproduce": "FORGE_BIN=<forge-server> CHROMIUM=<chromium> python3 tests/visual/ce_forge_job_artifact.py --gateway <forge-ce-web> --benchmark --baseline-gateway <previous-gateway> --ce <disposable-ce-owner-json> --upstream <pinned-ce-checkout> --runner <gitlab-runner> --output paired.json"
+}

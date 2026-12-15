@@ -1,0 +1,46 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge_registry_commit": "f9be539",
+  "paired": {
+    "scenario": "tests/compat/generic_packages.py",
+    "targets": [
+      "CE 19.6.2",
+      "Forge"
+    ],
+    "runner": "GitLab Runner 19.6.0, shell",
+    "cases": [
+      "two real Git jobs using curl, wget and cmp",
+      "pipeline, SHA and actor on the created package and file",
+      "byte and digest identity",
+      "repeat uploads and historical IDs",
+      "list, pagination, version history, nested files, hidden packages",
+      "delete latest file exposes previous one, unrelated version retained"
+    ]
+  },
+  "forge": {
+    "scenario": "tests/package_recovery.py --browser",
+    "cases": [
+      "reader, writer, private and public views",
+      "six concurrent writes under the same name",
+      "CI_JOB_TOKEN rechecked after role downgrade, cancel and restore",
+      "private Chromium download via nested file path",
+      "backup, strict Git fsck and restore to fresh storage"
+    ]
+  },
+  "recheck": {
+    "date_utc": "2026-11-28",
+    "forge_baseline": "e917ef8",
+    "stock": "GitLab FOSS CE 19.6.2",
+    "commands": [
+      "GITLAB_RUNNER=RUNNER_19_6_0 FORGE_BIN=FORGE_SERVER python3 tests/compat/generic_packages.py",
+      "GITLAB_RUNNER=RUNNER_19_6_0 python3 tests/compat/generic_packages.py --base CE_LAB"
+    ],
+    "result": "Both passed with Git and the official shell runner. Forge used a fresh PostgreSQL database."
+  },
+  "limits": [
+    "16 MiB per file in PostgreSQL",
+    "same-project job tokens only",
+    "generic format only",
+    "object storage, deployment tokens, groups, quotas, retention and package migration pending"
+  ]
+}

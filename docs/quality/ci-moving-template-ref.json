@@ -1,0 +1,155 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "roadmap": "E04.01.01-01",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "baseline_rust": "e38c828",
+  "baseline_differences": {
+    "unqualified_ref_with_branch_and_tag": {
+      "rust": "new",
+      "ce": "old"
+    },
+    "abbreviated_commit_sha": {
+      "rust": "missing",
+      "ce": "old"
+    },
+    "case_insensitive_project_path": {
+      "rust": "missing",
+      "ce": "old"
+    }
+  },
+  "paired_checks": {
+    "selected_template_versions": {
+      "branch_from_variable_after_move": "new",
+      "explicit_branch_after_move": "new",
+      "tag_with_same_name_still_points_to_old_commit": "old",
+      "pinned_sha": "old",
+      "default_head": "new",
+      "explicit_head": "new",
+      "unqualified_ref_with_branch_and_tag": "old",
+      "abbreviated_commit_sha": "old",
+      "case_insensitive_project_path": "old"
+    },
+    "queued_pipeline_keeps_old_yaml_after_template_moves": true,
+    "new_pipeline_loads_moved_branch": true
+  },
+  "official_runner_jobs_per_target": [
+    "old_template",
+    "new_template"
+  ],
+  "scope": "Two disposable private projects on each server. The old pipeline reached pending before pushing the changed template branch. The Runner registered after both configurations had compiled. The tag stayed at the initial commit.",
+  "reproduce": [
+    "python3 tests/compat/ci_moving_template_ref.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<disposable-user> QA_TOKEN=<disposable-token> python3 tests/compat/ci_moving_template_ref.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp forge.json ce.json"
+  ],
+  "rust_regressions": [
+    "Private project includes, pinned revisions and actor checks",
+    "CI components with location variables and moved release tag",
+    "Rules compare_to, including job and workflow rules"
+  ],
+  "remaining": [
+    "A moving CI component ref during one compilation",
+    "Multi-project downstream triggers"
+  ],
+  "moving_ref_during_ci_lint": {
+    "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+    "forge_server_source": "09429fe",
+    "scope": "The current lint uses a process-local compiler barrier on stock CE and an actual POST with a Git process barrier on Forge. Both next lint calls use HTTP.",
+    "paired_results": {
+      "ce": {
+        "gate": "ce_process_local_compiler",
+        "current_lint": {
+          "jobs": [
+            "leaf_old",
+            "seed_old"
+          ],
+          "include_sha": "ad6f52b4b6fc072cfb5fcf17acd1e1921cfcbb41"
+        },
+        "next_http_lint": {
+          "jobs": [
+            "leaf_new",
+            "seed_new"
+          ],
+          "include_sha": "16dec0ee783efeb2c00771ca6cac332519392c6a"
+        },
+        "pipelines_unchanged": true
+      },
+      "forge": {
+        "gate": "forge_http_git_subprocess",
+        "current_lint": {
+          "jobs": [
+            "leaf_old",
+            "seed_old"
+          ],
+          "include_sha": "159d887cf3a41096084c676f42e149cf279287ba"
+        },
+        "next_http_lint": {
+          "jobs": [
+            "leaf_new",
+            "seed_new"
+          ],
+          "include_sha": "64c76e49cd03afebf6d54870eee28290873abe72"
+        },
+        "pipelines_unchanged": true
+      }
+    },
+    "reproduce": [
+      "python3 tests/compat/ci_moving_include_during_lint.py --upstream <ce-checkout> --output forge.json",
+      "QA_USERNAME=<owner> QA_TOKEN=<token> python3 tests/compat/ci_moving_include_during_lint.py --upstream <ce-checkout> --base <disposable-ce> --ce-container <existing-ce-container> --output ce.json"
+    ]
+  },
+  "moving_ref_during_pipeline_creation": {
+    "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+    "forge_source": "cb2b87d",
+    "runner": "GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+    "scope": "Create both pipelines from Git. First creation uses an isolated compiler barrier on CE and HTTP on Forge. Both next creations use HTTP.",
+    "paired_results": {
+      "ce": {
+        "gate": "ce_process_local_compiler",
+        "current_pipeline": {
+          "jobs": [
+            "leaf_old",
+            "seed_old"
+          ],
+          "template_sha": "2db07f9e35febd3942453b06a8c76609aa8c6252",
+          "source": "api",
+          "status": "success"
+        },
+        "next_http_pipeline": {
+          "jobs": [
+            "leaf_new",
+            "seed_new"
+          ],
+          "template_sha": "8a79551bf7a478c0e182db2aef1805175fedddfd",
+          "source": "api",
+          "status": "success"
+        }
+      },
+      "forge": {
+        "gate": "forge_http_git_subprocess",
+        "current_pipeline": {
+          "jobs": [
+            "leaf_old",
+            "seed_old"
+          ],
+          "template_sha": "5c5d371c86fe51b3721e8bf7202c68d319be8ab7",
+          "source": "api",
+          "status": "success"
+        },
+        "next_http_pipeline": {
+          "jobs": [
+            "leaf_new",
+            "seed_new"
+          ],
+          "template_sha": "1441045b674290934cd3c1e7d14da0994b6fb2b3",
+          "source": "api",
+          "status": "success"
+        }
+      }
+    },
+    "reproduce": [
+      "python3 tests/compat/ci_moving_include_during_lint.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+      "QA_USERNAME=<owner> QA_TOKEN=<token> python3 tests/compat/ci_moving_include_during_lint.py --upstream <ce-checkout> --runner <gitlab-runner> --base <disposable-ce> --ce-container <existing-ce-container> --output ce.json"
+    ]
+  }
+}

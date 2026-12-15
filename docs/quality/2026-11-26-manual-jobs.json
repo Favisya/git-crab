@@ -1,0 +1,30 @@
+{
+  "upstream": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "forge_feature_commit": "7d354bc",
+  "runner": "GitLab Runner 19.6.0 linux-amd64, shell",
+  "paired": {
+    "scenario": "tests/compat/manual_jobs.py",
+    "ce": "passed",
+    "forge": "passed",
+    "cases": [
+      "blocked pipeline waits for play",
+      "optional manual job stays playable after downstream success",
+      "allowed failure and a successful dependent artifact consumer",
+      "optional-only pipeline reports skipped",
+      "non-playable jobs rejected"
+    ]
+  },
+  "forge": {
+    "scenario": "tests/ci_play_contention.py --browser",
+    "cases": [
+      "reporter and protected branch restrictions",
+      "six concurrent play requests grant once",
+      "real Git checkout revoked following membership removal",
+      "Chromium button persists pending status after page reload"
+    ]
+  },
+  "limitations": [
+    "Per-job play variables and typed job inputs",
+    "rules, needs, environment approvals"
+  ]
+}

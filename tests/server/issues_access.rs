@@ -1,0 +1,412 @@
+use super::{
+    Postgres,
+    deploy_keys::{api, auth_for},
+    request, serve,
+};
+use serde_json::json;
+use std::net::TcpListener;
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_levels_restrict_existing_items_and_new_reports_after_revocation_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Postgres::start(dir.path());
+    let owner = auth_for(&db, "tracker");
+    let guest = auth_for(&db, "reporter");
+    let peer = auth_for(&db, "outside");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let start = || {
+        let mut command = db.forge();
+        command.env("FORGE_WEBHOOK_LOCAL_ORIGINS", &origin);
+        serve(command, dir.path())
+    };
+    let (app, base) = start();
+    let project = api(
+        &base,
+        "/api/v4/projects",
+        &owner,
+        "POST",
+        Some(json!({
+            "name":"desk","visibility":"public","issues_access_level":"disabled",
+            "initialize_with_readme":true
+        })),
+        201,
+    );
+    assert_eq!(project["issues_enabled"], false);
+    assert_eq!(project["issues_access_level"], "disabled");
+    let path = format!("/api/v4/projects/{}", project["id"]);
+    let issues = format!("{path}/issues");
+    let id = api(&base, "/api/v4/user", &guest, "GET", None, 200)["id"].clone();
+    api(
+        &base,
+        &format!("{path}/members"),
+        &owner,
+        "POST",
+        Some(json!({"user_id":id,"access_level":10})),
+        201,
+    );
+    let set = |value| api(&base, &path, &owner, "PUT", Some(value), 200);
+    let create = |user, code| {
+        api(
+            &base,
+            &issues,
+            user,
+            "POST",
+            Some(json!({"title":"kept"})),
+            code,
+        )
+    };
+    create(&owner, 403);
+    api(
+        &base,
+        &path,
+        &owner,
+        "PUT",
+        Some(json!({"issues_access_level":"public"})),
+        400,
+    );
+    api(
+        &base,
+        &path,
+        &peer,
+        "PUT",
+        Some(json!({"issues_access_level":"enabled"})),
+        403,
+    );
+    let web = |kind| {
+        request(
+            &base,
+            &format!("/tracker/desk/-/{kind}/new"),
+            &["-H", &format!("@{}", owner.path().display())],
+        )
+        .0
+    };
+    assert_eq!(web("issues"), 404);
+    assert_eq!(web("work_items"), 404);
+    let tracker = format!("{path}/integrations/redmine");
+    api(
+        &base,
+        &tracker,
+        &owner,
+        "PUT",
+        Some(json!({
+            "project_url":format!("{origin}/p"),
+            "issues_url":format!("{origin}/issues/:id"),
+            "new_issue_url":format!("{origin}/new"),"push_events":false
+        })),
+        200,
+    );
+    let render = || {
+        api(
+            &base,
+            "/api/v4/markdown",
+            &owner,
+            "POST",
+            Some(json!({
+                "gfm":true,"text":"See #123 and `#124`","project":"tracker/desk"
+            })),
+            201,
+        )["html"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(render().contains(&format!("{origin}/issues/123")));
+    assert!(!render().contains("/issues/124"));
+    let enabled = set(json!({"issues_enabled":true}));
+    assert_eq!(enabled["issues_access_level"], "enabled");
+    assert!(!render().contains(&format!("{origin}/issues/123")));
+    assert_eq!(create(&guest, 201)["iid"], 1);
+    let private = set(json!({"issues_access_level":"private","issues_enabled":false}));
+    assert_eq!(private["issues_enabled"], true);
+    let verify = |base: &str, user: &tempfile::NamedTempFile, level: &str, visible: bool| {
+        let expected = usize::from(visible);
+        let meta = api(base, &path, user, "GET", None, 200);
+        assert_eq!(meta["issues_enabled"], visible);
+        assert_eq!(meta["issues_access_level"], level);
+        assert_eq!(meta.get("open_issues_count").is_some(), visible);
+        let list = api(base, &issues, user, "GET", None, 200);
+        assert_eq!(list.as_array().unwrap().len(), expected);
+        api(
+            base,
+            &format!("{issues}/1"),
+            user,
+            "GET",
+            None,
+            if visible { 200 } else { 404 },
+        );
+        api(
+            base,
+            &format!("{path}/boards"),
+            user,
+            "GET",
+            None,
+            if visible { 200 } else { 403 },
+        );
+        let token = format!("@{}", user.path().display());
+        let direct = request(base, "/tracker/desk/-/issues/1", &["-H", &token]);
+        assert_eq!(direct.0, if visible { 200 } else { 404 });
+        let body = api(
+            base,
+            "/api/graphql",
+            user,
+            "POST",
+            Some(json!({"query":r#"{
+          project(fullPath:"tracker/desk") {
+            issuesAccessLevel{stringValue} userPermissions{createIssue} openIssuesCount
+            issues(first:1){nodes{title}} issue(iid:"1"){title} workItems(first:1){nodes{title}}
+          }
+        }"#})),
+            200,
+        );
+        assert!(body.get("errors").is_none(), "{body}");
+        let p = &body["data"]["project"];
+        assert_eq!(p["issuesAccessLevel"]["stringValue"], level.to_uppercase());
+        assert_eq!(p["userPermissions"]["createIssue"], visible);
+        assert_eq!(p["openIssuesCount"], json!(visible.then_some(1)));
+        assert_eq!(p["issue"]["title"].is_string(), visible);
+        for key in ["issues", "workItems"] {
+            assert_eq!(p[key]["nodes"].as_array().unwrap().len(), expected);
+        }
+    };
+    let report = |base: &str, user: &tempfile::NamedTempFile| {
+        api(
+            base,
+            "/api/graphql",
+            user,
+            "POST",
+            Some(json!({
+                "query":r#"mutation { createIssue(input:{projectPath:"tracker/desk",title:"GraphQL"}) { issue { iid title } errors } }"#
+            })),
+            200,
+        )
+    };
+    verify(&base, &guest, "private", true);
+    verify(&base, &peer, "private", false);
+    api(
+        &base,
+        &format!("{path}/members/{id}"),
+        &owner,
+        "DELETE",
+        None,
+        204,
+    );
+    verify(&base, &guest, "private", false);
+    create(&guest, 403);
+    for (iid, code) in [(1, 403), (100, 403)] {
+        api(
+            &base,
+            &format!("{issues}/{iid}"),
+            &guest,
+            "PUT",
+            Some(json!({"title":"revoked"})),
+            code,
+        );
+    }
+    let denied = report(&base, &guest);
+    assert!(denied["data"]["createIssue"].is_null());
+    assert_eq!(denied["errors"][0]["path"], json!(["createIssue"]));
+    set(json!({"issues_access_level":"disabled"}));
+    verify(&base, &owner, "disabled", false);
+    api(
+        &base,
+        &format!("{issues}/100"),
+        &owner,
+        "PUT",
+        Some(json!({"title":"missing"})),
+        404,
+    );
+    for user in [&owner, &guest] {
+        api(&base, &format!("{issues}/1"), user, "DELETE", None, 403);
+    }
+    drop(app);
+    let (_app, restarted) = start();
+    verify(&restarted, &owner, "disabled", false);
+    assert!(report(&restarted, &owner)["data"]["createIssue"].is_null());
+    api(
+        &restarted,
+        &path,
+        &owner,
+        "PUT",
+        Some(json!({"issues_access_level":"enabled"})),
+        200,
+    );
+    verify(&restarted, &guest, "enabled", true);
+    assert_eq!(
+        report(&restarted, &guest)["data"]["createIssue"],
+        json!({
+            "issue":{"iid":"2","title":"GraphQL"},"errors":[]
+        })
+    );
+    api(
+        &restarted,
+        &issues,
+        &owner,
+        "POST",
+        Some(json!({"title":"secret","confidential":true})),
+        201,
+    );
+    let meta = api(&restarted, &path, &owner, "GET", None, 200);
+    assert_eq!(meta["open_issues_count"], 2);
+    let body = api(
+        &restarted,
+        "/api/graphql",
+        &owner,
+        "POST",
+        Some(
+            json!({"query":r#"{project(fullPath:"tracker/desk"){openIssuesCount issues{count}}}"#}),
+        ),
+        200,
+    );
+    assert_eq!(
+        body["data"]["project"],
+        json!({"openIssuesCount":2,"issues":{"count":3}})
+    );
+}
+
+#[test]
+#[ignore = "requires PostgreSQL, Git and curl or two disposable CE accounts"]
+fn project_search_filters_before_pagination_even_without_repository_access() {
+    super::paired::with_project(
+        json!({"visibility":"private","initialize_with_readme":true}),
+        |base, owner, peer, project| {
+            let path = format!("/api/v4/projects/{}", project["id"]);
+            let encoded = project["path_with_namespace"]
+                .as_str()
+                .unwrap()
+                .replace('/', "%2F");
+            let project_path = format!("/api/v4/projects/{encoded}");
+            let peer_id = api(base, "/api/v4/user", peer, "GET", None, 200)["id"].clone();
+            for (title, description, confidential) in [
+                ("Crimson first", "ordinary", false),
+                ("Second", "One CRIMSON token", false),
+                ("Crimson third", "crimson extra", false),
+                ("Secret crimson", "private", true),
+                ("Crimson crimson", "First", false),
+                ("Unrelated", "no match", false),
+            ] {
+                api(
+                    base,
+                    &format!("{path}/issues"),
+                    owner,
+                    "POST",
+                    Some(
+                        json!({"title":title,"description":description,"confidential":confidential}),
+                    ),
+                    201,
+                );
+            }
+            let search = |project: &str, user: &tempfile::NamedTempFile, query: &str, status| {
+                api(
+                    base,
+                    &format!("{project}/search?scope=issues&search={query}"),
+                    user,
+                    "GET",
+                    None,
+                    status,
+                )
+            };
+            let iids = |body: serde_json::Value| {
+                body.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| item["iid"].as_i64().unwrap())
+                    .collect::<Vec<_>>()
+            };
+            let results = search(&project_path, owner, "CRIMSON", 200);
+            let first = &results[0];
+            assert_eq!(first["title"], "Crimson crimson");
+            assert_eq!(first["type"], "ISSUE");
+            assert_eq!(first["issue_type"], "issue");
+            assert!(
+                first["web_url"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("/-/work_items/5")
+            );
+            assert_eq!(first["time_stats"]["time_estimate"], 0);
+            assert_eq!(
+                first["task_completion_status"],
+                json!({"count":0,"completed_count":0})
+            );
+            assert_eq!(first["merge_requests_count"], 0);
+            assert!(first.get("user_permissions").is_none() && first.get("references").is_none());
+            assert_eq!(iids(results), [5, 4, 3, 2, 1]);
+            for (query, expected) in [
+                ("crimson+crimson", vec![5, 4, 3, 2, 1]),
+                ("crim", vec![5, 4, 3, 2, 1]),
+                ("rims", vec![]),
+                ("first+crimson", vec![5, 1]),
+                ("crimson&order_by=created_at&sort=asc", vec![1, 2, 3, 4, 5]),
+                ("crimson&confidential=true", vec![4]),
+                ("crimson&state=closed", vec![]),
+                ("%232", vec![2]),
+                ("tokens", vec![2]),
+                ("absent", vec![]),
+                ("c", vec![]),
+            ] {
+                assert_eq!(iids(search(&path, owner, query, 200)), expected, "{query}");
+            }
+            search(&path, peer, "crimson", 404);
+            let set = |body| api(base, &path, owner, "PUT", Some(body), 200);
+            set(json!({"visibility":"public"}));
+            assert_eq!(
+                request(
+                    base,
+                    &format!("{path}/search?scope=issues&search=crimson"),
+                    &[]
+                )
+                .0,
+                401
+            );
+            assert_eq!(iids(search(&path, peer, "crimson", 200)), [5, 3, 2, 1]);
+            set(json!({"issues_access_level":"private"}));
+            assert_eq!(search(&path, peer, "crimson", 200), json!([]));
+            set(json!({"visibility":"private","issues_access_level":"enabled"}));
+            api(
+                base,
+                &format!("{path}/members"),
+                owner,
+                "POST",
+                Some(json!({"user_id":peer_id,"access_level":10})),
+                201,
+            );
+            let headers = tempfile::NamedTempFile::new().unwrap();
+            let (code, response) = request(
+                base,
+                &format!("{path}/search?scope=issues&search=crimson&per_page=2&page=2"),
+                &[
+                    "-H",
+                    &format!("@{}", peer.path().display()),
+                    "-D",
+                    headers.path().to_str().unwrap(),
+                ],
+            );
+            assert_eq!(code, 200);
+            assert_eq!(iids(serde_json::from_str(&response).unwrap()), [2, 1]);
+            let headers = std::fs::read_to_string(headers.path())
+                .unwrap()
+                .to_lowercase();
+            assert!(headers.contains("x-search-type: basic"));
+            assert!(headers.contains("x-prev-page: 1"));
+            assert!(!headers.contains("x-total") && !headers.contains("rel=\"next\""));
+            assert_eq!(
+                search(&path, peer, "crimson&confidential=true", 200),
+                json!([])
+            );
+            api(
+                base,
+                &format!("{path}/members/{peer_id}"),
+                owner,
+                "PUT",
+                Some(json!({"access_level":40})),
+                200,
+            );
+            assert_eq!(iids(search(&path, peer, "crimson", 200)), [5, 4, 3, 2, 1]);
+            set(json!({"issues_access_level":"disabled"}));
+            assert_eq!(search(&path, owner, "crimson", 200), json!([]));
+            assert_eq!(search(&path, peer, "crimson", 200), json!([]));
+        },
+    );
+}

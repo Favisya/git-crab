@@ -1,0 +1,21 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "scope": "Two disposable CE accounts with initially clear statuses. The original menu sets a busy status with an emoji shortcode and a 30-minute deadline. It then edits the message without changing the deadline and removes the status.",
+  "reproduce": "python3 tests/visual/ce_profile_status.py --gateway FORGE_CE_WEB --gitaly FORGE_GITALY --status-library LIBFORGE_CE_WEB --ce OWNER_JSON --peer-ce PEER_JSON --container STANDALONE_CE --upstream PINNED_CHECKOUT",
+  "paired_checks": {
+    "stock_menu_create_update_and_clear_route_through_rust": true,
+    "busy_emoji_and_clear_time_read_through_rest": true,
+    "peer_cannot_change_another_users_status": true,
+    "overlong_status_refused": 400,
+    "status_mutations_rollback_in_ce_transactions": true,
+    "two_disposable_accounts_restored": true
+  },
+  "rust_checks": {
+    "ffi_unit_tests_passed": 1,
+    "ffi_clippy_warnings_denied": true
+  },
+  "remaining": [
+    "Only the configured actor uses the Rust writer. CE retains authorization, rendering, time calculations and status-expiration workers.",
+    "Expiry by the background worker and editing profile details together with a status are outside this paired scenario."
+  ]
+}

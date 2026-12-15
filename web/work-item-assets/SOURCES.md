@@ -1,0 +1,1 @@
+The empty search illustration comes from `@gitlab/svgs` 3.174.0 as shipped in GitLab FOSS CE 19.6.2 at `/assets/webpack/empty-search-md.ad17bf47.svg`. Its original notice is in [LICENSE.txt](LICENSE.txt).

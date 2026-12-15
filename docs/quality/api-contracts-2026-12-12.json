@@ -1,0 +1,204 @@
+{
+  "ce_revision": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+  "ce_missing_field": "Field 'generateDescription' doesn't exist on type 'ProjectPermissions'",
+  "browser_roots": {
+    "approvedBy": [
+      "project"
+    ],
+    "currentUser": [
+      "currentUser"
+    ],
+    "getAllowedWorkItemChildTypes": [
+      "workItem"
+    ],
+    "getAllowedWorkItemParentTypes": [
+      "workItem"
+    ],
+    "getApplicationInfo": [
+      "gitpodEnabled"
+    ],
+    "getAsyncSuperSidebarData": [
+      "namespace"
+    ],
+    "getBlobControls": [
+      "project"
+    ],
+    "getBlobEdit": [
+      "project"
+    ],
+    "getBlobInfo": [
+      "project"
+    ],
+    "getCommitList": [
+      "project"
+    ],
+    "getMergeRequestState": [
+      "namespace"
+    ],
+    "getMrAssignees": [
+      "namespace"
+    ],
+    "getMrParticipants": [
+      "namespace"
+    ],
+    "getOpenMrCountForBlobPath": [
+      "project"
+    ],
+    "getPaginatedTree": [
+      "project"
+    ],
+    "getPermalinkPath": [
+      "project"
+    ],
+    "getPermissions": [
+      "project"
+    ],
+    "getProjectByPath": [
+      "project"
+    ],
+    "getProjectInfo": [
+      "project"
+    ],
+    "getProjectMergeRequests": [
+      "namespace"
+    ],
+    "getProjectMergeRequestsApprovals": [
+      "namespace"
+    ],
+    "getProjectMergeRequestsCount": [
+      "namespace"
+    ],
+    "getProjectRootRef": [
+      "project"
+    ],
+    "getState": [
+      "project"
+    ],
+    "getUser": [
+      "currentUser"
+    ],
+    "getUserGitpodInfo": [
+      "currentUser"
+    ],
+    "getUserWorkItemsPreferences": [
+      "currentUser"
+    ],
+    "getWorkItemDesignList": [
+      "workItem"
+    ],
+    "getWorkItemNotificationsById": [
+      "workItem"
+    ],
+    "getWorkItemsCountOnly": [
+      "namespace"
+    ],
+    "getWorkItemsRest": [
+      "namespace"
+    ],
+    "hasWorkItems": [
+      "namespace"
+    ],
+    "mergeChecks": [
+      "project"
+    ],
+    "mergeRequestId": [
+      "project"
+    ],
+    "mergeRequestLabels": [
+      "namespace"
+    ],
+    "mergeRequestMilestone": [
+      "namespace"
+    ],
+    "mergeRequestRelatedWorkItems": [
+      "mergeRequest"
+    ],
+    "mergeRequestReviewers": [
+      "namespace"
+    ],
+    "mergeRequestStack": [
+      "mergeRequest"
+    ],
+    "mergeRequestSubscribed": [
+      "namespace"
+    ],
+    "mergeRequestTimeTracking": [
+      "namespace"
+    ],
+    "mergeRequestTodos": [
+      "namespace"
+    ],
+    "mergeWidget": [
+      "project"
+    ],
+    "namespaceMergeRequestsEnabled": [
+      "namespace"
+    ],
+    "namespacePaths": [
+      "namespace"
+    ],
+    "namespaceWorkItem": [
+      "namespace"
+    ],
+    "namespaceWorkItemTypes": [
+      "namespace"
+    ],
+    "pathLastCommit": [
+      "project"
+    ],
+    "projectGenerateDescriptionPermissions": [
+      "namespace"
+    ],
+    "projectWorkItemAwardEmojis": [
+      "namespace"
+    ],
+    "reviewDrawer": [
+      "project"
+    ],
+    "savedViews": [
+      "namespace"
+    ],
+    "securityReportsDownloadPaths": [
+      "project"
+    ],
+    "workItemCurrentUserTodos": [
+      "namespace"
+    ],
+    "workItemDevelopment": [
+      "workItem"
+    ],
+    "workItemEmailParticipantsByIid": [
+      "namespace"
+    ],
+    "workItemLinkedItems": [
+      "namespace"
+    ],
+    "workItemLinkedResources": [
+      "namespace"
+    ],
+    "workItemMetadata": [
+      "namespace"
+    ],
+    "workItemNotesByIid": [
+      "namespace"
+    ],
+    "workItemParticipants": [
+      "namespace"
+    ],
+    "workItemTimeTracking": [
+      "namespace"
+    ],
+    "workItemTreeQuery": [
+      "workItem"
+    ],
+    "workItemTypesConfiguration": [
+      "namespace"
+    ],
+    "workspaceAutocompleteUsersSearch": [
+      "namespace"
+    ],
+    "workspacePermissions": [
+      "namespace"
+    ]
+  }
+}

@@ -1,0 +1,395 @@
+use super::designs;
+use crate::{
+    import_export::{
+        read_rows,
+        records::{self, Actor, LabelLink, Note, Related, actor, relation, users, valid_text},
+    },
+    v4::metadata::Kind,
+};
+use anyhow::{Context, Result, bail, ensure};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+pub(super) struct Batch {
+    pub rows: BTreeMap<i64, Issue>,
+    pub high_iid: Option<i64>,
+    pub outside: usize,
+    pub restricted_iids: Vec<i64>,
+    pub skipped_notes: usize,
+    pub skipped_links: usize,
+    pub skipped_state_events: usize,
+}
+
+#[derive(Deserialize)]
+struct Scope {
+    project_id: Option<i64>,
+}
+#[derive(Deserialize)]
+struct Visibility {
+    iid: i64,
+    confidential: bool,
+    discussion_locked: Option<bool>,
+    issue_type: Option<String>,
+    work_item_type: Option<WorkItemType>,
+    service_desk_reply_to: Option<String>,
+}
+#[derive(Deserialize)]
+struct WorkItemType {
+    name: String,
+}
+#[derive(Deserialize)]
+struct Exported {
+    id: i64,
+    iid: i64,
+    imported: Option<bool>,
+    imported_from: Option<Value>,
+    title: String,
+    description: Option<String>,
+    state: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    author_id: i64,
+    closed_at: Option<DateTime<Utc>>,
+    closed_by_id: Option<i64>,
+    due_date: Option<NaiveDate>,
+    milestone_id: Option<i64>,
+    milestone: Option<Related>,
+    assignee_id: Option<i64>,
+    #[serde(default)]
+    issue_assignees: Vec<Assignee>,
+    #[serde(default)]
+    label_links: Vec<LabelLink>,
+    #[serde(default)]
+    notes: Vec<Value>,
+    #[serde(default)]
+    resource_state_events: Vec<Value>,
+    #[serde(default)]
+    zoom_meetings: Vec<Meeting>,
+    #[serde(default)]
+    designs: Vec<designs::Design>,
+    #[serde(default)]
+    design_versions: Vec<designs::Version>,
+}
+#[derive(Deserialize)]
+struct Assignee {
+    issue_id: Option<i64>,
+    user_id: i64,
+}
+#[derive(Deserialize)]
+struct Meeting {
+    project_id: i64,
+    issue_id: Option<i64>,
+    issue_status: String,
+    url: String,
+}
+
+fn import_source(value: Option<&Value>, imported: Option<bool>) -> Result<Option<&'static str>> {
+    // CE 19.6.2 Import::HasImportSource exposes integer IDs in SQL and names in REST.
+    const SOURCES: &[&str] = &[
+        "none",
+        "gitlab_migration",
+        "gitlab_project",
+        "gitlab_group",
+        "github",
+        "bitbucket",
+        "bitbucket_server",
+        "fogbugz",
+        "gitea",
+        "git",
+        "manifest",
+        "custom_template",
+        "jira",
+        "offline_transfer",
+    ];
+    let source = match value {
+        None => return Ok(imported.map(|flag| if flag { "gitlab_project" } else { "none" })),
+        Some(Value::String(name)) => SOURCES.iter().find(|&&source| source == name),
+        Some(id) => id
+            .as_u64()
+            .and_then(|id| SOURCES.get(usize::try_from(id).ok()?)),
+    }
+    .copied()
+    .context("unknown CE issue import source")?;
+    ensure!(
+        imported.is_none_or(|flag| flag == (source != "none")),
+        "conflicting CE issue import flag and source"
+    );
+    Ok(Some(source))
+}
+
+#[test]
+fn ce_issue_import_source() {
+    use serde_json::json;
+    assert_eq!(import_source(None, None).unwrap(), None);
+    assert_eq!(import_source(None, Some(false)).unwrap(), Some("none"));
+    assert_eq!(import_source(Some(&json!(0)), None).unwrap(), Some("none"));
+    for source in [json!(4), json!("github")] {
+        assert_eq!(
+            import_source(Some(&source), Some(true)).unwrap(),
+            Some("github")
+        );
+    }
+    assert!(import_source(Some(&json!("none")), Some(true)).is_err());
+    for source in [json!(-1), json!(14), json!("unknown"), json!(true)] {
+        assert!(import_source(Some(&source), None).is_err());
+    }
+}
+
+fn active_meeting(project: i64, issue: i64, meetings: Vec<Meeting>) -> Result<Option<String>> {
+    let mut active = None;
+    for meeting in meetings {
+        ensure!(
+            meeting.project_id == project && meeting.issue_id.is_none_or(|id| id == issue),
+            "Zoom meeting belongs to a different project or issue"
+        );
+        match meeting.issue_status.as_str() {
+            "removed" => continue,
+            "added" => {
+                ensure!(
+                    crate::v4::issues::resources::zoom_url(&meeting.url)
+                        == Some(meeting.url.as_str()),
+                    "invalid Zoom meeting URL"
+                );
+                ensure!(
+                    active.replace(meeting.url).is_none(),
+                    "multiple active Zoom meetings"
+                );
+            }
+            _ => bail!("unknown Zoom meeting status"),
+        }
+    }
+    Ok(active)
+}
+
+#[derive(Serialize)]
+pub(super) struct Issue {
+    // Compare provenance separately so old receipt fingerprints remain valid.
+    #[serde(skip)]
+    pub imported_from: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub confidential: bool,
+    #[serde(skip)]
+    pub meeting: Option<String>,
+    #[serde(skip)]
+    pub designs: designs::Collection,
+    pub iid: i64,
+    pub title: String,
+    pub description: String,
+    #[serde(skip)]
+    pub description_is_null: bool,
+    pub closed: bool,
+    pub author: Actor,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub closed_at: Option<DateTime<Utc>>,
+    pub closed_by: Option<Actor>,
+    pub due_date: Option<NaiveDate>,
+    pub milestone: Option<i64>,
+    pub labels: BTreeSet<i64>,
+    pub assignee: Option<Actor>,
+    pub notes: BTreeMap<i64, Note>,
+    #[serde(skip)]
+    pub internal_notes: BTreeMap<i64, Note>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub state_events: BTreeMap<i64, StateEvent>,
+}
+
+#[derive(Deserialize)]
+struct ExportedStateEvent {
+    id: i64,
+    issue_id: i64,
+    user_id: i64,
+    state: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub(super) struct StateEvent {
+    pub author: Actor,
+    pub state: String,
+    pub created_at: DateTime<Utc>,
+}
+
+fn state_events(
+    input: Vec<Value>,
+    users: &BTreeMap<i64, String>,
+    issue_id: i64,
+    ids: &mut BTreeSet<i64>,
+    skipped: &mut usize,
+) -> Result<BTreeMap<i64, StateEvent>> {
+    let mut events = BTreeMap::new();
+    for raw in input {
+        // The CE project export omits the event ID, issue ID and source MR ID.
+        // Only a record enriched from the same source snapshot can attest to all three.
+        if raw.get("id").is_none()
+            || raw.get("issue_id").is_none()
+            || raw.get("source_commit") != Some(&Value::Null)
+            || raw.get("source_merge_request_id") != Some(&Value::Null)
+            || !raw["merge_request_id"].is_null()
+            || !raw["epic_id"].is_null()
+            || raw["close_after_error_tracking_resolve"].as_bool() != Some(false)
+            || raw["close_auto_resolve_prometheus_alert"].as_bool() != Some(false)
+        {
+            *skipped += 1;
+            continue;
+        }
+        let row: ExportedStateEvent = serde_json::from_value(raw)?;
+        ensure!(
+            row.issue_id == issue_id,
+            "state event belongs to a different issue"
+        );
+        ensure!(
+            row.id > 0 && ids.insert(row.id),
+            "invalid or duplicate source state event ID"
+        );
+        ensure!(
+            matches!(row.state.as_str(), "closed" | "reopened"),
+            "unsupported source issue state event"
+        );
+        events.insert(
+            row.id,
+            StateEvent {
+                author: actor(users, row.user_id)?,
+                state: row.state,
+                created_at: row.created_at,
+            },
+        );
+    }
+    Ok(events)
+}
+
+pub(super) fn read(
+    path: &Path,
+    identities: &Path,
+    project: i64,
+    include_confidential: bool,
+) -> Result<Batch> {
+    let users = users(identities)?;
+    let mut batch = Batch {
+        rows: BTreeMap::new(),
+        high_iid: None,
+        outside: 0,
+        restricted_iids: Vec::new(),
+        skipped_notes: 0,
+        skipped_links: 0,
+        skipped_state_events: 0,
+    };
+    let mut iids = BTreeSet::new();
+    let mut note_ids = BTreeSet::new();
+    let mut state_event_ids = BTreeSet::new();
+    read_rows(path, |line, _| {
+        if serde_json::from_slice::<Scope>(line)?.project_id != Some(project) {
+            batch.outside += 1;
+            return Ok(());
+        }
+        let visibility: Visibility = serde_json::from_slice(line)?;
+        ensure!(
+            (1..i64::MAX).contains(&visibility.iid) && iids.insert(visibility.iid),
+            "invalid or duplicate source issue IID"
+        );
+        if (visibility.confidential && !include_confidential)
+            || visibility.discussion_locked == Some(true)
+            || visibility.service_desk_reply_to.is_some()
+            || visibility
+                .work_item_type
+                .is_some_and(|kind| kind.name != "Issue")
+            || visibility
+                .issue_type
+                .as_deref()
+                .is_some_and(|kind| kind != "issue")
+        {
+            batch.restricted_iids.push(visibility.iid);
+            return Ok(());
+        }
+        let row: Exported = serde_json::from_slice(line)?;
+        ensure!(row.id > 0, "invalid source issue ID");
+        let description_is_null = row.description.is_none();
+        let description = row.description.unwrap_or_default();
+        valid_text(&row.title, 255, true)?;
+        valid_text(&description, 65536, false)?;
+        let closed = match row.state.as_str() {
+            "closed" => true,
+            "opened" => false,
+            _ => bail!("unknown issue state"),
+        };
+        ensure!(
+            closed || (row.closed_at.is_none() && row.closed_by_id.is_none()),
+            "open issue has conflicting closure metadata"
+        );
+        let mut assignee = row.assignee_id;
+        for a in row.issue_assignees {
+            ensure!(
+                a.issue_id.is_none_or(|v| v == row.id),
+                "assignee belongs to a different issue"
+            );
+            ensure!(
+                assignee.is_none_or(|v| v == a.user_id),
+                "multiple assignees are unsupported"
+            );
+            assignee = Some(a.user_id);
+        }
+        let labels = records::labels(
+            row.label_links,
+            project,
+            row.id,
+            Kind::Issue,
+            &mut batch.skipped_links,
+        )?;
+        let notes = records::notes(
+            row.notes,
+            &users,
+            project,
+            row.id,
+            Kind::Issue,
+            &mut note_ids,
+            &mut batch.skipped_notes,
+        )?;
+        let (internal_notes, notes) = notes.into_iter().partition(|(_, note)| note.internal);
+        let issue = Issue {
+            imported_from: import_source(row.imported_from.as_ref(), row.imported)?,
+            confidential: visibility.confidential,
+            meeting: active_meeting(project, row.id, row.zoom_meetings)?,
+            designs: designs::Collection::new(project, row.designs, row.design_versions, &users)?,
+            iid: row.iid,
+            title: row.title,
+            description,
+            description_is_null,
+            closed,
+            author: actor(&users, row.author_id)?,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            closed_at: row.closed_at,
+            closed_by: row.closed_by_id.map(|id| actor(&users, id)).transpose()?,
+            due_date: row.due_date,
+            milestone: relation(
+                project,
+                row.milestone_id,
+                row.milestone,
+                &mut batch.skipped_links,
+            )?,
+            labels,
+            assignee: assignee.map(|id| actor(&users, id)).transpose()?,
+            notes,
+            internal_notes,
+            state_events: state_events(
+                row.resource_state_events,
+                &users,
+                row.id,
+                &mut state_event_ids,
+                &mut batch.skipped_state_events,
+            )?,
+        };
+        ensure!(
+            batch.rows.insert(row.id, issue).is_none(),
+            "duplicate source issue ID"
+        );
+        Ok(())
+    })?;
+    batch.high_iid = iids.last().copied();
+    Ok(batch)
+}

@@ -1,0 +1,254 @@
+{
+  "version": {
+    "version": "19.6.2",
+    "revision": "1d622aeef06",
+    "kas": {
+      "enabled": false,
+      "externalUrl": null,
+      "externalK8sProxyUrl": null,
+      "version": null
+    },
+    "enterprise": false,
+    "plan": "free"
+  },
+  "project": "uiparity/interface-parity",
+  "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+  "browser": "156.0.8078.79",
+  "observed": [
+    {
+      "viewport": "desktop",
+      "page": "profile",
+      "marker": "users:show",
+      "title": "uiparity \u00b7 GitLab",
+      "url": "/uiparity",
+      "asset_count": 33
+    },
+    {
+      "viewport": "desktop",
+      "page": "profile-settings",
+      "marker": "user_settings:profiles:show",
+      "title": "Edit Profile \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/profile",
+      "asset_count": 33
+    },
+    {
+      "viewport": "desktop",
+      "page": "ssh-key-settings",
+      "marker": "user_settings:ssh_keys:index",
+      "title": "SSH keys \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/ssh_keys",
+      "asset_count": 34
+    },
+    {
+      "viewport": "desktop",
+      "page": "project",
+      "marker": "projects:show",
+      "title": "uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity",
+      "asset_count": 40
+    },
+    {
+      "viewport": "desktop",
+      "page": "commits",
+      "marker": "projects:commits:show",
+      "title": "Commits \u00b7 main \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commits/main",
+      "asset_count": 36
+    },
+    {
+      "viewport": "desktop",
+      "page": "commit",
+      "marker": "projects:commit:show",
+      "title": "Add source files and README (93758524) \u00b7 Commits \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "asset_count": 49
+    },
+    {
+      "viewport": "desktop",
+      "page": "branches",
+      "marker": "projects:branches:index",
+      "title": "Branches \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/branches",
+      "asset_count": 30
+    },
+    {
+      "viewport": "desktop",
+      "page": "pipelines",
+      "marker": "projects:pipelines:index",
+      "title": "Pipelines \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/pipelines",
+      "asset_count": 38
+    },
+    {
+      "viewport": "desktop",
+      "page": "work-items",
+      "marker": "projects:work_items:index",
+      "title": "Work items \u00b7 interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/work_items",
+      "asset_count": 52
+    },
+    {
+      "viewport": "desktop",
+      "page": "merge-requests",
+      "marker": "projects:merge_requests:index",
+      "title": "Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests",
+      "asset_count": 52
+    },
+    {
+      "viewport": "desktop",
+      "page": "merge-request-diff",
+      "marker": "projects:merge_requests:diffs",
+      "title": "Document the configuration file (!1) \u00b7 Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests/1/diffs",
+      "asset_count": 53
+    },
+    {
+      "viewport": "desktop",
+      "page": "wiki",
+      "marker": "projects:wikis:show",
+      "title": "Home \u00b7 Wiki \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/wikis/home",
+      "asset_count": 39
+    },
+    {
+      "viewport": "mobile",
+      "page": "profile",
+      "marker": "users:show",
+      "title": "uiparity \u00b7 GitLab",
+      "url": "/uiparity",
+      "asset_count": 33
+    },
+    {
+      "viewport": "mobile",
+      "page": "profile-settings",
+      "marker": "user_settings:profiles:show",
+      "title": "Edit Profile \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/profile",
+      "asset_count": 33
+    },
+    {
+      "viewport": "mobile",
+      "page": "ssh-key-settings",
+      "marker": "user_settings:ssh_keys:index",
+      "title": "SSH keys \u00b7 User Settings \u00b7 GitLab",
+      "url": "/-/user_settings/ssh_keys",
+      "asset_count": 34
+    },
+    {
+      "viewport": "mobile",
+      "page": "project",
+      "marker": "projects:show",
+      "title": "uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity",
+      "asset_count": 40
+    },
+    {
+      "viewport": "mobile",
+      "page": "commits",
+      "marker": "projects:commits:show",
+      "title": "Commits \u00b7 main \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commits/main",
+      "asset_count": 36
+    },
+    {
+      "viewport": "mobile",
+      "page": "commit",
+      "marker": "projects:commit:show",
+      "title": "Add source files and README (93758524) \u00b7 Commits \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "asset_count": 49
+    },
+    {
+      "viewport": "mobile",
+      "page": "branches",
+      "marker": "projects:branches:index",
+      "title": "Branches \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/branches",
+      "asset_count": 30
+    },
+    {
+      "viewport": "mobile",
+      "page": "pipelines",
+      "marker": "projects:pipelines:index",
+      "title": "Pipelines \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/pipelines",
+      "asset_count": 38
+    },
+    {
+      "viewport": "mobile",
+      "page": "work-items",
+      "marker": "projects:work_items:index",
+      "title": "Work items \u00b7 interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/work_items",
+      "asset_count": 52
+    },
+    {
+      "viewport": "mobile",
+      "page": "merge-requests",
+      "marker": "projects:merge_requests:index",
+      "title": "Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests",
+      "asset_count": 52
+    },
+    {
+      "viewport": "mobile",
+      "page": "merge-request-diff",
+      "marker": "projects:merge_requests:diffs",
+      "title": "Document the configuration file (!1) \u00b7 Merge requests \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/merge_requests/1/diffs",
+      "asset_count": 53
+    },
+    {
+      "viewport": "mobile",
+      "page": "wiki",
+      "marker": "projects:wikis:show",
+      "title": "Home \u00b7 Wiki \u00b7 uiparity / interface-parity \u00b7 GitLab",
+      "url": "/uiparity/interface-parity/-/wikis/home",
+      "asset_count": 39
+    }
+  ],
+  "identical_original_assets": [
+    "/assets/application-df5bda75fdb94e7f3e9e97781f24b25015267fef9c8ef3211582a22b5ea85b20.css",
+    "/assets/webpack/16542.3f3b9d90.chunk.js"
+  ],
+  "git_clone_sha_matches": true,
+  "commit_history_actions": {
+    "desktop": {
+      "first": "/uiparity/interface-parity/-/commit/d1ad5bdae997fdc3fd457149ae0bbb9143d167c7",
+      "second": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "keyboard_navigation": true,
+      "empty_search_and_clear": true
+    },
+    "mobile": {
+      "first": "/uiparity/interface-parity/-/commit/d1ad5bdae997fdc3fd457149ae0bbb9143d167c7",
+      "second": "/uiparity/interface-parity/-/commit/93758524b905bb3afa5d56045453a5cb65b2fb81",
+      "keyboard_navigation": true,
+      "empty_search_and_clear": true
+    }
+  },
+  "write_flow": {
+    "project": "uiparity/commit-migration-44142168",
+    "branch": "ce-gateway-write-4e9894c4",
+    "sha": "e87143fdddb6a82c97a089c7e0af261bcf29c3b1",
+    "visible_in_original_commit_history": true,
+    "pipeline": {
+      "id": 176,
+      "source": "push",
+      "opened_by_keyboard": true,
+      "stopped_in_original_web": true,
+      "canceled_status_after_reload": true
+    }
+  },
+  "profile_write": {
+    "original_settings_saved_by_keyboard": true,
+    "name_visible_on_original_profile": true,
+    "verified_by_direct_ce_and_restored": true
+  },
+  "gateway_build_profile": "release",
+  "locally_served_asset_sample": [
+    "/assets/application-df5bda75fdb94e7f3e9e97781f24b25015267fef9c8ef3211582a22b5ea85b20.css",
+    "/assets/webpack/16542.3f3b9d90.chunk.js"
+  ],
+  "gateway_sha256": "12d20247c91126d722b78fee577289b0b16d8b1ff90309fa12db498222205563"
+}

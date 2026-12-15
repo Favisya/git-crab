@@ -1,0 +1,38 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "603c956cb4651af28f8f5158d114b5cc00a40306",
+  "baseline_binary_source": "97860f05322cc5a0e293c7b8072ad7eb69e0417f",
+  "project_timeout_source": "bba65e65084b92dacdcafc8474f5a11b08c598c7",
+  "tested_rust": "5eaed4fc64dc808203f8fe9030b6da593e63dc45",
+  "forge_binary_sha256": "6eca17c187c729356ba233f9cf38bb43f48f5630b4974d834265628fbe8a8612",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "baseline_difference": "Forge rejected valid project build_timeout 600 at creation with HTTP 422. Stock CE accepted and persisted it with HTTP 201.",
+  "paired_report_sha256": "831834d784c20a1a1c9ae2b1e7f01acf9b05b228ed4229526a1e2bec91a3a9a3",
+  "paired_checks": {
+    "official_runner_ci_job_timeout_seconds": {
+      "default_project": 3600,
+      "configured_minimum": 600,
+      "project_updated": 1200,
+      "explicit_timeout": 1800,
+      "runner_caps_project": 900,
+      "runner_caps_explicit": 900
+    },
+    "rest_default_created_and_updated_seconds": [3600, 600, 1200],
+    "rest_rejects_out_of_range_and_null": true,
+    "developer_cannot_read_or_update": true,
+    "maintainer_can_read_and_update": true
+  },
+  "rust_only": "The persisted PostgreSQL deadline matched CI_JOB_TIMEOUT for all six shell jobs. Projects with no explicit timeout, job override or Runner cap retain Forge's existing 300-second after_script step timeout.",
+  "regressions": [
+    "The project Runner maximum timeout fixture matched its saved stock CE report byte for byte.",
+    "The project creation fixture passed concurrent creation, pending initialization recovery, repository publication retry, Git clone and project access checks."
+  ],
+  "additional_check": "The existing project-summary fixture passed API metadata, stars, topics, and README link discovery, then failed its assertion for the README heading and escaped content in the initial HTML response. The same baseline binary was unavailable for comparison.",
+  "scope": "Private projects with owner, Developer, and Maintainer. Project REST settings and ordinary Git pushes with the official Runner shell executor. Project settings in the UI and other executors remain open.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/project_build_timeout.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<fixture-admin> QA_TOKEN=<fixture-admin-token> python3 tests/compat/project_build_timeout.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp ce.json forge.json"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "paired_test": "tests/visual/ce_work_item_confidentiality.py",
+  "scope": "Original work-item GraphQL mutation with Rails authorization and system notes, then the Rust writer in the same PostgreSQL transaction.",
+  "paired_results": {
+    "original_menu_toggles_confidentiality_in_rust": true,
+    "independent_rest_and_guest_graphql_visibility_match": true,
+    "guest_mutation_refused_without_a_write": true,
+    "stock_confidentiality_note_order_and_author_match": true,
+    "confidentiality_rollback_in_rails_transaction": true,
+    "issues_and_membership_removed": true
+  }
+}

@@ -1,0 +1,167 @@
+use super::{Postgres, checked, request, serve};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+use std::{fs, io::Write as _, process::Stdio};
+
+const PROFILE: &str = "/-/user_settings/profile";
+const PRIMARY: &str = "profile+primary@example.invalid";
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
+fn published_email_requires_browser_opt_in_and_clears_on_address_change() {
+    let root = tempfile::Builder::new()
+        .prefix("profile-public-email-")
+        .tempdir()
+        .unwrap();
+    let postgres = Postgres::start(root.path());
+    let credential = |username: &str| {
+        let token =
+            String::from_utf8(checked(postgres.forge().args(["create-user", username]))).unwrap();
+        let file = root.path().join(username);
+        let value = STANDARD.encode(format!("{username}:{}", token.trim()));
+        fs::write(&file, format!("Authorization: Basic {value}\n")).unwrap();
+        format!("@{}", file.display())
+    };
+    let owner = credential("owner");
+    let peer = credential("peer");
+    let primary = |email| {
+        checked(postgres.forge().args(["set-primary-email", "owner", email]));
+    };
+    primary(PRIMARY);
+    let password = "public-email-test-password";
+    let mut set_password = postgres
+        .forge()
+        .args(["set-password", "owner"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(set_password.stdin.take().unwrap(), "{password}").unwrap();
+    assert!(set_password.wait().unwrap().success());
+
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let json_get = |path, credential| {
+        let (status, body) = request(&base, path, &["--header", credential]);
+        assert_eq!(status, 200);
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let account = json_get("/api/v4/user", &owner);
+    let user_path = format!("/api/v4/users/{}", account["id"]);
+    assert!(account["public_email"].is_null());
+    let unselected = json_get(&user_path, &peer);
+    assert!(unselected["public_email"].is_null());
+    assert!(unselected.get("email").is_none());
+    let (status, token_page) = request(&base, PROFILE, &["--header", &owner]);
+    assert_eq!(status, 200);
+    assert!(!token_page.contains(PRIMARY));
+
+    let jar = root.path().join("cookies");
+    let jar = jar.to_str().unwrap();
+    let (status, login) = request(&base, "/users/sign_in", &["--cookie-jar", jar]);
+    assert_eq!(status, 200);
+    let csrf = login
+        .split_once("<meta name=\"csrf-token\" content=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    let login_form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("authenticity_token", csrf)
+        .append_pair("user[login]", "owner")
+        .append_pair("user[password]", password)
+        .finish();
+    let login_file = root.path().join("login");
+    fs::write(&login_file, login_form).unwrap();
+    let origin = format!("Origin: {base}");
+    let (status, _) = request(
+        &base,
+        "/users/sign_in",
+        &[
+            "--cookie",
+            jar,
+            "--cookie-jar",
+            jar,
+            "--header",
+            &origin,
+            "--data-binary",
+            &format!("@{}", login_file.display()),
+        ],
+    );
+    assert_eq!(status, 303);
+    let (status, profile) = request(&base, PROFILE, &["--cookie", jar]);
+    assert_eq!(status, 200);
+    assert!(profile.contains("name=\"user[public_email]\""));
+    assert!(profile.contains(&format!("<option value=\"{PRIMARY}\">{PRIMARY}</option>")));
+
+    let update = |email, bio, origin| {
+        request(
+            &base,
+            PROFILE,
+            &[
+                "--cookie",
+                jar,
+                "--header",
+                origin,
+                "--header",
+                "Accept: application/json",
+                "--data",
+                "_method=put",
+                "--data-urlencode",
+                &format!("user[public_email]={email}"),
+                "--data-urlencode",
+                &format!("user[bio]={bio}"),
+            ],
+        )
+    };
+    assert_eq!(
+        update(PRIMARY, "untrusted", "Origin: https://example.invalid").0,
+        403
+    );
+    assert_eq!(
+        request(
+            &base,
+            PROFILE,
+            &[
+                "--header",
+                &owner,
+                "--header",
+                &origin,
+                "--data",
+                "_method=put",
+                "--data-urlencode",
+                &format!("user[public_email]={PRIMARY}"),
+            ],
+        )
+        .0,
+        401
+    );
+    assert!(json_get(&user_path, &peer)["public_email"].is_null());
+    assert_eq!(update(PRIMARY, "public profile", &origin).0, 200);
+    assert_eq!(json_get("/api/v4/user", &owner)["public_email"], PRIMARY);
+    let published = json_get(&user_path, &peer);
+    assert_eq!(published["public_email"], PRIMARY);
+    assert!(published.get("email").is_none());
+
+    let (status, rejected) = update("unverified@example.invalid", "must not be saved", &origin);
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&rejected).unwrap(),
+        json!({"status":"error","message":"Public email must be an email you have verified"})
+    );
+    assert_eq!(json_get(&user_path, &peer), published);
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("public_email", PRIMARY)
+        .finish();
+    let directory = format!("/api/v4/users?{query}");
+    assert_eq!(json_get(&directory, &peer)[0]["id"], account["id"]);
+
+    assert_eq!(update("", "public profile", &origin).0, 200);
+    assert_eq!(json_get(&user_path, &peer)["public_email"], "");
+    assert_eq!(json_get(&directory, &peer), json!([]));
+    assert_eq!(update(PRIMARY, "public profile", &origin).0, 200);
+    primary(PRIMARY);
+    assert_eq!(json_get(&user_path, &peer)["public_email"], PRIMARY);
+    primary("replacement@example.invalid");
+    assert_eq!(json_get(&user_path, &peer)["public_email"], "");
+    assert_eq!(json_get(&directory, &peer), json!([]));
+}

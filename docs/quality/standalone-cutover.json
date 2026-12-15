@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-14",
+  "versions": {
+    "source": "1d622aeef067af01274e9569ac3760c8c15c7e1d",
+    "forge": "c458583bd06fbd9d09de7af7703b442b88af0ba2",
+    "image_digest": "sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba",
+    "gitlab_runner": "19.6.0 9e4c6b50",
+    "gitlab_runner_sha256": "295f0d264b540286e1d1ede2bd572f890269e2a4977c7a656a3f71280845bc2f",
+    "registry": "v4.43.0-gitlab",
+    "registry_sha256": "70c58e8c38410925901a0121d23d5141d17684bafe453b891830bc8c100451a4",
+    "forge_binary_sha256": "2fef089b756fe4099d9cdaa540ba37f435529ad2c4395ca8ae6f697b02444986"
+  },
+  "ce": {
+    "owner": "eoffline",
+    "browser": {
+      "chromium": "156.0.8078.79",
+      "origins": [
+        "http://127.0.0.1:3457"
+      ],
+      "profile": {
+        "bioUpdatedAndRestored": true,
+        "chunks": [
+          "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js"
+        ]
+      },
+      "repository": {
+        "chunks": [
+          "/assets/webpack/pages.projects.blob.show.07b79c54.chunk.js"
+        ],
+        "sourceAndRendered": true
+      }
+    },
+    "side": "ce",
+    "webhook_status": 200,
+    "project": 865,
+    "branch": "offline-tmpR2A583",
+    "main": "b955ba18b567a97fa51248810fefce6eb82f13fa",
+    "job": 364,
+    "push": "8cad4250894bc4bdd1fab7812df0a13098ac3753",
+    "pipeline": 236,
+    "proof": "sha256:815b6354ac4026ba4807a929738d3960509635b7f761e1f4993ae0c4ad33ea97",
+    "archive": "sha256:cff7d9f068f10c92a42b138542dfd49f61a8e9a28b07af52918b27d08c547028",
+    "trace": "sha256:cecc8742bd2ba1e1891a4ca99b09275fba1e06dfa314ebd7efd2ed1c3b4c4a27",
+    "manifest": "sha256:d0493843394f5439562414c3f265e849b217a71c44f22c5cc342282740f12449"
+  },
+  "forge": {
+    "archive": "sha256:54c5ffce2567d36593fca81ba6a0988b0eccb5b288944102c72bdc55f381fb83",
+    "branch": "offline-856753355dd44e8abf338e458a41cb15",
+    "browser": {
+      "chromium": "156.0.8078.79",
+      "origins": [
+        "http://127.0.0.1:18550"
+      ],
+      "profile": {
+        "bioUpdatedAndRestored": true,
+        "chunks": [
+          "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js"
+        ]
+      },
+      "repository": {
+        "chunks": [
+          "/assets/webpack/pages.projects.blob.show.07b79c54.chunk.js"
+        ],
+        "sourceAndRendered": true
+      }
+    },
+    "job": 365,
+    "main": "b955ba18b567a97fa51248810fefce6eb82f13fa",
+    "manifest": "sha256:d0493843394f5439562414c3f265e849b217a71c44f22c5cc342282740f12449",
+    "owner": "eoffline",
+    "pipeline": 237,
+    "project": 865,
+    "proof": "sha256:815b6354ac4026ba4807a929738d3960509635b7f761e1f4993ae0c4ad33ea97",
+    "push": "76ae640dc6275fbadb6f0f22ab41702b76856252",
+    "side": "forge",
+    "trace": "sha256:ad9096ba810a401db9b5d6718fca4c79d8178179fecc9ba32db54451e482fd4e",
+    "webhook_status": 200
+  },
+  "transfer": {
+    "snapshot_sha256": "68476b91b9d4da4c8223b4c251db84df27d7587b9dc7da41e87a4329864492c1",
+    "refs": 2,
+    "registry_repository": 78,
+    "source_package": 515,
+    "target_package": 1,
+    "source_package_file": 678,
+    "target_package_file": 1,
+    "skipped_zip_metadata": 404
+  },
+  "controls": {
+    "live_ce_rejected": true,
+    "wrong_source_zip_rejected": true
+  },
+  "isolation": {
+    "ce_container_running_before": false,
+    "ce_container_running_after": false,
+    "forge_outbound_tcp": [
+      "127.0.0.1:39623"
+    ],
+    "registry_outbound_tcp": [],
+    "ce_storage_access_observed": false
+  }
+}

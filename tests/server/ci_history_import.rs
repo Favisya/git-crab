@@ -1,0 +1,723 @@
+use super::{Postgres, checked, request, serve};
+use flate2::{Compression, write::GzEncoder};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Cursor, Write},
+    path::Path,
+    process::Command,
+};
+
+fn credentials(db: &Postgres, account: &str) -> tempfile::NamedTempFile {
+    let output = checked(db.forge().args(["create-user", account]));
+    let token = std::str::from_utf8(&output).unwrap().trim();
+    let mut headers = tempfile::NamedTempFile::new().unwrap();
+    writeln!(headers, "PRIVATE-TOKEN: {token}").unwrap();
+    headers
+}
+
+fn json_get(base: &str, path: &str, auth: &str) -> Value {
+    let (status, body) = request(base, path, &["-H", auth]);
+    assert_eq!(status, 200, "GET {path}");
+    serde_json::from_str(&body).unwrap()
+}
+
+fn download(base: &str, path: &str, auth: &str, status: u16) -> Vec<u8> {
+    let target = tempfile::NamedTempFile::new().unwrap();
+    let (observed, _) = request(
+        base,
+        path,
+        &["-H", auth, "--output", target.path().to_str().unwrap()],
+    );
+    assert_eq!(observed, status, "GET {path}");
+    fs::read(target.path()).unwrap()
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn preserves_imported_ci_history_and_artifact_permissions() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let source_repo = root.join("source");
+    let repos = root.join("repos");
+    let files = root.join("files");
+    fs::create_dir(&source_repo).unwrap();
+    fs::create_dir(&files).unwrap();
+    let git = || {
+        let mut command = Command::new("git");
+        command
+            .current_dir(&source_repo)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
+    };
+    checked(git().args(["init", "-b", "artifact-proof"]));
+    fs::write(source_repo.join("child.yml"), "job: {script: echo child}\n").unwrap();
+    checked(git().args(["add", "child.yml"]));
+    for message in ["Previous branch tip", "Artifact proof"] {
+        checked(git().args([
+            "-c",
+            "user.name=CI history fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            message,
+        ]));
+    }
+    let sha = String::from_utf8(checked(git().args(["rev-parse", "HEAD"]))).unwrap();
+    let sha = sha.trim();
+    let before = String::from_utf8(checked(git().args(["rev-parse", "HEAD^"]))).unwrap();
+    let before = before.trim();
+    let bundle = root.join("repository.bundle");
+    checked(git().args(["bundle", "create"]).arg(&bundle).arg("--all"));
+
+    let db = Postgres::start(root);
+    let owner = credentials(&db, "owner");
+    let reporter = credentials(&db, "reporter");
+    let outsider = credentials(&db, "outsider");
+    let accounts = root.join("accounts.ndjson");
+    let existing = root.join("existing.tsv");
+    fs::write(
+        &accounts,
+        format!(
+            "{}\n",
+            json!({
+                "id":1,"username":"old-owner","name":"Source owner","state":"active",
+                "user_type":0,"external":false,"verified_primary_email":null
+            })
+        ),
+    )
+    .unwrap();
+    fs::write(&existing, "1\towner\n").unwrap();
+    checked(
+        db.forge()
+            .args(["import-accounts", "--source-instance", "ce-ci", "--source"])
+            .arg(&accounts)
+            .arg("--existing")
+            .arg(&existing),
+    );
+    let import_repo = || {
+        let mut command = db.forge();
+        command
+            .args([
+                "import-repository",
+                "--owner",
+                "owner",
+                "--name",
+                "history",
+                "--preserve-source-instance",
+                "ce-ci",
+                "--preserve-source-project-id",
+                "93",
+                "--repos",
+            ])
+            .arg(&repos)
+            .arg("--source")
+            .arg(&bundle);
+        command
+    };
+    let plan: Value = serde_json::from_slice(&checked(import_repo().arg("--dry-run"))).unwrap();
+    let snapshot = plan["snapshot_sha256"].as_str().unwrap();
+    checked(import_repo().args(["--expect-snapshot", snapshot]));
+
+    let hook_origin = "http://127.0.0.1:24911";
+    let header = |file: &tempfile::NamedTempFile| format!("@{}", file.path().display());
+    let owner = header(&owner);
+    let serve_with_hooks = || {
+        let mut command = db.forge();
+        command.env("FORGE_WEBHOOK_LOCAL_ORIGINS", hook_origin);
+        serve(command, root)
+    };
+    {
+        let (_app, base) = serve_with_hooks();
+        let body = json!({
+            "url": format!("{hook_origin}/ci-history"), "pipeline_events": true, "job_events": true
+        })
+        .to_string();
+        let (status, reply) = request(
+            &base,
+            "/api/v4/projects/93/hooks",
+            &[
+                "-H",
+                &owner,
+                "-H",
+                "Content-Type: application/json",
+                "--data",
+                &body,
+            ],
+        );
+        assert_eq!(status, 201);
+        let hook: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(hook["pipeline_events"], true);
+        assert_eq!(hook["job_events"], true);
+    }
+
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("proof.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"CI history artifact proof\n").unwrap();
+    let archive = zip.finish().unwrap().into_inner();
+    let trace = b"CI history trace proof\n";
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+    gzip.write_all(br#"<testsuite name="Import"><testcase classname="Probe" name="retained" time="0.125"/></testsuite>"#).unwrap();
+    let junit = gzip.finish().unwrap();
+    let archive_file = files.join("3.bin");
+    let junit_file = files.join("5.bin");
+    fs::write(&archive_file, &archive).unwrap();
+    fs::write(&junit_file, &junit).unwrap();
+    fs::write(files.join("6.bin"), trace).unwrap();
+    let created = "2026-01-02T03:04:05Z";
+    let finished = "2026-01-02T03:04:15Z";
+    let asset = |id, kind, format, name, bytes: &[u8]| {
+        json!({
+            "id": id, "path": null, "size": bytes.len(), "type": kind, "store": 1,
+            "format": format, "locked": if kind==3 { 2 } else { 1 },
+            "sha256": format!("{:x}", Sha256::digest(bytes)), "filename": name,
+            "location": null, "created_at": finished, "expires_at": null, "accessibility": 0
+        })
+    };
+    let job = json!({
+        "id":7,"ref":"artifact-proof","tag":false,"name":"backup_artifact","type":"Ci::Build",
+        "when":"on_success","stage":"test","status":"success","retried":false,"user_id":1,
+        "artifacts":[asset(3,1,Some(2),"artifacts.zip",&archive),asset(6,3,None,"job.log",trace),
+                     asset(5,4,Some(3),"junit.xml.gz",&junit)],
+        "erased_at":null,"queued_at":created,"runner_id":null,"created_at":created,
+        "started_at":created,"finished_at":finished,"stage_index":2,"allow_failure":false,
+        "failure_reason":null,"artifacts_expire_at":null
+    });
+    let pipeline = json!({
+        "project_id":93,"partition_id":100,"id":5,"iid":17,"source":5,"user_id":1,
+        "status":"success","sha":sha,"before_sha":"0000000000000000000000000000000000000000",
+        "ref":"artifact-proof","tag":false,"protected":false,"pipeline_schedule_id":null,
+        "trigger_id":null,"merge_request_id":null,"created_at":created,"updated_at":finished,
+        "started_at":created,"finished_at":finished,"jobs":[job]
+    });
+    let mut push = pipeline.clone();
+    push["id"] = json!(8);
+    push["iid"] = json!(18);
+    push["source"] = json!(1);
+    push["before_sha"] = json!(before);
+    push["jobs"][0]["id"] = json!(9);
+    push["jobs"][0]["artifacts"][0]["id"] = json!(13);
+    push["jobs"][0]["artifacts"][1]["id"] = json!(16);
+    push["jobs"][0]["artifacts"][2]["id"] = json!(15);
+    fs::write(files.join("13.bin"), &archive).unwrap();
+    fs::write(files.join("16.bin"), trace).unwrap();
+    fs::write(files.join("15.bin"), &junit).unwrap();
+    let mut scheduled = pipeline.clone();
+    scheduled["id"] = json!(9);
+    scheduled["iid"] = json!(19);
+    scheduled["source"] = json!(4);
+    scheduled["pipeline_schedule_id"] = json!(55);
+    scheduled["jobs"][0]["id"] = json!(10);
+    scheduled["jobs"][0]["artifacts"] = json!([]);
+    let source = root.join("history.ndjson");
+    let import = |source: &Path| {
+        let mut command = db.forge();
+        command
+            .args([
+                "import-ci-history",
+                "--owner",
+                "owner",
+                "--name",
+                "history",
+                "--source-instance",
+                "ce-ci",
+                "--source-project",
+                "93",
+                "--repos",
+            ])
+            .arg(&repos)
+            .arg("--source")
+            .arg(source)
+            .arg("--files")
+            .arg(&files);
+        command
+    };
+    fs::write(&source, format!("{pipeline}\n{push}\n{scheduled}\n")).unwrap();
+    let refused = |command: &mut Command| {
+        assert!(!command.output().unwrap().status.success());
+    };
+    let mut modified = archive.clone();
+    modified[0] ^= 1;
+    fs::write(&archive_file, &modified).unwrap();
+    refused(&mut import(&source));
+    fs::write(&archive_file, &archive).unwrap();
+
+    let inconsistent = root.join("inconsistent.ndjson");
+    let mut wrong_ref = pipeline.clone();
+    wrong_ref["jobs"][0]["ref"] = json!("foreign-ref");
+    fs::write(&inconsistent, format!("{wrong_ref}\n")).unwrap();
+    refused(&mut import(&inconsistent));
+    let mut malformed = pipeline.clone();
+    malformed["jobs"][0]["artifacts"][2] =
+        asset(5, 4, Some(3), "junit.xml.gz", b"not a gzip report");
+    fs::write(&inconsistent, format!("{malformed}\n")).unwrap();
+    fs::write(&junit_file, b"not a gzip report").unwrap();
+    refused(&mut import(&inconsistent));
+    fs::write(&junit_file, &junit).unwrap();
+
+    refused(&mut import(&source));
+    let schedule_snapshot = root.join("schedule.ndjson");
+    let schedule = json!({
+        "project_id":93,"id":55,"owner_id":1,"description":"Historical schedule",
+        "ref":"refs/heads/artifact-proof","cron":"0 18 20 * *","cron_timezone":"Europe/Berlin",
+        "active":true,"created_at":created,"updated_at":finished,"inputs":[],"variables":[]
+    });
+    fs::write(&schedule_snapshot, format!("{schedule}\n")).unwrap();
+    let schedule_report: Value = serde_json::from_slice(&checked(
+        db.forge()
+            .args([
+                "import-ci-schedules",
+                "--owner",
+                "owner",
+                "--name",
+                "history",
+                "--source-instance",
+                "ce-ci",
+                "--source-project",
+                "93",
+                "--repos",
+            ])
+            .arg(&repos)
+            .arg("--source")
+            .arg(&schedule_snapshot)
+            .arg("--users")
+            .arg(&existing),
+    ))
+    .unwrap();
+    let schedule_id = schedule_report["schedules"][0]["schedule_id"]
+        .as_i64()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&checked(&mut import(&source))).unwrap();
+    assert_eq!(report["skipped_junit"], 0);
+    let imported = &report["pipelines"][0];
+    assert_eq!(imported["source_id"], 5);
+    assert_eq!(imported["action"], "imported");
+    let local_pipeline = imported["target_id"].as_i64().unwrap();
+    let local_job = imported["jobs"]["7"].as_i64().unwrap();
+    assert_eq!(report["pipelines"][1]["source_id"], 8);
+    assert_eq!(report["pipelines"][1]["action"], "imported");
+    let push_id = report["pipelines"][1]["target_id"].as_i64().unwrap();
+    assert_eq!(report["pipelines"][2]["action"], "imported");
+    let scheduled_id = report["pipelines"][2]["target_id"].as_i64().unwrap();
+    fs::write(&archive_file, &modified).unwrap();
+    refused(&mut import(&source));
+    fs::write(&archive_file, &archive).unwrap();
+    let mut changed_junit = junit.clone();
+    changed_junit[0] ^= 1;
+    fs::write(&junit_file, &changed_junit).unwrap();
+    refused(&mut import(&source));
+    fs::write(&junit_file, &junit).unwrap();
+    let replay: Value = serde_json::from_slice(&checked(&mut import(&source))).unwrap();
+    assert_eq!(replay["pipelines"][0]["action"], "matched");
+    assert_eq!(replay["pipelines"][0]["target_id"], local_pipeline);
+    assert_eq!(replay["pipelines"][0]["jobs"]["7"], local_job);
+    assert_eq!(replay["pipelines"][1]["action"], "matched");
+    assert_eq!(replay["pipelines"][1]["target_id"], push_id);
+    assert_eq!(
+        replay["pipelines"][1]["jobs"],
+        report["pipelines"][1]["jobs"]
+    );
+    assert_eq!(replay["pipelines"][2]["action"], "matched");
+    assert_eq!(replay["pipelines"][2]["target_id"], scheduled_id);
+    refused(import(&source).arg("--preserve-source-ids"));
+
+    let topology = root.join("child-history.ndjson");
+    let mut parent = push.clone();
+    parent["id"] = json!(10);
+    parent["iid"] = json!(20);
+    parent["jobs"][0]["id"] = json!(18);
+    parent["jobs"][0]["type"] = json!("Ci::Bridge");
+    parent["jobs"][0]["name"] = json!("dispatch_child");
+    parent["jobs"][0]["artifacts"] = json!([]);
+    parent["jobs"][0]["trigger"] = json!({"include":{"local":"child.yml"}});
+    let mut child = push.clone();
+    child["id"] = json!(11);
+    child["iid"] = json!(21);
+    child["source"] = json!(12);
+    child["jobs"][0]["id"] = json!(19);
+    child["jobs"][0]["artifacts"] = json!([asset(40, 3, None, "job.log", trace)]);
+    fs::write(files.join("40.bin"), trace).unwrap();
+    child["parent"] = json!({"partition_id":100,"id":10,"bridge_id":18});
+
+    for lone in [&parent, &child] {
+        fs::write(&topology, format!("{lone}\n")).unwrap();
+        refused(&mut import(&topology));
+    }
+    let mut wrong_child = child.clone();
+    wrong_child["parent"]["bridge_id"] = json!(19);
+    fs::write(&topology, format!("{parent}\n{wrong_child}\n")).unwrap();
+    refused(&mut import(&topology));
+    wrong_child = child.clone();
+    wrong_child["project_id"] = json!(94);
+    fs::write(&topology, format!("{parent}\n{wrong_child}\n")).unwrap();
+    refused(&mut import(&topology));
+    wrong_child = child.clone();
+    wrong_child["sha"] = json!(before);
+    fs::write(&topology, format!("{parent}\n{wrong_child}\n")).unwrap();
+    refused(&mut import(&topology));
+    wrong_child = child.clone();
+    wrong_child["id"] = json!(12);
+    wrong_child["iid"] = json!(22);
+    fs::write(&topology, format!("{parent}\n{child}\n{wrong_child}\n")).unwrap();
+    refused(&mut import(&topology));
+
+    fs::write(&topology, format!("{child}\n{parent}\n")).unwrap();
+    let results: Value = serde_json::from_slice(&checked(&mut import(&topology))).unwrap();
+    let root_id = results["pipelines"][0]["target_id"].as_i64().unwrap();
+    let bridge_id = results["pipelines"][0]["jobs"]["18"].as_i64().unwrap();
+    let child_id = results["pipelines"][1]["target_id"].as_i64().unwrap();
+    let child_job_id = results["pipelines"][1]["jobs"]["19"].as_i64().unwrap();
+    assert_eq!(results["pipelines"][0]["action"], "imported");
+    assert_eq!(results["pipelines"][1]["action"], "imported");
+    let replayed: Value = serde_json::from_slice(&checked(&mut import(&topology))).unwrap();
+    for index in 0..2 {
+        assert_eq!(replayed["pipelines"][index]["action"], "matched");
+        assert_eq!(
+            replayed["pipelines"][index]["target_id"],
+            results["pipelines"][index]["target_id"]
+        );
+        assert_eq!(
+            replayed["pipelines"][index]["jobs"],
+            results["pipelines"][index]["jobs"]
+        );
+    }
+
+    let variable_file = tempfile::NamedTempFile::new_in(root).unwrap();
+    let value = "synthetic historical value";
+    let variables =
+        json!([{"key":"HISTORY_TEST","value":value,"variable_type":"env_var","raw":false}]);
+    let mut snapshot = json!([{
+        "project_id":93,"partition_id":100,"pipeline_id":11,"sha":sha,"variables":variables
+    }]);
+    let write_variables = |row: &Value| fs::write(variable_file.path(), row.to_string()).unwrap();
+    let import_variables = || {
+        let mut command = import(&topology);
+        command
+            .arg("--variables-snapshot")
+            .arg(variable_file.path());
+        command
+    };
+    snapshot[0]["sha"] = json!(before);
+    write_variables(&snapshot);
+    refused(&mut import_variables());
+    snapshot[0]["sha"] = json!(sha);
+    write_variables(&snapshot);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&checked(&mut import_variables())).unwrap(),
+        replayed
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&checked(&mut import_variables())).unwrap(),
+        replayed
+    );
+    snapshot[0]["variables"][0]["value"] = json!("changed value");
+    write_variables(&snapshot);
+    refused(&mut import_variables());
+    snapshot[0]["variables"][0]["value"] = json!(value);
+    write_variables(&snapshot);
+
+    // Check while the server is stopped so a delivery worker cannot consume outbox rows.
+    let queued = checked(Command::new("psql").args([
+        "-XAt",
+        "-d",
+        db.dsn.as_str(),
+        "-c",
+        "SELECT count(*) FROM pipeline_webhook_deliveries",
+    ]));
+    assert_eq!(std::str::from_utf8(&queued).unwrap().trim(), "0");
+
+    let (app, base) = serve_with_hooks();
+    let base = base.as_str();
+    let reporter_auth = header(&reporter);
+    let outsider = header(&outsider);
+    let reporter_id = json_get(base, "/api/v4/user", &reporter_auth)["id"]
+        .as_i64()
+        .unwrap();
+    let member = json!({"user_id":reporter_id,"access_level":20}).to_string();
+    let (status, _) = request(
+        base,
+        "/api/v4/projects/93/members",
+        &[
+            "-H",
+            &owner,
+            "-H",
+            "Content-Type: application/json",
+            "--data",
+            &member,
+        ],
+    );
+    assert_eq!(status, 201);
+    let project = "/api/v4/projects/93";
+    let pipelines = json_get(base, &format!("{project}/pipelines"), &reporter_auth);
+    assert_eq!(pipelines.as_array().unwrap().len(), 4);
+    let filtered = json_get(
+        base,
+        &format!("{project}/pipelines?source=parent_pipeline"),
+        &reporter_auth,
+    );
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["id"], child_id);
+    assert_eq!(filtered[0]["iid"], 21);
+    assert_eq!(filtered[0]["sha"], sha);
+    let variable_api = format!("{project}/pipelines/{child_id}/variables");
+    assert_eq!(json_get(base, &variable_api, &owner), variables);
+    assert_eq!(request(base, &variable_api, &["-H", &reporter_auth]).0, 403);
+    assert_eq!(request(base, &variable_api, &["-H", &outsider]).0, 404);
+    let bridge_api = format!("{project}/pipelines/{root_id}/bridges");
+    let bridges = json_get(base, &bridge_api, &reporter_auth);
+    assert_eq!(bridges.as_array().unwrap().len(), 1);
+    assert_eq!(bridges[0]["id"], bridge_id);
+    assert_eq!(bridges[0]["downstream_pipeline"]["id"], child_id);
+    assert_eq!(
+        bridges[0]["downstream_pipeline"]["source"],
+        "parent_pipeline"
+    );
+    let graph = json!({
+        "query": "query ImportedGraph {
+          project(fullPath: \"owner/history\") {
+            parent: pipeline(iid: \"20\") {
+              retryable downstream(first: 1) { nodes { id retryable sourceJob { name } } }
+            }
+            child: pipeline(iid: \"21\") { retryable upstream { id } }
+          }
+        }"
+    })
+    .to_string();
+    let (status, body) = request(
+        base,
+        "/api/graphql",
+        &[
+            "-H",
+            &owner,
+            "-H",
+            "Content-Type: application/json",
+            "--data",
+            &graph,
+        ],
+    );
+    assert_eq!(status, 200);
+    let response: Value = serde_json::from_str(&body).unwrap();
+    assert!(response["errors"].is_null(), "{response}");
+    let graph = &response["data"]["project"];
+    assert_eq!(graph["parent"]["retryable"], false);
+    assert_eq!(graph["child"]["retryable"], false);
+    assert_eq!(
+        graph["child"]["upstream"]["id"],
+        format!("gid://gitlab/Ci::Pipeline/{root_id}")
+    );
+    assert_eq!(
+        graph["parent"]["downstream"]["nodes"],
+        json!([{
+            "id":format!("gid://gitlab/Ci::Pipeline/{child_id}"),
+            "retryable":false,"sourceJob":{"name":"dispatch_child"}
+        }])
+    );
+    let child_jobs = json_get(
+        base,
+        &format!("{project}/pipelines/{child_id}/jobs"),
+        &reporter_auth,
+    );
+    assert_eq!(child_jobs.as_array().unwrap().len(), 1);
+    assert_eq!(child_jobs[0]["id"], child_job_id);
+    assert_eq!(
+        download(
+            base,
+            &format!("{project}/jobs/{child_job_id}/trace"),
+            &reporter_auth,
+            200
+        ),
+        trace
+    );
+
+    let schedule_api = format!("{project}/pipeline_schedules/{schedule_id}");
+    assert_eq!(json_get(base, &schedule_api, &owner)["active"], false);
+    let scheduled_runs = json_get(base, &format!("{schedule_api}/pipelines"), &owner);
+    assert_eq!(scheduled_runs.as_array().unwrap().len(), 1);
+    assert_eq!(scheduled_runs[0]["id"], scheduled_id);
+    assert_eq!(scheduled_runs[0]["iid"], 19);
+    assert_eq!(scheduled_runs[0]["source"], "schedule");
+    let push_api = format!("{project}/pipelines/{push_id}");
+    let rendered_push = json_get(base, &push_api, &reporter_auth);
+    assert_eq!(rendered_push["iid"], 18);
+    assert_eq!(rendered_push["source"], "push");
+    assert_eq!(rendered_push["sha"], sha);
+    assert_eq!(rendered_push["before_sha"], before);
+    let pipeline_api = format!("{project}/pipelines/{local_pipeline}");
+    let rendered = json_get(base, &pipeline_api, &reporter_auth);
+    assert_eq!(rendered["id"], local_pipeline);
+    assert_eq!(rendered["iid"], 17);
+    assert_eq!(rendered["source"], "api");
+    assert_eq!(rendered["sha"], sha);
+    assert_eq!(rendered["ref"], "artifact-proof");
+    assert_eq!(rendered["status"], "success");
+    let jobs = json_get(base, &format!("{pipeline_api}/jobs"), &reporter_auth);
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+    assert_eq!(jobs[0]["id"], local_job);
+    assert_eq!(jobs[0]["name"], "backup_artifact");
+    let job_api = format!("{project}/jobs/{local_job}");
+    for (suffix, expected) in [
+        ("artifacts", archive.as_slice()),
+        ("trace", trace.as_slice()),
+        ("artifacts?file_type=junit", junit.as_slice()),
+    ] {
+        let path = format!("{job_api}/{suffix}");
+        assert_eq!(download(base, &path, &reporter_auth, 200), expected);
+        let denied = download(base, &path, &outsider, 404);
+        assert!(denied != expected);
+    }
+    let test_report = json_get(base, &format!("{pipeline_api}/test_report"), &reporter_auth);
+    assert_eq!(test_report["success_count"], 1);
+    assert_eq!(test_report["total_time"], 0.125);
+    assert_eq!(
+        test_report["test_suites"][0]["test_cases"][0]["name"],
+        "retained"
+    );
+    let summary = json_get(
+        base,
+        &format!("{pipeline_api}/test_report_summary"),
+        &reporter_auth,
+    );
+    assert_eq!(summary["test_suites"][0]["build_ids"], json!([local_job]));
+    assert_eq!(summary["total"]["success"], 1);
+    for path in [
+        format!("{job_api}/retry"),
+        format!("{pipeline_api}/retry"),
+        format!("{push_api}/retry"),
+        format!("{project}/pipelines/{root_id}/retry"),
+        format!("{project}/pipelines/{child_id}/retry"),
+        format!("{project}/pipelines/{scheduled_id}/retry"),
+    ] {
+        let (status, response) = request(base, &path, &["-H", &owner, "-X", "POST"]);
+        assert_eq!(status, 403, "{path}");
+        assert!(
+            response.contains("Imported CI history cannot be executed"),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        json_get(base, &format!("{pipeline_api}/jobs"), &reporter_auth)
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        request(
+            base,
+            &format!("{job_api}/artifacts"),
+            &["-H", &owner, "-X", "DELETE"]
+        )
+        .0,
+        204
+    );
+    drop(app);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&checked(&mut import(&source))).unwrap(),
+        replay
+    );
+    let statement = format!("DELETE FROM ci_pipelines WHERE id={child_id}");
+    checked(Command::new("psql").args(["-XAt", "-d", db.dsn.as_str(), "-c", &statement]));
+    let after_delete: Value = serde_json::from_slice(&checked(&mut import_variables())).unwrap();
+    assert_eq!(after_delete["pipelines"][0]["action"], "matched");
+    assert_eq!(after_delete["pipelines"][1]["action"], "removed");
+    assert!(after_delete["pipelines"][1]["target_id"].is_null());
+    let (app, base) = serve_with_hooks();
+    let bridge_after_delete = json_get(&base, &bridge_api, &reporter_auth);
+    assert!(bridge_after_delete[0]["downstream_pipeline"].is_null());
+    download(
+        &base,
+        &format!("{job_api}/artifacts?file_type=junit"),
+        &reporter_auth,
+        404,
+    );
+    // A live status in another project still occupies a globally shared job ID.
+    // The target must remain free of live pipelines until its history is imported.
+    let post = |path: &str, data: Value| {
+        let (status, body) = request(&base, path, &["-H", &owner, "--json", &data.to_string()]);
+        assert_eq!(status, 201, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let other = post(
+        "/api/v4/projects",
+        json!({"name":"external-checks","initialize_with_readme":true,"default_branch":"main"}),
+    );
+    let other = format!("/api/v4/projects/{}", other["id"]);
+    let head = json_get(&base, &format!("{other}/repository/commits/main"), &owner);
+    let external = post(
+        &format!("{other}/statuses/{}", head["id"].as_str().unwrap()),
+        json!({"state":"success","name":"external-check"}),
+    );
+    drop(app);
+
+    let numeric_snapshot = root.join("numeric-history.ndjson");
+    let mut numeric = pipeline.clone();
+    numeric["id"] = json!(81);
+    numeric["iid"] = json!(41);
+    numeric["jobs"][0]["id"] = json!(91);
+    let mut other_partition = numeric.clone();
+    other_partition["partition_id"] = json!(101);
+    other_partition["iid"] = json!(42);
+    let preserve = || {
+        let mut command = import(&numeric_snapshot);
+        command.arg("--preserve-source-ids");
+        command
+    };
+    fs::write(&numeric_snapshot, format!("{numeric}\n{other_partition}\n")).unwrap();
+    refused(&mut preserve());
+    other_partition["id"] = json!(82);
+    fs::write(&numeric_snapshot, format!("{numeric}\n{other_partition}\n")).unwrap();
+    refused(&mut preserve());
+
+    let mut occupied = numeric.clone();
+    occupied["id"] = json!(local_pipeline);
+    fs::write(&numeric_snapshot, format!("{occupied}\n")).unwrap();
+    refused(&mut preserve());
+    occupied["id"] = json!(81);
+    occupied["jobs"][0]["id"] = json!(local_job);
+    fs::write(&numeric_snapshot, format!("{occupied}\n")).unwrap();
+    refused(&mut preserve());
+    occupied["jobs"][0]["id"] = json!(7);
+    fs::write(&numeric_snapshot, format!("{occupied}\n")).unwrap();
+    refused(&mut preserve());
+
+    occupied["jobs"][0]["id"] = external["id"].clone();
+    fs::write(&numeric_snapshot, format!("{occupied}\n")).unwrap();
+    let collision = preserve().output().unwrap();
+    assert!(!collision.status.success());
+    assert!(String::from_utf8_lossy(&collision.stderr).contains("external commit status"));
+
+    fs::write(&numeric_snapshot, format!("{numeric}\n")).unwrap();
+    let preserved: Value = serde_json::from_slice(&checked(&mut preserve())).unwrap();
+    assert_eq!(preserved["pipelines"][0]["target_id"], 81);
+    assert_eq!(preserved["pipelines"][0]["jobs"]["91"], 91);
+    let replayed: Value = serde_json::from_slice(&checked(&mut import(&numeric_snapshot))).unwrap();
+    assert_eq!(replayed["pipelines"][0]["target_id"], 81);
+    assert_eq!(replayed["pipelines"][0]["action"], "matched");
+    let next = checked(Command::new("psql").args([
+        "-XAt",
+        "-d",
+        db.dsn.as_str(),
+        "-c",
+        "SELECT nextval('ci_pipelines_id_seq'),nextval('ci_jobs_id_seq')",
+    ]));
+    assert_eq!(std::str::from_utf8(&next).unwrap().trim(), "82|92");
+    let (_app, base) = serve_with_hooks();
+    assert_eq!(
+        json_get(&base, &format!("{project}/pipelines/81"), &reporter_auth)["iid"],
+        41
+    );
+    assert_eq!(
+        download(
+            &base,
+            &format!("{project}/jobs/91/trace"),
+            &reporter_auth,
+            200
+        ),
+        trace
+    );
+}

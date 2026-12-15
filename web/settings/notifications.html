@@ -1,0 +1,14 @@
+<!-- Global section of GitLab CE profiles/notifications/show.html.haml. -->
+<div class="profile-settings gl-@container/panel">
+  <section class="settings-section js-search-settings-section">
+    <div class="settings-sticky-header"><h2 class="gl-mb-0">Notifications</h2></div>
+    <div class="gl-mt-3" data-testid="settings-section-body">
+      {preferences}
+      <p class="label-bold gl-mb-0">Global notification level</p>
+      <div class="form-group global-notification-setting gl-mb-3">
+        <div class="js-vue-notification-dropdown" aria-busy="true"></div>
+      </div>
+    </div>
+  </section>
+  {scoped}
+</div>

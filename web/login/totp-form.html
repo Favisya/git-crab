@@ -1,0 +1,17 @@
+<section class="gl-mx-auto gl-mt-5 gl-max-w-62" aria-labelledby="two-factor-heading" data-testid="two-factor-authentication">
+  <h2 id="two-factor-heading" class="gl-heading-2 gl-text-center">{{title}}</h2>
+  <p class="gl-text-subtle">{{description}}</p>
+  <form id="{{form-id}}" action="/users/sign_in" method="post">
+    <input type="hidden" name="authenticity_token" value="{{csrf}}">
+    <input type="hidden" name="user[remember_me]" value="{{remember}}">
+    <input type="hidden" name="two_factor_method" value="{{method}}">
+    <div class="group">
+      <label for="{{field-id}}">{{label}}</label>
+      <input id="{{field-id}}" name="user[otp_attempt]" data-testid="{{field-testid}}" autocomplete="{{autocomplete}}" inputmode="{{inputmode}}" maxlength="128" autofocus required>
+    </div>
+    <button class="primary" type="submit" data-testid="{{submit-testid}}">{{verify}}</button>
+  </form>
+  <form class="gl-mt-5" action="/users/sign_in" method="get">
+    <button class="secondary" name="two_factor_method" value="{{other-method}}" data-testid="{{switch-testid}}">{{switch-method}}</button>
+  </form>
+</section>

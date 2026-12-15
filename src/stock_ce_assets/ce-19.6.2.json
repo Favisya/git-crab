@@ -1,0 +1,145 @@
+{
+  "asset_manifest_sha256": "89f0c3cb8a7733e73b5867545fbd2f4a3a522c192c328d23b8b49a60db4597e4",
+  "image_id": "sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831",
+  "image_repo_digest": "gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba",
+  "package": "gitlab-ce 19.6.2-ce.0 amd64",
+  "package_revision": "1d622aeef06",
+  "page_entries": {
+    "pages.profiles": [
+      "/assets/webpack/pages.profiles.e1df13f7.chunk.js"
+    ],
+    "pages.profiles.notifications.show": [
+      "/assets/webpack/pages.profiles.notifications.show.dbad5f8d.chunk.js"
+    ],
+    "pages.profiles.two_factor_auths": [
+      "/assets/webpack/pages.profiles.two_factor_auths.c45e5633.chunk.js"
+    ],
+    "pages.projects.artifacts": [
+      "/assets/webpack/pages.projects.artifacts.635ded8f.chunk.js"
+    ],
+    "pages.projects.blob.show": [
+      "/assets/webpack/pages.projects.blob.show.07b79c54.chunk.js"
+    ],
+    "pages.projects.branches.index": [
+      "/assets/webpack/pages.projects.branches.index.65fee61d.chunk.js"
+    ],
+    "pages.projects.branches.new": [
+      "/assets/webpack/pages.projects.branches.new.df1c72b7.chunk.js"
+    ],
+    "pages.projects.commits.show": [
+      "/assets/webpack/pages.projects.commits.show.a36ea695.chunk.js"
+    ],
+    "pages.projects.compare.index": [
+      "/assets/webpack/pages.projects.compare.index.d569c3e9.chunk.js"
+    ],
+    "pages.projects.compare.show": [
+      "/assets/webpack/pages.projects.compare.show.f51e8cdc.chunk.js"
+    ],
+    "pages.projects.deployments.show": [
+      "/assets/webpack/pages.projects.deployments.show.f50e6077.chunk.js"
+    ],
+    "pages.projects.environments.edit": [
+      "/assets/webpack/pages.projects.environments.edit.6e72d5d4.chunk.js"
+    ],
+    "pages.projects.environments.folder": [
+      "/assets/webpack/pages.projects.environments.folder.a1c3d0b2.chunk.js"
+    ],
+    "pages.projects.environments.index": [
+      "/assets/webpack/pages.projects.environments.index.e786b125.chunk.js"
+    ],
+    "pages.projects.environments.new": [
+      "/assets/webpack/pages.projects.environments.new.414ee1e6.chunk.js"
+    ],
+    "pages.projects.environments.show": [
+      "/assets/webpack/pages.projects.environments.show.d3db7bff.chunk.js"
+    ],
+    "pages.projects.hooks": [
+      "/assets/webpack/pages.projects.hooks.4fc1c1a5.chunk.js"
+    ],
+    "pages.projects.jobs.show": [
+      "/assets/webpack/pages.projects.jobs.show.565ab5e5.chunk.js"
+    ],
+    "pages.projects.merge_requests.index": [
+      "/assets/webpack/pages.projects.merge_requests.index.ad9495c0.chunk.js"
+    ],
+    "pages.projects.merge_requests.show": [
+      "/assets/webpack/pages.projects.merge_requests.show.19f70f99.chunk.js"
+    ],
+    "pages.projects.pipelines.new": [
+      "/assets/webpack/pages.projects.pipelines.new.f2666dd4.chunk.js"
+    ],
+    "pages.projects.pipelines.show": [
+      "/assets/webpack/pages.projects.pipelines.show.34e10166.chunk.js"
+    ],
+    "pages.projects.show": [
+      "/assets/webpack/pages.projects.show.731976fc.chunk.js"
+    ],
+    "pages.projects.tags.index": [
+      "/assets/webpack/pages.projects.tags.index.bffbcc58.chunk.js"
+    ],
+    "pages.projects.tags.new": [
+      "/assets/webpack/pages.projects.tags.new.8db22008.chunk.js"
+    ],
+    "pages.projects.tags.show": [
+      "/assets/webpack/pages.projects.tags.show.d0575419.chunk.js"
+    ],
+    "pages.projects.tree.show": [
+      "/assets/webpack/pages.projects.tree.show.ba3dc02f.chunk.js"
+    ],
+    "pages.projects.work_items": [
+      "/assets/webpack/pages.projects.work_items.7f0e01fc.chunk.js"
+    ],
+    "pages.sessions": [
+      "/assets/webpack/pages.sessions.2fa5a531.chunk.js"
+    ],
+    "pages.user_settings.personal_access_tokens": [
+      "/assets/webpack/pages.user_settings.personal_access_tokens.3ecd1c0f.chunk.js"
+    ],
+    "pages.user_settings.personal_access_tokens.granular_new": [
+      "/assets/webpack/pages.user_settings.personal_access_tokens.granular_new.e7ff7702.chunk.js"
+    ],
+    "pages.user_settings.personal_access_tokens.legacy_new": [
+      "/assets/webpack/pages.user_settings.personal_access_tokens.legacy_new.f6ba306b.chunk.js"
+    ],
+    "pages.user_settings.profiles.show": [
+      "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js"
+    ],
+    "pages.user_settings.ssh_keys": [
+      "/assets/webpack/pages.user_settings.ssh_keys.9218aba7.chunk.js"
+    ]
+  },
+  "release_license_files": {
+    "licenses/GITLAB-FOSS-LICENSE.txt": {
+      "bytes": 2138,
+      "path_in_package": "/opt/gitlab/LICENSES/gitlab-rails-LICENSE",
+      "sha256": "73310d68a001fbe9283a988d633cba6a26361299ad94633718630e59eb8a214c"
+    },
+    "licenses/OMNIBUS-LICENSE.txt": {
+      "bytes": 17723758,
+      "path_in_package": "/opt/gitlab/LICENSE",
+      "sha256": "b5a963bce66e96e0f3edc00d7a89c51a32fbe148e2f7b5238ba3d3c1af60fddc"
+    },
+    "provenance/package.json": {
+      "bytes": 14578,
+      "path_in_package": "/opt/gitlab/embedded/service/gitlab-rails/package.json",
+      "sha256": "16b575b742cca9e4716f614834bcaf17517b7e8641ea6595a74479e05a121bb2"
+    },
+    "provenance/rspack.json": {
+      "bytes": 204646,
+      "path_in_package": "/opt/gitlab/embedded/service/gitlab-rails/public/assets/webpack/manifest.rspack.json",
+      "sha256": "2c034b322f28b187c9bbb40a2dae18e5f7aaace89947eeb1d5b14f61ed535da0"
+    },
+    "provenance/sprockets.json": {
+      "bytes": 479994,
+      "path_in_package": "/opt/gitlab/embedded/service/gitlab-rails/public/assets/.sprockets-manifest-2e9e4856903db476472ca608eafe255d.json",
+      "sha256": "7ddea6ff564db1f23a21e7be97d7c28ce6793abf61d61041e4ca4d6e3956e53b"
+    },
+    "provenance/yarn.lock": {
+      "bytes": 822029,
+      "path_in_package": "/opt/gitlab/embedded/service/gitlab-rails/yarn.lock",
+      "sha256": "e5ad808c30c3ae04666cec7aee17c087cd7a03b1c92d2e8d1cd30e21c189e824"
+    }
+  },
+  "scope": "Stock project, repository, refs, account settings and MFA, Work Items, merge request, pipeline, job, artifacts, environments and webhook assets, maps and locales",
+  "source_commit": "1d622aeef067af01274e9569ac3760c8c15c7e1d"
+}

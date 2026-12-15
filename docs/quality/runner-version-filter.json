@@ -1,0 +1,33 @@
+{
+  "issue": 34,
+  "reference": "GitLab FOSS CE 19.6.2 (1d622aeef067af01274e9569ac3760c8c15c7e1d)",
+  "main_baseline": "0861e3c1db54e56b77a3ca1c9ae3106c5dfc1528",
+  "baseline_binary_source": "159b02ecd990c1402b98bf4742e9a001fb7d0b28",
+  "version_filter_source": "3866be7b896b2331f5c0dd83d5a130f314033431",
+  "tested_rust": "03c4376ee2214e6754ae9170c77a82bbdd1abc39",
+  "forge_binary_sha256": "e507bec86c6bd392debafe19f9768fed913b48a6a45af7348a930e9353f3db4a",
+  "runner": "Official GitLab Runner 19.6.0 (9e4c6b50), shell executor",
+  "baseline_difference": "Forge returned all five Runner records for version_prefix=19. Stock CE returned three, excluding the untouched Runner and version 190.6.0.",
+  "paired_report_sha256": "2ddee1f19ac9a392f7a1e596efc75f2131e0aeae0104a2c3b7d047659592f21b",
+  "paired_checks": {
+    "official_runner_executed_version_job": true,
+    "major_matches": 3,
+    "minor_matches": 2,
+    "exact_patch_matches": 1,
+    "invalid_initial_prefix_http": 400,
+    "unknown_accepted_prefix_is_empty": true,
+    "combines_with_paused_and_tags": true,
+    "filtered_total_and_distinct_pages": [2, 1, 1],
+    "rows_for_two_matching_managers": 2
+  },
+  "regressions": [
+    "The tags and contact-status filter fixtures matched their saved CE reports byte for byte.",
+    "Official Runner registration, verification, project association, credential privacy and revocation passed."
+  ],
+  "scope": "A private project with its own Runner records. The official Runner first contacts the coordinator through a real job request. Additional ordinary fixture manager requests supply nearby version strings. Both servers return a row for each matching manager. Other Runner scopes and manager metadata update timing remain outside this check.",
+  "reproduce": [
+    "FORGE_BIN=<forge-server> python3 tests/compat/runner_version_filter.py --upstream <ce-checkout> --runner <gitlab-runner> --output forge.json",
+    "QA_USERNAME=<fixture-admin> QA_TOKEN=<fixture-admin-token> python3 tests/compat/runner_version_filter.py --base <disposable-ce> --upstream <ce-checkout> --runner <gitlab-runner> --output ce.json",
+    "cmp ce.json forge.json"
+  ]
+}

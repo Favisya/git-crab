@@ -1,0 +1,78 @@
+{
+  "reference": "v19.6.2",
+  "candidate": "6621a2f3ba31c491648df06ad86afe52c56fae57",
+  "repeat_reference": false,
+  "fixture": {
+    "path": "uiparity/interface-parity",
+    "issue": 1,
+    "merge_request": 1,
+    "wiki": "home",
+    "head": "93758524b905bb3afa5d56045453a5cb65b2fb81",
+    "source": "d1ad5bdae997fdc3fd457149ae0bbb9143d167c7"
+  },
+  "chromium": "156.0.8078.79",
+  "settings": {
+    "locale": "en-US",
+    "time_zone": "UTC",
+    "color_scheme": "light",
+    "device_scale_factor": 1,
+    "viewports": {
+      "desktop": [
+        1440,
+        900
+      ],
+      "mobile": [
+        390,
+        844
+      ]
+    },
+    "mobile_emulation": true,
+    "reduced_motion": true,
+    "masked_regions": []
+  },
+  "counts": {
+    "visually-different": 2
+  },
+  "results": [
+    {
+      "viewport": "desktop",
+      "page": "new-pipeline",
+      "entry": "/uiparity/interface-parity/-/pipelines/new",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/pipelines/new",
+      "candidate_url": "/uiparity/interface-parity/-/pipelines/new",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 1296000,
+      "different_pixels": 184902,
+      "pixels_over_16": 163149,
+      "over_16_percent": 12.589,
+      "mean_absolute_channel_delta": 9.5554,
+      "difference_image": "desktop-new-pipeline-diff.png",
+      "grade": "visually-different"
+    },
+    {
+      "viewport": "mobile",
+      "page": "new-pipeline",
+      "entry": "/uiparity/interface-parity/-/pipelines/new",
+      "reference_result": "observed",
+      "candidate_result": "observed",
+      "reference_status": 200,
+      "candidate_status": 200,
+      "reference_url": "/uiparity/interface-parity/-/pipelines/new",
+      "candidate_url": "/uiparity/interface-parity/-/pipelines/new",
+      "matching_url": true,
+      "dimensions_match": true,
+      "pixels": 329160,
+      "different_pixels": 94926,
+      "pixels_over_16": 90334,
+      "over_16_percent": 27.444,
+      "mean_absolute_channel_delta": 26.9106,
+      "difference_image": "mobile-new-pipeline-diff.png",
+      "grade": "visually-different"
+    }
+  ]
+}
