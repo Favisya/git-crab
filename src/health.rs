@@ -77,7 +77,17 @@ pub async fn ready(State(app): State<App>) -> Response {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (status, [(header::CACHE_CONTROL, "no-store")], Json(checks)).into_response()
+    let mut response =
+        (status, [(header::CACHE_CONTROL, "no-store")], Json(checks)).into_response();
+    // A proxy may still be routing to a healthy instance of the previous release.
+    if let Ok(revision) = std::env::var("GITCRAB_REVISION")
+        && revision.len() == 40
+        && revision.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Ok(value) = revision.parse()
+    {
+        response.headers_mut().insert("x-gitcrab-revision", value);
+    }
+    response
 }
 
 #[cfg(test)]

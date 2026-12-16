@@ -369,9 +369,19 @@ fn reports_independent_readiness_failures_and_exits_when_database_lease_is_lost(
         .unwrap();
     let postgres = Postgres::start(root.path());
     let repos = root.path().join("repos");
-    let (mut app, base) = serve(postgres.forge(), root.path());
+    let mut command = postgres.forge();
+    let revision = "a".repeat(40);
+    command.env("GITCRAB_REVISION", &revision);
+    let (mut app, base) = serve(command, root.path());
     let healthy = json!({"database": true, "storage": true});
     assert_ready(&base, 200, &healthy);
+    let (_, headers) = request(&base, "/health/ready", &["--head"]);
+    assert!(
+        headers
+            .to_ascii_lowercase()
+            .lines()
+            .any(|line| line == format!("x-gitcrab-revision: {revision}"))
+    );
     let (status, body) = request(&base, "/-/readiness", &[]);
     assert_eq!(status, 200);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), healthy);

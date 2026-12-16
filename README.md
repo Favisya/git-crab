@@ -44,6 +44,7 @@ The default build includes a minimal UI. [Install the pinned CE browser assets](
 The installed command is `gitcrab`. The Cargo target and existing `forge-server` executable, `FORGE_*` settings, database names and stored identifiers remain compatible with earlier deployments. GitCrab preserves GitLab protocol names, import formats, client interfaces and upstream attribution.
 
 - [Operations, Compose and backups](docs/operations.md)
+- [Deploy a published image behind an HTTPS proxy](deploy/README.md)
 - [Migration rehearsal](docs/migration.md)
 - [Development and tests](CONTRIBUTING.md)
 - [Report an issue](https://github.com/git-rust/git-crab/issues)

@@ -1,6 +1,15 @@
 name: Deploy GitCrab
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/deploy.yml
+      - compose.host*.yaml
+      - compose.hub.yaml
+      - compose.ce-assets.yaml
+      - deploy/gitcrab-deploy
+      - deploy/test-host.sh
+      - deploy/Caddyfile.host
   workflow_dispatch:
     inputs:
       operation:
@@ -17,23 +26,35 @@ permissions:
   actions: read
 
 concurrency:
-  group: gitcrab-production
+  group: gitcrab-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: bash deploy/test-host.sh
+
   deploy:
-    if: github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab'
+    needs: configuration
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 60
     steps:
-      - name: Require a successful Quality run on this main commit
+      - name: Require successful Quality and Docker Hub runs on this main commit
         if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
+            | jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/dockerhub.yml/runs?event=workflow_dispatch&branch=main&head_sha=$GITHUB_SHA" \
             | jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' >/dev/null
       - name: Check the deployment key before any connection
         env:
@@ -73,5 +94,7 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temp/known_hosts" -o GlobalKnownHostsFile=/dev/null \
             "deploy@$DOMAIN" /usr/local/sbin/gitcrab-deploy
-          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 5 --max-time 10 \
-            "https://$DOMAIN/health/ready" | jq -e '.database and .storage'
+          revision=$(curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 5 --max-time 10 \
+            --output "$RUNNER_TEMP/ready.json" --write-out '%header{x-gitcrab-revision}' "https://$DOMAIN/health/ready")
+          [[ "$revision" == "$GITHUB_SHA" ]] || { echo '::error::HTTPS returned another revision.'; exit 1; }
+          jq -e '.database == true and .storage == true' "$RUNNER_TEMP/ready.json"
