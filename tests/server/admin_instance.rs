@@ -315,3 +315,89 @@ fn browser_admin_forms_require_same_origin_session_and_a_current_instance_grant(
         "4"
     );
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn public_trial_accepts_only_unprivileged_username_signups() {
+    use super::integration_commands::form;
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let db = Postgres::start(root);
+    let mut command = db.forge();
+    command.env("GITCRAB_TRIAL_SIGNUP", "true");
+    let (_app, base) = serve(command, root);
+    let jar = root.join("cookies");
+    let jar = jar.to_str().unwrap();
+    let signup = request(&base, "/users/sign_up", &[]);
+    assert_eq!(signup.0, 200);
+    assert!(signup.1.contains("trial-signup"));
+    assert!(!signup.1.contains("new_user[email]"));
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let submit = |user: &str, origin: &str| {
+        form(
+            &base,
+            "/users",
+            jar,
+            origin,
+            &[
+                ("new_user[username]", user),
+                ("new_user[email]", "invited@example.invalid"),
+                ("new_user[password]", &password),
+                ("new_user[admin]", "true"),
+            ],
+        )
+    };
+    assert_eq!(submit("visitor", "https://foreign.invalid"), 403);
+    sql(
+        &db,
+        "INSERT INTO account_registrations(username,email,first_name,last_name,password_hash)
+        VALUES ('reserved','invited@example.invalid','Reserved','User','pending')",
+    );
+    assert_eq!(submit("reserved", &base), 422);
+    assert_eq!(submit("Visitor", &base), 200);
+    assert_eq!(submit("visitor", &base), 422);
+    assert_eq!(
+        sql(
+            &db,
+            "SELECT count(*) FROM accounts WHERE username='visitor' AND primary_email IS NULL
+        AND NOT instance_admin AND can_create_group AND projects_limit=10"
+        ),
+        "1"
+    );
+    assert_eq!(
+        sql(&db, "SELECT username FROM account_registrations"),
+        "reserved"
+    );
+    let login = "/users/sign_in";
+    let (_, page) = request(&base, login, &["--cookie-jar", jar]);
+    let csrf = field(&page, r#"name="csrf-token" content=""#);
+    assert_eq!(
+        form(
+            &base,
+            login,
+            jar,
+            &base,
+            &[
+                ("authenticity_token", csrf),
+                ("user[login]", "visitor"),
+                ("user[password]", &password),
+            ]
+        ),
+        303
+    );
+    let (status, profile) = request(&base, "/api/v4/user", &["--cookie", jar]);
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&profile).unwrap()["username"],
+        "visitor"
+    );
+    assert_eq!(request(&base, SETTINGS, &["--cookie", jar]).0, 403);
+    sql(
+        &db,
+        "INSERT INTO accounts(username,token_digest) SELECT 'other'||i, sha256(i::text::bytea) FROM generate_series(1,19) AS i",
+    );
+    assert_eq!(submit("overflow", &base), 429);
+    sql(&db, "UPDATE instance_settings SET signup_enabled=false");
+    assert_eq!(submit("closed", &base), 404);
+    assert_eq!(request(&base, "/users/sign_up", &[]).0, 404);
+}

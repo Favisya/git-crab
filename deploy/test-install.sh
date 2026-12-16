@@ -3,12 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash -n deploy/install-host.sh
+bash -n deploy/open-trial.sh
 revision=$(git rev-parse HEAD)
 digest="sha256:$(printf '%064d' 1)"
 reject() {
     local rc=0
-    bash deploy/install-host.sh "$@" || rc=$?
-    [[ $rc == 64 ]]
+    for script in deploy/install-host.sh deploy/open-trial.sh; do
+        rc=0
+        bash "$script" "$@" || rc=$?
+        [[ $rc == 64 ]]
+    done
 }
 reject main "$digest" code.example.test
 reject "$revision" latest code.example.test

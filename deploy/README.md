@@ -6,7 +6,7 @@ First [publish the image](dockerhub.md) for a tested commit on `main`. The host 
 
 ## First installation behind a running Caddy container
 
-The manual **First GitCrab installation** workflow on `main` supports a new stack beside an existing site. Use it once, with a reviewed release and an unused hostname that points to the host. The server needs a single Caddy container publishing 443, a bind-mounted `/etc/caddy/Caddyfile`, a local Caddy admin endpoint, a free loopback port 3030, at least 1 GiB available memory and 4 GiB free disk space. The installer refuses unrelated GitCrab resources. It can finish routing the same initial release if an interrupted setup already started the containers. Run `bash deploy/test-install.sh` to test the proxy checks and rollback with a disposable Caddy container.
+The **GitCrab installation** workflow on `main` with the default **install** operation supports a new stack beside an existing site. Use it once, with a reviewed release and an unused hostname that points to the host. The server needs a single Caddy container publishing 443, a bind-mounted `/etc/caddy/Caddyfile`, a local Caddy admin endpoint, a free loopback port 3030, at least 1 GiB available memory and 4 GiB free disk space. The installer refuses unrelated GitCrab resources. It can finish routing the same initial release if an interrupted setup already started the containers. Run `bash deploy/test-install.sh` to test the proxy checks and rollback with a disposable Caddy container.
 
 Supply the published commit, reviewed Docker Hub index digest, public domain, SSH port and trusted public Ed25519 host key without a comment. Workflow inputs are public. Keep the private key in the `production` secret `DEPLOY_SSH_KEY`. This initial installation requires administrative SSH access as root. Verify the destination, host key, workflow code, revision and digest before approving the environment. Supply the existing site name as well to check it before and after the Caddy reload. The workflow checks the SSH host key before requesting access to the secret. It accepts a previously tested release only if subsequent changes are confined to the listed deployment checks, workflows and documentation.
 
@@ -15,6 +15,26 @@ The installer fetches the Compose files and the upgrade command. It pulls both i
 To check an existing site without SSH, choose **Deploy GitCrab → verify-https**. Supply the public domain and the full release commit. The runner verifies the certificate, revision, database, storage and sign-in page without opening the production environment.
 
 After installation, persist `gitcrab_edge` as an external network in the proxy's Compose project before recreating that container. Provision accounts privately. Replace the initial SSH credential in GitHub with the restricted deployment identity below for upgrades.
+
+## Open an empty installation for public testing
+
+Select **open-trial** in **GitCrab installation** on the tested, published `main` revision. Use the same host and key inputs as the first installation. The workflow requires a closed bootstrap instance with no accounts, pending requests or projects, an unchanged database schema and a free TCP port 2223. It replaces only the web container. Review the workflow before approving access to `production`.
+
+Registration at `/users/sign_up` on your own host accepts a username and password. Users can sign in immediately. The trial ignores supplied email addresses, so registration cannot claim an email invitation. Password recovery by email is unavailable. Use disposable data. Trial accounts have no administrative privileges, can create groups and can own up to ten personal projects or the instance limit, whichever is lower. The server accepts at most 20 new accounts per minute across the instance. Monitor disk use and memory while testing.
+
+The [trial overlay](../compose.host-trial.yaml) publishes Git SSH on port 2223 alongside HTTPS. It enables npm packages from multiple projects in a namespace and applies package protection to deletion. A separate Pages domain, mail service, OCI registry and isolated CI runners require their own setup. Do not execute public jobs on the application host.
+
+To stop new signups, disable sign-up in the instance settings. An operator can also run the following command as root on the host.
+
+```bash
+cd /var/lib/gitcrab-deploy/current
+docker compose --env-file /etc/gitcrab/host.env --env-file revision.env -p gitcrab \
+  -f compose.host.yaml -f compose.host-trial.yaml exec -T --interactive=false db \
+  psql -X -U gitcrab -d gitcrab -v ON_ERROR_STOP=1 \
+  -c 'UPDATE instance_settings SET signup_enabled=false WHERE singleton'
+```
+
+The marker `/etc/gitcrab/public-trial` keeps the overlay active on upgrades. To return to manual approval, close signup, remove that marker and redeploy without the overlay before reopening registration. Existing accounts keep their access.
 
 ## Configure the host manually
 

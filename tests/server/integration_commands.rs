@@ -33,7 +33,13 @@ pub(super) fn body(values: &[(&str, &str)]) -> NamedTempFile {
     file
 }
 
-fn form(base: &str, path: &str, jar: &str, origin: &str, values: &[(&str, &str)]) -> u16 {
+pub(super) fn form(
+    base: &str,
+    path: &str,
+    jar: &str,
+    origin: &str,
+    values: &[(&str, &str)],
+) -> u16 {
     let file = body(values);
     request(
         base,

@@ -21,7 +21,7 @@ for profile in external https; do
             ($app.ports[0] | .host_ip == "127.0.0.1" and .published == "13030" and .target == 3030) and
             ($app.environment | .FORGE_PUBLIC_URL == "https://code.example.test" and
                 .GITCRAB_REVISION == env.GITCRAB_REVISION and
-                .FORGE_SSH_LISTEN == null and .FORGE_SSH_PUBLIC_PORT == null) and
+                .GITCRAB_TRIAL_SIGNUP == null and .FORGE_SSH_LISTEN == null and .FORGE_SSH_PUBLIC_PORT == null) and
             ($app.healthcheck.test[-1] == "http://127.0.0.1:3030/health/ready") and
             ($app.image == "ruthercode/gitcrab@" + env.GITCRAB_DIGEST) and
             (any($app.volumes[]; .source == env.FORGE_STOCK_ASSETS_DIR and .read_only) == ($ui == "ce")) and
@@ -39,3 +39,12 @@ for invalid in main '../bad' 'deadbeef' '111111111111111111111111111111111111111
     [[ $code == 64 ]]
 done
 echo 'Verified the host and HTTPS configurations and rejected invalid revisions.'
+
+"${compose[@]}" -f compose.host-trial.yaml config --format json | jq -e '
+    .services.db.ports == null and (.services["gitcrab-web"] |
+        .build == null and (.ports|length)==2 and
+        any(.ports[]; .published=="2223" and .target==2222) and
+        any(.ports[]; .published=="13030" and .host_ip=="127.0.0.1") and
+        (.environment | .GITCRAB_TRIAL_SIGNUP=="true" and .FORGE_SSH_PUBLIC_PORT=="2223" and
+            .FORGE_SSH_LISTEN=="0.0.0.0:2222" and .FORGE_NPM_ALLOW_PACKAGES_IN_MULTIPLE_PROJECTS=="true" and
+            .FORGE_PACKAGES_PROTECTED_PACKAGES_DELETE=="true"))' >/dev/null
