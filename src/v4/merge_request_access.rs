@@ -62,7 +62,7 @@ pub(crate) async fn existing_access(
 }
 
 // New anonymous surfaces require a known setting. Older projects can carry
-// imported visibility that Forge has not learned yet.
+// imported visibility that GitCrab has not learned yet.
 pub(super) async fn anonymous_public_access(
     db: &mut PgConnection,
     project: Uuid,

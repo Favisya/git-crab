@@ -39,10 +39,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-cer
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /var/lib/forge forge \
     && install -d -o forge -g forge -m 0700 /var/lib/forge/repositories
-COPY --from=build /usr/local/bin/forge-server /usr/local/bin/forge-server
+COPY --from=build /usr/local/bin/forge-server /usr/local/bin/gitcrab
+RUN ln -s gitcrab /usr/local/bin/forge-server
 COPY --from=ce-web-build /usr/local/bin/forge-ce-web /usr/local/bin/forge-ce-web
 COPY --from=build /usr/share/doc/gitcrab/ /usr/share/doc/gitcrab/
 USER forge
 ENV FORGE_REPOS=/var/lib/forge/repositories
-ENTRYPOINT ["forge-server"]
+ENTRYPOINT ["gitcrab"]
 CMD ["serve","--listen","0.0.0.0:3030"]

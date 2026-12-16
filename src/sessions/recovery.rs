@@ -46,8 +46,8 @@ fn sign_in_link(lang: Language) -> String {
 fn request_form(lang: Language, notice: &str, status: StatusCode) -> Response {
     let title = lang.text("Reset password", "Сбросить пароль");
     let description = lang.text(
-        "Requires your primary or verified secondary GitLab email address.",
-        "Укажите основной или подтверждённый дополнительный адрес электронной почты GitLab.",
+        "Requires your primary or verified secondary GitCrab email address.",
+        "Укажите основной или подтверждённый дополнительный адрес электронной почты GitCrab.",
     );
     let body = format!(
         r#"<form action="/users/password" method="post"><div class="group">
@@ -119,7 +119,7 @@ async fn deliver(app: &App, email: &str, token: &str) -> anyhow::Result<()> {
         .append_pair("reset_password_token", token);
     let host = app.origin.host_str().unwrap_or("localhost");
     let mail = format!(
-        "From: GitLab <noreply@{host}>\nTo: {email}\nSubject: Reset password instructions\nContent-Type: text/plain; charset=utf-8\n\nA password reset was requested for your account.\n\n{link}\n\nIf you did not request it, you can ignore this email.\n"
+        "From: GitCrab <noreply@{host}>\nTo: {email}\nSubject: Reset password instructions\nContent-Type: text/plain; charset=utf-8\n\nA password reset was requested for your account.\n\n{link}\n\nIf you did not request it, you can ignore this email.\n"
     );
     send_mail(&mail).await
 }

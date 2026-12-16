@@ -1,5 +1,5 @@
-# Работа с репозиторием
+# Working on GitCrab
 
-- Для разработки и ревью прочитайте [Ponytail](skills/ponytail/SKILL.md). Переиспользуйте код, если совпадают условия и обработка ошибок. Проверьте изменённое поведение через его обычную точку входа.
-- Для README и документации прочитайте [Stop Slop](skills/stop-slop/SKILL.md). Описывайте доступные действия и приводите команды, которые проверили.
-- Используйте команды из [CONTRIBUTING.md](CONTRIBUTING.md). Для сверки совместимости запускайте закреплённый GitLab CE на отдельных тестовых данных.
+- For development and review, read [Ponytail](skills/ponytail/SKILL.md). Reuse existing code when the conditions and error handling match. Test changes through the entry point users normally use.
+- For the README and other documentation, read [Stop Slop](skills/stop-slop/SKILL.md). Describe what users can do and include commands you have verified.
+- Follow the checks in [CONTRIBUTING.md](CONTRIBUTING.md). For compatibility testing, run the [pinned GitLab FOSS CE release](docs/upstream.md) with separate test data.

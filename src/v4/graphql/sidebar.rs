@@ -222,6 +222,7 @@ impl Namespace {
         work_items::saved_views::SUBSCRIPTION_LIMIT as i32
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn saved_views(
         &self,
         ctx: &Context<'_>,
@@ -239,8 +240,7 @@ impl Namespace {
             subscribed_only,
             sort,
             search,
-            first,
-            after,
+            work_items::saved_views::ListPage { first, after },
         )
         .await
     }
@@ -255,6 +255,7 @@ impl Namespace {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn work_items(
         &self,
         iid: Option<String>,
@@ -304,7 +305,7 @@ impl Namespace {
             before,
             last,
         );
-        Ok(WorkItemConnection::new(
+        WorkItemConnection::new(
             self.project_ref()?.clone(),
             first,
             CountInput {
@@ -339,7 +340,7 @@ impl Namespace {
                 not,
                 or,
             },
-        )?)
+        )
     }
 }
 

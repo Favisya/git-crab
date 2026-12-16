@@ -12,7 +12,7 @@ pub(crate) struct Options {
     /// Source GitLab snippet ID.
     #[arg(long)]
     id: i64,
-    /// Mapped author username in Forge.
+    /// Mapped author username in GitCrab.
     #[arg(long)]
     owner: String,
     /// Target project path, omitted for a personal snippet.

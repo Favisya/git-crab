@@ -69,12 +69,10 @@ fn read_identity(base: &str, jar: &str) -> u16 {
 }
 
 fn provision_alice(postgres: &Postgres) -> String {
-    let token = String::from_utf8(checked(
-        &mut postgres.forge().args(["create-user", "alice"]),
-    ))
-    .unwrap();
+    let token =
+        String::from_utf8(checked(postgres.forge().args(["create-user", "alice"]))).unwrap();
     checked(
-        &mut postgres
+        postgres
             .forge()
             .args(["set-primary-email", "alice", "alice@example.test"]),
     );

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 
 pub(super) const NOT_FOUND: &str =
-    "404 not found! GitLab couldn't find what you were looking for! :boom:";
+    "404 not found! GitCrab couldn't find what you were looking for! :boom:";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action<'a> {

@@ -223,7 +223,7 @@ impl Manifest {
         let inline = rows.first().is_some_and(|row| row.inline_blob.is_some());
         if inline {
             // Compare the entire imported set under the version table lock.
-            // New pushes on Forge have no import receipt and remain independent.
+            // New pushes on GitCrab have no import receipt and remain independent.
             let previous: Vec<i64> = sqlx::query_scalar(
                 "SELECT v.id FROM review_diff_versions v
                  JOIN gitlab_review_external_diffs d ON d.version_id=v.id

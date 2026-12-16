@@ -972,7 +972,7 @@ impl View {
                 id: "projects:merge_requests:show",
                 type_id: &iid.to_string(),
                 title: &format!(
-                    "{} (!{iid}) · {section} · {} / {} · GitLab",
+                    "{} (!{iid}) · {section} · {} / {}",
                     self.row.title, self.project.namespace_full_name, self.project.display_name
                 ),
                 reference: None,

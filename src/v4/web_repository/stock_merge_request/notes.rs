@@ -85,12 +85,14 @@ pub(super) async fn create(
         &mut tx,
         &context,
         &review,
-        &input.note.note,
-        input.note.position.as_ref(),
-        reply,
-        input.note.kind.as_deref() == Some("DiscussionNote"),
-        input.resolve_discussion,
         view.row.iid,
+        discussions::ReviewNote {
+            body: &input.note.note,
+            position: input.note.position.as_ref(),
+            discussion_id: reply,
+            new_thread: input.note.kind.as_deref() == Some("DiscussionNote"),
+            resolve: input.resolve_discussion,
+        },
     )
     .await?;
     let payload = if input.return_discussion {

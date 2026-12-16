@@ -210,7 +210,7 @@ async fn stock(
     let feed_path = &feed_path[url::Position::BeforePath..];
     let full_path = format!("{}/{}", project.owner, project.name);
     let title = format!(
-        "Commits · {name} · {} / {} · GitLab",
+        "Commits · {name} · {} / {}",
         project.namespace_full_name, project.display_name
     );
     let body = format!(

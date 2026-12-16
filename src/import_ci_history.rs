@@ -870,7 +870,8 @@ pub async fn run(db: &PgPool, options: CiHistoryOptions) -> Result<()> {
         {
             anyhow::bail!("source job ID {id} is already in use by an external commit status");
         }
-        let prior: Vec<(i64, i64, sqlx::types::Json<BTreeMap<i64, i64>>)> = sqlx::query_as(
+        type ImportedJobMap = sqlx::types::Json<BTreeMap<i64, i64>>;
+        let prior: Vec<(i64, i64, ImportedJobMap)> = sqlx::query_as(
             "SELECT source_partition,source_id,job_ids
              FROM gitlab_ci_pipeline_imports WHERE source_instance=$1 AND source_project=$2",
         )

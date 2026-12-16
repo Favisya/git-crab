@@ -78,7 +78,7 @@ pub(super) async fn page(
         let tag = tag_values(app, &repo, vec![reference]).await?.remove(0);
         let body = tag_detail(root, &repo, project.api_id, &tag)?;
         let title = format!(
-            "{} · Tags · {} / {} · GitLab",
+            "{} · Tags · {} / {}",
             tag.name, project.namespace_full_name, project.display_name
         );
         return stock_shell::render(
@@ -125,7 +125,7 @@ pub(super) async fn page(
         }
     };
     let title = format!(
-        "{label} · {} / {} · GitLab",
+        "{label} · {} / {}",
         project.namespace_full_name, project.display_name
     );
     stock_shell::render(

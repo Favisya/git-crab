@@ -371,18 +371,29 @@ async fn insert(
     .map_err(internal)
 }
 
+pub(super) struct ReviewNote<'a> {
+    pub(super) body: &'a str,
+    pub(super) position: Option<&'a Value>,
+    pub(super) discussion_id: Option<&'a str>,
+    pub(super) new_thread: bool,
+    pub(super) resolve: Option<bool>,
+}
+
 pub(super) async fn publish_review_note(
     app: &App,
     db: &mut PgConnection,
     ctx: &Context,
     review: &Parent,
-    body: &str,
-    position: Option<&Value>,
-    discussion_id: Option<&str>,
-    new_thread: bool,
-    resolve: Option<bool>,
     iid: i64,
+    input: ReviewNote<'_>,
 ) -> WebResult<(String, Value)> {
+    let ReviewNote {
+        body,
+        position,
+        discussion_id,
+        new_thread,
+        resolve,
+    } = input;
     let thread = if let Some(thread) = discussion_id {
         lock_thread(db, review.id, thread, true).await?;
         Some(thread.to_owned())

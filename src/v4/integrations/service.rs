@@ -370,7 +370,7 @@ pub(super) async fn send(
         ("Content-Type", "application/json".to_owned()),
         (
             "User-Agent",
-            concat!("Forge/", env!("CARGO_PKG_VERSION")).to_owned(),
+            concat!("GitCrab/", env!("CARGO_PKG_VERSION")).to_owned(),
         ),
         ("X-Gitlab-Event", name.to_owned()),
         (

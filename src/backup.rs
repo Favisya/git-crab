@@ -613,7 +613,7 @@ pub async fn restore(
             .unwrap_or(0);
         ensure!(
             schema <= latest,
-            "snapshot database schema {schema} needs a newer Forge server"
+            "snapshot database schema {schema} needs a newer GitCrab server"
         );
     }
     let guard = if resume {
