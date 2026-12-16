@@ -4,7 +4,17 @@ Use a dedicated test host and new volumes. GitCrab runs database migrations when
 
 First [publish the image](dockerhub.md) for a tested commit on `main`. The host accepts one full commit ID on standard input. It checks the revision against a fresh clone, pulls the corresponding Docker Hub tag and checks its revision label. It pins the image digest in the release directory. Protect `main` and review changes to the Dockerfile, Compose configuration and deployment code. A change to those files can affect the entire host.
 
-## Configure the host
+## First installation behind a running Caddy container
+
+The manual **First GitCrab installation** workflow on `main` supports a new stack beside an existing site. Use it once, with a reviewed release and an unused hostname that points to the host. The server needs a single Caddy container publishing 443, a bind-mounted `/etc/caddy/Caddyfile`, a local Caddy admin endpoint, a free loopback port 3030, at least 1 GiB available memory and 4 GiB free disk space. The installer refuses an existing GitCrab stack. Run `bash deploy/test-install.sh` to test the proxy checks and rollback with a disposable Caddy container.
+
+Supply the published commit, reviewed Docker Hub index digest, public domain, SSH port and trusted public Ed25519 host key without a comment. Workflow inputs are public. Keep the private key in the `production` secret `DEPLOY_SSH_KEY`. This initial installation requires administrative SSH access as root. Verify the destination, host key, workflow code, revision and digest before approving the environment. The workflow checks the SSH host key before requesting access to the secret. It accepts a previously tested release only if subsequent changes are confined to this installer, its test, its workflow and this guide.
+
+The installer fetches the Compose files and the upgrade command. It pulls both images, starts new volumes, disables self-registration, checks the local login page and connects the existing proxy to `gitcrab_edge`. It appends one site and reloads Caddy. If the local HTTPS check fails it restores the original Caddyfile. The runner checks public HTTPS separately. Inspect `/var/tmp/gitcrab-install.*/install.log` and the saved `original` on the host if anything fails. A partial installation keeps its data. Inspect it before retrying.
+
+After installation, persist `gitcrab_edge` as an external network in the proxy's Compose project before recreating that container. Provision accounts privately. Replace the initial SSH credential in GitHub with the restricted deployment identity below for upgrades.
+
+## Configure the host manually
 
 Install Git, util-linux, OpenSSL, Docker and Docker Compose v2.40.3 or newer. Run the following commands from a reviewed checkout as the host administrator. Replace `code.example.org` with your public DNS name. The commands refuse to replace an existing environment file. Reserve the Compose project name `gitcrab` for this deployment. Its volumes hold a new database and new Git repositories.
 
