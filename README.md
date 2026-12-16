@@ -1,4 +1,4 @@
-# GitCrab
+# <img src="web/shell/gitcrab.svg" alt="" width="48" height="48" align="middle"> GitCrab
 
 GitCrab is a self-hosted Git server written in Rust. It runs on a single node with PostgreSQL. It supports Git over HTTP and SSH, private projects, groups, roles, issues, merge requests and a subset of CI/CD.
 

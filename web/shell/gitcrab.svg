@@ -1,16 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1600" width="64" height="64">
   <title>GitCrab</title>
-  <g fill="#e34432">
-    <path id="claw" d="M18 33C4 32-3 19 6 8l4 10 10-7c3 7 0 13-5 16l6 2z"/>
-    <use href="#claw" transform="translate(64 0) scale(-1 1)"/>
-    <path d="M11 37c0-10 9-16 21-16s21 6 21 16-10 18-21 18-21-8-21-18Z"/>
-    <g fill="none" stroke="#e34432" stroke-width="5" stroke-linecap="round">
-      <path id="legs" d="m15 38-8 1-4 5m15 1-7 2-3 5m16-2-6 4-1 4"/>
-      <use href="#legs" transform="translate(64 0) scale(-1 1)"/>
+  <defs>
+    <linearGradient id="rust" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b44210"/>
+      <stop offset="1" stop-color="#bc420e"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#902b0d"/>
+      <stop offset="1" stop-color="#9d2e0d"/>
+    </linearGradient>
+    <g id="side">
+      <path fill="url(#red)" d="M639.5 590a26 26 0 0 1 50-10l29 73h-55l-22-54q-2-5-2-9Z"/>
+      <path fill="#252c35" d="M255 720l76-41h56q13 0 21 9l83 89-109 103Z"/>
+      <path fill="#1d252e" d="M255 720l76-41h56q13 0 21 9l83 89-36 37Q365 752 255 720Z"/>
+      <path fill="url(#red)" d="M265 541l14 32-27 118q-4 14 3 29l115-41 35-70Z"/>
+      <path fill="url(#red)" d="M430 440l152-106c14 94-29 183-99 235l-86-81Z"/>
+      <path fill="url(#rust)" d="M527.7 200.1C370 195 249 314 251 462q0 42 14 80l139 68q42-11 79-41l-53-129Z"/>
+      <path fill="url(#red)" d="m182 933 55-65 132 26-29 95Z"/>
+      <path fill="url(#rust)" d="M182 933 131 780c-7-20 17-32 29-16l78 104Z"/>
+      <path fill="#1d252e" d="m205 1068 141-51 82 85-168 32Z"/>
+      <path fill="url(#rust)" d="m205 1068 55 65-84 103c-13 15-34 2-27-16Z"/>
+      <path fill="url(#red)" d="m311 1222 141-115 85 69-149 86Z"/>
+      <path fill="url(#rust)" d="m311 1222 77 40-35 126c-5 18-31 15-32-3Z"/>
     </g>
-  </g>
-  <g fill="white">
-    <path fill="none" stroke="white" stroke-width="3.5" d="M26 34v12m12-12c0 9-12 4-12 12"/>
-    <circle cx="26" cy="33" r="4"/><circle cx="38" cy="33" r="4"/><circle cx="26" cy="46" r="4"/>
+    <path id="shell" d="M603 633h394q39 0 65 29l201 226c50 53 47 141-12 186L832 1390q-32 21-64 0L349 1074c-59-45-62-133-12-186l201-226q26-29 65-29Z"/>
+    <clipPath id="facets">
+      <use href="#shell"/>
+    </clipPath>
+  </defs>
+  <use href="#side"/>
+  <use href="#side" transform="translate(1600 0) scale(-1 1)"/>
+  <use href="#shell" fill="url(#rust)"/>
+  <g clip-path="url(#facets)">
+    <path fill="#e87a29" d="M420 792 800 1076 1180 792 1300 1100 800 1460 300 1100Z"/>
+    <path fill="#df6222" d="M260 672 800 1077 512 1293 260 1104Z"/>
+    <path fill="#cb4c1d" d="M1340 672 800 1077 1088 1293 1340 1104Z"/>
   </g>
 </svg>
