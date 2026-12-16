@@ -38,7 +38,7 @@ docker stats --no-stream
 Check the `x-gitcrab-revision` header and the database and storage flags before changing any public route. A running site's data stays in its own volumes. Switching a live domain to this empty deployment will hide the old site's data from its users. Keep the existing route until you have verified migration and rollback, or use a separate test domain.
 
 - For a proxy on the host, preserve the request host and forward to `127.0.0.1:3030`.
-- For a containerized proxy, add the external network `gitcrab_edge` to the proxy service in its own Compose project, keeping its existing networks. Route the test domain to `gitcrab-web:3030`. The database stays on `gitcrab_default`. The proxy container's loopback address points back to the proxy itself.
+- For a containerized proxy, add the external network `gitcrab_edge` to the proxy service in its own Compose project, keeping its existing networks. Route the test domain to `gitcrab-web:3030`. If the proxy uses an outbound HTTP proxy, append `gitcrab-web` to its existing `NO_PROXY` and `no_proxy` lists. The database stays on `gitcrab_default`. The proxy container's loopback address points back to the proxy itself.
 - On a dedicated host with free ports 80 and 443, set `COMPOSE_PROFILES=https` in the host file before staging. Caddy obtains a certificate for the configured public DNS name.
 
 Save the old proxy configuration. Validate and reload the proxy, then check the HTTPS response for the same revision. Revert the route if the result differs. The deploy command never changes an external proxy.

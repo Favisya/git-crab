@@ -27,6 +27,7 @@ for profile in external https; do
             (any($app.volumes[]; .source == env.FORGE_STOCK_ASSETS_DIR and .read_only) == ($ui == "ce")) and
             (if $profile == "https" then
                 ($s.proxy.networks | keys) == ["edge"] and
+                (all($s.proxy.environment | .NO_PROXY, .no_proxy; split(",") | index("gitcrab-web") != null)) and
                 ([$s.proxy.ports[].published] | sort) == ["443", "80"] and
                 any($s.proxy.volumes[]; (.source | endswith("/deploy/Caddyfile.host")) and .read_only)
              else $s.proxy == null end)' >/dev/null

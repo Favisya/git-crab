@@ -21,6 +21,8 @@ services:
     restart: unless-stopped
     environment:
       GITCRAB_DOMAIN: ${GITCRAB_DOMAIN:?Set GITCRAB_DOMAIN}
+      NO_PROXY: gitcrab-web,localhost,127.0.0.1
+      no_proxy: gitcrab-web,localhost,127.0.0.1
     networks: [edge]
     ports:
       - "80:80"
