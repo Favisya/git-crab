@@ -45,9 +45,10 @@ Create a GitHub environment named `production`. Limit deployments to the `main` 
 | --- | --- |
 | `GITCRAB_DOMAIN` | Public DNS name used by SSH and HTTPS, without a scheme |
 | `DEPLOY_SSH_PORT` | Administrative SSH port |
+| `DEPLOY_KEY_FINGERPRINT` | Optional SHA256 fingerprint from `ssh-keygen -lf deploy.pub` for the authorized deployment key |
 | `DEPLOY_HOST_KEY` | Trusted contents of `/etc/ssh/ssh_host_ed25519_key.pub` from the server console |
 
-Run **Deploy GitCrab** manually on `main` after Quality succeeds. The runner needs a route to the configured SSH endpoint. A private VPN connection in a development environment does not give GitHub-hosted runners access to it. For a private host, use an authorized machine with access to that network and a trusted host key to send the reviewed revision directly.
+Run **Deploy GitCrab** on `main` with the default **check-key** option. It derives the public fingerprint without connecting to the server. Compare it with the authorized key. Select **deploy** explicitly once Quality succeeds. The runner needs a route to the configured SSH endpoint. A private VPN connection in a development environment does not give GitHub-hosted runners access to it. For a private host, use an authorized machine with access to that network and a trusted host key to send the reviewed revision directly.
 
 ```bash
 git fetch origin main

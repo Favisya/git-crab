@@ -2,6 +2,15 @@ name: Deploy GitCrab
 
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Check the deployment identity or deploy the latest tested revision
+        type: choice
+        required: true
+        default: check-key
+        options:
+          - check-key
+          - deploy
 
 permissions:
   contents: read
@@ -19,14 +28,17 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Require a successful Quality run on this main commit
+        if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
             | jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' >/dev/null
-      - name: Request the checked revision and verify HTTPS
+      - name: Check the deployment key before any connection
         env:
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED_FINGERPRINT: ${{ vars.DEPLOY_KEY_FINGERPRINT }}
           DOMAIN: ${{ vars.GITCRAB_DOMAIN }}
           PORT: ${{ vars.DEPLOY_SSH_PORT }}
           HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
@@ -34,14 +46,26 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          temp=$(mktemp -d)
+          trap 'rm -f "$temp/key" "$temp/key.pub" "$temp/known_hosts"; rmdir "$temp"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$temp/key"
+          unset DEPLOY_SSH_KEY
+          if ! ssh-keygen -y -P '' -f "$temp/key" > "$temp/key.pub" 2>/dev/null; then
+            echo '::error::DEPLOY_SSH_KEY must contain an unencrypted private SSH key. A .pub file cannot sign a connection.'
+            exit 1
+          fi
+          fingerprint=$(ssh-keygen -E sha256 -lf "$temp/key.pub" | awk '{print $2}')
+          printf 'Deployment public key fingerprint %s\n' "$fingerprint"
+          if [[ -n "$EXPECTED_FINGERPRINT" && "$fingerprint" != "$EXPECTED_FINGERPRINT" ]]; then
+            echo '::error::The deployment key does not match DEPLOY_KEY_FINGERPRINT.'
+            exit 1
+          fi
+          if [[ "$OPERATION" == check-key ]]; then exit 0; fi
+          [[ "$OPERATION" == deploy ]]
           [[ "$DOMAIN" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
           [[ "$PORT" =~ ^[1-9][0-9]{0,4}$ && "$PORT" -le 65535 ]]
           [[ "$HOST_KEY" =~ ^ssh-ed25519[[:blank:]]([a-zA-Z0-9+/]+={0,2})([[:blank:]][^[:cntrl:]]*)?$ ]]
           key_data=${BASH_REMATCH[1]}
-          temp=$(mktemp -d)
-          trap 'rm -f "$temp/key" "$temp/known_hosts"; rmdir "$temp"' EXIT
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$temp/key"
-          unset DEPLOY_SSH_KEY
           host="[$DOMAIN]:$PORT"
           if [[ "$PORT" == 22 ]]; then host=$DOMAIN; fi
           printf '%s ssh-ed25519 %s\n' "$host" "$key_data" > "$temp/known_hosts"
