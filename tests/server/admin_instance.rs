@@ -354,6 +354,11 @@ fn public_trial_accepts_only_unprivileged_username_signups() {
         VALUES ('reserved','invited@example.invalid','Reserved','User','pending')",
     );
     assert_eq!(submit("reserved", &base), 422);
+    sql(
+        &db,
+        "INSERT INTO namespaces(kind,path,name) VALUES ('group','occupied','Team')",
+    );
+    assert_eq!(submit("occupied", &base), 422);
     assert_eq!(submit("Visitor", &base), 200);
     assert_eq!(submit("visitor", &base), 422);
     assert_eq!(

@@ -197,19 +197,27 @@ pub async fn submit(
             ));
         }
         let (_, digest) = crate::access::random_credential("fg_");
-        let created = sqlx::query(
+        let created = match sqlx::query(
             "INSERT INTO accounts(username,display_name,password_hash,token_digest,projects_limit)
              SELECT $1,$1,$2,$3,least(10,forge_default_projects_limit())
-             WHERE NOT EXISTS(SELECT FROM account_registrations WHERE username=$1)
-             ON CONFLICT DO NOTHING",
+             WHERE NOT EXISTS(SELECT FROM account_registrations WHERE username=$1)",
         )
         .bind(&input.username)
         .bind(hash)
         .bind(digest.as_slice())
         .execute(&mut *tx)
         .await
-        .map_err(internal)?
-        .rows_affected();
+        {
+            Ok(result) => result.rows_affected(),
+            // The account trigger also reserves a namespace, shared with groups.
+            Err(e)
+                if e.as_database_error()
+                    .is_some_and(|db| db.is_unique_violation()) =>
+            {
+                0
+            }
+            Err(e) => return Err(internal(e)),
+        };
         if created == 0 {
             return Ok(page(
                 lang,
