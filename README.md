@@ -4,6 +4,10 @@ GitCrab is a self-hosted Git server written in Rust. It runs on a single node wi
 
 We test against [GitLab FOSS CE 19.6.2](docs/upstream.md). **Keep production data on your existing server.** Full migration, rollback, access parity and performance still need verification. Use an isolated database and disposable repositories for evaluation.
 
+## Run from Docker Hub
+
+Use [Docker Compose](deploy/dockerhub.md) to start GitCrab and PostgreSQL with persistent volumes on Linux amd64 or arm64. The [published tags](https://hub.docker.com/r/ruthercode/gitcrab/tags) identify each release by its full commit ID.
+
 ## Run locally on Linux with Bash
 
 Install the [pinned Rust toolchain](rust-toolchain.toml), Git, `flock`, and PostgreSQL. Start PostgreSQL and use a local role that can create a database. Adjust the socket directory for your installation.

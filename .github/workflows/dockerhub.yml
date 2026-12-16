@@ -107,7 +107,17 @@ jobs:
           done
           release="$IMAGE:sha-$GITHUB_SHA"
           docker buildx imagetools create --tag "$release" "${refs[@]}"
-          docker buildx imagetools inspect --raw "$release" | jq -e '
-            [.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          # Check that a reader with no registry credentials can fetch the tested images.
+          public=$(mktemp -d)
+          DOCKER_CONFIG="$public" docker buildx imagetools inspect --raw "$release" > release.json
+          jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]' release.json
+          for arch in amd64 arm64; do
+            digest=$(jq -er --arg arch "$arch" '.manifests[] |
+              select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' release.json)
+            expected=$(docker image inspect -f '{{.Id}}' "gitcrab-ci:$GITHUB_SHA-$arch")
+            DOCKER_CONFIG="$public" docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+              jq -e --arg expected "$expected" '.config.digest == $expected'
+          done
           docker buildx imagetools create --tag "$IMAGE:latest" "$release"
+          DOCKER_CONFIG="$public" docker buildx imagetools inspect --raw "$IMAGE:latest" | cmp - release.json
           printf 'Published `%s` and `%s:latest`\n' "$release" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"

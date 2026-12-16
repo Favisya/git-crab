@@ -13,11 +13,19 @@ start() {
     curl -fsS "$base/health/ready" | jq -e '.database == true and .storage == true'
     curl -fsS "$base/users/sign_in" > "$tmp/login"
     grep -q 'data-testid="login-page"' "$tmp/login"
+    grep -q 'GitCrab</title>' "$tmp/login"
 }
 base="http://127.0.0.1:$GITCRAB_HTTP_PORT"
 tmp=$(mktemp -d)
 trap '"${compose[@]}" down --volumes --timeout 10; rm -rf -- "$tmp"' EXIT
 start
+"${compose[@]}" exec -T app sh -ec '
+    test "$(command -v gitcrab)" = /usr/local/bin/gitcrab
+    test /usr/local/bin/gitcrab -ef /usr/local/bin/forge-server
+    test -s /usr/share/doc/gitcrab/LICENSE
+    test -s /usr/share/doc/gitcrab/docs/GitLab-LICENSE
+    test -s /usr/share/doc/gitcrab/web/gitlab-ui/THIRD_PARTY.txt
+'
 token=$("${compose[@]}" run --rm -T --no-deps app create-user imagecheck)
 [[ -n $token ]]
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0
