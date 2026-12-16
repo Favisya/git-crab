@@ -9,14 +9,18 @@ check_clippy() {
         return
     fi
 
-    # Keep the full diagnostic in the log and link each error to its source in the PR.
-    cargo clippy "$@" --message-format=json -- -D warnings | jq --unbuffered -r '
+    # Actions shows only ten annotations per step. Keep every location in the overflow summary.
+    cargo clippy "$@" --message-format=json -- -D warnings | jq -sr '
         def escape: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-        select(.reason == "compiler-message") | .message |
-        .rendered,
-        (select(.level == "error") | . as $error |
+        map(select(.reason == "compiler-message") | .message) |
+        (.[] | .rendered),
+        (map(select(.level == "error") | . as $error |
             first(.spans[] | select(.is_primary)) |
-            "::error file=\(.file_name | escape | gsub(","; "%2C") | gsub(":"; "%3A")),line=\(.line_start),col=\(.column_start)::\($error.message | escape)")'
+            {file: .file_name, line: .line_start, col: .column_start, reason: $error.message}) |
+            (if length > 10 then
+                "::error::\(map("\(.file):\(.line) \(.reason)") | join("\n") | escape)"
+            else empty end),
+            (.[] | "::error file=\(.file | escape | gsub(","; "%2C") | gsub(":"; "%3A")),line=\(.line),col=\(.col)::\(.reason | escape)"))'
 }
 
 if (( $# == 0 )); then

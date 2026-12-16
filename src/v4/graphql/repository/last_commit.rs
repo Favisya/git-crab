@@ -329,10 +329,10 @@ pub(super) async fn lookup(
     if fields.field("signature").exists() {
         result.load_signature(&request.app, repo).await?;
     }
-    if fields.field("author").exists() {
-        if let Some(email) = &result.author_email {
-            result.author = PipelineUser::by_commit_email(&request.app, email).await?;
-        }
+    if fields.field("author").exists()
+        && let Some(email) = &result.author_email
+    {
+        result.author = PipelineUser::by_commit_email(&request.app, email).await?;
     }
     Ok(Some(result))
 }

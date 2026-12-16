@@ -181,15 +181,18 @@ pub(super) async fn submit(
     };
     let mut variables = trigger.variables.unwrap_or_default();
     pipeline_variables::validate(&mut tx, project.id, role, &mut variables).await?;
+    let revision = Revision {
+        merge_request: &merge_request,
+        branch: &row.source_branch,
+        head: &head,
+    };
     if mode.asynchronous() {
         let id = queue::enqueue(
             app,
             &mut tx,
             &repo,
             target_id,
-            row.id,
-            &row.source_branch,
-            &head,
+            revision,
             matches!(mode, Mode::Rest { .. }),
             queue::Payload {
                 variables,
@@ -205,9 +208,7 @@ pub(super) async fn submit(
         app,
         &mut tx,
         &repo,
-        &row.source_branch,
-        &head,
-        &merge_request,
+        revision,
         &overrides,
         trigger.inputs.as_ref(),
     )
@@ -310,9 +311,11 @@ async fn on_source_revision(
             app,
             db,
             repo,
-            branch,
-            head,
-            &merge_request,
+            Revision {
+                merge_request: &merge_request,
+                branch,
+                head,
+            },
             &BTreeMap::new(),
             None,
         )
@@ -359,13 +362,17 @@ pub(crate) async fn on_push(
     Ok(())
 }
 
+struct Revision<'a> {
+    merge_request: &'a MergeRequestPipeline,
+    branch: &'a str,
+    head: &'a str,
+}
+
 async fn launch(
     app: &App,
     db: &mut PgConnection,
     repo: &Repo,
-    branch: &str,
-    head: &str,
-    merge_request: &MergeRequestPipeline,
+    revision: Revision<'_>,
     overrides: &BTreeMap<String, String>,
     inputs: Option<&yaml_serde::Mapping>,
 ) -> WebResult<TriggerResult> {
@@ -374,14 +381,14 @@ async fn launch(
         db,
         repo,
         ci::Trigger {
-            name: branch,
-            sha: head,
+            name: revision.branch,
+            sha: revision.head,
             tag: false,
             source: PipelineSource::MergeRequestEvent,
             overrides,
             inputs,
         },
-        merge_request,
+        revision.merge_request,
     )
     .await
     .map_err(internal)
