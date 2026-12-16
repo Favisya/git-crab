@@ -1,4 +1,6 @@
 *
+!LICENSE
+!docs/GitLab-LICENSE
 !Cargo.toml
 !Cargo.lock
 !build.rs
