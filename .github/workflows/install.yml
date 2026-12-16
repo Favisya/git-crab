@@ -6,6 +6,7 @@ on:
       - .github/workflows/install.yml
       - deploy/install-host.sh
       - deploy/test-install.sh
+      - deploy/check-https.sh
   workflow_dispatch:
     inputs:
       revision:
@@ -17,6 +18,9 @@ on:
       domain:
         description: Unused public hostname on the existing Caddy host
         required: true
+      existing_domain:
+        description: Existing Caddy site to verify before and after the reload
+        required: false
       port:
         description: Administrative SSH port
         required: true
@@ -49,6 +53,7 @@ jobs:
           REVISION: ${{ inputs.revision }}
           DIGEST: ${{ inputs.digest }}
           DOMAIN: ${{ inputs.domain }}
+          PREVIOUS: ${{ inputs.existing_domain }}
           PORT: ${{ inputs.port }}
           HOST_KEY: ${{ inputs.host_key }}
         run: |
@@ -56,11 +61,15 @@ jobs:
           [[ $GITHUB_REF == refs/heads/main && $GITHUB_REPOSITORY == git-rust/git-crab ]]
           [[ $REVISION =~ ^[0-9a-f]{40}$ && $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ $DOMAIN =~ ^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$ && $PORT =~ ^[1-9][0-9]{0,4}$ && $PORT -le 65535 ]]
+          if [[ -n $PREVIOUS ]]; then
+            [[ $PREVIOUS =~ ^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$ && $PREVIOUS != *..* && $PREVIOUS != "$DOMAIN" ]]
+          fi
           [[ $HOST_KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/]{68}$ ]]
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           # The bootstrap files can be newer than the already published release.
           git diff --quiet "$REVISION" "$GITHUB_SHA" -- . ':!.github/workflows/install.yml' \
-              ':!deploy/install-host.sh' ':!deploy/test-install.sh' ':!deploy/README.md'
+              ':!deploy/install-host.sh' ':!deploy/test-install.sh' ':!deploy/README.md' \
+              ':!.github/workflows/deploy.yml' ':!deploy/check-https.sh' ':!README.md' ':!docs/compatibility.md'
           for pair in quality:push dockerhub:workflow_dispatch; do
             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${pair%:*}.yml/runs?event=${pair#*:}&branch=main&head_sha=$REVISION" |
               jq -e --arg sha "$REVISION" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' >/dev/null
@@ -85,6 +94,7 @@ jobs:
           REVISION: ${{ inputs.revision }}
           DIGEST: ${{ inputs.digest }}
           DOMAIN: ${{ inputs.domain }}
+          PREVIOUS: ${{ inputs.existing_domain }}
           PORT: ${{ inputs.port }}
           HOST_KEY: ${{ inputs.host_key }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -92,7 +102,7 @@ jobs:
           set -euo pipefail
           umask 077
           dir=$(mktemp -d)
-          trap 'rm -f -- "$dir/key" "$dir/known_hosts" "$dir/ready" "$dir/login"' EXIT
+          trap 'rm -f -- "$dir/key" "$dir/known_hosts" "$dir/status"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
           unset DEPLOY_SSH_KEY
           ssh-keygen -y -P '' -f "$dir/key" >/dev/null 2>&1 || { echo 'Invalid deployment identity'; exit 1; }
@@ -105,11 +115,10 @@ jobs:
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" \
             -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
             -o ConnectTimeout=15 -o ServerAliveInterval=20 -o LogLevel=ERROR \
-            "root@$DOMAIN" "bash -s -- $REVISION $DIGEST $DOMAIN" < deploy/install-host.sh
-          revision=$(curl -fs --max-time 12 --retry 5 --retry-all-errors --retry-delay 4 \
-            -o "$dir/ready" -w '%header{x-gitcrab-revision}' "https://$DOMAIN/health/ready")
-          [[ $revision == "$REVISION" ]]
-          jq -e '.database == true and .storage == true' "$dir/ready"
-          curl -fs --max-time 12 -o "$dir/login" "https://$DOMAIN/users/sign_in"
-          grep -q 'data-testid="login-page"' "$dir/login"
-          echo "HTTPS and sign-in verified for $REVISION"
+            "root@$DOMAIN" "bash -s -- $REVISION $DIGEST $DOMAIN $PREVIOUS" < deploy/install-host.sh | tee "$dir/status"
+          grep -Fxq "Ready $REVISION" "$dir/status" || { echo '::error::Incomplete remote installation'; exit 1; }
+          bash deploy/check-https.sh "$DOMAIN" "$REVISION"
+          if [[ -n $PREVIOUS ]]; then
+            curl -fs --max-time 15 "https://$PREVIOUS/users/sign_in" -o /dev/null
+            echo '::notice::The original sign-in URL is still accessible.'
+          fi
