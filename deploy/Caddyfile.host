@@ -1,0 +1,3 @@
+{$GITCRAB_DOMAIN} {
+    reverse_proxy app:3030
+}

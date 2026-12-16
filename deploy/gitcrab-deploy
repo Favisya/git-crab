@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Install this script outside the checkout as a forced SSH command. Read only a commit ID.
+set -euo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+[[ $# == 0 ]] || exit 64
+IFS= read -r -t 15 -n 41 revision
+[[ $revision =~ ^[a-f0-9]{40}$ ]] || { echo 'Expected one full commit ID' >&2; exit 64; }
+exec </dev/null
+
+root=/var/lib/gitcrab-deploy
+config=/etc/gitcrab/host.env
+[[ -s $config ]] || { echo "Missing $config" >&2; exit 1; }
+install -d -m 700 "$root"
+cd "$root"
+exec 9>deploy.lock
+flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
+release=$(mktemp -d "$root/release.XXXXXXXX")
+git clone --quiet --single-branch --no-tags --depth 1 --branch main \
+    https://github.com/git-rust/git-crab.git "$release"
+cd "$release"
+[[ $(git rev-parse HEAD) == "$revision" ]] || { echo 'The requested commit is not the current main' >&2; exit 1; }
+export GITCRAB_REVISION=$revision
+compose=(docker compose --env-file "$config" -p gitcrab -f compose.native.yaml -f compose.host.yaml)
+if [[ -d /opt/gitcrab/ce-web ]]; then
+    export FORGE_STOCK_ASSETS_DIR=/opt/gitcrab/ce-web
+    compose+=(-f compose.ce-assets.yaml)
+fi
+"${compose[@]}" config --quiet
+"${compose[@]}" build app
+"${compose[@]}" up --detach --no-build --wait --wait-timeout 180
+"${compose[@]}" exec -T app curl --fail --silent --show-error --max-time 8 http://127.0.0.1:3030/health/ready
+if [[ -L $root/current ]]; then
+    ln -sfn "$(readlink "$root/current")" "$root/previous"
+fi
+ln -sfn "$release" "$root/current"
+printf '\nReady %s\n' "$revision"
