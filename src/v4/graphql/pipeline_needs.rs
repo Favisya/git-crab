@@ -177,6 +177,10 @@ pub(super) struct CiManualVariable {
 }
 
 #[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "GraphQL fields share return types"
+)]
 #[graphql(
     field(name = "id", ty = "&ID"),
     field(name = "key", ty = "&Option<String>"),
