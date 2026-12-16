@@ -3,6 +3,22 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+check_clippy() {
+    if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+        cargo clippy "$@" -- -D warnings
+        return
+    fi
+
+    # Keep the full diagnostic in the log and link each error to its source in the PR.
+    cargo clippy "$@" --message-format=json -- -D warnings | jq --unbuffered -r '
+        def escape: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+        select(.reason == "compiler-message") | .message |
+        .rendered,
+        (select(.level == "error") | . as $error |
+            first(.spans[] | select(.is_primary)) |
+            "::error file=\(.file_name | escape | gsub(","; "%2C") | gsub(":"; "%3A")),line=\(.line_start),col=\(.column_start)::\($error.message | escape)")'
+}
+
 if (( $# == 0 )); then
     set -- forge-server forge-ce-web forge-gitaly forge-ce-work-items
 fi
@@ -19,7 +35,7 @@ for package in "$@"; do
     esac
 
     cargo fmt --manifest-path "$manifest" --package "$package" --check
-    cargo clippy --manifest-path "$manifest" --package "$package" --locked \
-        --all-targets --all-features -- -D warnings
+    check_clippy --manifest-path "$manifest" --package "$package" --locked \
+        --all-targets --all-features
     cargo test --manifest-path "$manifest" --package "$package" --locked --all-features
 done
