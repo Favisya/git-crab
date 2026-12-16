@@ -305,12 +305,14 @@ pub(super) async fn receive(
             &mut tx,
             &ctx,
             &review,
-            body,
-            None,
-            context.discussion.as_deref(),
-            false,
-            None,
             iid,
+            discussions::ReviewNote {
+                body,
+                position: None,
+                discussion_id: context.discussion.as_deref(),
+                new_thread: false,
+                resolve: None,
+            },
         )
         .await?;
     }

@@ -223,9 +223,9 @@ pub(in crate::v4) async fn visible_trace(
     id: i64,
     tail: Option<i32>,
 ) -> WebResult<(Vec<u8>, usize)> {
-    let actor = identify_v4(&app.db, &headers).await?;
+    let actor = identify_v4(&app.db, headers).await?;
     let mut tx = issues::snapshot(&app.db).await?;
-    let project = find_from_connection(&mut *tx, &actor, &project, READABLE_PROJECTS).await?;
+    let project = find_from_connection(&mut *tx, &actor, project, READABLE_PROJECTS).await?;
     let level = project.direct_level.max(project.group_level);
     let settings = ci_visibility::stored(&mut *tx, &project).await?;
     if level.is_none() && (project.visibility != "public" || settings.is_none()) {
