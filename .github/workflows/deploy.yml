@@ -9,6 +9,7 @@ on:
       - compose.ce-assets.yaml
       - deploy/gitcrab-deploy
       - deploy/test-host.sh
+      - deploy/check-https.sh
       - deploy/Caddyfile.host
   workflow_dispatch:
     inputs:
@@ -20,6 +21,13 @@ on:
         options:
           - check-key
           - deploy
+          - verify-https
+      public_domain:
+        description: Public DNS name for verify-https only
+        required: false
+      expected_revision:
+        description: Full release commit for verify-https only
+        required: false
 
 permissions:
   contents: read
@@ -39,8 +47,24 @@ jobs:
           persist-credentials: false
       - run: bash deploy/test-host.sh
 
+  verify-https:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'verify-https'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check public HTTPS without server credentials
+        env:
+          DOMAIN: ${{ inputs.public_domain }}
+          REVISION: ${{ inputs.expected_revision }}
+        run: bash deploy/check-https.sh "$DOMAIN" "$REVISION"
+
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab'
+    if: github.event_name == 'workflow_dispatch' && inputs.operation != 'verify-https' && github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab'
     needs: configuration
     runs-on: ubuntu-24.04
     environment: production
