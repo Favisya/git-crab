@@ -208,7 +208,7 @@ pub(super) async fn serve(
         Err(err) if err.0 == StatusCode::NOT_FOUND => Ok((
             StatusCode::NOT_FOUND,
             [(header::CACHE_CONTROL,"private, no-store")],
-            axum::response::Html("<!doctype html><title>404 | GitLab Pages</title><h1>404</h1><p>The page you are looking for could not be found.</p>"),
+            axum::response::Html("<!doctype html><title>404 | GitCrab Pages</title><h1>404</h1><p>The page you are looking for could not be found.</p>"),
         ).into_response()),
         result=>result,
     }

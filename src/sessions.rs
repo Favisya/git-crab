@@ -537,8 +537,8 @@ async fn password_login(
             language,
             &form,
             language.text(
-                "Your account is pending approval from your GitLab administrator and hence blocked. Please contact your GitLab administrator if you think this is an error.",
-                "Ваша учётная запись ожидает одобрения администратором GitLab.",
+                "Your account is pending approval from your GitCrab administrator and hence blocked. Please contact your GitCrab administrator if you think this is an error.",
+                "Ваша учётная запись ожидает одобрения администратором GitCrab.",
             ),
             StatusCode::UNPROCESSABLE_ENTITY,
         ));

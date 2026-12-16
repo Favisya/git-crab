@@ -240,7 +240,7 @@ pub(super) async fn heartbeat_job(
     digest: &[u8],
     peer: std::net::IpAddr,
 ) -> WebResult<()> {
-    // CE caches every heartbeat and persists it after 40–55 minutes. Forge only stores contact in PostgreSQL.
+    // CE caches every heartbeat and persists it after 40–55 minutes. GitCrab only stores contact in PostgreSQL.
     sqlx::query(
         "UPDATE ci_runner_managers m SET contacted_at=now(),ip_address=$3::text::inet
          FROM ci_jobs j JOIN ci_pipelines c ON c.id=j.pipeline_id JOIN projects p ON p.id=c.project_id

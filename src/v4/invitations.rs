@@ -299,7 +299,7 @@ async fn deliver(app: &App, email: &str, token: &str) -> anyhow::Result<()> {
         .join(&format!("-/invites/{token}?invite_type=initial_email"))?;
     let host = app.origin.host_str().unwrap_or("localhost");
     sessions::recovery::send_mail(&format!(
-        "From: GitLab <noreply@{host}>\nTo: {email}\nSubject: Invitation to join GitLab\nContent-Type: text/plain; charset=utf-8\n\nYou have been invited to join a project or group.\n\n{link}\n"
+        "From: GitCrab <noreply@{host}>\nTo: {email}\nSubject: Invitation to join GitCrab\nContent-Type: text/plain; charset=utf-8\n\nYou have been invited to join a project or group.\n\n{link}\n"
     )).await
 }
 

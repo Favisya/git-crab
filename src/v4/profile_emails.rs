@@ -98,7 +98,7 @@ impl Confirmation {
             .append_pair("confirmation_token", &self.raw);
         let host = app.origin.host_str().unwrap_or("localhost");
         let body = format!(
-            "From: GitLab <noreply@{host}>\nTo: {address}\nSubject: Confirmation instructions\nContent-Type: text/plain; charset=utf-8\n\nConfirm your email address\n\n{link}\n"
+            "From: GitCrab <noreply@{host}>\nTo: {address}\nSubject: Confirmation instructions\nContent-Type: text/plain; charset=utf-8\n\nConfirm your email address\n\n{link}\n"
         );
         if let Err(error) = send_mail(&body).await {
             eprintln!("Email confirmation delivery failed: {error}");

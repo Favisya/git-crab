@@ -111,13 +111,13 @@ fn row(session: Session, stock: bool) -> String {
         String::new()
     } else if stock {
         format!(
-            r#"<a class="btn btn-danger btn-md gl-button" href="{INDEX}/{}" data-method="delete" rel="nofollow" data-confirm="Are you sure? The device will be signed out of GitLab and all remember me tokens revoked." data-confirm-btn-variant="danger">Revoke</a>"#,
+            r#"<a class="btn btn-danger btn-md gl-button" href="{INDEX}/{}" data-method="delete" rel="nofollow" data-confirm="Are you sure? The device will be signed out of GitCrab and all remember me tokens revoked." data-confirm-btn-variant="danger">Revoke</a>"#,
             session.public_id,
         )
     } else {
         let modal = serde_json::json!({
             "title": "Are you sure?",
-            "message": "The device will be signed out of GitLab and all remember me tokens revoked.",
+            "message": "The device will be signed out of GitCrab and all remember me tokens revoked.",
             "data-testid": "revoke-session-modal",
             "okVariant": "danger",
             "okTitle": "Revoke",

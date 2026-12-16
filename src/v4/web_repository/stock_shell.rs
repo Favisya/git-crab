@@ -186,7 +186,7 @@ pub(in crate::v4) async fn render_with_actions(
         r#"<!doctype html>
 <html lang="{lang}"{layout}><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title>
+<title>{title} · GitCrab</title>
 <script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};</script>
 {locale_tag}
 {ASSET_TAGS}
@@ -788,7 +788,7 @@ fn create_menu(
     }
     json!([
         {"name":text("In this project", "В этом проекте"),"items":project},
-        {"name":text("In GitLab", "В GitLab"),"items":general},
+        {"name":text("In GitCrab", "В GitCrab"),"items":general},
     ])
 }
 

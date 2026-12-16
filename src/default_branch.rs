@@ -58,7 +58,7 @@ pub(crate) async fn repair(db: &PgPool, repo: &Repo, directory: &File) -> WebRes
     if !awaiting_repair(&repo.path).map_err(internal)? {
         return Ok(());
     }
-    // The row lock waits for any settings transaction whose outcome was unknown to Forge.
+    // The row lock waits for any settings transaction whose outcome was unknown to GitCrab.
     let branch: String =
         sqlx::query_scalar("SELECT default_branch FROM projects WHERE id=$1 FOR UPDATE")
             .bind(repo.id)

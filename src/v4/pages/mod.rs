@@ -1,4 +1,4 @@
-//! Pages use a dedicated listener. User content must never share the Forge origin.
+//! Pages use a dedicated listener. User content must never share the GitCrab origin.
 use super::{App, Permission, Project, WebResult, bad_request, internal, missing};
 use crate::{access, package_policy::Level};
 use axum::{
@@ -65,7 +65,7 @@ impl Options {
                 && main != domain
                 && !main.ends_with(&format!(".{domain}"))
                 && !domain.ends_with(&format!(".{main}")),
-            "Pages and Forge require separate domains"
+            "Pages and GitCrab require separate domains"
         );
         let sock = TcpListener::bind(addr).await?;
         eprintln!("Pages listening on {}", sock.local_addr()?);

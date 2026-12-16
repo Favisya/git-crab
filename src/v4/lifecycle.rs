@@ -260,7 +260,7 @@ async fn restore(conn: &mut sqlx::PgConnection, id: Uuid, state: StateRow) -> We
     Ok(())
 }
 fn with_suffix(slug: &str, suffix: &str) -> String {
-    // Forge project slugs are ASCII and at most 64 bytes.
+    // GitCrab project slugs are ASCII and at most 64 bytes.
     let prefix: String = slug.chars().take(64 - suffix.len()).collect();
     format!("{prefix}{suffix}")
 }

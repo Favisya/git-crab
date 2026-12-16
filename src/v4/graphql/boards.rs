@@ -251,7 +251,7 @@ impl GroupObject {
         #[graphql(name = "last")] _last: Option<i32>,
         #[graphql(name = "includeAncestorGroups", default)] _include_ancestor_groups: bool,
     ) -> Option<Connection<OpaqueCursor<i64>, CustomEmoji>> {
-        // Forge does not store group custom emoji. The ordinary picker can use the built-in catalog.
+        // GitCrab does not store group custom emoji. The ordinary picker can use the built-in catalog.
         None
     }
 

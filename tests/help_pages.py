@@ -17,6 +17,7 @@ def check(root, env):
             expect(page.get_by_role("link", name="Explore", exact=True)).to_have_attribute("href", "/explore")
             page.get_by_role("link", name="Help", exact=True).click()
             main = page.get_by_role("main")
+            expect(main.get_by_role("heading", name="GitCrab", exact=True)).to_be_visible()
             expect(main.get_by_role("heading", name="GitLab Docs")).to_be_visible()
             link = main.get_by_role("link", name="Use GitLab", exact=True)
             response = page.request.get(base + link.get_attribute("href"), max_redirects=0)

@@ -1,12 +1,12 @@
-# Стенд с оригинальным web GitLab CE
+# Run the GitLab CE reference UI
 
-`forge-ce-web` передаёт HTTP-запросы запущенному GitLab CE. Rails обслуживает страницы, сессии и права. Этот режим нужен для сверки оригинального интерфейса и пилотов, в которых отдельные операции обрабатывает Rust.
+The `forge-ce-web` adapter forwards HTTP requests to a running GitLab CE instance. Rails handles pages, sessions and access checks. Use this setup to compare behavior or test individual operations that run in Rust. For a standalone GitCrab instance, follow the [browser asset guide](ce-assets.md).
 
 ```sh
 docker compose -f deploy/ce-web.compose.yaml up -d --build
 docker compose -f deploy/ce-web.compose.yaml ps
 ```
 
-Откройте `http://localhost:3443`, когда контейнер GitLab пройдёт проверку готовности. Начальный пароль `root` находится в `/etc/gitlab/initial_root_password` внутри сервиса `gitlab`. Чтобы запустить стенд рядом с нативным Forge, задайте `FORGE_CE_WEB_PORT=3444` для Compose и используйте этот порт в браузере. [Конфигурация эталона](../deploy/ce-web.compose.yaml)
+Once GitLab reports healthy, open `http://localhost:3443`. The initial root password is in `/etc/gitlab/initial_root_password` inside the `gitlab` service. If GitCrab already uses that port, set `FORGE_CE_WEB_PORT=3444` before running Compose and open port 3444. See the [reference configuration](../deploy/ce-web.compose.yaml).
 
-При подключении к существующему тестовому CE параметр `--public-url` должен совпадать с GitLab `external_url`. Тесты шлюза и отчёты об интеграции сохраняют, какой сервер фактически выполнил запрос. Компоненты, встроенные в нативный Forge, перечислены отдельно. [Пилоты Rust Gitaly](../interop/gitaly/README.md) · [Компоненты фронтенда Forge](../frontend/README.md) · [История пилотов шлюза](https://github.com/git-rust/git-rust/blob/415c94b75fdfb4f068887ecccadebe9810dafadf/docs/ce-web.md)
+For an existing test instance, match `--public-url` to the GitLab `external_url`. Check the gateway test report to see which server handled each request. The [embedded components](../frontend/README.md) run on GitCrab.

@@ -142,7 +142,7 @@ async function wikiView(project, projectApi) {
     selected = await json(api + "/" + encodeURIComponent(current.slug));
     dashboard.recordView("wiki",project.id,selected.wiki_page_meta_id);
     heading.textContent = selected.front_matter.title || title(selected);
-    document.title = heading.textContent + " · " + project.name + " · Forge";
+    document.title = heading.textContent + " · " + project.name + " · GitCrab";
     let content = selected.content;
     if (Object.keys(selected.front_matter).length && content.startsWith("---\n")) {
       const end = content.indexOf("\n---\n",4);

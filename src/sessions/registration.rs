@@ -189,8 +189,8 @@ pub async fn submit(
         lang,
         &super::login_csrf::Form::new(&app, &headers),
         lang.text(
-            "You have signed up successfully. However, we could not sign you in because your account is awaiting approval from your GitLab administrator.",
-            "Вы зарегистрировались. Войти можно будет после одобрения администратором GitLab.",
+            "You have signed up successfully. However, we could not sign you in because your account is awaiting approval from your GitCrab administrator.",
+            "Вы зарегистрировались. Войти можно будет после одобрения администратором GitCrab.",
         ),
         StatusCode::OK,
     ))

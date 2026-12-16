@@ -536,7 +536,7 @@ fn mattermost_commands_require_a_current_project_grant_and_browser_consent() {
     assert!(reply.contains("identify") && !reply.contains(&token));
     assert!(
         command(&base, &trigger, &token, "issue new Unconfirmed", 200)
-            .contains("connect your GitLab account")
+            .contains("connect your GitCrab account")
     );
     let first = challenge(&base, &trigger, &token, signed);
     let page = format!("{INDEX}/new?token={}", first.0);
@@ -633,7 +633,7 @@ fn mattermost_commands_require_a_current_project_grant_and_browser_consent() {
     assert_eq!(remove(signed), 303);
     assert!(
         command(&base, &trigger, &rotated, "issue new Revoked", 200)
-            .contains("connect your GitLab account")
+            .contains("connect your GitCrab account")
     );
     let granted = challenge(&base, &trigger, &rotated, signed);
     assert_eq!(accept(&granted), 303);

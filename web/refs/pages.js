@@ -16,7 +16,7 @@ async function referencePage() {
   const encoded=s=>s.split("/").map(encodeURIComponent).join("/");
   const createUrl=url+"/new";
   const title=action==="new" ? (branch?"New branch":"New tag") : (branch?"Branches":action||"Tags");
-  document.title=title+" · "+project.path_with_namespace+" · GitLab";
+  document.title=title+" · "+project.path_with_namespace+" · GitCrab";
   screen.hidden=false;
   function el(tag,label,parent,cls) {
     const e=document.createElement(tag);if(label!=null)e.textContent=label;if(cls)e.className=cls;

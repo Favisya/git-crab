@@ -182,7 +182,7 @@ async fn new(
     let csrf = sign(&digest, &token);
     let html = format!(
         r#"<h1>Authorize Mattermost slash commands</h1>
-<p>Connect <strong>{name}</strong> on <strong>{team}</strong> to your GitLab account <strong>{actor}</strong> for <strong>{path}</strong>?</p>
+<p>Connect <strong>{name}</strong> on <strong>{team}</strong> to your GitCrab account <strong>{actor}</strong> for <strong>{path}</strong>?</p>
 <p>This chat account can view, create, comment on and close issues, start manual deployments and run CI jobs with your current project permissions. Job arguments are saved as pipeline variables. Non-confidential issue and deployment details may appear in the channel.</p>
 <p>Authorize only if you requested this link in Mattermost and trust this integration. Revoke access in Integration accounts.</p>
 <form method="post" action="{ACCOUNTS}">

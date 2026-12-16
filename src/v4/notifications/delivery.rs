@@ -62,12 +62,12 @@ impl Letter {
             .take(200)
             .collect::<String>();
         format!(
-            "From: GitLab <noreply@{host}>\nTo: {}\n{reply}Subject: {subject}\n\
+            "From: GitCrab <noreply@{host}>\nTo: {}\n{reply}Subject: {subject}\n\
             Message-ID: <forge-notification-{}@{host}>\nAuto-Submitted: auto-generated\n\
             X-GitLab-NotificationReason: {}\nList-Unsubscribe: <{unsub}>\n\
             List-Unsubscribe-Post: List-Unsubscribe=One-Click\nMIME-Version: 1.0\n\
             Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n\
-            @{}\n\n{}\n\n-- \nView it on GitLab: {url}\nUnsubscribe: {unsub}\n",
+            @{}\n\n{}\n\n-- \nView it on GitCrab: {url}\nUnsubscribe: {unsub}\n",
             self.address, self.id, self.reason, self.author, self.body
         )
     }
@@ -149,7 +149,7 @@ pub(super) async fn confirm(
     let mut conn = app.db.acquire().await.map_err(internal)?;
     lookup(&mut conn, token).await?;
     Ok(Html(
-        r#"<!doctype html><meta name="referrer" content="no-referrer"><title>GitLab</title>
+        r#"<!doctype html><meta name="referrer" content="no-referrer"><title>GitCrab</title>
         <form method="post"><button>Unsubscribe from this thread</button></form>"#,
     ))
 }

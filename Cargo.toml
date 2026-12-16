@@ -10,6 +10,9 @@ default-run = "forge-server"
 version = "0.1.0"
 edition = "2024"
 publish = false
+description = "GitCrab, a self-hosted Git server"
+repository = "https://github.com/git-rust/git-crab"
+license = "MIT"
 
 [build-dependencies]
 flate2 = "1"
