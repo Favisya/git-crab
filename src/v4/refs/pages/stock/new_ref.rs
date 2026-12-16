@@ -127,7 +127,7 @@ pub(super) async fn page(
         }
     };
     let title = format!(
-        "{label} · {} / {} · GitLab",
+        "{label} · {} / {}",
         project.namespace_full_name, project.display_name
     );
     stock_shell::render(

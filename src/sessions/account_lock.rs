@@ -134,7 +134,7 @@ impl UnlockMail {
             .append_pair("unlock_token", &self.token);
         let host = app.origin.host_str().unwrap_or("localhost");
         let message = format!(
-            "From: GitLab <noreply@{host}>\nTo: {}\nSubject: Unlock instructions\nContent-Type: text/plain; charset=utf-8\n\nYour GitLab account was locked after unsuccessful sign-in attempts. It unlocks automatically after ten minutes. To unlock it now, open:\n\n{link}\n",
+            "From: GitCrab <noreply@{host}>\nTo: {}\nSubject: Unlock instructions\nContent-Type: text/plain; charset=utf-8\n\nYour GitCrab account was locked after unsuccessful sign-in attempts. It unlocks automatically after ten minutes. To unlock it now, open:\n\n{link}\n",
             self.email,
         );
         tokio::spawn(async move {
@@ -169,7 +169,7 @@ pub(super) fn notify_bad_otp(app: &App, user: &str) {
             let host = app.origin.host_str().unwrap_or("localhost");
             let now = chrono::Utc::now();
             let message = format!(
-                "From: GitLab <noreply@{host}>\nTo: {email}\nSubject: Attempted sign in to {host} using an incorrect verification code\nContent-Type: text/plain; charset=utf-8\n\nAn incorrect verification code was used to try to sign in to your account from {ip} at {now}. If you did not try to sign in, change your password.\n",
+                "From: GitCrab <noreply@{host}>\nTo: {email}\nSubject: Attempted sign in to {host} using an incorrect verification code\nContent-Type: text/plain; charset=utf-8\n\nAn incorrect verification code was used to try to sign in to your account from {ip} at {now}. If you did not try to sign in, change your password.\n",
             );
             if recovery::send_mail(&message).await.is_err() {
                 eprintln!(

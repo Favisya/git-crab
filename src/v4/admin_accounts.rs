@@ -1098,20 +1098,23 @@ pub(super) async fn rotate_self(
     State(app): State<App>,
     Query(query): Query<RotateToken>,
     request: Request,
-) -> Result<Json<Value>, Response> {
-    let (name, digest) = authenticated_v4_any_scope(&app.db, request.headers())
-        .await
-        .map_err(IntoResponse::into_response)?;
+) -> Response {
+    let (name, digest) = match authenticated_v4_any_scope(&app.db, request.headers()).await {
+        Ok(identity) => identity,
+        Err(error) => return error.into_response(),
+    };
     let input = if request.headers().contains_key(header::CONTENT_TYPE) {
-        let Input(data) = Input::<RotateToken>::from_request(request, &app).await?;
-        data
+        match Input::<RotateToken>::from_request(request, &app).await {
+            Ok(Input(data)) => data,
+            Err(rejection) => return rejection,
+        }
     } else {
         RotateToken::default()
     };
     rotate_current_token(&app, &name, &digest, input.expires_at.or(query.expires_at))
         .await
         .map(Json)
-        .map_err(IntoResponse::into_response)
+        .into_response()
 }
 
 async fn rotate_current_token(

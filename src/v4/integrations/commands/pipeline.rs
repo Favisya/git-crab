@@ -113,7 +113,7 @@ pub(super) async fn start(
             let Scheduled::Job(job) = job else {
                 // CE records a skipped ChatOps pipeline but has no build to link.
                 return Ok(ephemeral(
-                    "Sorry, this chat service is currently not supported by GitLab ChatOps.",
+                    "Sorry, this chat service is currently not supported by GitCrab ChatOps.",
                 ));
             };
             let link = job_link(app, ctx, job);

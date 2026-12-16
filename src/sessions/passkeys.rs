@@ -97,7 +97,7 @@ fn relying_party(app: &App) -> Option<Webauthn> {
     }
     WebauthnBuilder::new(host, &app.origin)
         .ok()?
-        .rp_name("GitLab")
+        .rp_name("GitCrab")
         .build()
         .ok()
 }

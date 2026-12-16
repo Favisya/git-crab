@@ -98,6 +98,10 @@ pub(in crate::v4::graphql) struct ProjectNamespaceLinks {
 }
 
 #[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "GraphQL fields share return types"
+)]
 #[graphql(
     field(name = "issuesList", method = "issues_list", ty = "&String"),
     field(name = "newIssuePath", method = "new_issue_path", ty = "&String"),
@@ -194,6 +198,10 @@ impl ProjectNamespaceLinks {
 }
 
 #[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "GraphQL fields share return types"
+)]
 #[graphql(
     name = "NamespaceMetadata",
     field(

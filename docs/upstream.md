@@ -1,15 +1,17 @@
-# Исходники GitLab
+# GitCrab’s GitLab sources and licenses
 
-Эталон поведения — GitLab FOSS CE 19.6.2, коммит `1d622aeef067af01274e9569ac3760c8c15c7e1d`. Ревизия закреплена в проверках REST-схем и GitLab QA. [Исходное дерево](https://gitlab.com/gitlab-org/gitlab-foss/-/tree/1d622aeef067af01274e9569ac3760c8c15c7e1d) · [Лицензия GitLab FOSS](GitLab-LICENSE) · [Проверки совместимости](../tests/compat/README.md)
+GitCrab uses GitLab FOSS CE 19.6.2 as its compatibility reference. The REST schema checks and GitLab QA tests pin [commit `1d622aeef067af01274e9569ac3760c8c15c7e1d`](https://gitlab.com/gitlab-org/gitlab-foss/-/tree/1d622aeef067af01274e9569ac3760c8c15c7e1d). See the [GitLab FOSS license](GitLab-LICENSE) and [compatibility test instructions](../tests/compat/README.md).
 
-- Происхождение компонентов интерфейса и сборка. [Компоненты фронтенда](../frontend/README.md) · [GitLab LICENSE для этих исходников](../frontend/vendor/gitlab/LICENSE) · [Уведомления из сборки](../web/gitlab-ui/THIRD_PARTY.txt)
-- Встроенные CI-шаблоны из `lib/gitlab/ci/templates` входят в архив с исходной лицензией. Пересоберите его командой `scripts/generate-ce-ci-templates.sh /path/to/gitlab-foss`. Нужны Bash, Git, tar, Info-ZIP (`zip`), GNU Findutils и GNU Coreutils. [Архив](../src/ci/ce-ci-templates.zip) · [Скрипт сборки](../scripts/generate-ce-ci-templates.sh)
-- Происхождение встроенных шаблонов API проектов и их отдельные уведомления. [Шаблоны](../src/v4/templates/SOURCES.md)
-- Ссылки на код CE, который использовали при проектировании отдельных сценариев Forge. [Записи на коммите 415c94b](https://github.com/git-rust/git-rust/blob/415c94b75fdfb4f068887ecccadebe9810dafadf/docs/upstream.md)
+## Components and templates
 
-## Исходные страницы персональных токенов
+- Follow the [frontend guide](../frontend/README.md) to verify the imported components and rebuild the embedded UI. Keep the [GitLab license for the imported files](../frontend/vendor/gitlab/LICENSE) and the [third-party notices for the compiled assets](../web/gitlab-ui/THIRD_PARTY.txt).
+- The [CI template archive](../src/ci/ce-ci-templates.zip) contains templates from `lib/gitlab/ci/templates` and the upstream license. To rebuild it, run [`scripts/generate-ce-ci-templates.sh /path/to/gitlab-foss`](../scripts/generate-ce-ci-templates.sh) from the repository root. You need Bash, Git, tar, Info-ZIP (`zip`), GNU Findutils and GNU Coreutils.
+- See the [project API template sources](../src/v4/templates/SOURCES.md) for the origin and separate license notices of the built-in templates.
+- The [CE page and asset inventory](quality/ce-frontend-owners.md) links to the upstream controllers, routes and JavaScript entry points behind the browser scenarios.
 
-Forge может обслуживать страницы списка и создания PAT на оригинальных скриптах GitLab CE 19.6.2. Соберите пакет из запущенного контейнера закреплённой версии и распакуйте его в каталог, доступный Forge.
+## Personal access token pages
+
+GitCrab can use GitLab CE’s original scripts to list and create personal access tokens. To test these pages, prepare the `profile` package from a running container named `gitlab-ce` using the [pinned CE image](ce-assets.md). Extract it into a new directory that the GitCrab service account can read.
 
 ```sh
 bash scripts/prepare-stock-ce-assets.sh gitlab-ce ce-profile-assets.tar.gz profile
@@ -18,4 +20,6 @@ tar -xzf ce-profile-assets.tar.gz -C ce-profile-assets
 export FORGE_STOCK_ASSETS_DIR="$PWD/ce-profile-assets"
 ```
 
-Перезапустите Forge и откройте `/-/user_settings/personal_access_tokens`. Скрипты читают данные и вызывают операции PAT через Forge. Пакет также включает исходные ресурсы Blob. [Контрольные суммы](../scripts/ce-19.6.2-profile-assets.json) · [Скрипт подготовки](../scripts/prepare-stock-ce-assets.sh)
+For this partial package, leave `FORGE_REQUIRE_CE_ASSETS` unset. Restart GitCrab with the environment above and open `/-/user_settings/personal_access_tokens`. The scripts use GitCrab’s API to read token data and manage tokens. The package also includes GitLab’s original file viewer assets.
+
+See the [profile asset checksums](../scripts/ce-19.6.2-profile-assets.json) and [packaging script](../scripts/prepare-stock-ce-assets.sh). For a native installation, use the [complete browser package](ce-assets.md).

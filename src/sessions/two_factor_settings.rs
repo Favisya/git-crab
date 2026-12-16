@@ -367,7 +367,7 @@ fn enrollment(
     token: &str,
     opened: bool,
 ) -> WebResult<String> {
-    let issuer = app.origin.host_str().unwrap_or("GitLab");
+    let issuer = app.origin.host_str().unwrap_or("GitCrab");
     let account = format!("{issuer}:{email}");
     let mut uri = url::Url::parse("otpauth://totp/").expect("valid TOTP scheme");
     uri.path_segments_mut()

@@ -222,7 +222,7 @@ async fn push_message(
             }
         }
         body.push_str(&format!(
-            "\nView it on GitLab: {url}/-/compare/{before}...{after}\n"
+            "\nView it on GitCrab: {url}/-/compare/{before}...{after}\n"
         ));
     }
     Ok(Some((subject, body)))
@@ -303,7 +303,7 @@ pub(super) async fn deliver(
         .take(200)
         .collect();
     let mail = format!(
-        "From: GitLab <{sender}>\nTo: {address}\nSubject: {subject}\nMessage-ID: <{}-{index}@{host}>\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n{body}\n",
+        "From: GitCrab <{sender}>\nTo: {address}\nSubject: {subject}\nMessage-ID: <{}-{index}@{host}>\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n{body}\n",
         delivery.event_id
     );
     // Keep retries per recipient, so a failed mailbox cannot skip the rest.

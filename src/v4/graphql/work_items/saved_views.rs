@@ -153,6 +153,11 @@ const SELECT: &str = "SELECT s.*, sub.saved_view_id IS NOT NULL AS subscribed,
     LEFT JOIN work_item_saved_view_subscriptions sub
        ON sub.project_id=s.project_id AND sub.saved_view_id=s.id AND sub.username=$2";
 
+pub(in crate::v4::graphql) struct ListPage {
+    pub(in crate::v4::graphql) first: Option<i32>,
+    pub(in crate::v4::graphql) after: Option<String>,
+}
+
 pub(in crate::v4::graphql) async fn list(
     ctx: &Context<'_>,
     project: &Project,
@@ -160,15 +165,15 @@ pub(in crate::v4::graphql) async fn list(
     subscribed_only: Option<bool>,
     sort: Option<WorkItemsSavedViewsSort>,
     search: Option<String>,
-    first: Option<i32>,
-    after: Option<String>,
+    page: ListPage,
 ) -> Result<WorkItemSavedViewTypeConnection> {
     let request = ctx.data::<ApiRequest>()?;
-    let limit = first.unwrap_or(20);
+    let limit = page.first.unwrap_or(20);
     if !(1..=100).contains(&limit) {
         return Err(Error::new("Invalid saved view page size"));
     }
-    let offset = after
+    let offset = page
+        .after
         .as_deref()
         .map(OpaqueCursor::<i64>::decode_cursor)
         .transpose()

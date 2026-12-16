@@ -22,7 +22,7 @@ pub(crate) struct Options {
     metadata: Option<PathBuf>,
     #[arg(long, requires = "metadata")]
     source_project: Option<i64>,
-    /// TSV mapping source numeric user IDs to Forge usernames.
+    /// TSV mapping source numeric user IDs to GitCrab usernames.
     #[arg(long, requires = "metadata")]
     users: Option<PathBuf>,
 }

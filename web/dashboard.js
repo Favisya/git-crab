@@ -78,7 +78,7 @@ const dashboard = (() => {
     root.hidden = false;
     root.replaceChildren();
     root.className = "dash-" + kind;
-    document.title = title + " · GitLab";
+    document.title = title + " · GitCrab";
     return root;
   }
   function heading(root, title) {
@@ -237,14 +237,14 @@ const dashboard = (() => {
   }
   function welcome(root, username) {
     const box=element("div",root,"","dash-welcome");
-    testId(element("h1",box,"Welcome to GitLab, "+username+"!"),"welcome-title-content");
-    element("p",box,"Ready to get started with GitLab? Follow these steps to get familiar with us:");
+    testId(element("h1",box,"Welcome to GitCrab, "+username+"!"),"welcome-title-content");
+    element("p",box,"Start with a project or group.");
     const cards=element("div",box,"","dash-welcome-grid");
     for (const [title,description,symbol,url] of [
-      ["Create a project","Projects are where you store your code, access issues, wiki, and other features of GitLab.","project","/projects/new"],
+      ["Create a project","Keep code, issues, and a wiki together in a project.","project","/projects/new"],
       ["Explore public projects","Public projects are an easy way to allow everyone to have read-only access.","earth","/explore/projects"],
       ["Create a group","Groups are the best way to manage projects and members.","group","/groups/new"],
-      ["Learn more about GitLab","Take a look at the documentation to discover all of GitLab’s capabilities.","bulb","https://docs.gitlab.com/"]
+      ["Learn more about GitCrab","Read the setup guide and check which features are available.","bulb","https://github.com/git-rust/git-crab"]
     ]) {
       const card=element("div",cards,"","dash-welcome-card");
       const a=anchor(card,"",url);icon(a,symbol);a.append(title);icon(a,"arrow-right");
@@ -375,12 +375,12 @@ const dashboard = (() => {
   function locally(parent,user) {
     const key="forge:homepage:hide-local:"+user.id;
     if (readStored(key,false)) return;
-    const w=widget(parent,"Use GitLab locally","homepage-use-gitlab-locally-widget");
+    const w=widget(parent,"Use GitCrab locally","homepage-use-gitlab-locally-widget");
     const close=button(w,"",()=>{save(key,true);w.remove();},"dash-remove");
-    close.setAttribute("aria-label","Remove Use GitLab locally widget");icon(close,"close");
+    close.setAttribute("aria-label","Remove Use GitCrab locally widget");icon(close,"close");
     for (const [name,description,links] of [
-      ["Install a GitLab extension in your IDE","Manage your projects and use GitLab Duo directly in your editor.",[["VS Code","https://docs.gitlab.com/editor_extensions/visual_studio_code/setup/"],["JetBrains","https://docs.gitlab.com/editor_extensions/jetbrains_ide/setup/"]]],
-      ["Install the GitLab CLI","Manage your projects and use GitLab Duo in your terminal.",[["GitLab CLI","https://gitlab.com/gitlab-org/cli#installation"]]]
+      ["Install a GitLab extension in your IDE","See GitLab’s setup instructions for supported editors.",[["VS Code","https://docs.gitlab.com/editor_extensions/visual_studio_code/setup/"],["JetBrains","https://docs.gitlab.com/editor_extensions/jetbrains_ide/setup/"]]],
+      ["Install the GitLab CLI","See GitLab’s command line reference.",[["GitLab CLI","https://gitlab.com/gitlab-org/cli#installation"]]]
     ]) {
       const d=element("details",w,"","dash-local-option");element("summary",d,name);
       element("p",d,description);
@@ -720,7 +720,7 @@ const dashboard = (() => {
   }
   const groupModes=[
     ["create-group-pane","Create group","Assemble related projects together and grant members access to several projects at once.","group-new"],
-    ["import-group-pane","Import group","Import a group and related data from another GitLab instance.","group-import"]
+    ["import-group-pane","Import group","Import a group and related data from a GitLab instance.","group-import"]
   ];
   async function newGroup() {
     const root=start("New Group","creation");const parentId=params.get("parent_id");
@@ -734,7 +734,7 @@ const dashboard = (() => {
         const text=element("div",card);element("h3",text,parent && id==="create-group-pane"?"Create subgroup":title);element("p",text,description);
       }
     } else if (mode[0]==="import-group-pane") {
-      heading(root,"Import group");element("p",root,"Migrate your existing groups from another instance of GitLab.");
+      heading(root,"Import group");element("p",root,"Migrate your existing groups from a GitLab instance.");
       element("p",root,"Importing groups by direct transfer is currently disabled. Please ask your Administrator to enable it in the Admin settings. Remember to enable it also on the instance you are migrating from.");
       element("h2",root,"Import group from file");element("p",root,"Group archive import is unavailable on this instance.");
     } else {
@@ -755,14 +755,14 @@ const dashboard = (() => {
         radio.checked=value==="private";radio.disabled=parent && i>["private","internal","public"].indexOf(parent.visibility);label.append(" "+text);element("small",label,desc);
       }
       if (!parent) {
-        const section=element("fieldset",form);element("legend",section,"Now, personalize your GitLab experience");
+        const section=element("fieldset",form);element("legend",section,"Now, personalize your GitCrab experience");
         element("p",section,"We'll use this to help surface the right features and information to you.");
         element("strong",section,"Who will be using this group?");
         for (const [value,title] of [["true","My company or team"],["false","Just me"]]) {
           const label=element("label",section,"","dash-radio");const radio=element("input",label);radio.type="radio";radio.name="company";radio.value=value;label.append(" "+title);
         }
         const label=element("label",section,"What will you use this group for?","dash-control");const job=element("select",label);job.name="purpose";
-        for (const [key,title] of [["",""],["basics","I want to learn the basics of Git"],["move_repository","I want to move my repository to GitLab from somewhere else"],["code_storage","I want to store my code"],["exploring","I want to explore GitLab to see if it’s worth switching to"],["ci","I want to use GitLab CI with my existing repository"],["other","A different reason"]]) {element("option",job,title).value=key;}
+        for (const [key,title] of [["",""],["basics","I want to learn the basics of Git"],["move_repository","I want to move my repository to GitCrab from somewhere else"],["code_storage","I want to store my code"],["exploring","I want to explore GitCrab to see if it’s worth switching to"],["ci","I want to use GitLab CI with my existing repository"],["other","A different reason"]]) {element("option",job,title).value=key;}
       }
       const footer=element("div",form,"","dash-actions");const submit=testId(element("button",footer,parent?"Create subgroup":"Create group","dash-button dash-primary"),"create-group-button");submit.type="submit";
       anchor(footer,"Cancel",parent?groupUrl(parent.full_path):"/dashboard/groups","dash-button");
@@ -778,7 +778,7 @@ const dashboard = (() => {
   const creationModes = [
     ["blank_project","Create blank project","Create a blank project to store your files, plan your work, and collaborate on code, among other things.","project-create-new-sm"],
     ["create_from_template","Create from template","Create a project pre-populated with the necessary files to get you started quickly.","project-create-from-template-sm"],
-    ["import_project","Import project","Migrate your data from an external source like GitHub, Bitbucket, or another instance of GitLab.","project-import-sm"]
+    ["import_project","Import project","Migrate your data from an external source like GitHub, Bitbucket, or a GitLab instance.","project-import-sm"]
   ];
   function inputField(parent, label, id) {
     const group=element("label",parent,label,"dash-control");

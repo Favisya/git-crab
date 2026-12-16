@@ -150,7 +150,7 @@ function groupForm(button,form,parent) {
 async function groupPage(existing) {
   const group=existing || await json("/api/v4/groups/"+encodeURIComponent(params.get("group")));
   const url="/api/v4/groups/"+group.id;
-  document.title=group.full_name+" · Forge";
+  document.title=group.full_name+" · GitCrab";
   byId("group-view").hidden=false;
   byId("group-name").textContent=group.full_name;
   const parent=byId("group-parent");
@@ -315,7 +315,7 @@ function gitLabArchiveLinks(projectApi, reference) {
 }
 
 function projectTitle(project, page) {
-  return [page, project.name_with_namespace, document.documentElement.dataset.brandName || "GitLab"].filter(Boolean).join(" · ");
+  return [page, project.name_with_namespace, document.documentElement.dataset.brandName || "GitCrab"].filter(Boolean).join(" · ");
 }
 async function projectOverview() {
   const info = await window.projectMetadata || await json(projectApi);
@@ -1498,7 +1498,7 @@ function action(row, title, callback) {
   button.onclick = () => run(callback);
 }
 async function keys() {
-  document.title = "SSH-ключи · Forge";
+  document.title = "SSH-ключи · GitCrab";
   const [account, items] = await Promise.all([json("/api/account"),json("/api/ssh-keys")]);
   const list = byId("key-list");
   list.replaceChildren();
@@ -1801,7 +1801,7 @@ async function personal() {
   const title = personalTitles.get(view);
   byId("personal").hidden = false;
   byId("personal-title").textContent = title;
-  document.title = title+" · Forge";
+  document.title = title+" · GitCrab";
   byId("todo-tabs").hidden = !todos;
   const url = todos ? "/api/v4/todos?state="+(complete?"done":"pending") : "/api/dashboard/"+view;
   const list = byId("personal-list");
@@ -1835,7 +1835,7 @@ async function personal() {
 async function profile() {
   const id = params.get("profile");
   const user = await json(id==="me" ? "/api/v4/user" : "/api/v4/users/"+encodeURIComponent(id));
-  document.title = user.name+" · Forge";
+  document.title = user.name+" · GitCrab";
   byId("profile").hidden = false;
   byId("profile-name").textContent = user.name;
   byId("profile-username").textContent = "@"+user.username;

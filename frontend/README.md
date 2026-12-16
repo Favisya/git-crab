@@ -1,8 +1,10 @@
-# Компоненты интерфейса Forge
+# GitCrab frontend components
 
-Адаптеры в `frontend/` подключают исходные компоненты GitLab FOSS CE 19.6.2 к API Forge. Они используются, например, на входе, в дереве репозитория и в формах веток и пайплайнов. Сборка Forge читает готовые файлы из `web/gitlab-ui/`. Полный веб-интерфейс с Rails запускается отдельной конфигурацией. [Стенд CE](../docs/ce-web.md)
+The adapters in `frontend/` connect GitLab FOSS CE 19.6.2 components to the GitCrab API. You can see them on the sign-in page, in the repository tree and in branch and pipeline forms. GitCrab embeds the compiled files from `web/gitlab-ui/`. To compare them with the full Rails interface, use the [GitLab CE test environment](../docs/ce-web.md).
 
-Для изменения компонентов нужны Node.js 22.12 или новее и npm. Соберите ресурсы из корня репозитория.
+## Build and verify the embedded UI
+
+Use Node.js 22.12 or later and npm. Run these commands from the repository root. Replace `/path/to/gitlab-foss` with a Git checkout that contains the [pinned GitLab commit](../docs/upstream.md).
 
 ```sh
 npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
@@ -10,58 +12,68 @@ npm --prefix frontend run build
 node frontend/verify_sources.mjs /path/to/gitlab-foss
 ```
 
-Команда сверяет байты перенесённых файлов и лицензии с закреплённым коммитом GitLab CE. Проверяйте изменённый сценарий в браузере на обеих системах. [GitLab LICENSE](vendor/gitlab/LICENSE) · [Уведомления для собранных ресурсов](../web/gitlab-ui/THIRD_PARTY.txt) · [Запуск браузерных сравнений](../tests/visual/README.md)
+The last command compares each file in `frontend/vendor/gitlab/`, including the [GitLab license](vendor/gitlab/LICENSE), byte for byte with the pinned commit. Preserve the [third-party notices](../web/gitlab-ui/THIRD_PARTY.txt) in the build output. Test each changed workflow in a browser on both GitCrab and GitLab CE using the [browser comparison guide](../tests/visual/README.md).
 
-For a native installation, follow [the complete browser package recipe](../docs/ce-assets.md). The examples below select subsets for development.
+## Prepare CE assets for development
 
-## Исходные ассеты страницы файла CE
+For a native installation, follow the [complete browser package guide](../docs/ce-assets.md). The examples below prepare smaller packages for testing individual pages. Leave `FORGE_REQUIRE_CE_ASSETS` unset for these examples. GitCrab retains the `FORGE_*` configuration names and the `forge-server` Cargo target. The examples use the installed `gitcrab` command. For a [local build](../CONTRIBUTING.md#integration-and-browser-tests), use `./target/debug/gitcrab`.
 
-Для проверки исходной страницы Blob используйте локальный пакет GitLab FOSS CE 19.6.2, коммит `1d622aeef067af01274e9569ac3760c8c15c7e1d`. Скрипт читает 60 файлов из уже запущенного контейнера образа `gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba`. Он сверяет digest образа, версию Omnibus и контрольные суммы файлов. Архив включает лицензии FOSS и Omnibus и исходные манифесты зависимостей.
+Set `CE_ASSET_CONTAINER` to the name of a running container from `gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba`. The [packaging script](../scripts/prepare-stock-ce-assets.sh) checks the image digest, Omnibus package version, GitLab FOSS commit `1d622aeef067af01274e9569ac3760c8c15c7e1d` and file checksums. Each archive includes the GitLab FOSS and Omnibus licenses and the original dependency manifests.
+
+Extract each package to a separate directory. The examples assume you can create directories under `/srv/gitcrab`. Give the GitCrab service account read access and keep the directory protected from writes by that account.
+
+## File viewer assets
+
+The default package contains [60 files](../scripts/ce-19.6.2-blob-assets.json) for the original CE Blob page. Use it to open a README with an empty browser cache, switch between rendered and source views and check the Markdown syntax highlighting worker with YAML and XML. Other viewers and editors may request additional chunks.
 
 ```sh
 bash scripts/prepare-stock-ce-assets.sh "$CE_ASSET_CONTAINER" ce-blob-assets.tar.gz
-mkdir /srv/forge/ce-blob-assets
-tar -xzf ce-blob-assets.tar.gz -C /srv/forge/ce-blob-assets
-export FORGE_STOCK_ASSETS_DIR=/srv/forge/ce-blob-assets
-forge-server serve
+mkdir /srv/gitcrab/ce-blob-assets
+tar -xzf ce-blob-assets.tar.gz -C /srv/gitcrab/ce-blob-assets
+export FORGE_STOCK_ASSETS_DIR=/srv/gitcrab/ce-blob-assets
+gitcrab serve
 ```
 
-Запуск с заданным каталогом проверяет манифест и байты всех файлов перед открытием HTTP. Forge выдаёт только перечисленные URL `/assets/...` с собственным origin. Это набор для холодного открытия обычного README в rich и plain, включая переключение режима и worker подсветки Markdown с YAML и XML. Дополнительные режимы просмотра и редакторы могут запрашивать другие чанки. Оставьте каталог недоступным для записи процессу Forge. Без `FORGE_STOCK_ASSETS_DIR` сервер использует обычную конфигурацию ассетов.
+GitCrab verifies the manifest and every file before accepting HTTP requests. It serves only the listed `/assets/...` URLs from its own origin. Without `FORGE_STOCK_ASSETS_DIR`, GitCrab uses its default embedded assets.
 
-Флаг `--repository` добавляет к пакету исходные компоненты дерева, просмотра текстовых файлов и чанки подсветки. Forge использует этот пакет на прямых ссылках на дерево и UTF-8-файлы до 512 КиБ. Дерево получает содержимое через GraphQL, строки последних коммитов через `logs_tree`. Пакет страницы README по-прежнему можно подготовить без флага.
+Add `--repository` to include the repository tree, text viewer and syntax highlighting chunks. GitCrab uses this package for direct links to the tree and to UTF-8 files up to 512 KiB. The tree loads entries through GraphQL and the latest commit for each entry through `logs_tree`.
 
 ```sh
 bash scripts/prepare-stock-ce-assets.sh --repository "$CE_ASSET_CONTAINER" ce-repository-assets.tar.gz
 ```
 
-## Исходные ассеты главной страницы проекта
+<a id="исходные-ассеты-главной-страницы-проекта"></a>
 
-Для главной страницы проекта соберите расширенный пакет из того же контейнера. Он включает ресурсы Blob, JS и CSS страницы проекта и 78 пакетов локализации. Манифесты Rspack и Sprockets остаются в архиве для сверки путей. Используйте отдельный каталог для этого пакета.
+## Project overview assets
+
+Use `--project` to add the project overview JavaScript and CSS, 78 locale bundles and the original Rspack and Sprockets manifests to the file viewer package.
 
 ```sh
 bash scripts/prepare-stock-ce-assets.sh --project "$CE_ASSET_CONTAINER" ce-project-assets.tar.gz
-mkdir /srv/forge/ce-project-assets
-tar -xzf ce-project-assets.tar.gz -C /srv/forge/ce-project-assets
-export FORGE_STOCK_ASSETS_DIR=/srv/forge/ce-project-assets
+mkdir /srv/gitcrab/ce-project-assets
+tar -xzf ce-project-assets.tar.gz -C /srv/gitcrab/ce-project-assets
+export FORGE_STOCK_ASSETS_DIR=/srv/gitcrab/ce-project-assets
 export FORGE_GRAVATAR_ENABLED=false
-forge-server serve
+gitcrab serve
 ```
 
-Forge отдаёт исходный чанк `pages.projects.show` и подключает его к разрешённым данным проекта из локального Git и PostgreSQL. `FORGE_GRAVATAR_ENABLED=false` отключает внешние аватары авторов коммитов в GraphQL и списке последних коммитов. [Проверка холодной загрузки](../tests/visual/README.md#контракты-страниц-ce) · [Результаты сверки](../docs/quality/ce-frontend-owners.md)
+GitCrab serves the original `pages.projects.show` chunk and supplies project data from local Git repositories and PostgreSQL according to the viewer’s permissions. Set `FORGE_GRAVATAR_ENABLED=false` to disable external commit author avatars in GraphQL and the recent commits list. See the [cold-load checks](../tests/visual/README.md#контракты-страниц-ce) and [comparison results](../docs/quality/ce-frontend-owners.md).
 
-После штатной production-сборки из закреплённого FOSS сравните её каталог `public/assets` с распакованным пакетом `--project`. Python 3.11 или новее сверит отпечатки ассетов, пути Sprockets, чанки Rspack и порядок загрузки на страницах проекта и файла. Выполните проверку для каждого независимого результата сборки.
+For each independent production build of the pinned GitLab FOSS source, compare its `public/assets` directory with the extracted `--project` package. The [verification script](../scripts/verify-stock-ce-build.py) requires Python 3.11 or later. It checks asset hashes, Sprockets paths, Rspack chunks and the load order on the project and file pages.
 
 ```sh
-python3 scripts/verify-stock-ce-build.py /srv/forge/ce-project-assets /path/to/gitlab-foss/public/assets
+python3 scripts/verify-stock-ce-build.py /srv/gitcrab/ce-project-assets /path/to/gitlab-foss/public/assets
 ```
 
-Совместите `--repository --project`, чтобы использовать исходные страницы проекта, дерева и текстового файла со штатной навигацией в одном процессе Forge. Пакет включает ассеты истории, веток, тегов, настроек профиля и списков проекта. Манифесты и локализации входят в архив.
+## Combined project and repository assets
+
+Combine `--repository` and `--project` to test the original project, repository tree and text file pages with shared navigation in one GitCrab process. The archive also includes assets for history, branches, tags, profile settings and project lists, along with manifests and translations.
 
 ```sh
 bash scripts/prepare-stock-ce-assets.sh --repository --project "$CE_ASSET_CONTAINER" ce-native-pages.tar.gz
-mkdir /srv/forge/ce-native-pages
-tar -xzf ce-native-pages.tar.gz -C /srv/forge/ce-native-pages
-export FORGE_STOCK_ASSETS_DIR=/srv/forge/ce-native-pages
+mkdir /srv/gitcrab/ce-native-pages
+tar -xzf ce-native-pages.tar.gz -C /srv/gitcrab/ce-native-pages
+export FORGE_STOCK_ASSETS_DIR=/srv/gitcrab/ce-native-pages
 export FORGE_GRAVATAR_ENABLED=false
-forge-server serve
+gitcrab serve
 ```

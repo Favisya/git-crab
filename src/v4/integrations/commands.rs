@@ -274,7 +274,7 @@ async fn trigger(
         app.origin.origin().ascii_serialization()
     );
     Ok(ephemeral(&format!(
-        ":wave: Hi there! Before I do anything for you, please [connect your GitLab account]({url})."
+        ":wave: Hi there! Before I do anything for you, please [connect your GitCrab account]({url})."
     )))
 }
 

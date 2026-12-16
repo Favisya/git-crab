@@ -404,18 +404,31 @@ pub(super) async fn publish(
             &mut tx,
             &context,
             &review,
-            &row.body,
-            row.position.as_ref(),
-            row.discussion_id.as_deref(),
-            row.start_thread,
-            row.resolve_discussion.then_some(true),
             iid,
+            discussions::ReviewNote {
+                body: &row.body,
+                position: row.position.as_ref(),
+                discussion_id: row.discussion_id.as_deref(),
+                new_thread: row.start_thread,
+                resolve: row.resolve_discussion.then_some(true),
+            },
         )
         .await?;
     }
     let summary = if let Some(note) = input.note {
         let (_, note) = discussions::publish_review_note(
-            &app, &mut tx, &context, &review, &note, None, None, false, None, iid,
+            &app,
+            &mut tx,
+            &context,
+            &review,
+            iid,
+            discussions::ReviewNote {
+                body: &note,
+                position: None,
+                discussion_id: None,
+                new_thread: false,
+                resolve: None,
+            },
         )
         .await?;
         note["id"].as_i64()

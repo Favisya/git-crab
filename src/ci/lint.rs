@@ -313,7 +313,8 @@ pub(crate) async fn validate(app: &App, repo: &Repo, q: Request<'_>) -> WebResul
             body["errors"] = if let Some(delayed) = e.downcast_ref::<super::delayed::Invalid>() {
                 json!(delayed.0)
             } else {
-                let message = submitted_job_regexp_error(q.content, &e).unwrap_or_else(|| format!("{e:#}"));
+                let message =
+                    submitted_job_regexp_error(q.content, &e).unwrap_or_else(|| format!("{e:#}"));
                 json!([message])
             };
             if q.jobs {

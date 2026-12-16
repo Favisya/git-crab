@@ -1,4 +1,4 @@
-//! Operator branding for Forge templates and the CE sidebar adapter.
+//! Operator branding for GitCrab templates and the CE sidebar adapter.
 use super::escape;
 use anyhow::{Context as _, Result, ensure};
 use axum::{
@@ -9,8 +9,10 @@ use axum::{
 use std::{env, fs::File, io::Read as _, os::unix::fs::OpenOptionsExt as _, sync::OnceLock};
 
 static BRAND: OnceLock<Brand> = OnceLock::new();
-const LOGO: &str = "/assets/brand/logo.png";
-const ICON: &str = r#"<link rel="icon" id="favicon" href="/assets/brand/favicon.png">"#;
+const DEFAULT_LOGO: &str = "/assets/shell/gitcrab.svg";
+const CUSTOM_LOGO: &str = "/assets/brand/logo.png";
+const DEFAULT_ICON: &str = r#"<link rel="icon" id="favicon" href="/assets/shell/gitcrab.svg">"#;
+const CUSTOM_ICON: &str = r#"<link rel="icon" id="favicon" href="/assets/brand/favicon.png">"#;
 
 #[derive(Default)]
 pub(crate) struct Brand {
@@ -82,34 +84,30 @@ fn read_png(path: &std::path::Path) -> Result<Vec<u8>> {
 }
 
 impl Brand {
-    pub(crate) fn logo_url(&self) -> Option<&'static str> {
-        self.logo.as_ref().map(|_| LOGO)
+    pub(crate) fn logo_url(&self) -> &'static str {
+        if self.logo.is_some() {
+            CUSTOM_LOGO
+        } else {
+            DEFAULT_LOGO
+        }
     }
 
     pub(crate) fn login(&self, mut html: String) -> String {
-        if let Some(logo) = self.logo_url() {
-            html = html.replacen("/assets/gitlab-ui/logo.svg", logo, 1);
+        if self.logo.is_some() {
+            html = html.replacen(DEFAULT_LOGO, CUSTOM_LOGO, 1);
         }
         if let Some(label) = &self.label {
-            html = html.replacen(
-                r#"alt="GitLab Community Edition""#,
-                &format!(r#"alt="{label}""#),
-                1,
-            );
+            html = html.replacen(r#"alt="GitCrab""#, &format!(r#"alt="{label}""#), 1);
         }
         if let Some(name) = &self.name {
-            html = html.replacen(
-                ">GitLab Community Edition</h1>",
-                &format!(">{name}</h1>"),
-                1,
-            );
+            html = html.replacen(">GitCrab</h1>", &format!(">{name}</h1>"), 1);
         }
         self.page(html, false)
     }
 
     pub(crate) fn shell(&self, mut html: String) -> String {
-        if let Some(logo) = self.logo_url() {
-            html = html.replacen("/assets/shell/logo.svg", logo, 1).replacen(
+        if self.logo.is_some() {
+            html = html.replacen(DEFAULT_LOGO, CUSTOM_LOGO, 1).replacen(
                 "brand-header-default-logo",
                 "brand-header-custom-logo",
                 1,
@@ -126,29 +124,28 @@ impl Brand {
     }
 
     pub(crate) fn page(&self, mut html: String, navigation: bool) -> String {
-        if self.favicon.is_some() {
-            let head_end = html.find("</head>").expect("page head");
-            if let Some(start) = html[..head_end].find(r#"<link rel="icon""#) {
-                let end = start + html[start..].find('>').expect("icon tag") + 1;
-                html.replace_range(start..end, ICON);
-            } else {
-                html.insert_str(head_end, ICON);
-            }
+        let icon = if self.favicon.is_some() {
+            CUSTOM_ICON
+        } else {
+            DEFAULT_ICON
+        };
+        let head_end = html.find("</head>").expect("page head");
+        if let Some(start) = html[..head_end].find(r#"<link rel="icon""#) {
+            let end = start + html[start..].find('>').expect("icon tag") + 1;
+            html.replace_range(start..end, icon);
+        } else {
+            html.insert_str(head_end, icon);
         }
-        if let Some(name) = &self.name {
-            let end = html.find("</title>").expect("page title");
-            let title = &html[..end];
-            let prefix = title
-                .strip_suffix(" · GitLab")
-                .or_else(|| title.strip_suffix(" · Forge"))
-                .unwrap_or(title);
-            html.replace_range(prefix.len()..end, &format!(" · {name}"));
-            html.insert_str(
-                html.find("<html").expect("page root") + 5,
-                &format!(r#" data-brand-name="{name}""#),
-            );
+        let name = self.name.as_deref().unwrap_or("GitCrab");
+        if self.name.is_some() {
+            html = html.replacen(" · GitCrab</title>", &format!(" · {name}</title>"), 1);
         }
-        if navigation && let Some(label) = &self.label {
+        html.insert_str(
+            html.find("<html").expect("page root") + 5,
+            &format!(r#" data-brand-name="{name}""#),
+        );
+        if navigation {
+            let label = self.label.as_deref().unwrap_or_default();
             html.insert_str(
                 html.find("</head>").expect("page head"),
                 &format!(
@@ -185,14 +182,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keeps_default_templates_and_limits_branding_to_the_chrome() -> Result<()> {
+    fn brands_only_the_chrome_and_respects_operator_overrides() -> Result<()> {
         let login = include_str!("../../web/login.html");
         let shell = include_str!("../../web/index.html");
         let profile = include_str!("../../web/settings/profile_stock.html");
         let default = Brand::default();
-        assert_eq!(default.login(login.into()), login);
-        assert_eq!(default.shell(shell.into()), shell);
-        assert_eq!(default.page(profile.into(), true), profile);
+        let sign_in = default.login(login.into());
+        assert!(sign_in.contains(">GitCrab</h1>"));
+        assert!(sign_in.contains(r#"alt="GitCrab""#));
+        assert!(sign_in.contains(default.logo_url()));
+        let home = default.shell(shell.into());
+        assert!(home.contains(default.logo_url()));
+        assert!(home.contains(r#"aria-label="Homepage""#));
+        assert!(home.contains(r#"data-label="""#));
+        for page in [
+            sign_in,
+            default.shell(shell.into()),
+            default.page(profile.into(), true),
+        ] {
+            assert!(page.contains(r#"data-brand-name="GitCrab""#));
+            assert!(page.contains(" · GitCrab</title>"));
+            assert!(!page.contains(" · GitCrab · GitCrab"));
+            assert!(page.contains(DEFAULT_ICON));
+            assert_eq!(page.matches(r#"<link rel="icon""#).count(), 1);
+        }
 
         let brand = Brand {
             name: Some(html_text("A & B")?),
@@ -205,7 +218,7 @@ mod tests {
             login.contains(r#"src="/assets/brand/logo.png" alt="Home&quot;&gt;&lt;script&gt;""#)
         );
         assert!(login.contains(">A &amp; B</h1>"));
-        assert!(login.contains("https://about.gitlab.com"));
+        assert!(login.contains("https://github.com/git-rust/git-crab"));
         let shell = brand.shell(shell.into());
         assert!(shell.contains(r#"aria-label="Home&quot;&gt;&lt;script&gt;""#));
         assert!(shell.contains(r#"src="/assets/brand/logo.png""#));
@@ -215,7 +228,7 @@ mod tests {
         for page in [login, shell, profile] {
             assert!(page.contains(r#"data-brand-name="A &amp; B""#));
             assert!(page.contains(" · A &amp; B</title>"));
-            assert!(page.contains(ICON));
+            assert!(page.contains(CUSTOM_ICON));
             assert_eq!(page.matches(r#"<link rel="icon""#).count(), 1);
             assert!(!page.contains(r#"Home"><script>"#));
         }

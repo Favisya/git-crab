@@ -80,7 +80,7 @@ struct Introduced;
 impl CustomDirective for Introduced {}
 
 // The pinned CE client annotates fields introduced during a release. The
-// registered Forge schema still decides which fields are available.
+// registered GitCrab schema still decides which fields are available.
 #[Directive(name = "gl_introduced", location = "Field")]
 fn gl_introduced(#[graphql(name = "version")] _version: String) -> impl CustomDirective {
     Introduced

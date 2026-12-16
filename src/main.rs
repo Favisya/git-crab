@@ -64,7 +64,7 @@ use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tokio::sync::Semaphore;
 
 #[derive(Parser)]
-#[command(version, about = "Private Git repository hosting")]
+#[command(version, about = "GitCrab - self-hosted Git server")]
 struct Args {
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     database_url: Option<String>,
@@ -100,7 +100,7 @@ enum Command {
     ExpireMembers,
     /// Replace an account's token and print its new token once.
     RotateToken { username: String },
-    /// Re-encrypt stored CI and webhook secrets with a fresh key while Forge is stopped.
+    /// Re-encrypt stored CI and webhook secrets with a fresh key while GitCrab is stopped.
     RotateCiVariableKey {
         #[arg(long, env = "FORGE_REPOS", default_value = "./repositories")]
         repos: PathBuf,
