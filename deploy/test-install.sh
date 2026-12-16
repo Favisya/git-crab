@@ -14,6 +14,16 @@ reject main "$digest" code.example.test
 reject "$revision" latest code.example.test
 reject "$revision" "$digest" 'example.test;id'
 reject "$revision" "$digest" 'example..test'
+reject "$revision" "$digest" code.example.test code.example.test
+reject "$revision" "$digest" code.example.test 'bad;host'
+# SSH streams the script on stdin. A child trying to read from stdin must
+# receive EOF and leave the commands after it intact.
+{
+    sed '/^install_release() {$/,$d' deploy/install-host.sh
+    printf '%s\n' 'install_release() { cat >/dev/null; }'
+    tail -1 deploy/install-host.sh
+    printf '%s\n' 'echo still-running'
+} | bash -s -- | grep -Fxq still-running
 
 work=$(mktemp -d)
 proxy=
