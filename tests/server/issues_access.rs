@@ -145,7 +145,25 @@ fn issue_levels_restrict_existing_items_and_new_reports_after_revocation_and_res
             if visible { 200 } else { 403 },
         );
         let token = format!("@{}", user.path().display());
-        let direct = request(base, "/tracker/desk/-/issues/1", &["-H", &token]);
+        let canonical = "/tracker/desk/-/work_items/1";
+        let legacy = request(
+            base,
+            "/tracker/desk/-/issues/1",
+            &[
+                "-H",
+                &token,
+                "--output",
+                "/dev/null",
+                "--write-out",
+                "%{redirect_url}\n%{http_code}",
+            ],
+        );
+        if visible {
+            assert_eq!(legacy, (302, format!("{base}{canonical}")));
+        } else {
+            assert_eq!(legacy, (404, String::new()));
+        }
+        let direct = request(base, canonical, &["-H", &token]);
         assert_eq!(direct.0, if visible { 200 } else { 404 });
         let body = api(
             base,
