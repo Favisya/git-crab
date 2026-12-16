@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From the CE 19.6.2 captures described in tests/compat/README.md (docs/GitLab-LICENSE).
-# bash tools/e8/contract-ids.sh "$OUT/graphql-catalog.json" "$QA_OUT" | cmp - docs/quality/ce-19.6.2-contract-ids.json
+# bash tools/e8/contract-ids.sh "$OUT/graphql-catalog.json" "$QA_OUT" | cmp - tests/fixtures/ce-19.6.2/ce-19.6.2-contract-ids.json
 set -euo pipefail
 graphql=${1:?path to graphql-catalog.json}
 qa=${2:?directory containing api.metadata.json and browser_ui.metadata.json}
@@ -11,10 +11,10 @@ verify() {
         exit 1
     fi
 }
-verify "$graphql" "$(jq -er .catalog_sha256 docs/quality/ce-graphql-19.6.2.json)"
+verify "$graphql" "$(jq -er .catalog_sha256 tests/fixtures/ce-19.6.2/ce-graphql-19.6.2.json)"
 for suite in api browser_ui; do
     verify "$qa/$suite.metadata.json" "$(jq -er --arg suite "$suite" \
-        '.declaration_sources[$suite].extended_metadata_sha256' docs/quality/ce-qa-19.6.2.json)"
+        '.declaration_sources[$suite].extended_metadata_sha256' tests/fixtures/ce-19.6.2/ce-qa-19.6.2.json)"
 done
 
 jq -e --slurpfile api "$qa/api.metadata.json" --slurpfile browser "$qa/browser_ui.metadata.json" '

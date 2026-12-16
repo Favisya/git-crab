@@ -1,20 +1,29 @@
-# Проверки совместимости с GitLab CE
+# Compare GitCrab with GitLab CE
 
-Эталон — GitLab FOSS CE 19.6.2 на `1d622aeef067af01274e9569ac3760c8c15c7e1d`. Запускайте команды из корня Forge. В примерах исходники эталона лежат в `../gitlab-foss`. Локальные сценарии используют отдельный PostgreSQL и настоящий Git. Для прогона против существующей CE используйте тестовый сервер и отдельную учётную запись. [Паспорт эталона](../../docs/quality/ce-replacement-baseline-2026-11-29.md) · [Команды сборки и smoke-тесты](../../CONTRIBUTING.md)
+Run commands from the GitCrab root. Use a clean checkout of [GitLab FOSS CE 19.6.2](../../docs/upstream.md) and disposable accounts on separate servers. These tests write projects and change permissions. Keep credentials and results outside the checkout. The scripts use `forge` for the GitCrab side of a comparison.
 
-## Схемы API
-
-Проверка отправляет REST-запросы и валидирует ответы по исходным JSON-схемам GitLab. Требуются Python, Ruby и гем `json_schemer` 2.4.0. Для эталонной CE добавьте `--base URL --label ce` и задайте `QA_USERNAME` и `QA_TOKEN`. Сводка и расхождения записываются в `report.json`.
+Follow the [build and PostgreSQL instructions](../../CONTRIBUTING.md) first. Point `CE_CHECKOUT` at the reference source. Use an absolute output directory so the QA commands can change working directories.
 
 ```sh
+export CE_CHECKOUT="$(cd ../gitlab-foss && pwd)"
+test "$(git -C "$CE_CHECKOUT" rev-parse HEAD)" = 1d622aeef067af01274e9569ac3760c8c15c7e1d
+OUT=$(mktemp -d)
 export FORGE_BIN="$PWD/target/release/forge-server"
 cargo build --locked --release --bin forge-server
-python3 tests/compat/run.py . ../gitlab-foss --output /tmp/forge-schemas
 ```
 
-## Каталог REST
+## REST responses
 
-Для полного каталога задайте `CE_CONTAINER` для закреплённого CE, `CE_CHECKOUT` для исходников той же версии, `CE_CAPTURE` для Chromium-трассы CE и `OUT` для результатов. Экспорт берёт фактические регистрации Grape из контейнера. Каталог сопоставляет их с исходниками Forge, документацией, request specs и наблюдениями браузера.
+Install Python, Ruby and the `json_schemer` 2.4.0 gem. Validate responses against the upstream JSON schemas using a temporary local database first. For the CE run, set `CE_URL`, `QA_USERNAME` and `QA_TOKEN` for a test user with API and Git write access. Review each `report.json` for differences.
+
+```sh
+python3 tests/compat/run.py . "$CE_CHECKOUT" --output "$OUT/forge-schemas"
+python3 tests/compat/run.py . "$CE_CHECKOUT" --base "$CE_URL" --label ce --output "$OUT/ce-schemas"
+```
+
+## REST routes
+
+Set `CE_CONTAINER` to the running CE container and `CE_CAPTURE` to the [Chromium capture](../visual/README.md#ce-page-contracts) at `contracts-ce/controls.json`. Export the Grape route registrations and match them to GitCrab handlers, upstream docs, request specs and browser traffic. Compare the raw and normalized registry checksums between runs.
 
 ```sh
 mkdir -p "$OUT"
@@ -25,25 +34,25 @@ python3 tests/compat/route_inventory.py "$OUT/ce-rest-routes.json" --forge . \
   --catalog "$OUT/ce-rest-catalog.json"
 ```
 
-Используйте файл каталога для поиска маршрута, обработчика, клиента и связанной проверки. Сверяйте SHA экспортированного и нормализованного реестров при сравнении двух прогонов. [Сводка и парные запросы](../../docs/quality/ce-rest-contract-inventory.json)
+## Upstream GitLab QA
 
-## Оригинальный GitLab QA
-
-`native.py` запускает выбранные исходные RSpec-примеры через `bin/qa`. Установите зависимые гемы из `qa/Gemfile.lock` эталона. Для браузерных наборов нужны Chromium и совместимый ChromeDriver. На существующей CE передайте `--base URL --label ce --group ИМЯ` и задайте `GITLAB_USERNAME`, `GITLAB_PASSWORD` и `GITLAB_QA_ACCESS_TOKEN` владельца тестовой группы. Отчёт сохраняет исполненные примеры и пропуски.
+Install Ruby, Bundler and the gems in the checkout’s `qa/Gemfile.lock`. Browser suites also need Chromium and a matching ChromeDriver. Run selected upstream RSpec examples through `bin/qa` and check each `report.json` for executed and skipped examples.
 
 ```sh
-python3 tests/compat/native.py ../gitlab-foss --suite api --output /tmp/native-forge-api
-python3 tests/compat/native.py ../gitlab-foss --suite browser --output /tmp/native-forge-browser
-python3 tests/compat/native.py ../gitlab-foss --suite issue-all --output /tmp/native-forge-issues
+for suite in api browser issue-all
+do
+  python3 tests/compat/native.py "$CE_CHECKOUT" --suite "$suite" --output "$OUT/native-$suite"
+done
 ```
 
-Сценарии шлюза и браузерные сравнения проверяют конкретные операции. Сохраняйте проверенные SHA, режим запуска, фактического исполнителя запроса и расхождения. [Проверки в Chromium](../visual/README.md) · [Сводка прогона 29 ноября](../../docs/quality/ce-replacement-checkpoint-2026-11-29.json)
+To use a disposable CE server, add `--base "$CE_URL" --label ce --group "$QA_GROUP"` and choose a new output directory. Add `--group-visibility private` if the group is private. Set `GITLAB_USERNAME`, `GITLAB_PASSWORD` and `GITLAB_QA_ACCESS_TOKEN` for the owner of that test group.
 
-## Каталог исходного QA
+### Catalog QA examples
 
-Укажите абсолютный checkout `CE_CHECKOUT`, тестовый адрес `CE_URL`, каталог результатов `QA_OUT` и контейнер закреплённого CE в `CE_CONTAINER`. Используйте Ruby и Bundler из окружения GitLab QA. `--dry-run` сохраняет выбор обычного стенда, а режим метаданных читает декларации для этого и исключённых тестовых окружений.
+Use the same Ruby and Bundler environment as GitLab QA. Capture the ordinary dry-run selection and the declarations for other environments, then collect the feature flags from the reference container.
 
 ```sh
+QA_OUT="$OUT/qa"
 mkdir -p "$QA_OUT"
 COMPAT_DIR="$PWD/tests/compat"
 (
@@ -67,13 +76,11 @@ python3 tests/compat/qa_catalog.py --upstream "$CE_CHECKOUT" --declarations "$QA
   --stock-settings "$QA_OUT/stock-settings.json" --output "$QA_OUT/qa-catalog.json"
 ```
 
-Добавьте `--native-report ce PATH` или `--native-report forge PATH` для каждого прогона `native.py`, чтобы связать исполненные сценарии с каталогом. В проверке 5 декабря на обоих стендах использовали наборы `api` и `issue-all`. [Результаты, условия служб и исключённые примеры](../../docs/quality/ce-qa-19.6.2.json)
+Append `--native-report ce PATH` or `--native-report forge PATH` to the catalog command for each `native.py` report. Check the declaration count and digests against the [pinned QA data](../fixtures/ce-19.6.2/ce-qa-19.6.2.json).
 
-## Каталог GraphQL
+## GraphQL
 
-[Парный сценарий REST и GraphQL](../../docs/quality/api-contracts-2026-12-12.md) показывает, как получить 66 запросов из исходников CE и выполнить их через Cargo на двух серверах. В него входят приватный проект с задачей и MR, переходы между страницами, проверки ролей и отзыв доступа.
-
-Укажите закреплённый checkout в `CE_CHECKOUT`, адреса обоих тестовых серверов в `CE_URL` и `FORGE_URL`, Chromium-трассу CE в `CE_CAPTURE`, а каталог результатов в `OUT`. Возьмите `graphql` 16.11.0 и TypeScript 4.1.5 из зависимостей этого checkout. Флаги introspection на серверах должны позволять читать схему.
+Use `graphql` 16.11.0 and TypeScript 4.1.5 from the reference checkout. Set `CE_URL` and `FORGE_URL` to the disposable servers with introspection enabled. Use the same `CE_CAPTURE` as the REST catalog. Compare field types, nullability and arguments with the operations imported by each browser entry point.
 
 ```sh
 mkdir -p "$OUT"
@@ -90,22 +97,34 @@ node tests/compat/graphql_catalog.cjs --upstream "$CE_CHECKOUT" \
   --ce-browser-capture "$CE_CAPTURE" --output "$OUT/graphql-catalog.json"
 ```
 
-Каталог связывает объявления GraphQL с прямыми импортами, точками входа Rspack и наблюдаемыми запросами страниц. Для полей он сохраняет фактический тип, nullability, аргументы и расхождение схемы Forge. Проверка прав требует отдельного запроса от нужной роли. [Живые схемы, браузерные наблюдения и парные проверки](../../docs/quality/ce-graphql-19.6.2.json) · [Сбор Chromium-трассы CE](https://github.com/git-rust/git-rust/blob/b60fb17a698b4cdad20fe18ba13454edd12fd34c/tests/visual/capture.py)
+### Check permissions with browser operations
 
-## Runner
-
-Для проверки регистрации укажите путь к официальному GitLab Runner. Сценарий регистрирует проектный Runner, проверяет менеджер и отзыв токена. В отчёте отдельно сохраняются расхождения JSON-схемы.
+Extract the queries from CE source and run the same tests locally and on CE. On CE, disable mail delivery and supply `QA_TOKEN` for the project owner and `QA_PEER_TOKEN` for a non-admin user with no initial project access. Each run creates a private project.
 
 ```sh
-GITLAB_RUNNER=/path/to/gitlab-runner \
-  python3 tests/compat/runner_registration.py --upstream ../gitlab-foss \
-  --output /tmp/runner-contract.json
+node tests/compat/graphql_catalog.cjs --browser-operations --upstream "$CE_CHECKOUT" \
+  --graphql-module "$CE_CHECKOUT/node_modules/graphql" --output "$OUT/page-operations.json"
+export FORGE_TEST_GRAPHQL_OPERATIONS="$OUT/page-operations.json"
+unset FORGE_TEST_CE_URL
+cargo test --locked --test server -- --ignored \
+  graphql_browser:: mr_work_item_relations:: work_item_widgets::widget_resources
+FORGE_TEST_CE_URL="$CE_URL" cargo test --locked --test server -- --ignored \
+  graphql_browser:: mr_work_item_relations:: work_item_widgets::widget_resources
 ```
 
-## Замеры
+## Runner registration
 
-`tests/performance.py` измеряет HTTP и Git на фиксированном наборе данных. Для CE добавьте `--base URL` и задайте `BENCH_USER` и `BENCH_TOKEN`. Сравнивайте p50 и p95 при одинаковых `--samples`, `--warmup` и `--clones`. К результатам приложите версии клиента и сервера, режим сборки и характеристики стенда.
+Set `GITLAB_RUNNER` to the official Runner executable. Check project registration, the manager and token revocation. Review schema differences in the output file.
 
 ```sh
-python3 tests/performance.py --label forge-release > /tmp/forge-perf.json
+python3 tests/compat/runner_registration.py --upstream "$CE_CHECKOUT" --output "$OUT/runner-contract.json"
+```
+
+## HTTP and Git performance
+
+Use the same `--samples`, `--warmup` and `--clones` values on both servers. Supply `BENCH_USER` and `BENCH_TOKEN` for the CE run. Compare p50 and p95 and record both build revisions, client versions, hardware and load.
+
+```sh
+python3 tests/performance.py --label gitcrab-release > "$OUT/gitcrab-perf.json"
+python3 tests/performance.py --label ce --base "$CE_URL" > "$OUT/ce-perf.json"
 ```

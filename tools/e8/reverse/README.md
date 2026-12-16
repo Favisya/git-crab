@@ -22,8 +22,7 @@ inside the CE transaction. Reject a partial replay or an extra visit.
 
 The CE post-receive worker protects `main` on the first push. The importer
 polls for exactly one such rule before applying additional protections.
-It aborts for a missing, duplicated or mismatched rule. Simultaneous creates
-in the worker and the API produced a duplicate during run `e787bab91c`.
+It aborts for a missing, duplicated or mismatched rule.
 
 ## Disposable lab
 
@@ -106,25 +105,7 @@ bash tools/e8/reverse/fixture.sh --restore-synthetic
 pg_ctl -D "$FBASE/db" -m fast -w stop
 ```
 
-## Evidence
-
-[Run e7a1ae1942](https://github.com/git-rust/git-rust/blob/6d9bbdbe/docs/quality/e8-forge-to-ce.json) used the component
-commands in stages. We retried interrupted conversion phases and verified
-the recovered service after restart. We also restored the same source into
-a second private database and confirmed rejection of a wrong label and a
-missing LFS object. The source restore took 2.227 seconds. Repeating the core
-import took 40.551 seconds, excluding CI and package conversion. Puma needed
-125.471 seconds to serve the owner API after restart. Development pauses
-prevented a continuous end-to-end recovery measurement. The [clean recovery](../../../docs/quality/e8-forge-to-ce.json) for
-`e76200840a` used the Forge release from `d92b5e67`. The first B client
-process stopped during browser timing. Its target and samples were parked.
-The next conversion verified the original SQL and storage digests and used
-a new target. The full import after the interruption control took 213.190 s.
-A second import took 125.622 s and the identifier map was identical. CE
-served the owner API 98.247 s after starting the Puma restart. These numbers
-include only individual conversion phases. The paired report accounts for
-both targets, client writes and resource measurements.
-The direct database swap remains blocked by incompatible schemas.
+Direct database exchange remains blocked by incompatible schemas.
 
 ## Two rounds on the same isolated Omnibus installation
 
@@ -160,15 +141,9 @@ and the converter checks that CE returns `imported=false` and `imported_from=non
 
 ## Identifier checks
 
-The first recovered read passed on `e7a1ae1942`. The next CI write exposed
-a stale per-project allocator despite valid global IDs. The operator repaired
-the synthetic counter before continuing that run. Existing pipelines and jobs
-retained their IDs. The importer now tracks the last pipeline IID and probes
-the next CE allocation in a rolled-back savepoint. Before client writes,
-`sequences.sh` checks 32 database sequences and four scoped allocators,
-including the deleted work item IID. The fresh preflight on
-`e76200840a` verified 23 as the next pipeline IID. The paired workload then
-ran the two warm-up pipelines on top of that history.
+Verify the next project-scoped ID before accepting client writes. The importer
+checks the next pipeline IID in a rolled-back savepoint. `sequences.sh` also
+checks database sequences and scoped counters, including the deleted work item IID.
 
 ### Retry after an interrupted client run
 

@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 fn catalogs() -> BTreeMap<String, Vec<String>> {
     // tools/e8/contract-ids.sh extracts the identifiers from the pinned #11 captures.
     let mut ids: BTreeMap<String, Vec<String>> = serde_json::from_str(include_str!(
-        "../../docs/quality/ce-19.6.2-contract-ids.json"
+        "../../tests/fixtures/ce-19.6.2/ce-19.6.2-contract-ids.json"
     ))
     .unwrap();
     let rest: Value = serde_json::from_str(include_str!(
-        "../../docs/quality/ce-19.6.2-registered-routes.json"
+        "../../tests/fixtures/ce-19.6.2/ce-19.6.2-registered-routes.json"
     ))
     .unwrap();
     let routes = rest["routes"].as_array().unwrap().iter().map(|pair| {
@@ -21,7 +21,7 @@ fn catalogs() -> BTreeMap<String, Vec<String>> {
     });
     ids.insert("rest".into(), routes.collect());
     // A Guest view and an Owner view can have the same URL.
-    let web = include_str!("../../docs/quality/ce-web-routes.tsv")
+    let web = include_str!("../../tests/fixtures/ce-19.6.2/ce-web-routes.tsv")
         .lines()
         .skip(1)
         .map(|line| {
@@ -107,9 +107,10 @@ mod tests {
                 "{name}"
             );
         }
-        let gql: Value =
-            serde_json::from_str(include_str!("../../docs/quality/ce-graphql-19.6.2.json"))
-                .unwrap();
+        let gql: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/ce-19.6.2/ce-graphql-19.6.2.json"
+        ))
+        .unwrap();
         assert_eq!(gql["totals"]["operations"], ids["graphql_operations"].len());
         for kind in ["Query", "Mutation", "Subscription"] {
             let prefix = format!("{kind}.");
@@ -119,8 +120,10 @@ mod tests {
                 .count();
             assert_eq!(gql["roots"][kind.to_lowercase()]["ce"], n);
         }
-        let qa: Value =
-            serde_json::from_str(include_str!("../../docs/quality/ce-qa-19.6.2.json")).unwrap();
+        let qa: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/ce-19.6.2/ce-qa-19.6.2.json"
+        ))
+        .unwrap();
         assert_eq!(qa["counts"]["declared"], ids["qa"].len());
         let digest = Sha256::digest(ids["qa"].join("\n") + "\n");
         assert_eq!(qa["declaration_ids_sha256"], format!("{digest:x}"));

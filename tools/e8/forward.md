@@ -83,27 +83,11 @@ Build `cargo build --locked --example e8_ci` and set `E8_CI_EXE` to the absolute
 
 For a new paired run leave `E8_TRACE_SUPPLEMENT` unset. Before the fence, the driver reads every finished trace through the owner API and pins its digest. The tar includes `gitlab-ci/builds` for logs waiting for archival. The extraction helper checks all 22 deterministic `assembled.bin` payloads against the pipeline IDs and commit SHAs, all 22 consumer log assertions and the final A manifest. It also checks the Workhorse 0.0.2 indexes against ZIP member names, sizes and CRCs. The native importer skips those 22 derived indexes because Forge reads the ZIP directly. Retain the checked indexes under `ci/metadata` with the original artifact IDs and checksums for recovery.
 
-The original `e7a1ae1942` checkpoint contains 32 archived traces. CE still had 12 archival jobs scheduled for IDs 403–414. The original freeze omitted live logs. The unsupplemented import failed on job 403. For the conversion experiment only, `E8_TRACE_SUPPLEMENT` pointed to a private directory of `<job-id>.log` files from the same CE instance after archival. Its `SHA256SUMS` digest was `90555e167a0363e2a11f5c5bec07cb606d41cd404b9e41445e99121e4578fb35`. The supplement cannot override a current trace manifest. No pre-fence source digest exists for those 12 logs. This experiment reports `single_checkpoint=false` and leaves the original freeze verdict unchanged.
-
-The reader reconciled 81 distinct Sidekiq IDs. One ready authorization poller had zero pending events. The 75 scheduled jobs comprised 12 trace archives covered by restored trace bytes, 15 authorization refreshes checked through grants, eight CE to-do cleanup jobs and 40 CE maintenance jobs. Retain the CE-specific jobs offline. Hold five mail retries with their original payloads and due times because the synthetic run disables mail. No job was dispatched. This accounting does not prove equivalence of arbitrary Sidekiq operations or successful mail delivery.
-
-On an isolated native target, repeated imports preserved 22 pipeline and 44 job IDs. With source variables unset, owner API reads after server restart matched all 44 trace and 22 ZIP digests. The outsider received HTTP 404. Altered retry and trace digests failed. A synthetic tar with live logs and all 44 API digests exercised the new capture layout separately from the original measured run.
-
 ## Check the failure paths
 
 With the reader running, choose another unused private directory and run `E8_OUTPUT="$control" bash tools/e8/forward.sh controls`. The control never reuses a prepared directory. It uses ports 18537–18540. It withholds the referenced LFS object and checks that verification fails, restores the object, then rolls back a missing Developer grant after detecting the discrepancy. In the December 14 run, a create after the deleted IID 3 returned IID 4. After the second restart this issue remained readable, the original outsider still got 404, the project with LFS disabled refused the LFS batch with 404, and the original hook history contained one delivery.
 
-The successful read trial used CE schema `20261112221109` and Forge schema 285. It retained project IDs 888–891. User IDs 354–357 mapped to native accounts 1–4. All eight grants, three SSH key owners and 44 issue transitions matched. The registry check retrieved 102 generic package files, 102 manifests, 102 configs and 102 layers and verified their digests. The Reporter could read them and could not publish. The outsider could not read them. Registry inventory SHA-256 was `e53b76573dd8060678d0d31bdac811c5bd8ffeddaec4d5837f6c6f72f7e5c2db`.
-
 This fixture has no inherited group grants. The converter rejects project group links and compares the effective authorization rows, including absence after revocation. Importing an arbitrary group hierarchy, replaying held mail and validating a complete single checkpoint remain outside this result.
-
-### Four-project checkpoint from the paired run
-
-Run `e76200840a` started with zero projects on each side. After warm-up and 740 measured operations on each stack, the frozen databases each held four projects. The Forge release from `d92b5e67` read all four CE projects (IDs 9–12), the four users, three SSH key owners, four protected branches, eight effective grants and 44 issue transitions after restart. The fresh private proof returned `reconciled=true`, `complete=true` and `single_checkpoint=true`. CE SQL SHA-256 was `2b1da76018d558f104b319adc90934993e0e127f770f013800cea49114fb36cd`.
-
-The new fence pinned all 44 job traces through CE before shutdown. By the final checkpoint all 44 were archived. Their digests matched the API reads on Forge without a supplement. All 22 ZIP archives, 22 indexes, 102 packages and 306 OCI objects were accounted for. There was one idle authorization poller, 47 scheduled jobs, zero pending authorization events and zero mail retries. The earlier trial above separately exercises mail retries and live trace recovery.
-
-An independent restore of this checkpoint detected a missing LFS object and a missing grant. After restarting the target, the outsider still received 404, the disabled LFS endpoint returned 404, the acknowledged webhook appeared once and the next new issue used IID 4 after the deleted IID 3. These checks cover the four personal projects. No project inherited a role through a group in this dataset. Staging rejects unsupported group links before application writes.
 
 ### Inherited access control
 
@@ -113,4 +97,5 @@ Run the [membership import test](../../tests/import_members.py) separately again
 python3 tests/import_members.py --fixtures "$CE_SOURCE/spec/fixtures/lib/gitlab/import_export"
 ```
 
-On the same Forge release as `e76200840a`, the group hierarchy, an inherited Developer role, direct memberships and concurrent imports passed. Revoking the ancestor role denied Git access after another import and after restoring the database and repositories. A Reader still saw the original ref. This separate export test exercises the native group importer. The four-project SQL converter still rejects shared projects.
+Check that revoking an ancestor role denies Git access after reimport and after restore.
+The four-project SQL converter still rejects shared projects.

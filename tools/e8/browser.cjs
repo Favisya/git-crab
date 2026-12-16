@@ -165,7 +165,7 @@ async function projectCases(page, project, api) {
     };
 
     // Bind each assertion to the registered URL, CE page identity, entry and role.
-    const inventory = join(__dirname, '../../docs/quality/ce-web-routes.tsv');
+    const inventory = join(__dirname, '../../tests/fixtures/ce-19.6.2/ce-web-routes.tsv');
     const rows = readFileSync(inventory, 'utf8').trimEnd().split('\n').slice(1);
     const ids = { repository: tag, 'merge requests': iid, environments: envId };
     const cases = [];

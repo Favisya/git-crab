@@ -57,7 +57,7 @@ export FORGE_GRAVATAR_ENABLED=false
 gitcrab serve
 ```
 
-GitCrab serves the original `pages.projects.show` chunk and supplies project data from local Git repositories and PostgreSQL according to the viewer’s permissions. Set `FORGE_GRAVATAR_ENABLED=false` to disable external commit author avatars in GraphQL and the recent commits list. See the [cold-load checks](../tests/visual/README.md#контракты-страниц-ce) and [comparison results](../docs/quality/ce-frontend-owners.md).
+GitCrab serves the original `pages.projects.show` chunk and supplies project data from local Git repositories and PostgreSQL according to the viewer’s permissions. Set `FORGE_GRAVATAR_ENABLED=false` to disable external commit author avatars in GraphQL and the recent commits list. See the [cold-load checks](../tests/visual/README.md#ce-page-contracts).
 
 For each independent production build of the pinned GitLab FOSS source, compare its `public/assets` directory with the extracted `--project` package. The [verification script](../scripts/verify-stock-ce-build.py) requires Python 3.11 or later. It checks asset hashes, Sprockets paths, Rspack chunks and the load order on the project and file pages.
 

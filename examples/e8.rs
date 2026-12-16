@@ -871,12 +871,49 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        let baseline: Value =
-            serde_json::from_str(include_str!("../docs/quality/ce-release-2026-12-12.json"))
-                .unwrap();
+        let revision = "a".repeat(40);
+        let build = "b".repeat(64);
+        let state = json!({
+            "git":{"branches":32,"main":revision,"refs":"a".repeat(64),
+                "reporter":"read-only","developer":"write","outsider":"denied"},
+            "api":{"head":revision,"outsider":404,"verified":20},
+            "ci":{"sha":revision,"artifact_verified":true,"jobs":["producer","consumer"],
+                "status":"success","outsider":404},
+            "registry":{"first_release_verified":true,"tag":"1.0.100",
+                "manifest":format!("sha256:{}", "a".repeat(64)),"file":format!("sha256:{build}"),
+                "outsider_read":{"generic":404,"oci":401},"reporter_publish":{"generic":403,"oci":401}},
+            "ui":{"title":"Work item","state":"opened","description":"Review **release**","outsider":404}
+        });
         let definitions: Value =
             serde_json::from_str(include_str!("../tools/e8/coverage.json")).unwrap();
-        let mut r = json!({"resources":baseline["resources"]});
+        let mut r = json!({});
+        let counters: Value = RESOURCES.into_iter().map(|key| (key, json!(10))).collect();
+        for window in WINDOWS {
+            for (side, services) in [
+                (
+                    "ce",
+                    &[
+                        "ce-postgresql",
+                        "ce-gitaly",
+                        "ce-puma",
+                        "ce-sidekiq",
+                        "runner",
+                        "proxy",
+                        "registry",
+                    ][..],
+                ),
+                (
+                    "forge",
+                    &["forge", "postgres", "runner", "proxy", "registry"][..],
+                ),
+            ] {
+                let sample = &mut r["resources"][window][side];
+                *sample = json!({"samples":60,"elapsed_ms":60_000,"total":counters});
+                for &name in services {
+                    sample["services"][name] = counters.clone();
+                }
+            }
+        }
         for side in SIDES {
             r["state"][side] = json!({"projects":{"git":1,"registry":2,"ci":3,"ui":4},
                 "marker":{"id":12,"iid":2,"project_id":4,"deleted":3,"retried":true,"outsider":404},
@@ -899,7 +936,7 @@ mod tests {
         let mut rows = json!({"warm":[],"load":[]});
         for &(name, ops, warm, load) in e7::WORKLOADS {
             for side in SIDES {
-                r["state"][side][name] = baseline["state"][name]["paired"].clone();
+                r["state"][side][name] = state[name].clone();
             }
             for (phase, n) in [("warm", warm), ("load", load)] {
                 for &op in ops {
@@ -912,8 +949,8 @@ mod tests {
         r["raw"] = json!({"ce":rows,"forge":rows});
         let mut input = json!({"rounds":{"A":r,"B":r},"run_id":"synthetic","error":"",
             "environment":{
-                "ce":{"version":"19.6.2","revision":baseline["meta"]["gitlab_revision"],"image":"sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831"},
-                "forge":{"revision":baseline["meta"]["forge"],"sha256":baseline["meta"]["release_sha256"],"require_ce_assets":true},
+                "ce":{"version":"19.6.2","revision":"1d622aeef067af01274e9569ac3760c8c15c7e1d","image":"sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831"},
+                "forge":{"revision":revision,"sha256":build,"require_ce_assets":true},
                 "clients":{"git":"test","chromium":"test","registry":"v4.43.0-gitlab","node":"test","runner":"19.6.0"},
                 "profile":{"warmups":2,"repetitions":20,"concurrency":1,"cache":"disabled"},
                 "limits":{"memory_max":1,"cpu_max":1,"cpus":1}}});
@@ -922,8 +959,8 @@ mod tests {
             "freeze_and_storage_ms":160,"dump_and_direct_ms":20,"conversion_ms":5});
         input["exchange"]["resume"] = json!({"attempt":"b".repeat(32),"reads_verified_ms":1900,
             "writes_verified_ms":2100,"conversion_and_restart_ms":620,
-            "forge_sha256":baseline["meta"]["release_sha256"],
-            "forge_revision":baseline["meta"]["forge"]});
+            "forge_sha256":build,
+            "forge_revision":revision});
         for (src, dst) in TRANSFERS {
             input["rounds"]["A"]["state"][src]["origin"] = json!(src);
             let b = &mut input["rounds"]["B"]["state"][dst];
@@ -933,8 +970,10 @@ mod tests {
             b["events"] = json!(88);
             b["durable_edit"] = json!(true);
             b["durable_delete"] = json!(true);
-            b["registry"] = baseline["state"]["registry"]["switched"].clone();
-            b["git"] = baseline["state"]["git"]["switched"].clone();
+            b["registry"]["tag"] = json!("2.0.2");
+            b["registry"]["file"] = json!(format!("sha256:{}", "c".repeat(64)));
+            b["registry"]["manifest"] = json!(format!("sha256:{}", "d".repeat(64)));
+            b["git"]["refs"] = json!("e".repeat(64));
             for (key, side) in [("A", src), ("B", dst)] {
                 let state = &mut input["rounds"][key]["state"][side];
                 let tag = state["registry"]["tag"].clone();
@@ -1315,7 +1354,7 @@ mod tests {
     #[test]
     fn mapped_rest_checks_exist_in_the_ce_catalog() {
         let catalog: Value = serde_json::from_str(include_str!(
-            "../docs/quality/ce-19.6.2-registered-routes.json"
+            "../tests/fixtures/ce-19.6.2/ce-19.6.2-registered-routes.json"
         ))
         .unwrap();
         let inventory = coverage(&Value::Null, &mut vec![]);

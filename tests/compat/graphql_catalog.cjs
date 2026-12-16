@@ -118,7 +118,7 @@ function documents(gql, upstream, paths, pinned = false) {
 // Replay the operations actually observed in Chromium, including imported fragments.
 // Read the pinned git objects so a sparse checkout also works.
 function browserOperations(gql, upstream) {
-  const { browser } = require('../../docs/quality/ce-graphql-19.6.2.json');
+  const { browser } = require('../fixtures/ce-19.6.2/ce-graphql-19.6.2.json');
   const sources = new Map();
   function load(path) {
     if (sources.has(path)) return;

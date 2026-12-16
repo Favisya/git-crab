@@ -61,7 +61,7 @@ The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries
 
 GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [embedded build](../frontend/README.md) uses verified source components for sign-in and local forms. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
 
-Project overview requires a commit. The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, empty repositories, public profiles and Releases. Check the [browser route matrix](quality/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
+Project overview requires a commit. The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, empty repositories, public profiles and Releases. Check the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
 
 For development, plain `serve` and the base Compose file use the minimal embedded UI. Older partial packages still work with `FORGE_STOCK_ASSETS_DIR` alone. These modes can return HTTP 200 without a stock entry. Use the full configuration above for acceptance and migration.
 

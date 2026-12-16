@@ -1,0 +1,351 @@
+{
+  "catalog_sha256": "9581a08a58c43deb8463e66a904ce5792bde840cc9fe2d58986263f17d31dc17",
+  "totals": {
+    "operations": 991
+  },
+  "roots": {
+    "query": {
+      "ce": 176
+    },
+    "mutation": {
+      "ce": 733
+    },
+    "subscription": {
+      "ce": 44
+    }
+  },
+  "browser": {
+    "observed_operations": [
+      {
+        "name": "reviewDrawer",
+        "source": "app/assets/javascripts/batch_comments/queries/review_drawer.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "currentUser",
+        "source": "app/assets/javascripts/graphql_shared/queries/current_user.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectByPath",
+        "source": "app/assets/javascripts/graphql_shared/queries/get_project_by_path.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getUser",
+        "source": "app/assets/javascripts/graphql_shared/queries/get_user_callouts.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestId",
+        "source": "app/assets/javascripts/graphql_shared/queries/merge_request.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workspaceAutocompleteUsersSearch",
+        "source": "app/assets/javascripts/graphql_shared/queries/workspace_autocomplete_users.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectMergeRequests",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectMergeRequestsApprovals",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests_approvals.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectMergeRequestsCount",
+        "source": "app/assets/javascripts/merge_requests/list/queries/project/get_merge_requests_counts.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestStack",
+        "source": "app/assets/javascripts/merge_requests/queries/merge_request_stack.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getMergeRequestState",
+        "source": "app/assets/javascripts/pages/projects/merge_requests/queries/get_state.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getCommitList",
+        "source": "app/assets/javascripts/projects/commits/graphql/queries/commits.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getApplicationInfo",
+        "source": "app/assets/javascripts/repository/queries/application_info.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getBlobControls",
+        "source": "app/assets/javascripts/repository/queries/blob_controls.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getBlobEdit",
+        "source": "app/assets/javascripts/repository/queries/blob_edit.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getOpenMrCountForBlobPath",
+        "source": "app/assets/javascripts/repository/queries/open_mr_count.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getPermalinkPath",
+        "source": "app/assets/javascripts/repository/queries/permalink_path.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectInfo",
+        "source": "app/assets/javascripts/repository/queries/project_info.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getUserGitpodInfo",
+        "source": "app/assets/javascripts/repository/queries/user_gitpod_info.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestLabels",
+        "source": "app/assets/javascripts/sidebar/components/labels/labels_select_widget/graphql/merge_request_labels.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestReviewers",
+        "source": "app/assets/javascripts/sidebar/queries/get_merge_request_reviewers.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getMrAssignees",
+        "source": "app/assets/javascripts/sidebar/queries/get_mr_assignees.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getMrParticipants",
+        "source": "app/assets/javascripts/sidebar/queries/get_mr_participants.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestMilestone",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_milestone.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestRelatedWorkItems",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_related_work_items.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestSubscribed",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_subscribed.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestTimeTracking",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_time_tracking.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeRequestTodos",
+        "source": "app/assets/javascripts/sidebar/queries/merge_request_todo.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getAsyncSuperSidebarData",
+        "source": "app/assets/javascripts/super_sidebar/graphql/queries/super_sidebar.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "approvedBy",
+        "source": "app/assets/javascripts/vue_merge_request_widget/components/approvals/queries/approvals.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getState",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/get_state.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeChecks",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/merge_checks.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "mergeWidget",
+        "source": "app/assets/javascripts/vue_merge_request_widget/queries/states/merge_widget.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "securityReportsDownloadPaths",
+        "source": "app/assets/javascripts/vue_merge_request_widget/widgets/security_reports/graphql/security_report_merge_request_download_paths.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getWorkItemDesignList",
+        "source": "app/assets/javascripts/work_items/components/design_management/graphql/design_collection.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "projectGenerateDescriptionPermissions",
+        "source": "app/assets/javascripts/work_items/graphql/ai_permissions_for_project.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "projectWorkItemAwardEmojis",
+        "source": "app/assets/javascripts/work_items/graphql/award_emoji.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getProjectRootRef",
+        "source": "app/assets/javascripts/work_items/graphql/get_project_root_ref.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getUserWorkItemsPreferences",
+        "source": "app/assets/javascripts/work_items/graphql/get_user_preferences.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getWorkItemNotificationsById",
+        "source": "app/assets/javascripts/work_items/graphql/get_work_item_notifications_by_id.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "namespaceMergeRequestsEnabled",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_merge_requests_enabled.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "namespacePaths",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_paths.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "namespaceWorkItemTypes",
+        "source": "app/assets/javascripts/work_items/graphql/namespace_work_item_types.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemEmailParticipantsByIid",
+        "source": "app/assets/javascripts/work_items/graphql/notes/work_item_email_participants_by_iid.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemNotesByIid",
+        "source": "app/assets/javascripts/work_items/graphql/notes/work_item_notes_by_iid.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getAllowedWorkItemChildTypes",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_allowed_children.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getAllowedWorkItemParentTypes",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_allowed_parent_types.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "namespaceWorkItem",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_by_iid.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemCurrentUserTodos",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_current_user_todos.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemDevelopment",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_development.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemLinkedItems",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_linked_items.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemLinkedResources",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_linked_resources.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemMetadata",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_metadata.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemParticipants",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_participants.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemTimeTracking",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_time_tracking.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemTreeQuery",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_tree.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workItemTypesConfiguration",
+        "source": "app/assets/javascripts/work_items/graphql/work_item_types_configuration.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "workspacePermissions",
+        "source": "app/assets/javascripts/work_items/graphql/workspace_permissions.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getWorkItemsCountOnly",
+        "source": "app/assets/javascripts/work_items/list/graphql/get_work_items_count_only.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getWorkItemsRest",
+        "source": "app/assets/javascripts/work_items/list/graphql/get_work_items_rest.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "hasWorkItems",
+        "source": "app/assets/javascripts/work_items/list/graphql/has_work_items.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "savedViews",
+        "source": "app/assets/javascripts/work_items/list/graphql/work_item_saved_views_namespace.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getBlobInfo",
+        "source": "app/graphql/queries/repository/blob_info.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getPaginatedTree",
+        "source": "app/graphql/queries/repository/paginated_tree.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "pathLastCommit",
+        "source": "app/graphql/queries/repository/path_last_commit.query.graphql",
+        "kind": "query"
+      },
+      {
+        "name": "getPermissions",
+        "source": "app/graphql/queries/repository/permissions.query.graphql",
+        "kind": "query"
+      }
+    ]
+  }
+}
