@@ -1,0 +1,39 @@
+# Run a published image with PostgreSQL on a single machine.
+services:
+  db:
+    image: postgres:17-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gitcrab
+      POSTGRES_DB: gitcrab
+      POSTGRES_PASSWORD: ${GITCRAB_DB_PASSWORD:?Set GITCRAB_DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "gitcrab", "-d", "gitcrab"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    image: ${GITCRAB_IMAGE:-ruthercode/gitcrab:latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://gitcrab@db/gitcrab
+      PGPASSWORD: ${GITCRAB_DB_PASSWORD:?Set GITCRAB_DB_PASSWORD}
+      FORGE_PUBLIC_URL: ${GITCRAB_PUBLIC_URL:-http://127.0.0.1:${GITCRAB_HTTP_PORT:-3030}}
+    ports:
+      - "127.0.0.1:${GITCRAB_HTTP_PORT:-3030}:3030"
+    volumes:
+      - repositories:/var/lib/forge/repositories
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://127.0.0.1:3030/health/ready"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+      start_period: 20s
+volumes:
+  database:
+  repositories:

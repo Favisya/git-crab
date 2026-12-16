@@ -1,0 +1,113 @@
+name: Docker Hub
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/dockerhub.yml
+      - .dockerignore
+      - Dockerfile
+      - compose.hub.yaml
+      - deploy/test-image.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dockerhub-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      GITCRAB_IMAGE: gitcrab-ci:${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build the native server
+        run: |
+          docker build --target native --tag "$GITCRAB_IMAGE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          test "$(docker image inspect -f '{{.Architecture}}' "$GITCRAB_IMAGE")" = '${{ matrix.arch }}'
+      - name: Verify readiness, HTTP push and persistence after container replacement
+        run: bash deploy/test-image.sh
+      - name: Save the exact tested image
+        if: github.event_name == 'workflow_dispatch'
+        run: docker save "$GITCRAB_IMAGE" | gzip -1 > "${{ matrix.arch }}.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.tar.gz
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'git-rust/git-crab'
+    needs: image
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: ruthercode/gitcrab
+    steps:
+      - name: Require a tested main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
+            | jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' > /dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - name: Verify architectures and source labels
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            docker load -i "$arch.tar.gz"
+            ref="gitcrab-ci:$GITHUB_SHA-$arch"
+            docker image inspect "$ref" | jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" '
+              .[0] | .Os == "linux" and .Architecture == $arch and
+                .Config.Labels["org.opencontainers.image.revision"] == $sha' > /dev/null
+          done
+      - name: Publish the commit and latest tags
+        env:
+          HUB_USER: ruthercode
+          HUB_TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/dockerhub"
+          install -d -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout >/dev/null' EXIT
+          printf '%s' "$HUB_TOKEN" | docker login --username "$HUB_USER" --password-stdin
+          unset HUB_TOKEN
+          refs=()
+          for arch in amd64 arm64; do
+            ref="$IMAGE:sha-$GITHUB_SHA-$arch"
+            docker tag "gitcrab-ci:$GITHUB_SHA-$arch" "$ref"
+            docker push "$ref"
+            refs+=("$ref")
+          done
+          release="$IMAGE:sha-$GITHUB_SHA"
+          docker buildx imagetools create --tag "$release" "${refs[@]}"
+          docker buildx imagetools inspect --raw "$release" | jq -e '
+            [.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          docker buildx imagetools create --tag "$IMAGE:latest" "$release"
+          printf 'Published `%s` and `%s:latest`\n' "$release" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
