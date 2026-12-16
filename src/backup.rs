@@ -672,6 +672,12 @@ pub async fn restore(
         .status()
         .await?;
     ensure!(status.success(), "pg_restore failed");
+    // pg_dump omits planner statistics. The first project lookup after a restore
+    // can otherwise spend seconds planning and compiling the access checks.
+    sqlx::query("ANALYZE")
+        .execute(db)
+        .await
+        .context("database restored, but collecting PostgreSQL planner statistics failed")?;
     Ok(())
 }
 

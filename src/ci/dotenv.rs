@@ -60,13 +60,13 @@ fn parse_member(expanded: &[u8], variables: &mut BTreeMap<String, String>) -> We
                 .strip_prefix(b"\xfe\xff")
                 .map(|bytes| (bytes, false))
         }) {
-        let chunks = bytes.chunks_exact(2);
-        if !chunks.remainder().is_empty() {
+        let (chunks, remainder) = bytes.as_chunks::<2>();
+        if !remainder.is_empty() {
             return Err(invalid());
         }
         let units: Vec<_> = chunks
-            .map(|chunk| {
-                let pair = [chunk[0], chunk[1]];
+            .iter()
+            .map(|&pair| {
                 if little {
                     u16::from_le_bytes(pair)
                 } else {

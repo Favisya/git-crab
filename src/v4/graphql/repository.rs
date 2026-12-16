@@ -360,6 +360,7 @@ impl RepositoryObject {
     }
 
     #[graphql(complexity = "80 + child_complexity")]
+    #[allow(clippy::too_many_arguments)]
     async fn commits(
         &self,
         ctx: &Context<'_>,

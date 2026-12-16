@@ -3,8 +3,8 @@ use serde::{Deserialize, Deserializer, de};
 use std::collections::BTreeMap;
 use yaml_serde::Value;
 
-use super::{delayed, rule_expression};
 use super::rule_paths::{Changes, ComparisonCache, Exists, Files, ProjectContext, TreeCache};
+use super::{delayed, rule_expression};
 use crate::{App, repository::Repo};
 
 #[derive(Deserialize, PartialEq, Clone, Copy)]
@@ -45,9 +45,15 @@ pub(super) struct Rule {
 impl Rule {
     pub(super) fn delay(&self, prefix: &str, workflow: bool) -> Result<Option<f64>> {
         if workflow && self.when == Some(When::Delayed) {
-            return Err(delayed::Invalid(vec![format!("{prefix} when unknown value: delayed")]).into());
+            return Err(
+                delayed::Invalid(vec![format!("{prefix} when unknown value: delayed")]).into(),
+            );
         }
-        delayed::rule_delay(prefix, self.when == Some(When::Delayed), self.start_in.as_ref())
+        delayed::rule_delay(
+            prefix,
+            self.when == Some(When::Delayed),
+            self.start_in.as_ref(),
+        )
     }
 }
 
