@@ -91,7 +91,23 @@ jobs:
           git --version
           python3 --version
           cargo build --locked --bin forge-server
-          cargo test --locked --test server -- --ignored
+          set -o pipefail
+          # Keep test names and source locations visible on the PR without copying fixture data.
+          report="$RUNNER_TEMP/server-tests.log"
+          # The crash replay writes to a separate CE instance and requires its operator token.
+          # Keep the local interruption and restore rehearsal in this job.
+          paired=migration_rehearsal::rollback::replay_confirmed_writes_after_a_crash
+          if ! cargo test --locked --test server -- --ignored --skip "$paired" 2>&1 | tee "$report"; then
+            awk '
+              /^test [[:alnum:]_:]+ \.\.\. FAILED$/ { failures = failures $2 "%0A" }
+              /^thread / && /panicked at (tests|src)\/[[:alnum:]_\/.]+\.rs:[0-9]+:[0-9]+:/ {
+                if (match($0, /(tests|src)\/[[:alnum:]_\/.]+\.rs:[0-9]+:[0-9]+/))
+                  locations = locations substr($0, RSTART, RLENGTH) "%0A"
+              }
+              END { print "::error::Server tests failed%0A" failures locations }
+            ' "$report"
+            exit 1
+          fi
           python3 tests/smoke.py
 
   dependencies:
