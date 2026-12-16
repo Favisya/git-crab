@@ -1,80 +1,101 @@
-# Сравнение интерфейсов в Chromium
+# Compare GitCrab and GitLab CE in Chromium
 
-Подготовьте тестовые GitLab CE 19.6.2 и Forge. Нужны Git, Python с Playwright, Pillow и NumPy, одинаковые системные шрифты и один Chromium. Укажите его через `CHROMIUM` или установите Chromium из Playwright. [Запуск Forge](../../README.md) · [Стенд CE](../../docs/ce-web.md)
+Run from the GitCrab root. Use the [CE 19.6.2 reference](../../docs/ce-web.md), a [GitCrab test instance](../../README.md), Git, Python with Playwright, Pillow and NumPy, and one Chromium build with the same fonts. Set `CHROMIUM` to its executable or use Playwright's Chromium.
 
-Создайте тестового пользователя с одинаковыми именем и логином на обоих серверах. Во внешних приватных JSON-файлах задайте `base`, `username`, `password` и `token` с правами API и записи Git. Сценарий создаст приватный проект `interface-parity` с одинаковыми Git-коммитами, задачей, MR и страницей Wiki.
+Use matching disposable accounts with the same username and display name. Set `OUT` to a new private directory outside the checkout and `FORGE_REVISION` to the full commit ID running on GitCrab. Store the account details in `$OUT/ce.json` and `$OUT/forge.json`. Each file needs `base`, `username`, `password` and `token` with API and Git write permissions. Keep the configuration, accessibility snapshots and screenshots private.
 
-```sh
-python3 tests/visual/fixture.py --ce /private/ce.json --forge /private/forge.json --output fixture.json
-python3 tests/visual/capture.py --side ce --config /private/ce.json --fixture fixture.json \
-  --revision 19.6.2 --output result/ce
-python3 tests/visual/capture.py --side forge --config /private/forge.json --fixture fixture.json \
-  --revision "$FORGE_REVISION" --output result/forge
-python3 tests/visual/compare.py --reference result/ce --candidate result/forge --output result/diff
-```
+## Seed a project and compare screenshots
 
-Задайте `FORGE_REVISION` из фактически развёрнутой сборки и используйте новый каталог результата для каждого прогона. Снимки делаются в двух размерах, 1440 × 900 и 390 × 844. `comparison.json` хранит долю отличающихся пикселей и проверки содержимого. `--require-exact` завершает прогон сравнений ошибкой при расхождении. Для проверки фоновых изменений повторите захват CE и сравните его первый и второй снимки с `--repeat-reference`.
-
-Обычные переходы из интерфейса проверяет `journeys.py`. Сбор доступных ролей и названий через `--controls-only` полезен для проверки подписей элементов. Порядок Tab и отправку форм проверяйте отдельными сценариями.
+Create the same private `interface-parity` project, commits, issue, merge request and wiki page on both servers. Capture each page at 1440 × 900 and 390 × 844.
 
 ```sh
-python3 tests/visual/journeys.py --side ce --config /private/ce.json --fixture fixture.json \
-  --output result/ce/journeys.json --require-pass
-python3 tests/visual/journeys.py --side forge --config /private/forge.json --fixture fixture.json \
-  --output result/forge/journeys.json --require-pass
+python3 tests/visual/fixture.py --ce "$OUT/ce.json" --forge "$OUT/forge.json" --output "$OUT/fixture.json"
+python3 tests/visual/capture.py --side ce --config "$OUT/ce.json" --fixture "$OUT/fixture.json" \
+  --revision 19.6.2 --output "$OUT/ce"
+python3 tests/visual/capture.py --side forge --config "$OUT/forge.json" --fixture "$OUT/fixture.json" \
+  --revision "$FORGE_REVISION" --output "$OUT/forge"
+python3 tests/visual/compare.py --reference "$OUT/ce" --candidate "$OUT/forge" --output "$OUT/diff"
 ```
 
-Браузерный бенчмарк измеряет время от запроса документа до проверенного кадра с готовым содержимым. Для сравнения задайте одинаковые ресурсы, нагрузку и версии клиентов. Отчёт отдельно хранит p50 и p95 для холодного и прогретого HTTP-кеша и сохраняет ошибки замеров.
+Inspect `diff/comparison.json` for content checks and the fraction of differing pixels. Add `--require-exact` to fail on any difference. To measure background variation, repeat the CE capture in a fresh directory and use that as the candidate with `--repeat-reference`.
+
+Use `--controls-only` on the capture command to inspect accessible roles and labels. Test navigation using the same fixture. For empty dashboards, use `fixture.py --empty-dashboard` with a separate pair of accounts that own no projects, then run the core capture without journeys.
 
 ```sh
-python3 tests/visual/performance.py --ce /private/ce.json --forge /private/forge.json \
-  --ce-revision 19.6.2 --forge-revision "$FORGE_REVISION" --fixture fixture.json \
-  --environment "$VERIFIED_DEPLOYMENT_CONDITIONS" --output result/browser-latency.json
+python3 tests/visual/journeys.py --side ce --config "$OUT/ce.json" --fixture "$OUT/fixture.json" \
+  --output "$OUT/ce/journeys.json" --require-pass
+python3 tests/visual/journeys.py --side forge --config "$OUT/forge.json" --fixture "$OUT/fixture.json" \
+  --output "$OUT/forge/journeys.json" --require-pass
 ```
 
-[Изолированный прогон, варианты фикстур и методика замеров на коммите 415c94b](https://github.com/git-rust/git-rust/blob/415c94b75fdfb4f068887ecccadebe9810dafadf/tests/visual/README.md)
+## Browser latency
 
-## Проверка без исходного сервера
+Set `VERIFIED_DEPLOYMENT_CONDITIONS` to describe hardware, storage, build configuration and load. Compare the time from document request to a rendered frame with the expected content. Review p50 and p95 for cold and warm HTTP caches and check for failed samples. Use a new output file on each run.
 
-Прогон `standalone` открывает вход, проект, дерево, Blob, историю, ветки, теги, задачи, MR и настройки профиля. `--local-origin-only` отключает service workers, блокирует внешние HTTP и WebSocket и завершает Chromium-прогон ошибкой, если обнаружит обращение к другому origin, включая редиректы. Отчёт сохраняет origin без пути и параметров. В этом режиме `candidate.py` также проверяет, что страницы и переходы показывают ожидаемое содержимое. Для сборки со штатным Blob задайте `FORGE_STOCK_ASSETS_DIR` с проверенным пакетом ресурсов CE. Для изолированной установки `FORGE_GRAVATAR_ENABLED=false` отключает внешние аватары авторов коммитов.
+```sh
+python3 tests/visual/performance.py --ce "$OUT/ce.json" --forge "$OUT/forge.json" \
+  --ce-revision 19.6.2 --forge-revision "$FORGE_REVISION" --fixture "$OUT/fixture.json" \
+  --environment "$VERIFIED_DEPLOYMENT_CONDITIONS" --output "$OUT/browser-latency.json"
+```
+
+## Run GitCrab in isolation
+
+After [building the server](../../CONTRIBUTING.md), run the standalone suite against a temporary PostgreSQL instance using the same fixture. Check sign-in, project files, history, branches, tags, issues, merge requests and profile settings.
 
 ```sh
 FORGE_GRAVATAR_ENABLED=false python3 tests/visual/candidate.py --binary target/debug/forge-server \
-  --revision "$FORGE_REVISION" --fixture fixture.json --output result/standalone \
+  --revision "$FORGE_REVISION" --fixture "$OUT/fixture.json" --output "$OUT/standalone" \
   --suite standalone --local-origin-only --with-journeys
 ```
 
-`--suite stock-repository` проверяет корень дерева, вложенный каталог, файл с кодом и README. Прогон требует видимое содержимое и исходные точки входа Webpack GitLab CE. Для Forge используйте пакет, подготовленный с `--repository`. [Пакет ассетов](../../frontend/README.md)
+With `--local-origin-only`, Chromium bypasses the HTTP cache, disables service workers and blocks off-origin HTTP and WebSocket requests, including redirects. A blocked request fails the run. Set `FORGE_GRAVATAR_ENABLED=false` to disable external avatars.
 
-С объединённым пакетом `--repository --project` флаг `--stock-shell` проверяет загрузку оригинальной навигации и хлебных крошек, успешную загрузку ассетов и отсутствие ошибок в ответах GraphQL. В паре с `--with-journeys` Chromium также переходит из раздела Code в репозиторий и завершает сессию через меню пользователя.
+For the [original CE browser assets](../../frontend/README.md#prepare-ce-assets-for-development), set `FORGE_STOCK_ASSETS_DIR` to the verified unpacked directory. Select a suite in `candidate.py` according to the package you prepared.
 
-Для прогона настроек подготовьте архив командой `scripts/prepare-stock-ce-assets.sh --repository --project CE_CONTAINER account-assets.tar.gz account`. Распакуйте его и передайте каталог через `FORGE_STOCK_ASSETS_DIR`. Передайте `--suite account-settings --stock-shell --controls-only --local-origin-only` в `candidate.py` с той же фикстурой. Chromium проверит исходные экраны профиля, почты, уведомлений, SSH, PAT и активных сессий на двух ширинах.
+| Asset package | Test options | Checks |
+| --- | --- | --- |
+| `--repository` | `--suite stock-repository` | Original entry points and content for the tree, nested directory, code file and README |
+| `--repository --project` | `--suite stock-repository --stock-shell --with-journeys` | Navigation, breadcrumbs, asset requests, GraphQL responses and sign-out |
+| `--repository --project` with the `account` variant | `--suite account-settings --stock-shell --controls-only --local-origin-only` | Profile, email, notifications, SSH, personal tokens and active sessions |
 
-## Контракты страниц CE
+## CE page contracts
 
-`--suite frontend-contracts` сохраняет HTTP-методы, пути, статусы, имена операций GraphQL и заголовки ассетов для страниц входа, проекта, репозитория, профиля, Work Items и MR. Значения query string, данные авторизации и тела GraphQL в отчёт не попадают. Используйте одноразовую фикстуру.
+Set `CE_CHECKOUT` to the [pinned CE source](../../docs/upstream.md). Set `FORGE_STOCK_ASSETS_DIR` to the unpacked [project assets](../../frontend/README.md#project-overview-assets). Capture request methods, paths, statuses, GraphQL operation names and asset headers. Use `--locale ru-RU` on both runs to compare Russian pages.
 
 ```sh
-python3 tests/visual/capture.py --side ce --config /private/ce.json --fixture fixture.json \
-  --revision 1d622aeef067af01274e9569ac3760c8c15c7e1d --output result/contracts-ce \
+python3 tests/visual/capture.py --side ce --config "$OUT/ce.json" --fixture "$OUT/fixture.json" \
+  --revision 1d622aeef067af01274e9569ac3760c8c15c7e1d --output "$OUT/contracts-ce" \
   --suite frontend-contracts --controls-only
-FORGE_STOCK_ASSETS_DIR=/srv/forge/ce-project-assets FORGE_GRAVATAR_ENABLED=false \
-  python3 tests/visual/candidate.py --binary /path/to/forge-server --fixture fixture.json \
-  --revision "$FORGE_REVISION" --output result/contracts-forge --suite frontend-contracts \
+FORGE_GRAVATAR_ENABLED=false \
+  python3 tests/visual/candidate.py --binary target/debug/forge-server --fixture "$OUT/fixture.json" \
+  --revision "$FORGE_REVISION" --output "$OUT/contracts-forge" --suite frontend-contracts \
   --pages project --stock-project --controls-only --local-origin-only
-python3 tests/visual/source_inventory.py --checkout /path/to/gitlab-foss \
+python3 tests/visual/source_inventory.py --checkout "$CE_CHECKOUT" \
   --revision 1d622aeef067af01274e9569ac3760c8c15c7e1d \
-  --capture result/contracts-ce/controls.json --forge-capture result/contracts-forge/controls.json \
-  --output result/frontend-inventory.json
+  --capture "$OUT/contracts-ce/controls.json" --forge-capture "$OUT/contracts-forge/controls.json" \
+  --output "$OUT/frontend-inventory.json"
 ```
 
-`--stock-project` требует оригинальный JS страницы проекта и завершает прогон ошибкой, если запрошенный ассет недоступен. `--local-origin-only` обходит браузерный HTTP-кеш, запрещает service workers и завершает прогон ошибкой при обращении к другому origin. Для проверки русской локали передайте `--locale ru-RU`. Для привязки имён операций к источникам запустите `tests/compat/graphql_catalog.cjs` с `--ce-browser-capture result/contracts-ce/controls.json` и live-схемами. [Подготовка пакета](../../frontend/README.md#исходные-ассеты-главной-страницы-проекта) · [Карта владельцев](../../docs/quality/ce-frontend-owners.md)
+Use `$OUT/contracts-ce/controls.json` as `CE_CAPTURE` for the [REST and GraphQL catalogs](../compat/README.md). With `--stock-project`, the run fails if the original project JavaScript or a requested asset is unavailable.
+
+### Verify the route inventory
+
+Set `CE_CONTAINER` to the disposable CE container. Compare Rails GET routes, templates and browser entry points with the [route matrix](../fixtures/ce-19.6.2/ce-web-routes.tsv) and GitCrab handlers. In the matrix, `P` denotes a project path, `G` a group path and `=` repeats the controller/action for a template or entry. Review the unclassified actions and entries in `inventory.json`.
+
+```sh
+docker exec "$CE_CONTAINER" gitlab-rails runner '
+  Rails.application.routes.routes.each do |route|
+    next unless route.verb.to_s.match?(/GET/)
+    next if route.defaults[:controller].blank? || route.defaults[:action].blank?
+    puts [route.path.spec.to_s,route.defaults[:controller],route.defaults[:action],route.name].join("\t")
+  end
+' > "$OUT/routes.tsv"
+node tests/visual/check_web_inventory.cjs "$CE_CHECKOUT" "$OUT/routes.tsv" > "$OUT/inventory.json"
+```
 
 ## User page and Releases
 
-Use the [route audit](../../docs/quality/ce-web-routes.md) with the private `interface-parity` project, owner and fixture from `fixture.py` above. Use disposable accounts named `webparity` with that display name, no bio and the same avatar. The recorded pair used `web/gitlab-ui/no_avatar.png`. Disable external avatars on both instances. The checks reject off-origin requests and failed assets. Keep credentials, raw accessibility snapshots and captures outside the checkout.
-
-Use one Chromium binary. The recorded runs used Chromium 156.0.8078.79, 1440 × 900 and 390 × 844. Set `OUT` to an existing private directory, put `ce.json`, `forge.json` and `fixture.json` there and set `FORGE_REVISION` to the deployed SHA. Use the full [native asset installation](../../docs/ce-assets.md) with the reference stopped for the Forge half.
+Use dedicated `webparity` accounts with that display name, no bio and the same avatar, such as [the default avatar](../../web/gitlab-ui/no_avatar.png). Disable external avatars on both servers. Use the private project and fixture above, with no releases. Install the Node test dependencies outside the checkout and point `CHROMIUM` to the same binary for both sides.
 
 ```sh
 export CHROMIUM=/usr/bin/chromium
@@ -94,7 +115,9 @@ capture_routes() {
 capture_routes ce 1d622aeef067af01274e9569ac3760c8c15c7e1d
 ```
 
-The CE run updates the owner's language preference before signed-in checks. Each populated run creates one `interface-v1` release at the fixture head or verifies the existing release. The profile pass verifies the personal project after the release exists. Start with a new fixture for another empty run. Stop the disposable CE instance, verify its origin is unreachable and run the same checks against native Forge.
+The CE run changes the owner's language preference. Run both empty states before the populated states, which create or verify the `interface-v1` release at the fixture commit. The profile check uses that project after release creation. Use a fresh fixture to repeat the empty checks.
+
+Stop the disposable CE server and verify that its origin is unreachable before running the GitCrab half with the [full native browser package](../../docs/ce-assets.md).
 
 ```sh
 capture_routes forge "$FORGE_REVISION"
@@ -108,9 +131,9 @@ do
 done
 ```
 
-Read `capture.json` for the destination, CE page ID, accessible controls and differences for each check. We verify private denial in Chromium and through the API. The owner opens the user page directly and via the account menu, follows New release or the release title, verifies the form or stored notes, and exercises reload and browser history. The Forge run also checks the old query links. The pixel comparison uses no masks. Review all visual differences even when the behavioral checks pass.
+Read each `capture.json` for the destination, CE page ID, controls and behavior. Check private access denial in Chromium and the API, profile and release links, reload and history. Review pixel differences even when the behavior matches. The script exits nonzero on unexpected failures. Add `--strict` to fail on [known gaps](web_gaps.json) as well.
 
-Unexpected failures go into `unexpected` and exit nonzero. [Known gaps](web_gaps.json) remain visible on each row. Pass `--strict` to fail on those too. Remove a gap in the PR that fixes it. For the negative control the command below should fail with `unexpected page or fallback`. It substitutes Forge's HTTP 200 user view for the Edit profile document inside one browser context.
+As a negative control, substitute a fallback profile view for the Edit profile document. Expect a failure with `unexpected page or fallback` even though the fallback returns HTTP 200.
 
 ```sh
 node tests/visual/web_routes.cjs --side forge --revision "$FORGE_REVISION" \

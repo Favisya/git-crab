@@ -12,8 +12,6 @@ from run import PIN
 
 
 SUITE = "bin/qa Test::Instance::All"
-ISSUE = "https://github.com/git-rust/git-rust/issues/11"
-LAB = "docs/quality/ce-replacement-baseline-2026-11-29.md"
 DIRECTORIES = ("api", "browser_ui")
 SELECTION_FILTERS = {
     "orchestrated": "The instance runner excludes the orchestrated tag by default",
@@ -227,7 +225,7 @@ def main(args):
     rows, sources = examples(args.declarations, settings.get("feature_flags", {}), services, args.upstream)
     evidence = record_execution(rows, args.native_report or ())
     result = {
-        "upstream": PIN, "criterion": ISSUE, "lab_baseline": LAB, "stock_settings_sha256": settings_hash,
+        "upstream": PIN, "stock_settings_sha256": settings_hash,
         "target_clients": {"api": "stock GitLab QA API and Git clients", "browser_ui": "stock GitLab QA Chromium and ChromeDriver"},
         "lab_services": services, "service_verification": SERVICE_VERIFICATION,
         "declared_flag_observation": settings.get("flag_observation"),
@@ -251,7 +249,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--declarations", type=Path, required=True, help="Directory with ordinary and extended QA JSON")
     parser.add_argument("--upstream", type=Path, help="Clean pinned CE checkout for spec-file evidence")
-    parser.add_argument("--stock-settings", type=Path, help="Pinned CE settings from the linked lab baseline")
+    parser.add_argument("--stock-settings", type=Path, help="Pinned CE settings from the test instance")
     parser.add_argument("--native-report", action="append", nargs=2, metavar=("ce|forge", "REPORT"),
                         help="One report.json from an executed native.py run. Repeat for more reports.")
     parser.add_argument("--output", type=Path, required=True)

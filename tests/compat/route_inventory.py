@@ -338,7 +338,6 @@ def catalog(source, source_bytes, tree, registered, forge, common, aliases, chec
             "unknown": "no route-specific applicability evidence recorded in this catalog",
             "tests": "source references, independent of whether a test was run against this Forge revision",
             "ce_endpoints": "handler and settings exported from installed Grape; no inference of effective authorization",
-            "tracking": "existing git-rust/git-rust resource cards and the general REST compatibility card #26",
         },
         "totals": {
             "ce_routes": len(rows), "forge_routes": len(forge), "matching_signatures": len(common),

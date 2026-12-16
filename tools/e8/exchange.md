@@ -1,6 +1,6 @@
 # Test a two-way database exchange
 
-The [paired results](../../docs/quality/e8-exchange.md) distinguish direct schema probes from a two-way conversion and application replay.
+The evaluator reports direct schema compatibility, two-way conversion and application replay separately.
 
 Run this on an isolated Linux test machine. Use only a **disposable, entirely synthetic** Omnibus instance. The exchange command creates and deletes projects and a private group, runs shell jobs, stops all Omnibus writers, copies both databases and their storage, and starts the CE services again. The copies contain credentials. Protect them like the original systems. Keep all working directories outside the source tree.
 
@@ -155,17 +155,17 @@ The paired driver measures elapsed time on the same Linux host using `/proc/upti
 | `recovery.interval.fence_to_reads_ms` | Both targets passed the inherited reads and preflight. |
 | `recovery.interval.fence_to_writes_ms` | Both targets accepted the issue edit and snippet deletion. The driver read back the changed state on both. |
 
-Use the second interval for the lab's write downtime. The intervals overlap. Adding the individual phase durations misses waits and client setup. A resumed run, missing timestamp or inconsistent phase total leaves the interval null and fails the verdict. The [December run](../../docs/quality/e8-exchange.md#recovery) reports both intervals from the same fence.
+Use the second interval for the lab's write downtime. The intervals overlap. Adding the individual phase durations misses waits and client setup. A resumed run, missing timestamp or inconsistent phase total leaves the interval null and fails the verdict.
 
 After both transfers and the post-restart checks succeed, `recovery.verified_manifest_sql_sha256` identifies the source dump for each recovered manifest. A checkpoint restart can still establish this recovery point. If either transfer fails verification, the field stays null. These results cover the acknowledged writes in the synthetic manifest. Production RPO and RTO remain unverified.
 
 ## Inspect individual contracts and screenshots
 
-The local report lists every CE identifier under `coverage.inventory.<family>.contracts`. The published JSON omits entries with two missing verdicts. Use the same command on either file to inspect all 3,986 entries. Each mapped row includes the scenario, roles, expected outcome and client. Web keys include state or role. QA keys use the upstream RSpec IDs.
+The local report lists every CE identifier under `coverage.inventory.<family>.contracts`. Run the following command to inspect all 3,986 entries. Each mapped row includes the scenario, roles, expected outcome and client. Web keys include state or role. QA keys use the upstream RSpec IDs.
 
 ```bash
-python3 tools/e8/contract-report.py docs/quality/e8-exchange.json > contracts.tsv
-awk -F '\t' 'NR == 1 || $3 != "covered" || $4 != "covered"' contracts.tsv
+python3 tools/e8/contract-report.py "$E8_LAB/b/results/report.json" > "$E8_LAB/contracts.tsv"
+awk -F '\t' 'NR == 1 || $3 != "covered" || $4 != "covered"' "$E8_LAB/contracts.tsv"
 ```
 
 The [exporter](contract-report.py) checks mappings, scenario verdicts and round totals against the pinned catalogs before writing any rows. It reconstructs only unmapped rows. A successful export means the inventory is internally consistent. See `passed` and `failures` in the report for the admission verdict. Rebuild the GraphQL and QA lists from the [pinned CE captures](../../tests/compat/README.md) with `tools/e8/contract-ids.sh`. The script checks the three input digests before extracting identifiers.

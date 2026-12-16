@@ -17,11 +17,11 @@ const routes = new Set(lines(readFileSync(dump, 'utf8')).map(([path, controller,
   return pattern + ' ' + controller + '/' + action;
 }));
 
-const [keys, ...rows] = lines(read('docs/quality/ce-web-routes.tsv'));
+const [keys, ...rows] = lines(read('tests/fixtures/ce-19.6.2/ce-web-routes.tsv'));
 const states = new Set();
 const categories = { upstream: 0, component: 0, local: 0, missing: 0 };
 const aliases = [];
-const catalogue = JSON.parse(read('docs/quality/ui-19.6.2/ce-page-entries.json'));
+const catalogue = JSON.parse(read('tests/fixtures/ce-19.6.2/ce-page-entries.json'));
 assert.equal(catalogue.ce_revision, revision);
 const entries = new Set();
 const matched = new Set();

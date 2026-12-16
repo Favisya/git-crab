@@ -1,4 +1,0 @@
-inputs:
-  mode:
-    default: preview
-    options: [preview, checked]

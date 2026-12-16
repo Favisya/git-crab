@@ -8,11 +8,11 @@ from collections import Counter
 from pathlib import Path
 
 
-def catalogs(quality):
-    ids = json.loads((quality / "ce-19.6.2-contract-ids.json").read_bytes())
-    rest = json.loads((quality / "ce-19.6.2-registered-routes.json").read_bytes())
+def catalogs(fixtures):
+    ids = json.loads((fixtures / "ce-19.6.2-contract-ids.json").read_bytes())
+    rest = json.loads((fixtures / "ce-19.6.2-registered-routes.json").read_bytes())
     ids["rest"] = [" ".join(pair) for pair in rest["routes"]]
-    with (quality / "ce-web-routes.tsv").open(encoding="utf-8", newline="") as web:
+    with (fixtures / "ce-web-routes.tsv").open(encoding="utf-8", newline="") as web:
         ids["web"] = [f"{r['family']}/{r['state']}" for r in csv.DictReader(web, delimiter="\t")]
     return ids
 
@@ -73,11 +73,11 @@ def rows(coverage, ids):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("Usage: python3 tools/e8/contract-report.py REPORT.json")
-    quality = Path(__file__).resolve().parents[2] / "docs/quality"
+    fixtures = Path(__file__).resolve().parents[2] / "tests/fixtures/ce-19.6.2"
     try:
         report = json.loads(Path(sys.argv[1]).read_bytes())
         # Validate all groups before writing even the first line.
-        results = list(rows(report["coverage"], catalogs(quality)))
+        results = list(rows(report["coverage"], catalogs(fixtures)))
     except (OSError, KeyError, TypeError, ValueError) as error:
         sys.exit(f"Invalid exchange inventory: {error}")
     output = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")

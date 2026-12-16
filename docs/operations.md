@@ -1,10 +1,10 @@
-# Эксплуатация GitCrab
+# Operate GitCrab
 
-## Локальный Compose
+Use [Docker Hub](../deploy/dockerhub.md) for a prebuilt image or [the host deployment guide](../deploy/README.md) for an HTTPS proxy. In the native command examples, replace `gitcrab` with `target/debug/gitcrab` if you [built it locally](../README.md). Keep test installations separate from production data. See [migration from GitLab CE](migration.md) for the import procedure.
 
-[Install the native CE browser package](ce-assets.md) for the full set of verified page entries. The base Compose configuration uses the minimal embedded UI.
+## Build a local instance
 
-Понадобятся Docker с Compose и OpenSSL. Из корня репозитория создайте `.env` с переменной `FORGE_DB_PASSWORD`. Следующая команда создаёт файл с правами владельца и сохранит существующий файл при повторном запуске.
+From the repository root, use Docker Compose and OpenSSL. Create `.env` once. If it exists, keep the password that PostgreSQL used to initialize the database.
 
 ```sh
 (umask 077; set -C; printf 'FORGE_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
@@ -12,438 +12,111 @@ docker compose -f compose.native.yaml up --build -d
 docker compose -f compose.native.yaml ps
 ```
 
-Compose запускает PostgreSQL 17, GitCrab и Caddy. HTTPS по умолчанию доступен на `https://localhost:3443`, Git SSH на `localhost:2222`. Порты слушают loopback и настраиваются переменными `FORGE_HTTPS_PORT` и `FORGE_SSH_PORT`. База, репозитории и CA Caddy хранятся в именованных томах. [Конфигурация](../compose.native.yaml)
+[Native Compose](../compose.native.yaml) runs PostgreSQL 17, GitCrab and Caddy. It binds HTTPS to `localhost:3443` and Git SSH to `localhost:2222` on loopback. Set `FORGE_HTTPS_PORT` or `FORGE_SSH_PORT` in `.env` to change a port. Keep the named volumes for PostgreSQL, repositories and Caddy certificates. The `down --volumes` option deletes them.
+
+Once Caddy has generated its local certificate, copy the public CA and check readiness. Adjust the URL if you changed the port.
 
 ```sh
 docker compose -f compose.native.yaml exec -T proxy \
   cat /data/caddy/pki/authorities/local/root.crt > forge-local-ca.crt
 curl --fail --cacert forge-local-ca.crt https://localhost:3443/health/ready
-docker compose -f compose.native.yaml exec -T app forge-server create-user alice
+docker compose -f compose.native.yaml exec -T app gitcrab create-user alice
 ```
 
-Для входа из браузера добавьте `forge-local-ca.crt` в его доверенные сертификаты. Для Git укажите этот же CA через `GIT_SSL_CAINFO` или `http.sslCAInfo`. Токен, который печатает `create-user`, используется для API и Git по HTTP.
+Trust this CA in your test browser and point Git at it with `GIT_SSL_CAINFO` or `http.sslCAInfo`. The default build uses the embedded UI. [Install the CE browser package](ce-assets.md) for supported upstream pages.
 
-## Репетиция нативного обновления
+## Sign-in and credentials
 
-3 декабря 2026 года проверили чистую установку кандидата GitCrab `4571a47` и обновление с `1a30bb9` на PostgreSQL 17.12 и Git 2.56.1. GitCrab слушал loopback и подключался к отдельному PostgreSQL через Unix-сокет. Для Git-фикстуры использовали bundle из резервной копии тестового GitLab CE 19.6.2. Во время прогона GitCrab работал со своими БД и каталогами репозиториев.
+Save the token from `create-user` in a secret store for API access and Git over HTTP. To replace an account's legacy token, run `gitcrab rotate-token alice` against the same `DATABASE_URL`. The old token stops working. Capture the replacement from standard output without logging it.
 
-1. Запустили кандидат на пустой БД. Проверили `/health/ready`, страницу входа и чтение API сниппетов.
-2. На прежней версии импортировали bundle, создали задачу и выдали доступ на чтение. Остановили GitCrab, выполнили `backup` и `verify-backup --git-fsck`, затем запустили кандидат на той же БД и каталоге репозиториев.
-3. Кандидат применил миграции 151, 153 и 154. Сохранились ID проекта, ID и IID задачи, права участника и OID трёх Git refs. Проверили отказ постороннему пользователю и запись контрольной ветки владельцем.
-4. Остановили кандидат и выполнили `restore` прежним бинарником в отдельные пустые БД и каталог репозиториев. Сошлись версия схемы, права, ID и refs из снимка. Граница восстановления совпала со снимком до записи контрольной ветки.
+For browser sign-in, set a password of 12 to 1,024 UTF-8 bytes. Changing the password revokes the user's web sessions and remembered logins. In Bash, run the following commands and open `/users/sign_in`.
 
-В этом прогоне чистый старт занял 1,165 с. От начала остановки прежней версии до готовности кандидата прошло 0,364 с, включая проверку снимка. Восстановление с запуском пустой БД заняло 1,803 с.
+```bash
+read -rs -p 'Browser password for alice ' password
+printf '\n'
+printf '%s\n' "$password" | docker compose -f compose.native.yaml exec -T app gitcrab set-password alice
+unset password
+```
 
-### Обновление приложения за Caddy
+For a native process, run `gitcrab set-password alice` on the right side of the pipe. Use the same executable and database as the running server.
 
-В отдельном Compose-проекте запустили `compose.native.yaml` с временным override. Базовые бинарники GitCrab `1a30bb9` и `4571a47` подключали к контейнеру по очереди. Для PostgreSQL 17.12 использовали `postgres:17-alpine`, для Caddy сохранили исходный образ и конфигурацию. Загружать `postgres:17-trixie` на этом стенде помешал лимит диска Docker VFS. Штатный образ приложения из Dockerfile в этом прогоне не собирали.
+To investigate a password login, match the response's `X-Request-Id` with the `correlation_id` in the `password_login` JSON event on standard error. Check the UTC time and `outcome`. Restrict access to logs and keep credentials, cookies and raw request bodies out of incident reports.
 
-На пустых томах базовый GitCrab открыл страницу входа и readiness через Caddy. HTTPS и Git-клиент проверяли сертификат по CA этого стенда. Создали проект, задачу и Git-коммит. Затем заменили только контейнер приложения. Кандидат применил миграции до версии 154. Контейнеры БД и Caddy, сертификат доверия, ID проекта и задачи и OID Git refs сохранились. Создание задачи после обновления выдало следующий IID.
+## Monitor availability
 
-До готовности чистого запуска прошло 13,240 с. Замена приложения и проверка готовности заняли 13,371 с.
+| Probe | What to check |
+| --- | --- |
+| `/health` or `/-/liveness` | An HTTP 200 confirms that the process responds. |
+| `/health/ready` or `/-/readiness` | Require HTTP 200 with `database` and `storage` both true. HTTP 503 identifies a failed database query or repository storage write. |
+| `/-/health` | A direct loopback request returns `GitLab OK`. Other TCP peers receive 404. |
 
-### Обновление из штатных образов и резервное восстановление
+Check readiness through the public route and on the host. When the deployment sets `GITCRAB_REVISION`, compare the `x-gitcrab-revision` response header with the release commit. For Prometheus, configure separate [Blackbox Exporter](https://github.com/prometheus/blackbox_exporter) probes for readiness and liveness. Disable redirects and alert on non-200 responses and connection failures.
 
-На GitHub Actions `ubuntu-24.04` проверили штатные Dockerfile и `compose.native.yaml` для прежней версии `1a30bb9c34be506cae6907f018877f0dd71a7138` и кандидата `4571a47ec63a9b035ad5a06fc3b6a25c87bea00a`. Установка кандидата с пустыми томами прошла проверку `/health/ready` и страницы входа по HTTPS. При обновлении заменили приложение, а контейнеры PostgreSQL и Caddy и доверенный CA сохранились. Кандидат применил новые миграции, сохранил ID проекта и задачи и OID Git refs, принял новую задачу и push ветки. Workflow `ef162ec8b6ab4b3818bd347544ac77885d98c1b4`, job 144153120901
+If GitCrab loses its PostgreSQL maintenance connection, the process exits. Restore database access and check GitCrab after restart. For a planned database switch, stop writes and confirm the replica replayed the primary's last flushed WAL position before promotion. Fence the old primary, point `DATABASE_URL` at the new primary and keep the matching repository storage. Check recently acknowledged writes and Git refs before reopening access. An asynchronous replica may lack committed writes.
 
-Копию прежней версии проверили командой `verify-backup --git-fsck`. В отдельном Compose-проекте с пустой PostgreSQL и новыми томами восстановили прежнюю схему, ID проекта и задачи и исходные Git refs. Задача и ветка, записанные после создания копии, отсутствовали на восстановленном стенде. Суммарное время job составило 14 мин 40 с, включая сборки и проверки. Время простоя при этом запуске отдельно не подтверждено. Результат job
+## Backup and restore
 
-Для резервного стенда откройте checkout прежней версии и выберите отдельное имя Compose-проекта и свободные порты. Подключите проверенную копию через именованный том `forge-backup`. Штатная конфигурация монтирует том репозиториев в уже существующий каталог `/var/lib/forge/repositories`. Команда `restore` требует новый каталог. Укажите один дочерний путь в `--repos` при восстановлении и в `FORGE_REPOS` при запуске.
+Stop GitCrab and all writers. Keep PostgreSQL running. Use the source instance's `DATABASE_URL` and exact repository directory. Install matching PostgreSQL client tools, including `pg_dump` and `pg_restore`, and Git. Choose a new backup directory outside the repository tree.
+
+```sh
+gitcrab backup --repos ./repositories --destination ./backup &&
+gitcrab verify-backup --source ./backup --git-fsck
+```
+
+Protect snapshots as secrets. They include the database and repositories, plus the SSH host key and CI encryption key when present. Store a protected copy off the host. For an external Container Registry, stop registry writes at the same point, save the registry metadata database and blob storage together, and retain its signing configuration separately.
+
+Restore a trusted snapshot in isolation first. Set `DATABASE_URL` to a new, empty database. Choose a repository directory that does not exist.
+
+```sh
+gitcrab restore --source ./backup --repos ./restored-repositories
+```
+
+If PostgreSQL rolled back after GitCrab placed the repositories, verify the database is empty and retry with the same snapshot and directory. GitCrab compares the existing files with the snapshot.
+
+```sh
+gitcrab restore --source ./backup --repos ./restored-repositories --resume
+```
+
+If restoration committed but collecting planner statistics failed, run `ANALYZE` on the restored database and verify its contents before serving requests.
+
+### Restore with Compose
+
+Use a fresh Compose project and free ports. Mount the verified backup volume read-only. The example assumes the named volume `forge-backup` contains `snapshot` and that UID 10001 can read it. The repositories volume already exists at its mount point, so choose a new child directory for both restore and startup. Save this override as `compose.restore.yaml`.
 
 ```yaml
-# compose.restore.yaml
 services:
   app:
     environment:
       FORGE_REPOS: /var/lib/forge/repositories/restored
 ```
 
-Перед восстановлением дождитесь успешного `pg_isready`.
+Run these commands in the checkout matching the original release. Wait for a successful `pg_isready` before restoring. Start the app only after `restore` succeeds.
 
 ```sh
-docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml up -d db
+docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml up -d --wait db &&
 docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml exec -T db \
-  pg_isready -h 127.0.0.1 -U forge -d forge
-docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml build app
+  pg_isready -h 127.0.0.1 -U forge -d forge &&
+docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml build app &&
 docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml run --rm --no-deps -T \
-  -v forge-backup:/rehearsal-backup app restore \
-  --repos /var/lib/forge/repositories/restored --source /rehearsal-backup/snapshot
+  -v forge-backup:/rehearsal-backup:ro app restore \
+  --repos /var/lib/forge/repositories/restored --source /rehearsal-backup/snapshot &&
 docker compose -p forge-fallback -f compose.native.yaml -f compose.restore.yaml up -d --no-build
 ```
 
-### Локальная репетиция объединённой сборки
+### Verify an upgrade or recovery
 
-Объединили в отдельном временном дереве локальные версии #227 `e83cd9a`, #240 `ea28c53`, #243 `e351d57`, #234 `484d159`, #228 `22e61b9` и #242 `99f1d9c` поверх `264a794`. Дерево `a3b61ab936015ac373991e8f7aa61f6e83dd8831` собрали локально. SHA-256 бинарника — `17db220a95e08b31ac3494232b5864228b98f0be9d7a9143d16312a1d19e9bfc`.
+Before upgrading, take a verified offline snapshot and record the release, branch and tag IDs, project IDs and sample permissions. Startup applies database migrations. If the old release cannot use the new schema, restore the pre-upgrade snapshot into separate storage with the old release. Reconcile any writes since the snapshot before switching traffic.
 
-Чистый PostgreSQL применил 148 миграций до номера 165. Приложение ответило на оба health-маршрута. REST показал одновременно настройки доступа Snippets и импортированную выключенную политику Registry. Исходная мутация `releaseUpdate` записала правку, а анонимный запрос получил отказ с сохранением прежних данных.
+Check readiness, sign-in, Git refs over HTTPS and SSH, and access for an owner, a reader and an outsider. Verify representative LFS objects, attachments, packages and CI artifacts by digest. For an external registry, test pulling by tag and digest and check that unauthorized clients cannot read private images.
 
-На отдельной синтетике обновили GitCrab с `1a30bb9` до объединённой сборки на прежнем адресе и с той же БД и Git-хранилищем. Число применённых миграций выросло с 143 до 148. Сохранились PAT, ID проекта и задачи, Git refs и релиз. После обновления создали задачу через REST, изменили релиз через GraphQL и отправили новую ветку Git. Затем восстановили проверенный снимок прежней версии в чистые PostgreSQL и каталог репозиториев и запустили старый бинарник. Схема, задача, релиз и refs совпали со снимком. Изменения после снимка остались за границей отката.
+## Rotate keys
 
-В повторном локальном прогоне с тем же бинарником подготовили пустую PostgreSQL и дошли до готовности GitCrab за 1,913 с. От начала остановки прежней версии до готовности обновлённой прошло 0,325 с с учётом создания и проверки снимка. От начала остановки кандидата до готовности прежней версии прошло 1,388 с, включая подготовку отдельной PostgreSQL и восстановление. Все три замера относятся к одному малому тестовому набору на loopback.
+**Git SSH host key.** Record the trusted fingerprint from `/help/instance_configuration` or authenticated `GET /api/account`. Stop GitCrab and secure the old `.forge-ssh-host-key` from the repository root. Install a new unencrypted Ed25519 private key there, owned by the service user with mode `0600`. Restart GitCrab and verify the new fingerprint through a trusted channel before updating clients' `known_hosts`. Keep strict host key checking enabled. To roll back, stop GitCrab and restore the previous key. A snapshot also restores the host key from its own point in time.
 
-### Обновление и откат при запросах на чтение
-
-Дважды проверили нативное обновление с `1a30bb9` до `4571a47` с PostgreSQL 17.12. В каждом прогоне было 20 приватных Git-репозиториев и 320 задач. Четыре HTTP-клиента читали задачи параллельно. Снимок с репозиториями и PostgreSQL занимал около 13,6 МБ.
-
-От начала остановки прежнего процесса до готовности новой версии прошло 1,538–1,541 с, включая создание и проверку снимка. Восстановление прежней версии в чистые PostgreSQL и каталог репозиториев заняло 2,268–2,446 с от начала остановки кандидата до готовности. Клиенты наблюдали разрыв соединения во время обновления. Во время чтения до остановки и после готовности ошибок не было.
-
-После обновления и после отката сверили ID и содержимое всех 320 задач, Git refs всех 20 проектов и права Reporter. Посторонний пользователь доступ не получил. Задача и ветка, записанные после обновления, появились на кандидате и остались за границей снимка при откате. Замеры относятся к синтетической нагрузке на одном узле с loopback HTTP.
-
-### Установка и обновление актуальной версии
-
-Проверенная сборка GitCrab соответствует `main` `6f39f0760209eedae7767bbedd72ad1385c8d16b`. SHA-256 бинарника `cba5f408bd99c626edd1dfa990da52eac0e00275676cb78e34c40940a1ca2830`. Запуск использует PostgreSQL 17, Git и доступный на запись каталог `FORGE_REPOS`. Для `backup` и `restore` требуются `pg_dump` и `pg_restore`. Прямому нативному процессу достаточно `DATABASE_URL` и `FORGE_PUBLIC_URL` для адресов API, Git и CI. Compose добавляет Caddy для HTTPS и отдельные тома PostgreSQL, репозиториев и CA. [Настройка Compose](../compose.native.yaml)
-
-Из пустого PostgreSQL 17.12 GitCrab дошёл до readiness за 4,887 с и применил миграции по номер 244. Chromium вошёл в приватный проект, открыл задачу и Git-файл `README.md`. Браузер загрузил 91 JavaScript-ресурс через loopback. Ассеты GitLab CE 19.6.2 подготовили заранее на диске. Маршрутов к Rails, Workhorse и другим процессам исходного CE в сетевом пространстве не было.
-
-В отдельном чистом запуске с PostgreSQL на Unix-сокете и без внешних маршрутов Git 2.47.3 отправил коммит `3e37577151f5b24608151c1d3ff1970f6d4a69c3`. Официальный GitLab Runner 19.6.0 выполнил пайплайн и загрузил trace и ZIP с тем же SHA. Оба URL обратного вызова CI указывали на локальный GitCrab. Для этого запуска использовались встроенные ресурсы GitCrab.
-
-На 20 приватных проектах с 320 задачами обновили GitCrab с `81f0b3b9e08b715f2c44f3f8b3e56649bf72d078`. SHA-256 прежнего бинарника `ecfb614f437f3ec3b6c566f249f303e041d7ef4dbef508561862e5cc5fdb53e1`. Добавились миграции 234–244. Сохранились ID, содержимое задач, Git refs и доступ Reporter, посторонний пользователь получил отказ. Четыре API-клиента и два Git-клиента читали данные до, во время и после замены приложения.
-
-В двух измеренных прогонах от запроса остановки прежней версии до readiness прошло 1,227–1,296 с, включая создание и проверку снимка GitCrab. При возврате прежнего бинарника на отдельную чистую БД и каталоги readiness вернулся за 2,414–2,907 с. Третий последовательный успешный Git-запрос наблюдался через 1,451–1,525 с после начала обновления и через 2,652–3,137 с после начала отката. Во время простоя клиенты видели отказ соединения, включая запросы Git, начатые перед остановкой. После восстановления сохранились все исходные ID, роли и refs. Одна задача и ветка, подтверждённые после обновления, остались за границей снимка. Повтор записи на восстановленной версии прошёл. Измерения относятся к локальному изолированному стенду. [Проверки отказов](#проверки-отказов-после-интеграции-с-main)
-
-В предварительном прогоне одно чтение Git завершилось кодом 128 после отметки readiness. Причину этого запроса установить не удалось. В двух повторах с временными отметками каждого запроса ошибки чтения наблюдались только на границах остановки.
-
-Локальный Docker вернул `ENOSPC` при распаковке `postgres:17-trixie`. Для повторной проверки взяли PostgreSQL 17.12 и оба проверенных бинарника GitCrab с отдельными каталогами в tmpfs. Docker Compose запускал Caddy 2.11.9. Проверка TLS использовала CA Caddy, Git работал по HTTPS и SSH. При обновлении сохранились PostgreSQL, процесс Caddy и сертификат доверия. При резервном восстановлении стартовали отдельные PostgreSQL и Caddy, восстановились исходные ID и Git OID. Замеры до readiness составили 2,541 с для чистого старта, 0,534 с для обновления со снимком и 2,666 с для резервного запуска. Штатные `Dockerfile`, `compose.native.yaml` и конфигурация Caddy совпадают с версиями, использованными в описанном выше прогоне штатных образов.
-
-## Пароль для браузера
-
-В нативном запуске используйте бинарник из той же сборки и `DATABASE_URL` экземпляра. Команда читает пароль из stdin и отзывает текущие веб-сессии пользователя.
-
-```bash
-read -rs -p 'Пароль для alice: ' forge_password
-printf '\n'
-printf '%s\n' "$forge_password" | target/debug/forge-server set-password alice
-unset forge_password
-```
-
-Для Compose замените `target/debug/forge-server` на `docker compose -f compose.native.yaml exec -T app forge-server`.
-
-Откройте `/users/sign_in` и войдите с именем пользователя и заданным паролем.
-
-## Аудит входов и запросов
-
-Проверили исходники GitLab CE 19.6.2 (`1d622aeef067af01274e9569ac3760c8c15c7e1d`) и штатные журналы тестового контейнера. В FOSS не найдено маршрутов REST для чтения истории аудита на уровне экземпляра, группы или проекта. Упоминание `audit_events` в маршрутах проекта относится к историческому перенаправлению. Анонимный GraphQL-запрос к `auditEventDefinitions` вернул HTTP 200 и тип `AuditEventDefinition`. Этот запрос перечисляет определения событий.
-
-| Источник | Наблюдаемый контракт |
-| --- | --- |
-| GitLab CE `audit_json.log` | В просмотренной выборке 32 записи `authenticated_with_password` с идентификатором события, автором, объектом, временем, IP и `correlation_id`. Код успешного входа также сохраняет `AuthenticationEvent` и пользовательскую запись аудита. |
-| GitLab CE `application_json.log` | В выборке 32 сообщения `Successful Login`. Для неудачного обычного входа код пишет `Failed Login` в этот журнал; отдельных неудачных входов в выборке не было. |
-| GitLab CE `production_json.log` | В выборке 32 POST входа с HTTP 302, 116 Git HTTP upload-pack и 98 receive-pack с HTTP 200. Это журнал запросов с HTTP-результатом и `correlation_id`. |
-| GitCrab `1a30bb9` | Обновляет `last_used_at` для SSH и PAT и переносит публичные пользовательские SSH-ключи с их метаданными. В просмотренных маршрутах, миграциях и обработчике входа отсутствует эквивалентный журнал входов и импорт его истории. |
-
-Для повторения проверки читайте `audit_json.log`, `application_json.log` и `production_json.log` тестовой CE. Сверяйте тип события, набор полей и `correlation_id`. В отчёт включайте результаты сверки без исходных журналов.
-
-В парном опыте отправили по одному заведомо неверному и одному правильному паролю через штатную форму входа для отдельного тестового пользователя на каждой стороне. У CE неверный пароль дал HTTP 200 с сообщением об ошибке, правильный дал 302 и открыл защищённую страницу. Оба ответа содержали `X-Request-Id`, который совпал с `correlation_id` в `application_json.log` и `production_json.log`. В первом журнале появились `Failed Login` и `Successful Login`, во втором — оба POST входа с внутренними статусами 0 и 302. В `audit_json.log` появился только `authenticated_with_password` успешного запроса. У GitCrab `1a30bb9` неверный пароль дал HTTP 422 и защищённый запрос вернул 401. Правильный пароль дал HTTP 303 и защищённый запрос вернул 200. В обоих ответах GitCrab отсутствовал `X-Request-Id`, в stdout/stderr записей входа для теста не обнаружено.
-
-В GitCrab `703fa0e1c3634f9513455c77b93d371e616cbb5c` (SHA-256 `743c4fd7152ea78fc76592581b5b35161ceff20cf6c0493be69d2077dd9dcf76`) обработчик парольной формы пишет JSON-событие `password_login` в stderr. Поля включают UTC-время `time`, результат `outcome` и серверный UUID `correlation_id`, совпадающий с заголовком ответа `X-Request-Id`. `user_id` появляется только после фиксации успешной сессии. Параметры запроса, введённый логин и данные аутентификации не входят в событие.
-
-Локальный прогон `FORGE_BIN=<forge-server> CHROMIUM=<chromium> python3 tests/browser_sessions.py` на временной PostgreSQL прошёл. Известный пользователь с неверным паролем и неизвестный пользователь получили HTTP 422 и одинаковый результат `invalid_credentials` без ID аккаунта. Повреждённый хеш тестового аккаунта дал HTTP 500 и `error` без ID аккаунта. Успешная форма дала HTTP 303, открыла защищённый API и записала `success` с ID аккаунта. Проверили точные наборы полей, UTC и замену входящего `X-Request-Id` серверным UUID. Параметр запроса не попал в событие. Прогон также проверил выход, отзыв и восстановление сессии.
-
-Дважды собрали JSON-события `password_login` из stderr той же сборки в отдельную SQLite с правами `0600` и `synchronous=FULL`. После принудительной остановки GitCrab проверили сохранённые события и запустили новый процесс на том же адресе. Коллектор добавил новые записи в ту же БД. В каждом прогоне после повторного открытия SQLite сверили четыре события с HTTP `X-Request-Id` и выполнили `integrity_check`. Тестовые пароли и API-токен отсутствовали в файле. Граница проверки проходит по транзакциям, которые коллектор успел подтвердить до остановки GitCrab.
-
-В двух отдельных прогонах GitCrab продолжал писать stderr в локальный файл, открытый на добавление. Остановили только коллектор после вставки третьего события в SQLite и до подтверждения транзакции. В БД остались две записи, а GitCrab принял ещё два запроса входа. После перезапуска коллектор перечитал сохранённый файл, восстановил три записи за 0,102 с и принял ещё два события.
-
-Полный повтор чтения оставил семь уникальных записей. Каждая совпала с HTTP `X-Request-Id`, а `integrity_check` вернул `ok`. Коллектор проверял уникальность по `correlation_id` и сравнивал содержимое повторной записи. Этот прогон проверяет отказ процесса коллектора при сохранном локальном файле stderr.
-
-### Перенос истории парольных входов из CE
-
-Из журналов изолированного CE 19.6.2 перенесли два ранее записанных события парольного входа. Успешный вход сверили по `authenticated_with_password` в `audit_json.log` и POST в `production_json.log`. Для неуспешной попытки использовали `Failed Login` из `application_json.log` и тот же способ сверки POST. Для этой попытки в `audit_json.log` записи не было.
-
-Перенос выполнили отдельным скриптом в SQLite коллектора. Для каждого события сохранили время UTC, результат, исходный журнал, тип события и `correlation_id` CE. Для успешного входа сохранили ID события и автора в пространстве исходного CE. Скрипт создаёт стабильный ключ записи из идентификатора исходного экземпляра и `correlation_id`. Он сохраняет только разрешённые поля, поэтому имена, IP, параметры запросов, пароли, токены и cookie в SQLite не попали.
-
-В двух прогонах остановили импорт после вставки первой строки и до фиксации транзакции. Четыре исходных события GitCrab сохранились. Повтор добавил два события CE, следующий повтор оставил шесть записей. Изменённую запись с тем же идентификатором скрипт отклонил. Из отдельной копии SQLite восстановили все шесть записей, `integrity_check` вернул `ok`, повтор импорта не добавил строк. Проверка охватывает парольные входы на тестовой CE и отдельный журнал коллектора.
-
-## Ротация серверного SSH-ключа
-
-На изолированной сборке GitCrab `1a30bb9` (SHA-256 `d35238dbddeb6e793696d87c7103a35abeb14bb474ed644bcc76394e6ede39a3`) проверили холодную замену Ed25519 host key и откат с PostgreSQL 17.12. GitCrab хранил закрытый ключ в `.forge-ssh-host-key` в корне каталога репозиториев и публиковал SHA-256 отпечаток на `/help/instance_configuration` и в авторизованном `GET /api/account`. Для теста использовали отдельные клиентские ключи владельца, читателя и пользователя вне приватного проекта.
-
-| Состояние | Результат с закреплённым отпечатком сервера |
-| --- | --- |
-| До замены | Владелец отправил `main` с OID `e21fbb8b200c768b11d5c72e5a2c46d45f1ab007`; читатель видел те же ссылки, отправка читателем и чтение посторонним отклонены |
-| После замены на том же SSH-порту | Старый `known_hosts` дал `REMOTE HOST IDENTIFICATION HAS CHANGED`; после явного доверия новому ключу сохранились ссылки и права, владелец отправил новый OID `3b51abd9b9f9215b2e4d363d47d2fc88b1d38e81` |
-| После возврата старого файла | Старый `known_hosts` снова работал, новый дал ту же ошибку; новый OID ветки сохранился |
-
-Порядок воспроизведения на тестовом стенде
-
-1. Создайте приватный проект, отдельные клиентские пары и роли. С доверенного локального экземпляра получите открытый ключ через `ssh-keygen -y -f <repos>/.forge-ssh-host-key`, сверяйте `ssh-keygen -E sha256 -lf <host.pub>` с отпечатком экземпляра. Проверьте `git ls-remote` и `git push` с выделенным `UserKnownHostsFile` и `StrictHostKeyChecking=yes`.
-2. Остановите GitCrab. Сохраните старый закрытый ключ с ограниченным доступом и установите созданный через `ssh-keygen -t ed25519` новый закрытый файл на прежнее место с правами `0600`. Запустите GitCrab на прежнем SSH-порту. Убедитесь, что старый pin отвергает соединение. Сверьте новый отпечаток доверенным путём и явно добавьте его в выделенный `known_hosts`. Повторите проверку ссылок и ролей. Для отката остановите GitCrab и верните прежний серверный файл.
-3. Офлайн-снимки до и после замены проверьте через `forge-server verify-backup --source <snapshot> --git-fsck`. В опыте оба снимка содержали свой серверный файл `ssh-host-key`, а `pg_restore --list` отдельно показывал данные таблицы `public.ssh_keys`. ID и отпечатки пользовательских ключей оставались прежними, их закрытые части находились у тестовых клиентов. При выборе снимка для восстановления учитывайте, какой серверный отпечаток ожидают клиенты.
-
-Проверка охватывает холодную замену одного серверного Ed25519 ключа, целостность офлайн-снимков и возврат старого ключа. Ротация клиентских, TLS и CI-ключей, восстановление из этих двух снимков и полнота событий аудита отдельно не проверялись.
-
-## Ротация legacy API-токена и проверка ключа шифрования CI
-
-На той же изолированной сборке `1a30bb9` с PostgreSQL 17.12 команда `forge-server rotate-token <test-user>` заменила основной токен аккаунта без перезапуска. До и после команды `/health/ready` вернул 200. Старый токен сразу получил 401 на `/api/account` и `/api/v4/user`, а Git HTTP отклонил с ним чтение и push приватного проекта. Новый токен сохранил ID и доступ владельца и отправил новую ветку. Читатель сохранил чтение и по-прежнему не мог отправить ветку. Старый токен остался недействителен после перезапуска. Команда выдаёт новый секрет в stdout. В прогоне его перехватили без печати и проверили, что старый и новый токены не попали в журнал сервера.
-
-В отдельном шаге того же стенда создали замаскированную переменную CI, остановили GitCrab и сохранили исходный `.forge-ci-variable-key`. При замене файла случайным 32-байтным ключом с правами `0600` GitCrab завершился до открытия HTTP-порта с сообщением `CI variable key does not match this database`. После возврата исходного файла готовность вернулась к 200, владелец прочитал прежнее значение переменной и читатель увидел те же Git refs.
-
-## Ротация ключа шифрования CI
-
-Остановите GitCrab и снимите проверенную резервную копию. Для ротации PostgreSQL должен работать с `fsync=on`. Выполните команду с тем же `DATABASE_URL` и каталогом репозиториев.
+**CI encryption key.** Stop GitCrab, take a verified backup and confirm PostgreSQL has `fsync=on`. Use the same database and repository root.
 
 ```sh
-target/debug/forge-server rotate-ci-variable-key --repos ./repositories
+gitcrab rotate-ci-variable-key --repos ./repositories
 ```
 
-Команда меняет ключ шифрования хранимых переменных CI, входных параметров расписаний и заданий, отчётов dotenv, запросов запуска MR, защищённых файлов и токенов триггеров и вебхуков. Если установлены миграции импорта истории CI, команда также переписывает зашифрованные квитанции расписаний и переменных пайплайнов. GitCrab переписывает зашифрованные поля и отпечаток ключа в одной транзакции PostgreSQL, затем публикует новый файл ключа.
-
-После прерывания повторите ту же команду с `--resume`. GitCrab сверит отпечаток базы с файлами ключа и завершит операцию с уже подготовленным ключом. До окончания повтора сохраните файл `.forge-ci-variable-key-next` с правами `0600`. После ротации запустите GitCrab и проверьте готовность и чтение сохранённых значений. [Копия и восстановление](#копия-и-восстановление)
-
-На изолированной PostgreSQL остановили процесс ротации во время обновления переменной проекта. Транзакция откатилась, а повтор применил подготовленный ключ. Снимок после ротации прошёл `verify-backup --git-fsck`, и восстановленный экземпляр вернул прежнюю переменную с её метаданными. Серверный тест также проверил повтор из состояния после фиксации БД и до замены файла ключа. Значения переменной проекта, переменной расписания и токена триггера сохранились.
-
-На PostgreSQL 17.12 с `fsync=on` проверили ротацию после импорта двух синтетических проектов из CE 19.6.2 `1d622ae`. Проверочная сборка `1ce6ece` (SHA-256 `da0cd2fb8b180c0b4a5ddf331584dceaffff8d7ea82a43021d68e1a1d6a10121`) объединила ротацию `6ea1ea9` и импорт `26a112e`. В проекте 107 проверили переменную и квитанцию расписания 2, а в проекте 110 — переменную и квитанцию дочернего пайплайна 11. Снимки до и после ротации прошли `verify-backup --git-fsck` и восстановились в отдельных PostgreSQL и каталогах репозиториев.
-
-Старый ключ после ротации отклонён. Новый отпечаток совпал с файлом ключа, все четыре шифртекста изменились. REST владельца вернул исходные значения, Reporter получил 403 для переменных пайплайна, пользователь вне проектов получил 404. Повтор импорта вернул те же ID, изменённый снимок переменных отклонён, а удалённый дочерний пайплайн остался удалённым. Расписание осталось выключенным. Новых заданий и доставок вебхуков не появилось. На сборке одной ветки ротации отдельно прошёл серверный тест `ci_key_rotation` без установленных миграций импорта.
-
-## Готовность
-
-`/health` проверяет, что HTTP-процесс отвечает. `/health/ready` дополнительно проверяет PostgreSQL и возможность записи в хранилище репозиториев. При отказе любой из этих двух проверок сервер возвращает 503.
-
-### Внешняя проверка доступности
-
-Проверили GitCrab `1a30bb9c34be506cae6907f018877f0dd71a7138` (SHA-256 `d35238dbddeb6e793696d87c7103a35abeb14bb474ed644bcc76394e6ede39a3`) с изолированной PostgreSQL 17.12. Отдельный процесс посылал анонимные HTTP GET через `curl` к одному loopback-порту каждые 150 мс между сериями. Для сравнения прочитали те же URL на здоровой GitLab CE 19.6.2 с разрешённого loopback внутри тестового контейнера. Состояние CE не меняли.
-
-| URL | GitCrab здоров | PostgreSQL остановлена, GitCrab отвечает | CE здорова на разрешённом loopback |
-| --- | --- | --- | --- |
-| `/health` | 200, `text/plain; charset=utf-8`, `ok` с переводом строки | 200, то же тело | 302 на вход |
-| `/-/liveness` | 200, `application/json`, `{"status":"ok"}` | 200, то же тело | 200, тот же JSON, `application/json; charset=utf-8` |
-| `/health/ready` | 200, `{"database":true,"storage":true}` | 503, `{"database":false,"storage":true}` | 302 на вход |
-| `/-/readiness` | 200, тот же JSON GitCrab | 503, тот же JSON GitCrab | 200, `{"status":"ok","master_check":[{"status":"ok"}]}` |
-| `/-/readiness?all=1` | 200, те же два поля GitCrab | 503, те же два поля GitCrab | 200, дополнительно проверки БД, кэшей, очередей, Workhorse и Gitaly |
-| `/-/health` | 401, общий маршрут проекта | 500, общий маршрут проекта | 200, `text/plain`, `GitLab OK` |
-| `/metrics` | 404 | 404 | 302 на вход |
-| `/-/metrics` | 401, общий маршрут проекта | 500, общий маршрут проекта | 200, Prometheus `text/plain; version=0.0.4; charset=utf-8` |
-
-Обе ручки готовности GitCrab возвращают `application/json` и `Cache-Control: no-store`. При остановке БД пришёл `503`, пока liveness ещё возвращал `200`. После выхода GitCrab все запросы получили отказ в соединении (`curl` код `7`). После ручного запуска той же БД и GitCrab на прежнем порту готовность вернулась к `200`. Процесс GitCrab завершился через 4,835 с, восстановленная готовность наблюдалась через 5,684 с от начала аварийной остановки. Измерения относятся к одному изолированному запуску. С опубликованного порта контейнера CE маршруты `/-/liveness`, `/-/readiness` и `/-/metrics` вернули 404. При переносе мониторинга проверяйте доступ с фактического адреса источника.
-
-Для воспроизведения запустите GitCrab и отдельный PostgreSQL в песочнице на временных каталогах. Из второго процесса снимайте код HTTP, заголовки, тело и код завершения для маршрутов из таблицы через `curl --noproxy '*' --max-time 3 -sS -i`. На тестовой БД выполните `pg_ctl -D <test-data> -m immediate -w stop`, дождитесь `503` с `database:false`, затем выхода GitCrab и отказа в соединении. Запустите БД, дождитесь результата `pg_isready`, снова запустите GitCrab на прежнем порту и проверьте готовность. Для внешнего контроля GitCrab используйте статус `/health/ready` или `/-/readiness` и учитывайте как HTTP `503`, так и транспортный отказ. Liveness показывает, отвечает ли HTTP-процесс. Существующий сборщик CE, который ожидает Prometheus на `/-/metrics`, требует отдельного источника метрик для GitCrab. Этот стенд проверяет внешний сигнал отказа и ручной возврат, включая период, когда liveness и readiness расходятся.
-
-На восстановленной синтетической копии GitLab CE 19.6.2 `1d622ae` остановили только её PostgreSQL. Внутренний `/-/readiness?all=1` вернул 503 со статусом `failed` в `db_check`, а `/-/liveness` вернул 200. После запуска PostgreSQL обе проверки вернули 200, а REST показал прежние OID веток `main` и `fixture-branch`.
-
-### Проверки Prometheus
-
-На GitCrab `703fa0e` проверили прямые HTTP-запросы к `/-/liveness` и `/-/readiness` через Blackbox Exporter 0.29.1 и Prometheus 3.16.0. Для каждого URL задали отдельный label `probe` в задаче `forge-health`, модуль принимал только 200, перенаправления были выключены. Правило `probe_success{job="forge-health"} == 0` сработало в следующих состояниях.
-
-| Состояние | Readiness | Liveness | Сработавшие проверки |
-| --- | --- | --- | --- |
-| Каталог Git или PostgreSQL недоступен, HTTP-процесс отвечает | 503 | 200 | Readiness |
-| GitCrab завершился после остановки PostgreSQL | Нет соединения | Нет соединения | Readiness, liveness |
-| Каталог Git вернули или перезапустили PostgreSQL и GitCrab | 200 | 200 | Ни одной |
-
-Во время прогона Prometheus опрашивал exporter каждые 500 мс с тайм-аутом 450 мс. Для этого интервала запустили exporter с `--timeout-offset=0.05`. После восстановления оба значения `probe_success` вернулись к 1, серия `ALERTS` перестала показывать активный алерт. Проверки оценивают доступность по HTTP. [Настройка Blackbox Exporter](https://github.com/prometheus/blackbox_exporter/tree/v0.29.1#prometheus-configuration)
-
-### Маршрут `/-/health`
-
-На GitCrab `5807e7e` прямой GET с loopback вернул HTTP 200, `Content-Type: text/plain` и `GitLab OK`, как GitLab CE 19.6.2. HEAD вернул те же статус и тип содержимого с пустым телом. Сверили IPv4 loopback, IPv6 loopback, IPv4 в адресе IPv6 и HTTP 404 для внешнего адреса. Для CE адреса проверили на штатном `BasicHealthCheck` в отдельном Rack-процессе, для GitCrab — в модульном тесте. GitCrab определяет адрес по TCP-соединению. [Маршрут CE](https://gitlab.com/gitlab-org/gitlab-foss/-/blob/1d622aeef067af01274e9569ac3760c8c15c7e1d/lib/gitlab/middleware/basic_health_check.rb)
-
-При временном отказе запроса готовности к PostgreSQL локальный `/-/health` по-прежнему вернул `200` и `GitLab OK`. Запрашивайте маршрут напрямую с loopback приложения. `/health/ready` проверяет готовность БД и Git-хранилища. SHA-256 бинарника — `4ca484fa2f1fe837078b253d52b5f75184289198520b6100e6bcab36ee1f87df`. Напрямую прошли 52 модульных теста и четыре теста с PostgreSQL. Два модульных теста с отдельными условиями запуска остались отмечены как `ignore`. Строгий Clippy прошёл по всем целям и функциям.
-
-### Ручное переключение PostgreSQL на реплику
-
-3 декабря 2026 года на GitCrab `1a30bb9` и PostgreSQL 17.12 отключили соединение с основной БД в изолированном нативном запуске. Создали реплику через `pg_basebackup -X stream -R`, записали задачу и отправили Git-коммит на GitCrab. Перед переключением дождались, пока `pg_last_wal_replay_lsn()` на реплике достигнет LSN подтверждённых транзакций на основной БД.
-
-Остановили основную БД через `pg_ctl -m fast stop`. GitCrab завершился после разрыва служебного соединения, которое удерживало блокировку обслуживания. Повысили реплику через `pg_ctl promote`, переключили локальный путь к Unix-сокету и запустили GitCrab с тем же каталогом Git-репозиториев. Проверили `/health/ready`, прежние ID проекта и задачи, OID ветки, создание следующей задачи и новый Git push.
-
-В этом прогоне GitCrab завершился через 4,639 с после начала остановки БД. Получили успешный ответ готовности через 4,933 с с учётом ручного переключения.
-
-В повторной репетиции остановили прежний primary и повысили реплику после сверки WAL replay. Заново создали реплику на узле прежнего primary через `pg_basebackup -X stream -R`, проверили её режим чтения и дождались применения подтверждённых записей. Затем остановили GitCrab и текущий primary, повысили восстановленную реплику и вернули GitCrab на тот же HTTP-адрес. PostgreSQL прошёл таймлайны 1 → 2 → 3. Сохранились все четыре задачи и Git OID. Результат ограничен проверенными границами применения WAL.
-
-### Авария PostgreSQL при отставании реплики
-
-Провели два раздельных опыта с физической асинхронной репликой PostgreSQL 17.12 и GitCrab `1a30bb9c34be506cae6907f018877f0dd71a7138`. SHA-256 бинарника — `d35238dbddeb6e793696d87c7103a35abeb14bb474ed644bcc76394e6ede39a3`. На primary действовали `fsync=on`, `synchronous_commit=on` и пустой `synchronous_standby_names`. При такой политике транзакция ждёт локальной записи WAL на диск, а ответ GitCrab `201` возможен до доставки WAL на реплику.
-
-| Состояние реплики перед аварией | LSN контрольной записи на primary | LSN поздней записи на primary | Реплика приняла и записала WAL | Реплика применила WAL | Потерянные подтверждённые записи |
-| --- | --- | --- | --- | --- | --- |
-| Стриминг работает, применение приостановлено | `0/3017B68` | `0/3017EF8` | `0/3017EF8` | `0/3017B68` | 0 |
-| Реплика остановлена до поздней записи | `0/30162D0` | `0/3016660` | `0/30162D0` | `0/30162D0` | 1 |
-
-После ручного повышения в обоих опытах прочитали контрольную задачу с прежними ID и IID и сверили Git OID. В первом опыте поздняя задача сохранилась с прежними ID и IID. Во втором её чтение вернуло `404`. Следующая задача получила тот же IID `2` и новый ID `34`.
-
-Порядок воспроизведения на изолированном стенде
-
-1. Создайте для каждого опыта отдельную пару PostgreSQL с Unix-сокетами через `pg_basebackup -X stream -R`, временное Git-хранилище и экземпляр GitCrab на loopback. Убедитесь, что `pg_stat_replication.sync_state` равен `async`. Создайте контрольную задачу и отправьте Git-коммит. Дождитесь, пока `pg_last_wal_replay_lsn()` достигнет `pg_current_wal_flush_lsn()` контрольной записи.
-2. В первом опыте выполните на реплике `SELECT pg_wal_replay_pause()` и дождитесь `paused` от `pg_get_wal_replay_pause_state()`. Во втором запишите последние LSN приёма и применения перед отключением, остановите реплику через `pg_ctl -m fast stop` и дождитесь исчезновения её строки из `pg_stat_replication`. Создайте позднюю задачу через REST и запишите `pg_current_wal_flush_lsn()` после `201`. В первом опыте дождитесь этого LSN в `pg_last_wal_receive_lsn()` и проверьте, что `pg_last_wal_replay_lsn()` отстаёт.
-3. Остановите только тестовый primary через `pg_ctl -m immediate stop`. Убедитесь, что его процесс завершился. Проверьте потерю служебного соединения и выход GitCrab. Во втором опыте запустите остановленную реплику при выключенном primary. Выполните `pg_ctl promote`, переключите локальный сокет и перезапустите GitCrab. Сверьте чтение контрольной и поздней задач, Git OID и результат создания новой задачи.
-
-В первом и втором опытах `/health/ready` изменился с 200 на 503 с `database: false` через 0,617 и 0,411 с от начала аварийной остановки. После потери служебного соединения, удерживавшего блокировку обслуживания, GitCrab завершился через 4,579 и 4,411 с. После ручного повышения реплики и запуска GitCrab готовность вернулась через 5,198 и 4,758 с от начала остановки. Это измерения двух изолированных нативных прогонов.
-
-### Авария PostgreSQL с синхронной репликой
-
-Повторили оба опыта на двух последовательных изолированных парах PostgreSQL 17.12 с той же сборкой GitCrab `1a30bb9` и тем же SHA-256. На primary действовали `fsync=on`, `synchronous_commit=on` и `synchronous_standby_names='FIRST 1 (forge47_sync)'`. Для PostgreSQL значение `on` при такой конфигурации ждёт подтверждения записи WAL на диск синхронной реплики (remote flush). В `pg_stat_replication` реплика имела `state='streaming'` и `sync_state='sync'`.
-
-| Состояние реплики перед аварией | Контрольный LSN на primary | Поздний flush LSN на primary | Flush LSN реплики | Replay LSN реплики | HTTP поздней записи | Потерянные подтверждённые записи |
-| --- | --- | --- | --- | --- | --- | --- |
-| Стриминг работает, применение приостановлено | `0/3017B60` | `0/3017EE8` | `0/3017EE8` | `0/3017B60` | `201` до аварии | 0 |
-| Реплика отключена перед поздним запросом | `0/3017B68` | `0/3017EF0` | `0/3017B68` | `0/3017B68` | Запрос ожидал до аварии, затем `500` | 0 |
-
-В первом опыте primary видел подтверждённый репликой `flush_lsn=0/3017EE8`. Прямое чтение с реплики при остановленном применении ещё не видело позднюю задачу. После ручного повышения REST прочитал её с прежними ID и IID `2`, а следующая задача получила IID `3`. Во втором опыте `COMMIT` ожидал `SyncRep` в двух наблюдениях с интервалом в секунду, и HTTP не вернул ответ до аварии. Поздний WAL был на диске primary. После ручного повышения GET вернул `404`, а список содержал только контрольную задачу. Новая задача получила IID `2` и ID `34`. Это наблюдение о повышенной реплике. Исход локальной транзакции на старом primary отдельно не проверяли. В обоих опытах сохранились ID проекта и контрольной задачи, а также Git OID. Готовность прошла через 200 → 503 с `database: false` → 200, включая выход GitCrab при потере служебного соединения и ручной перезапуск после переключения.
-
-Для воспроизведения повторите изолированную настройку предыдущих двух опытов. Задайте в `primary_conninfo` реплики `application_name=forge47_sync`. На primary выполните `ALTER SYSTEM SET synchronous_standby_names = 'FIRST 1 (forge47_sync)'` и `SELECT pg_reload_conf()`. Проверьте `SHOW synchronous_commit` и состояние `sync` до создания контрольной задачи. При паузе применения запишите `pg_stat_replication.flush_lsn` после HTTP `201` и сравните с `pg_last_wal_replay_lsn()`. При отключённой реплике отправьте поздний POST параллельно с опросом `pg_stat_activity` по `wait_event='SyncRep'` и `query='COMMIT'`. Зафиксируйте состояние HTTP и `pg_current_wal_flush_lsn()` до `pg_ctl -m immediate stop`. Повысьте реплику вручную, переключите сокет, перезапустите GitCrab и проверьте доступность обеих задач, список и новый IID.
-
-При отключённой реплике асинхронный опыт потерял одну подтверждённую запись. В синхронном опыте GitCrab дождался ошибки соединения при сбое primary и успешного ответа на позднюю запись не было. Результат ограничен этой парой, политикой remote flush и ручным переключением.
-
-### Заполнение хранилища Git
-
-На GitCrab `1a30bb9` с отдельной PostgreSQL 17.12 репозитории разместили на изолированном `tmpfs` размером 8 МиБ. Создали проект, задачу и ветку `main`, затем заполнили файловую систему до ошибки `ENOSPC`. Запросы к `/health` и `/-/liveness` вернули 200, а `/health/ready` вернул 503 с `database: true` и `storage: false`.
-
-Создание нового проекта вернуло 500. Проект не появился в REST, а отклонённый Git push сохранил прежний OID ветки. После освобождения места готовность вернулась без перезапуска, ранее созданные проект и задача сохранили свои ID. Повторный запрос завершил создание проекта, а повторный push обновил ветку до ожидаемого OID.
-
-В этом прогоне опрос зафиксировал 503 через 0,513 с после начала проверки заполненного тома и 200 через 0,724 с после освобождения места.
-
-### Отказ хранилища Container Registry
-
-На объединённой сборке GitCrab с SHA-256 `17db220a95e08b31ac3494232b5864228b98f0be9d7a9143d16312a1d19e9bfc` подключили отдельный GitLab Registry v4.43.0-gitlab с файловым хранилищем. Когда каталог хранилища стал недоступен, Registry вернул 500 на чтение manifest и blob и на завершение загрузки. GitCrab вернул 503 на REST-список тегов, а обе проверки доступности самого GitCrab сохранили 200. После возврата каталога manifest и blob совпали побайтно. Повтор завершения загрузки с тем же UUID вернул 201 и сохранил ожидаемый digest. Проверки прав на чтение и запись сохранили прежние результаты.
-
-Blackbox Exporter с тестовым токеном из файла с правами `0600` опросил `GET /api/v4/projects/:id/registry/repositories/:repository_id/tags`. `probe_success` прошёл через 1 → 0 → 1, а HTTP-статус через 200 → 503 → 200. Для контроля Registry опрашивайте его рабочую операцию с доступом к данным. Авторизованный `GET /v2/` и готовность GitCrab в этом случае оставались 200.
-
-Повторили опыт со штатным драйвером `storage.s3` Registry и S3-совместимой фикстурой Moto 5.2.6. После контрольной записи отключили только TCP-путь от Registry к S3. Прямой S3 GET вернул исходные байты, чтение через Registry вернуло 500, а проверка тегов GitCrab вернула 503 и `probe_success=0`. После восстановления соединения без перезапуска обоих сервисов прочитали исходные manifest и blob с прежними digest. Повтор завершения прерванной загрузки с тем же UUID вернул 201 и записал ожидаемые байты. Посторонний пользователь сохранял отказ на чтение, Reporter на запись.
-
-### Возобновление задач после перезапуска
-
-На той же сборке проверили две независимые очереди. После перезапуска обработчик расписаний повторил задачу, занятую другой транзакцией. Снятое групповое членство деактивировало расписание без запуска пайплайна. Расписания с действующим прямым членством или уже сменившимся владельцем остались активными.
-
-В отдельном прогоне официальный GitLab Runner 19.6.0 продолжил выполнение shell-задания после принудительной остановки GitCrab. Первая отправка нового фрагмента trace во время простоя получила отказ соединения. После запуска на прежнем адресе Runner дописал trace без дублей и загрузил ZIP с ожидаемым SHA коммита. Сохранились ID задания и менеджера Runner, повторного назначения не было. [Сценарий расписаний](../tests/compat/ci_schedule_owner_check_restart.py) · [Сценарий Runner](../tests/compat/runner_restart.py)
-
-### Принудительная остановка при конкурентных записях
-
-Два прогона на GitCrab `1a30bb9c34be506cae6907f018877f0dd71a7138`, PostgreSQL 17.12 и Git 2.56.1 дали одинаковый результат. SHA-256 бинарника — `d35238dbddeb6e793696d87c7103a35abeb14bb474ed644bcc76394e6ede39a3`. До и после остановки успешно выполнили по четыре параллельных запроса создания задач и по три Git push в разные ветки. Из двух конкурирующих push в одну ветку прошёл один. Подтверждённые ID пяти задач и OID веток сохранились. Незавершённый запрос откатился, а повтор создал одну задачу с ближайшим свободным IID. В конце проверили десять задач и выполнили `git fsck --full --no-dangling`.
-
-Порядок воспроизведения на изолированном стенде
-
-1. Запустите отдельную PostgreSQL с локальным сокетом и GitCrab с временным каталогом репозиториев и адресом loopback. Сохраните PID своего процесса GitCrab. Создайте тестового владельца, приватный проект с README и задачу. Одновременно отправьте четыре `POST /api/v4/projects/:id/issues` и три Git push в разные ветки. Сравните результаты двух push разных коммитов от общего родителя в одну ветку. Сохраните ID и IID задач и вывод `git ls-remote <remote> 'refs/heads/*'`.
-2. Откройте сеанс `psql "$DATABASE_URL"` и выполните `BEGIN`, затем `LOCK TABLE issues IN ACCESS EXCLUSIVE MODE`. Отправьте ещё один запрос создания задачи и во втором сеансе убедитесь по `pg_stat_activity`, что `INSERT INTO issues` ждёт блокировку. Пока транзакция удерживает блокировку, отправьте `SIGKILL` сохранённому PID GitCrab. Завершите сеанс с блокировкой после остановки процесса. Запрос должен потерять соединение, а строка задачи отсутствовать в PostgreSQL.
-3. Проверьте `/health` и `/health/ready` во время простоя и выполните `SELECT 1` в отдельной БД. Запустите GitCrab на прежнем порту с той же БД и каталогом репозиториев. Сверьте сохранённые ID и OID, повторите прерванный запрос и снова выполните группу конкурентных записей. Сверьте итоговый список задач и веток, затем запустите `git fsck --full --no-dangling` для тестового bare-репозитория.
-
-В повторном прогоне оба HTTP-пробника вернули 200 до остановки, получили отказ в соединении через 0,009 с с момента сигнала и снова вернули 200 после запуска. Готовность зафиксировали через 0,078 с с момента сигнала. PostgreSQL отвечал во время простоя GitCrab. Это измерения нативного тестового стенда.
-
-### Проверки отказов после интеграции с `main`
-
-Сценарии #47 повторили на GitCrab `413efbbe02ac6da93367062dbd398a3873039527` с SHA-256 бинарника `cba5f408bd99c626edd1dfa990da52eac0e00275676cb78e34c40940a1ca2830`. Тесты использовали изолированные GitCrab, PostgreSQL 17.12 и Registry `v4.43.0-gitlab`. Данные пришли из [синтетической репетиции GitLab CE 19.6.2](quality/ce-migration-unified-2026-12-07.json).
-
-| Сценарий | Наблюдение при отказе | Сверка после восстановления |
-| --- | --- | --- |
-| Четыре переключения PostgreSQL | Readiness 503 с `database:false`, liveness и `/-/health` 200 до выхода GitCrab. В одном асинхронном опыте реплика потеряла одну запись с подтверждённым HTTP 201, WAL которой не получила. | Readiness вернулся через 4,017–5,814 с от запроса остановки после ручного повышения. Плановое переключение, доставка WAL без применения и синхронный flush сохранили подтверждённые записи. После каждого повышения прошли четыре одновременных REST-записи и два Git push. |
-| 8 МиБ Git-хранилища заполнены до `ENOSPC` | Readiness 503 с `storage:false`, liveness и `/-/health` 200. Неудачное создание проекта вернуло 500, GET проекта вернул 404. Атомарный push двух refs по HTTP и SSH сохранил оба старых состояния. | После освобождения места readiness вернулся без перезапуска. Повтор опубликовал один проект и оба refs. `git fsck` подтвердил целостность. |
-| Остановлен процесс GitCrab во время записи | Клиент потерял соединение, PostgreSQL продолжила отвечать. Заблокированная запись откатилась. | Readiness вернулся через 0,138 с от сигнала. Повтор создал одну задачу с ближайшим IID. Прежние ID и OID, следующие конкурентные записи и `git fsck` прошли. |
-| Остановлен GitCrab во время отправки Runner trace | Официальный GitLab Runner 19.6.0 получил отказ соединения. | Сохранились пайплайн, задание, менеджер и одна попытка. Три отметки в trace появились по одному разу, ZIP содержал SHA коммита. После перезапуска очередь расписаний повторила заблокированную задачу и выключила расписание с отозванным доступом без запуска пайплайна. |
-| Недоступны OCI blobs при работающей PostgreSQL Registry | Скачивание blobs вернуло 500, в журнале Registry появился `permission denied`. `/v2/`, списки тегов, чтение манифеста и readiness GitCrab сохранили 200. Blackbox получил `probe_success=0` на чтении контрольного blob. | После возврата прав Blackbox вернулся к 1. По свежему JWT скачали те же manifests и blobs. При отдельной остановке процесса Registry список тегов GitCrab вернул 503, после запуска — 200. |
-| Алерты HTTP | Blackbox Exporter 0.29.1 и Prometheus 3.16.0 показали отказ readiness при недоступности Git-каталога и PostgreSQL. После выхода GitCrab сработали обе проверки. | После возврата каталога и запуска PostgreSQL и GitCrab обе проверки вернули 200, алерты снялись. |
-
-Chromium сверил заголовки `X-Request-Id` и события аудита входа. На той же сборке коллектор SQLite подтвердил четыре уникальных события до и после остановки GitCrab. `integrity_check` вернул `ok`. Параметры входа и токен в журнал событий не попали. Ранее на CE сверили успешный и неуспешный вход по штатным журналам. Для возобновления сбора после сбоя коллектора сохраняйте журнал stderr отдельно от процесса GitCrab.
-
-На отдельной копии данных из #45 офлайн-ротация изменила шифртексты двух импортированных secure files, квитанции расписания и обоих секретов вебхука. Старый ключ отклонён, новый сохранил контрольные суммы файлов, права и ID. Повтор импорта расписания вернул имеющуюся запись. Отдельная репетиция подтвердила чтение импортированных переменных дочернего пайплайна после ротации и восстановления. Критерии #47
-
-## Копия и восстановление
-
-Остановите GitCrab на время создания снимка. Оставьте доступ к PostgreSQL и задайте `DATABASE_URL` исходного экземпляра. Значение `--repos` должно совпадать с параметром запуска. Каталог снимка должен быть новым.
-
-```sh
-target/debug/forge-server backup --repos ./repositories --destination ./backup
-target/debug/forge-server verify-backup --source ./backup --git-fsck
-```
-
-Сперва проверьте восстановление в изолированной среде. Задайте `DATABASE_URL` новой пустой базы и укажите новый каталог репозиториев.
-
-```sh
-target/debug/forge-server restore --source ./backup --repos ./restored-repositories
-```
-
-После восстановления запустите GitCrab на восстановленных данных. Проверьте `/health/ready`, Git-ссылки, вход и права доступа для тестовых пользователей. [Миграция из GitLab CE](migration.md)
-
-### Возобновление импорта из бэкапа CE
-
-На GitCrab `6378178` перенесли из одного штатного синтетического бэкапа GitLab CE 19.6.2 приватный проект `backup-demo`, задачу, три Git refs, LFS, вложение и generic-пакет. На этапе Git остановили импорт после размещения репозитория и до публикации проекта. Начать обслуживание или снять копию во время импорта помешала исключительная блокировка. Повтор с исходным отпечатком закончил публикацию с ID проекта 2. При отдельной остановке импорта задачи до фиксации транзакции REST вернул 404 и запись об импорте отсутствовала. Повтор сохранил IID 1, автора по таблице соответствий, содержание и исходные временные метки. Следующая попытка нашла прежнюю запись.
-
-В отдельном опыте к копии репозитория добавили второй LFS-объект. Повредили его содержимое при прежнем размере. Первый объект сохранился после отказа, второй вернул 404. После восстановления подготовленных байтов повтор скопировал один объект и перепроверил другой. Следующий повтор ничего не скопировал.
-
-После `backup` и `verify-backup --git-fsck` остановили исходную PostgreSQL и убрали каталог репозиториев с исходного пути. Восстановили снимок в пустую PostgreSQL и новый каталог репозиториев. Сохранились ID проекта и задачи в GitCrab, SHA веток и тега, байты LFS, вложения по исходному числовому URL и generic-пакета. В Chromium до и после холодного восстановления наследуемый Developer открыл прежнюю закладку задачи с исходным текстом. Запрос постороннего вернул 404. На этом наборе `backup` занял 0,176 с, `restore` занял 1,255 с, готовность зафиксировали через 1,421 с от начала `restore`.
-
-В проверенной сборке REST пропускал `issue_type`, который CE возвращал для той же задачи. Типы work items отслеживаются в #23. У контрольной задачи отсутствовали связанные объекты. Миграция из CE
-
-### Повтор после прерывания PostgreSQL restore
-
-Если PostgreSQL прервал восстановление после размещения репозиториев и откатил транзакцию, повторите команду с тем же снимком и целевым каталогом. Целевая база должна оставаться пустой. При повторе GitCrab сверяет контрольные суммы уже размещённых файлов со снимком.
-
-```sh
-target/debug/forge-server restore --source ./backup --repos ./restored-repositories --resume
-```
-
-На GitCrab `c542ed2` из штатного синтетического бэкапа CE 19.6.2 перенесли проект, задачу, три Git refs, LFS и вложение. Сняли снимок GitCrab, остановили исходную PostgreSQL и убрали исходные репозитории с рабочего пути. В новой базе завершили соединение `pg_restore` при создании индекса после загрузки строк. Второй запуск восстановления получил отказ, созданные таблицы откатились, каталог репозиториев остался на месте.
-
-Повтор с `--resume` занял 0,420 с. Готовность зафиксировали через 0,477 с от начала повтора. Сохранились целевые ID проекта и задачи, исходный IID, три Git refs и байты LFS и вложения. Унаследованный Developer прочитал данные, посторонний получил отказ. В этом прогоне GitCrab назначил проекту ID 1 при исходном ID 2. Замеры относятся к малому тестовому набору.
-
-### Проверка реестров после восстановления
-
-В репетиции на GitCrab `6378178` перенесли два закрытых тестовых проекта из GitLab CE 19.6.2. После `verify-backup --git-fsck` восстановили копию в отдельные пустые PostgreSQL и каталог репозиториев. Сошлись три Git refs, ветка `main` и исходные байты LFS и generic-пакета. Реестр npm сохранил метаданные двух версий, SHA-256 архивов и назначения тегов `latest → 1.0.0` и `beta → 2.0.0-beta.1`. Проекты и файлы были доступны участнику с наследуемой ролью Developer. Посторонний пользователь получил отказ при всех пяти запросах к файлам и метаданным реестра. Импорт из CE
-
-Команды создания и восстановления маленькой копии заняли 0,25 с и 0,36 с.
-
-### Общее холодное восстановление GitCrab и Container Registry
-
-Репетицию выполнили на GitCrab `1a30bb9` с PostgreSQL 17.12 и Registry `v4.43.0-gitlab` с отдельной PostgreSQL 18.7. Бинарник Registry с SHA-256 `70c58e8c38410925901a0121d23d5141d17684bafe453b891830bc8c100451a4` взяли из штатного GitLab CE 19.6.2. Git и OCI-образ для приватного проекта `root/backup-ci-proof-af566eec` взяли из синтетического бэкапа CE. Задачу создали на исходном GitCrab.
-
-Для восстановления нужны два согласованных снимка. Сначала остановили GitCrab и Registry, затем сняли штатную копию GitCrab и проверили её через `verify-backup --git-fsck`. Для Registry сохранили вместе dump базы метаданных и файловое хранилище blobs. Остановили обе исходные PostgreSQL и переименовали оба исходных каталога хранилищ. GitCrab и новый экземпляр Registry запустили после восстановления в отдельные пустые базы и каталоги. Для Registry оставили прежний доверенный сертификат подписи, поставляемый вне бэкапа. Через `/jwt/auth` восстановленного GitCrab запросили новый JWT.
-
-Путь, ID проекта 1, ID и IID задачи 1, её содержание, автор и учётная запись Reporter с ролью 20 сохранились. Git вернул прежние `HEAD` и `main` с OID `b2a66d1a9e073a6b5b09d7ef1ba781ba0642f946` и ветку `artifact-proof` с OID `2c97b671462fa7e64acf2d4b56c2437363806cc1`. Reporter прочитал Git и задачу, получил 403 при редактировании задачи, а постороннему отказали в чтении Git и вернули 404 для задачи. Владелец и Reporter скачали образ по тегу `ci-archive-rehearsal` и по digest `sha256:d45697ebda90be9336a8d591d6216b93d1072e63e046962d189f4e7422837428`. Манифест, конфигурация и слой совпали побайтно. Registry вернул 401 на чтение постороннему и анонимному клиенту и на попытку загрузки от Reporter.
-
-В двух повторах на том же наборе снимки занимали суммарно около 3,04 МБ. Создание снимков и проверка Git заняли 0,527–0,591 с. От начала восстановления до сверенного чтения GitCrab и Registry прошло 10,073–10,954 с. От остановки обеих служб до той же сверки прошло 11,876–12,630 с. В обоих повторах сохранились все контрольные записи, принятые до остановки. Замеры относятся к одному синтетическому проекту и одному OCI-образу на локальном стенде.
-
-На GitCrab `a425343` повторили общий холодный прогон из одного штатного синтетического снимка GitLab CE 19.6.2 с SHA-256 `871fd7d904b269d5524119c250bab96b61b779fd8132b731f05c1ca1aa839883` и парного дампа Registry. Сохранили исходный числовой ID приватного проекта 93, путь, Git refs и сопоставление автора. До и после восстановления Owner и Reporter скачали CI ZIP и trace, вложение по исходному URL, файл Generic Registry и OCI-образ по тегу и digest `sha256:d45697ebda90be9336a8d591d6216b93d1072e63e046962d189f4e7422837428`. Байты и SHA-256 совпали с исходными объектами. Посторонний и анонимный клиент получили отказ. Свежий JWT восстановленного GitCrab обеспечил доступ к OCI. От запуска восстановления до готовности обеих служб с проверками прошло 13,467 с на этом локальном наборе. LFS проекта 93 в этот прогон не входил.
-
-В следующем прогоне на том же GitCrab `a425343` добавили LFS в новую ветку проекта 93. Прежние ссылки Git и состояния CI сохранились. SHA-256 нового штатного снимка CE — `7216b8bef9d085570c960cdd7a787e8567bcde59027bbaa875b68b86ba6628c1`. Копию использовали вместе с парным дампом Registry. Сверили указатель в исходном Git и его достижимость при импорте. До и после холодного восстановления Owner и Reporter скачали через Git LFS Batch и download те же 69 байт с OID `f4600ed417b1514eab733b7e2be2476b3b2b4af1a1224d61c4a5704cbf36f56e`. Batch вернул постороннему 404 и анонимному клиенту 401. Повторный импорт перепроверил объект без копирования. Проверки CI, OCI, вложения и Generic-пакета прошли на том же восстановленном проекте. От начала восстановления до готовности обеих служб с проверками прошло 12,193 с на локальной синтетике.
-
-При отдельном повторе этого восстановления Reporter клонировал ветку `lfs-archive-fbc20b32` с коммитом `7b06306a97e2c1e068d51ca0ed26ff3f13e5e76f`. Git LFS 3.6.1 после `git lfs install --local --skip-smudge` командой `git lfs fetch` скачал объект в кэш, а `git lfs checkout` восстановил файл в рабочем дереве. Все 69 байт и SHA-256 `f4600ed417b1514eab733b7e2be2476b3b2b4af1a1224d61c4a5704cbf36f56e` совпали с исходными.
-
-#### Восстановление девяти проектов из репетиции #44
-
-Для #45 использовали GitCrab `8d860eff` с SHA-256 бинарника `0f590f7d07316448e095296ed9814ad6a39bb36554c1f219fc3e6cd7d014fb2a` и PostgreSQL 17.12. Исходные данные девяти проектов взяли из [синтетической репетиции GitLab CE 19.6.2](quality/ce-migration-unified-2026-12-07.json). Перед переносом снимка выключили исходные GitCrab и OCI Registry. Обе PostgreSQL остановили, прежний каталог GitCrab убрали с рабочего пути. Восстановленные приложения использовали отдельные базы и каталоги. Для JWT сохранили прежний доверенный сертификат Registry.
-
-Снимок GitCrab занял 679 744 байта. `backup` занял 0,315 с, `verify-backup --git-fsck` занял 0,130 с и подтвердил 10 Git-репозиториев и оба ключа. SHA-256 дампа PostgreSQL `5c3742bec2d53d88a80149705bd67daa3c0813cc57430034d2398ff005e9fac6`. Штатный `restore` занял 0,566 с. От начала команды до ответа readiness прошло 5,324 с, до чтения контрольной задачи с последним подтверждённым изменением — 5,454 с. Сохранились ID, IID, дата и содержимое задачи. Reporter получил 200, посторонний пользователь — 404. Эти замеры относятся к малому локальному набору в tmpfs.
-
-Chromium открыл прежнюю версию MR по `diff_id=31`. На семи исходных путях сохранились ответы Reporter и постороннего. Для входа понадобилась новая браузерная сессия. Снимок исключает сессии и записи сброса паролей. По Git HTTPS и SSH получили те же refs. Сохранились ключ сервера, права deploy key и прежний объект LFS размером 33 045 байт. Совпали Wiki, сниппет, вложение `197` и два secure files, включая права, метаданные и байты.
-
-Отдельное восстановление Registry со сверкой метаданных и файлов заняло 7,922 с. Совпали 20 таблиц, 14 последовательностей и файлы хранилища. Docker скачал образы `linux/amd64` и `linux/arm64` по прежнему индексу `sha256:5275ba5088618666fd69a5e6409e30727648bd6c9c10cb542d9e65ea8f0a475e` с новым JWT восстановленного GitCrab. Совпали четыре тега, манифесты и blobs. npm и generic вернули исходные байты, публикации Developer и Runner сохранились. От начала восстановления GitCrab до первого проверенного чтения OCI прошло 26,552 с. В этот интервал вошло время до запуска проверки клиентом.
-
-После запуска сверили исходные REST ID пайплайна `28` и заданий `45`, `46`, контрольные суммы ZIP, двух trace и JUnit. Проверенный анонимный запрос к REST пайплайна возвращает 404 на CE и 401 на GitCrab. Официальный GitLab Runner 19.6.0 завершил задания `50`, `51` нового пайплайна `31` на исходном коммите `548f9d9d696a758b3b8b210461ac6e910cdaaf8d`. Сохранилась прежняя история. Целевой серверный тест на том же бинарнике прервал Git, транзакцию импорта задачи, копирование LFS и `pg_restore`. Повтор завершил операции без дублей, второй писатель получил отказ.
-
-### Проверка CI-артефактов после восстановления
-
-Сценарий выполнен на GitCrab `1a30bb9c34be506cae6907f018877f0dd71a7138` с SHA-256 бинарника `d35238dbddeb6e793696d87c7103a35abeb14bb474ed644bcc76394e6ede39a3`, PostgreSQL 17.12 и официальным GitLab Runner 19.6.0.
-
-1. Создали приватный проект с одним pipeline. Git push запустил задание `produce`, которое через Runner с исполнителем shell опубликовало ZIP с файлом `result/sha.txt`. Задание `consume` с `when: manual` и `dependencies: [produce]` осталось ручным. Записали Git OID, ID и состояния pipeline и заданий, метаданные и срок действия артефакта, ETag и контрольные суммы ZIP и trace.
-2. Остановили исходный GitCrab и выполнили `backup` и `verify-backup --git-fsck` по командам выше. Затем остановили исходную PostgreSQL и переименовали исходный каталог репозиториев. Выполнили `restore` в отдельную пустую PostgreSQL и новый каталог. Запустили только восстановленный экземпляр и проверили `/health/ready`.
-3. Сверили `git ls-remote`, REST pipeline, задания, trace, ZIP и извлечение файла по ref. Запустили сохранённое задание `consume` через `POST /api/v4/projects/:id/jobs/:job_id/play`. Новый официальный Runner скачал восстановленный артефакт, сравнил SHA из файла с `CI_COMMIT_SHA` и завершил это задание в прежнем pipeline.
-
-Восстановились Git SHA `4327431f48afdb0f0f9cc97d56e6fdfe467fab18`, ID и состояния pipeline и заданий. ZIP размером 238 байт сохранил SHA-256 `90bafa4fce253a1a485af87fe1a681cd8f194c404f90475f14a64f058f793006` и ETag. SHA-256 trace задания `produce` совпал и составил `e4a4715f7ceedda4e536c431640bf0e7b5e0863ec5c3b785a1a1cd3dd5cd137b`.
-
-| Доступ к приватному проекту | ZIP по ID задания | ZIP по ref | Файл из ZIP по ref |
-| --- | --- | --- | --- |
-| Reporter | 200 | 200 | 200 |
-| Вошедший пользователь без членства | 404 | 404 | 404 |
-| Анонимный запрос | 401 | 404 | 404 |
-
-Коды ответов совпали до и после восстановления. Команды `backup`, `verify-backup --git-fsck` и `restore` заняли соответственно 0,153 с, 0,031 с и 0,429 с. Готовность зафиксировали через 0,487 с от начала `restore`. Все сверенные записи и данные одного тестового pipeline, подтверждённые до холодного снимка, сохранились.
-
-### Проверка входа и задачи в Chromium после восстановления
-
-На GitCrab `1a30bb9` создали закрытый проект, задачу с комментарием и наследуемую роль Reporter. Проверили копию через `verify-backup --git-fsck`, остановили исходный PostgreSQL и переименовали исходный каталог репозиториев. Восстановили GitCrab в отдельные пустые PostgreSQL и каталог репозиториев.
-
-На восстановленном экземпляре прошёл оригинальный QA-сценарий GitLab CE `1d622ae` для входа с паролем и выхода под Reporter. RSpec выполнил один пример, ошибок не было. Отдельно в Chromium до и после восстановления открыли прежний путь `/-/work_items/1` в закрытом проекте. Reporter увидел заголовок, описание и прежний комментарий владельца. Права Reporter и ID задачи и комментария сохранились. Редактирование заголовка вернуло HTTP 403, открытие того же пути посторонним пользователем вернуло HTTP 404. [Исходный QA-сценарий входа](https://gitlab.com/gitlab-org/gitlab-foss/-/blob/1d622aeef067af01274e9569ac3760c8c15c7e1d/qa/qa/specs/features/browser_ui/10_software_supply_chain_security/login/log_in_spec.rb)
-
-На этом тестовом проекте `backup` занял 0,172 с, `restore` занял 0,726 с. Готовность зафиксировали через 0,840 с от начала `restore`. В приёмке остаются полная копия CE из #44, остальные ключевые UI-сценарии и измерения RTO и RPO на рабочем объёме. Задача восстановления
-
-### Проверка Git по SSH после восстановления
-
-На GitCrab `1a30bb9` создали закрытый проект в группе и зарегистрировали три тестовых ключа Ed25519. После остановки GitCrab выполнили `backup` и `verify-backup --git-fsck`. Проверили, что снимок содержит исходный ключ хоста. Остановили исходный PostgreSQL, убрали исходные репозитории с рабочего пути и выполнили `restore` в отдельные пустые PostgreSQL и каталог репозиториев.
-
-Восстановленный GitCrab принял Git SSH на прежнем адресе `127.0.0.1:34597` с отпечатком хоста `SHA256:0V8Hy4/dqvH6khontVAvinD6JlZxpOjED5TFbwey9qQ`. OpenSSH использовал один и тот же `known_hosts` с `StrictHostKeyChecking=yes`. Владелец и участник с наследуемой ролью Reporter получили прежние `HEAD` и `main` с OID `bc0300357a18ae75172b6ae251eb756ccf52c44a`. Сохранились ID и отпечатки всех трёх пользовательских ключей. Git отклонил запись Reporter и чтение пользователя без членства до и после восстановления. После восстановления владелец отправил новую ветку, а Reporter увидел её через `git ls-remote`.
-
-Команда `restore` заняла 0,431 с на одном тестовом репозитории. Перенос ключей с рабочего GitLab CE и замеры на рабочих данных остаются в приёмке миграции и восстановления. Импорт из CE · Задача восстановления
-
-### Проверка токена и браузерной сессии после восстановления
-
-На GitCrab `1a30bb9` выпустили персональный токен доступа (PAT) со scope `api` и открыли закрытую задачу в Chromium под Reporter. После `backup` и `verify-backup --git-fsck` остановили исходный PostgreSQL и восстановили копию в отдельные пустые PostgreSQL и каталог репозиториев. Восстановленный GitCrab запустили на том же HTTP-адресе и порту.
-
-Существующий PAT сохранил ID, пользователя, scope и срок действия. Чтение той же задачи вернуло HTTP 200, редактирование вернуло HTTP 403. У пользователя сохранилась наследуемая роль Reporter.
-
-Команда `backup` исключает строки `browser_sessions` из дампа. Перед снимком у Reporter была одна действующая сессия, сразу после восстановления их было ноль. Запрос к прежней закладке с исходной cookie вернул HTTP 401. Reporter вошёл прежним паролем и снова открыл задачу по закладке с HTTP 200. При восстановлении пользователи с активными браузерными сессиями входят заново.
+The command re-encrypts CI and webhook secrets and commits their key fingerprint before replacing `.forge-ci-variable-key`. Replacing the key file by hand can prevent startup. After an interruption, keep `.forge-ci-variable-key-next` with mode `0600` and repeat the command with `--resume`. After restart, verify readiness and access to the stored values without logging secrets.

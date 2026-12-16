@@ -1,0 +1,14 @@
+{
+  "counts": {
+    "declared": 368
+  },
+  "declaration_ids_sha256": "3327b924bdd99c987c9a24fa42d83b1d8aa587caa182b3bb383a7fb816fa8a8c",
+  "declaration_sources": {
+    "api": {
+      "extended_metadata_sha256": "fca728de4bd3e74f7f7c6e362e2b95f3b23552281c30d7bd4259e676b540a8d5"
+    },
+    "browser_ui": {
+      "extended_metadata_sha256": "f154cf2a47071a11a5216b554c3ad36d71b30216f62032d939e2a9e722dd289b"
+    }
+  }
+}

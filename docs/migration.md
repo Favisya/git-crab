@@ -1,33 +1,31 @@
-# Репетиция миграции из GitLab CE
+# Rehearse a migration from GitLab CE
 
-Эталон для репетиции — GitLab FOSS CE 19.6.2. Поднимите CE и GitCrab на отдельных хранилищах и создайте одинаковые синтетические данные. Выполните один сценарий на обоих стендах и сравните интерфейс, API, Git и CI. Затем переключите тестовый адрес с CE на GitCrab и повторите проверки. Задержки и потребление ресурсов измеряются после функциональной приёмки. Задачи переноса · Бенчмарк #46
+**Keep production traffic on GitLab CE.** GitCrab uses its own schema. A CE database cannot replace the GitCrab database directly. The importers cover selected data types, and a successful import alone does not establish compatibility or safe rollback.
 
-## Карта данных экземпляра
+Start [GitLab FOSS CE 19.6.2](upstream.md) and GitCrab with separate databases, repositories, signing material and synthetic data. Use the same project structure, roles and workloads on both systems. Work in a private directory outside the checkout, set `umask 077` and use absolute paths to the checkout's `scripts/` directory if needed. Keep exports, credentials, encryption keys and logs outside version control.
 
-Карта описывает пути переноса с GitLab FOSS CE 19.6.2 (`1d622aeef067af01274e9569ac3760c8c15c7e1d`). Основной эталон использует локальные хранилища и отдельные тестовые проекты. В сценариях с внешним хранилищем добавьте его в конфигурацию обоих стендов и в манифест тестовых данных. [Паспорт эталона](quality/ce-replacement-baseline-2026-11-29.md) · Критерии приёмки #43
+The examples use the installed `gitcrab` command. For a [local build](../CONTRIBUTING.md), substitute `target/debug/forge-server`. Set `DATABASE_URL` to the **target** PostgreSQL instance. The PostgreSQL services `ce_snapshot` and `ce_registry_snapshot` refer to separate, read-only connections to CE snapshots. Replace sample project `42`, instance `ce-lab`, owner `alice`, repository `demo` and branch `main` with your identifiers. Run `gitcrab --help` and the relevant subcommand's `--help` to check the options for your build.
 
-| Данные CE | Назначение в GitCrab | Что сверять при репетиции |
-| --- | --- | --- |
-| PostgreSQL, пользователи, группы, проекты и маршруты | Новая БД GitCrab. `import-accounts`, `import-groups`, `import-project-members`, затем импорты связанных объектов. `prepare-export-relation` восстанавливает идентификаторы отдельных связей из дополнительного снимка, `audit-project-export` сверяет поддерживаемые записи. | Сохранить соответствия source instance/type/ID → целевой ID для пользователей, namespaces, проектов и объектов. Сверить путь, прежние редиректы, владельца, видимость, ID/IID и эффективный доступ с учётом наследования и срока роли. Проверить те же связи после прерванного и повторного импорта. Записи неподдерживаемых типов или ролей перечислить отдельно. |
-| Gitaly, репозитории и object pools | Bare-репозиторий проекта под `--repos`. `import-repository` принимает локальную bare-копию или `project.bundle`. `import-wiki` и `import-forks` принимают отдельные данные. | Для каждого исходного storage сверить `disk_path`, тип репозитория и зависимости от pool. Проверить полноту объектов до импорта, ветки, теги, OID, HEAD, wiki, snippets и историю MR. `--verify-target` сверяет опубликованные refs и выполняет проверку Git. Приёмка всех Gitaly storages и object pools остаётся в #44. |
-| LFS и загруженные файлы | `import-lfs` копирует доступные объекты в хранилище проекта, `check-lfs` проверяет их связь с достижимыми указателями. `import-uploads` переносит файлы из каталога `uploads/` проектной выгрузки в хранилище вложений GitCrab. | Для каждого объекта сверить владельца, размер и SHA-256. Проверить скачивание с исходной страницы и ожидаемыми правами. Для внешних buckets сначала доказать полноту и соответствие выгрузки записям БД. |
-| Package Registry и OCI | В GitCrab есть собственные реестры generic и npm. Для OCI GitCrab выдаёт авторизацию, а blobs и manifests хранит внешний Registry. Перенос пакетов generic развивается в #44. | Сверить версии, теги, имена, размеры, контрольные суммы и видимость. Отдельно проверить npm и OCI login/pull и доступ роли без полномочий. Registry был отключён на эталоне #10. Внешнее хранилище OCI требует собственной копии и сверки. |
-| CI/CD, артефакты и очереди | Настройки и часть переменных можно перенести существующими командами. GitCrab хранит собственное состояние CI/CD. История и перенос расписаний входят в #44. | Сопоставить проекты, граф pipeline/job, владельцев расписаний, retention и файлы отчётов. Сверить очередь CE перед остановкой записи и очередь GitCrab до запуска Runner. Показать на официальном Runner, что активные задания завершены, а ожидаемые после переключения исполнились по одному разу. |
-| Учётные данные, ключи и секреты | `import-ssh-keys` переносит поддерживаемые публичные ключи учётных записей по владельцу, назначению, сроку и отпечатку. Публичные deploy keys и их права регистрируются в API целевого проекта. PAT, токены проектов и групп, OAuth и Runner можно выпустить на целевом стенде. | Для каждого класса записать владельца, формат хеша или шифрования, безопасный идентификатор, срок, scope, способ переноса и подтверждение доступа. Проверить два PAT с разным scope, истёкший и отозванный токены, bot identity, deploy keys, OAuth и Runner. Активным job tokens дать завершиться или истечь. Публиковать только результаты проверок и публичные отпечатки. |
+## Capture a consistent source
 
-### Проверка манифеста тестовых данных до первого импорта
+Record the fixture and instance IDs, CE edition, version, image digest, both build revisions, enabled features and the time you stopped writes. Record each store's source, volume, capture method and checksum. Use references to private storage for configuration, certificates and keys. Include external buckets and their metadata in the same snapshot.
 
-1. Укажите идентификатор фикстуры и экземпляра, версию CE, SHA сборки и границу записи. В штатном архиве версия находится в `backup_information.yml`, а редакцию и digest запишите по установленному образу. Для каждого обязательного хранилища укажите источник, способ получения данных, объём и контрольную сумму. Учтите PostgreSQL, Gitaly storages и их зависимости, buckets, конфигурацию, сертификаты и ключи. Для ключей и секретов фиксируйте ссылки на закрытое хранилище.
-2. Зафиксируйте результаты проверок БД, refs, выборочного чтения LFS и вложений, реестров, CI и доступов на исходном CE. Для сценария импорта #44 используйте манифест того же стенда и выгружайте только синтетические данные.
-3. Проверьте два отрицательных случая. Подставьте чужую версию CE, затем отдельно уберите обязательный компонент. Выполните проверку на чтение до подключения к GitCrab. Сохраните SHA обоих билдов, команды сверки и открытые расхождения.
+| Source | Verify before and after transfer |
+| --- | --- |
+| PostgreSQL | Accounts, group ancestry, project paths, redirects, global IDs, project-local IIDs, direct and inherited permissions, role expirations and revocations |
+| Gitaly and object pools | Storage, `disk_path`, repository type, pool dependencies, object integrity, branch and tag OIDs, HEAD, wikis, snippets, forks and merge request history |
+| LFS, uploads and packages | Ownership, versions, names, sizes, checksums and downloads by users with and without access |
+| OCI Registry | Registry database, blobs, tags, manifests, credentials and actual layer downloads |
+| CI/CD | Pipeline and job graph, owners, schedules, retention, artifacts, traces, queued jobs and external effects |
+| Credentials | Owner, scope, expiration, safe identifier, public fingerprint, storage format, replacement plan and access checks |
 
-Штатное восстановление уже проверено на синтетическом архиве CE ниже. Восстановление нативной копии GitCrab проверяется отдельно в #45. [Копия GitCrab](operations.md#копия-и-восстановление)
+Use `gitlab-backup create` on the disposable CE instance. Read `backup_information.yml`, check the PostgreSQL dump and Gitaly manifests and verify the project bundles with Git. Run `git fsck --strict` on a bare clone. Test a wrong CE version, a missing required store and an altered checksum before connecting to the target database. Stop if any of those inputs pass.
 
-### Реестр OCI с отдельной PostgreSQL
+Rehearse the [CE restore procedure](https://gitlab.com/gitlab-org/gitlab/-/blob/v19.6.2-ee/doc/administration/backup_restore/restore_gitlab.md) on a separate matching CE instance. Transfer the CE secrets through a private channel. Stop Puma and Sidekiq on the restore target before `gitlab-backup restore`. Verify database extension ownership and availability, including `pg_trgm`, `btree_gist` and `amcheck`. Compare the sign-in page, REST responses, authenticated Git reads, `git lfs pull` and package and attachment downloads against the source. Rehearse [GitCrab backup and restore](operations.md#backup-and-restore) separately.
 
-Проверьте режим метаданных исходного Registry. Если Registry использует PostgreSQL, укажите в манифесте и копию файлов Registry, и резервную копию его БД с той же границей записи. Для файлового или объектного хранилища и отдельной БД сохраните независимые контрольные суммы.
+### Registry metadata
 
-На синтетическом CE 19.6.2 Registry работал с `database.enabled: prefer` и записывал метаданные в отдельную PostgreSQL. Штатный архив, снятый без настроенных реквизитов копирования БД Registry, содержал blobs. Тег и манифест сохранились в отдельном дампе. На той же границе записи сняли дамп по локальному сокету ролью Registry.
+Determine whether the Registry stores metadata in PostgreSQL. If so, capture that database at the same write boundary as its files. A CE archive can include blobs while omitting the Registry database. For a separate database dump, use the configured read-only service.
 
 ```sh
 umask 077
@@ -35,7 +33,7 @@ PGSERVICE=ce_registry_snapshot pg_dump --format=custom --no-owner --no-acl \
   --file=registry-metadata.pgdump
 ```
 
-Перед запуском восстановления возьмите из утверждённого манифеста точную версию CE, пути к штатному архиву и дампу Registry, а также их SHA-256. Передайте их проверке как `CE_VERSION`, `CE_ARCHIVE`, `REGISTRY_DUMP`, `CE_ARCHIVE_SHA256` и `REGISTRY_DUMP_SHA256`. Выполните блок в отдельном Bash-процессе и продолжайте только при коде 0.
+For a layout with Registry files in `registry.tar.gz` inside the CE archive, set `CE_VERSION`, `CE_ARCHIVE`, `REGISTRY_DUMP`, `CE_ARCHIVE_SHA256` and `REGISTRY_DUMP_SHA256` from the trusted manifest. Run the following read-only check in a separate Bash process. Require exit code zero.
 
 ```bash
 set -euo pipefail
@@ -44,7 +42,7 @@ check_sha256() {
   local sum
   sum=$(sha256sum < "$1") || return 1
   if [[ ${sum%% *} != "$2" ]]; then
-    printf '%s\n' 'Контрольная сумма обязательного файла не совпала' >&2
+    printf '%s\n' 'Required file checksum mismatch' >&2
     return 1
   fi
 }
@@ -53,125 +51,73 @@ check_sha256 "${CE_ARCHIVE:?}" "${CE_ARCHIVE_SHA256:?}"
 archive_version=$(tar -xOf "$CE_ARCHIVE" backup_information.yml |
   awk '$1 == ":gitlab_version:" && NF == 2 { print $2 }')
 if [[ $archive_version != "${CE_VERSION:?}" ]]; then
-  printf '%s\n' 'Версия CE в архиве не совпала с манифестом' >&2
+  printf '%s\n' 'CE version differs from the manifest' >&2
   exit 1
 fi
-# В этой схеме файлы Registry входят в штатный архив CE.
+# This layout stores the Registry files in the CE archive.
 if ! tar -tf "$CE_ARCHIVE" registry.tar.gz >/dev/null 2>&1; then
-  printf '%s\n' 'В архиве CE отсутствует registry.tar.gz' >&2
+  printf '%s\n' 'Missing registry.tar.gz in the CE archive' >&2
   exit 1
 fi
 check_sha256 "${REGISTRY_DUMP:?}" "${REGISTRY_DUMP_SHA256:?}"
 ```
 
-На согласованной синтетической копии CE 19.6.2 проверка завершилась кодом 0. Подмена версии на 19.6.1, отсутствие дампа Registry и подмена SHA-256 каждого из файлов дали код 1 в отдельных прогонах. В отдельной копии архива удалили `registry.tar.gz` и пересчитали SHA-256. Проверка вернула код 1 при наличии исправного дампа Registry. Эта проверка подходит для схемы с файлами Registry в штатном архиве CE. При внешнем хранилище обязательна отдельная копия bucket с проверкой по манифесту. Блок только читает файлы и не подключается к целевой БД. Проверку общей границы записи, размещения остальных хранилищ, конфигурации и ключей выполняйте по полному манифесту.
+If the Registry uses external object storage, verify a separate bucket snapshot against the manifest. Check the write boundary, configuration and encryption material independently.
 
-После восстановления обеих БД в отдельных PostgreSQL 18.7 сверили тег, digest манифеста, конфигурацию и слой с исходным Registry API. Тот же архив сохранил Git SHA, ZIP, trace и JUnit тестового задания. На исходном экземпляре Owner и Reporter скачали образ, а посторонний получил отказ. Сверка HTTP-доступов на полностью восстановленном CE остаётся в приёмке.
+## Map identities before importing related data
 
-### Репетиция на синтетических данных CE 19.6.2
+Maintain one mapping per `(source_instance, source_type, source_id)`. Record the target ID from the API. For issues and merge requests, also record the source and target project IDs and IIDs. Keep current and previous paths, group ancestry, membership scopes, role levels and expiration dates. Give each source instance a distinct namespace root.
 
-3 декабря 2026 года два изолированных контейнера использовали `gitlab/gitlab-ce:19.6.2-ce.0` с digest `sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba` и ревизией `1d622aeef06`. Для репетиции создали закрытую группу и проект, учётную запись с ролью Developer в группе, задачу, Git-ветку и тег, LFS-объект, вложение и версию пакета generic. Рабочий экземпляр CE в прогоне не участвовал.
+1. Export accounts with [export-accounts.sql](../scripts/export-accounts.sql). Use `import-accounts --source-instance ce-lab` with the resulting NDJSON. Map known accounts with `--existing`. Prepare `users.tsv` with one numeric source user ID and one existing GitCrab username per row, separated by a tab.
+2. Choose a local owner. Use `import-groups` with the extracted `tree/groups` directory, `--source-root` and `--users`. Import the repositories, then apply direct project roles with `import-project-members`. Check [membership behavior](../tests/import_members.py) after an interrupted import, a replay and a local revocation.
+3. Use [export-project-identities.sql](../scripts/export-project-identities.sql) and `prepare-export-relation` to recover IDs missing from portable exports of labels, milestones, issues and merge requests. Require an unambiguous match from the same snapshot. Import dependencies before references. Use `audit-project-export` to compare counts with surviving import records. List missing and unsupported objects separately.
+4. Verify old and new URLs and Git refs after any transfer through `PUT /api/v4/projects/:id/transfer`. Check group redirects separately. Numeric IDs can already belong to unrelated target projects. Update clients to use the map unless you preserve the source IDs.
 
-Штатная команда `gitlab-backup create BACKUP=forge-issue43-synthetic` создала архив размером 1 290 240 байт с SHA-256 `490d61a82811e84189855637fb50b71787bdb8f80c0e23e6e9debe3271d6d2fe`. Проверка чтением архива сверила `backup_information.yml`, дамп PostgreSQL, манифесты и bundles Gitaly, LFS, вложения и пакеты. В двух отрицательных вариантах той же проверки отклонены изменённая версия и отсутствие архива LFS. Из проектного bundle создана bare-копия. `git fsck --strict` прошёл, две ветки и один тег сохранили SHA.
+### Accounts and credentials
 
-В том же архиве CE 19.6.2 группа `11` владеет приватным проектом `2` через namespace проекта `14`. Членство `7` даёт пользователю `7` роль Developer в группе, а запись `project_authorizations` подтверждает её для проекта `2`. В эксперименте ветки #230 на GitCrab `6378178` импорт сохранил путь `forge-migration-fixture/backup-demo` и числовой ID проекта `2` после повтора и восстановления. Проверка подтвердила доступ через роль в группе и отказ постороннему. Группу и членство подготовили через REST. В текущем `main` экспериментальные флаги сохранения ID проекта отсутствуют. Для текущих импортов отдельно фиксируйте исходный ID и целевой ID. Репетиция #230
+- Export public SSH keys with [export-account-ssh-keys.sql](../scripts/export-account-ssh-keys.sql). Pass `-v username=alice` to both account and key export scripts to restrict the sample. Use `import-ssh-keys` with the same `--source-instance`. Compare owner, fingerprint, creation time, use and expiration. Verify that a [valid authentication key](../tests/import_ssh_keys.py) reads the expected refs and that signing-only, expired and revoked keys cannot authenticate. Repeat after restore.
+- Reissue personal access tokens on the target. CE and GitCrab use different stored token representations. Test `api`, `read_api`, `read_repository` and `write_repository` over REST and Git HTTP as the same user. Check denied writes, expired credentials, revocations and access to unrelated private projects.
+- Map project and group token bots, roles and scopes. Replace integration credentials. Test rotation and revocation and verify project and group deploy token access separately for Git and packages.
+- Register a new OAuth client, update the integration's client ID and secret and repeat consent. Check callback `state`, PKCE S256, single-use codes, restricted scopes, refresh and revocation.
+- Drain active CI jobs or let the job tokens expire. Create a new runner with `POST /api/v4/user/runners` and register it in a separate configuration. Match tags, project scope and `run_untagged`. Test `POST /api/v4/runners/verify` with old, new and revoked credentials. Confirm the official Runner checks out the expected commit and produces the expected trace.
 
-Для восстановления параметры целевого контейнера согласовали с исходным, файл секретов CE перенесли по закрытому каналу. После остановки Puma и Sidekiq в целевом контейнере `gitlab-backup restore BACKUP=forge-issue43-synthetic` завершился с кодом 0. PostgreSQL сообщил о правах владельца расширений `pg_trgm`, `btree_gist` и `amcheck`. Все три расширения присутствовали после восстановления. Запросы к исходной и восстановленной БД дали одинаковые ID и путь проекта, число задач и пакетов и уровень роли 30. [Инструкция CE по восстановлению](https://gitlab.com/gitlab-org/gitlab/-/blob/v19.6.2-ee/doc/administration/backup_restore/restore_gitlab.md)
+## Import a repository
 
-После запуска восстановленного CE штатная страница входа вернула HTTP 200. Запросы REST с исходным тестовым PAT подтвердили закрытый проект, наследуемую роль Developer, задачу, ветки и тег с теми же OID. Клонирование по HTTP и `git lfs pull` восстановили исходный LFS-файл. Скачивания вложения и файла пакета вернули те же байты, что и на источнике.
+Use a trusted `project.bundle` or a self-contained local bare copy. Create the owner with `gitcrab create-user alice` if needed. Store the returned credential securely. Keep GitCrab offline during writes to the target and leave PostgreSQL running.
 
-Эта репетиция покрывает перечисленные локальные хранилища. Сверка внешних хранилищ и живое переключение тестового адреса входят в последующие прогоны. Полный перенос #44
+Decide which options to apply **before** planning. Use the same identity and protection options for the plan, import and target verification.
 
-### Карта идентификаторов и повторный импорт
-
-Храните одну строку для каждого сочетания `source_instance`, `source_type` и `source_id`. Запишите целевой ID из API GitCrab. Для задач и MR храните также исходный и целевой ID проекта и IID. Для группы или проекта храните текущий путь и прежние пути отдельными полями. Для членства храните исходный контейнер, пользователя, роль и срок. Чтобы не смешать одноимённые группы разных экземпляров, закрепите отдельный корень импорта за каждым источником.
-
-6 декабря из синтетического CE `1d622aeef067af01274e9569ac3760c8c15c7e1d` получили штатные выгрузки группы и проекта. Для аккаунтов и исходных ID задач добавили данные REST. GitCrab `fb738f6caac1c13790407b8108ad4431bb0fb973` сопоставил пользователя `7 → 3`, группу `11 → 4`, проект `2 → 4` и задачу `1 → 4` с IID `1 → 1`. Исходное членство `7` осталось в истории импорта. Локального владельца указали явно. Пользователь с унаследованной ролью Developer (`30`) открыл закрытый проект через REST и Git, посторонний получил 404 и не прочитал refs.
-
-Порядок прогона — `import-accounts`, `import-groups --users`, `import-repository`, `prepare-export-relation`, `import-issues --users`. Перед импортом репозитория запросите контрольную сумму через `--dry-run`, затем передайте её через `--expect-snapshot`. В прогоне неверная сумма была отклонена до создания проекта. После искусственного прерывания публикации `import-repository` возобновил импорт. Повтор команд и перезапуск сохранили ID, IID, путь, две ветки и тег. Повтор выгрузки после локального отзыва членства сохранил отзыв. При отсутствии исходного ID задачи `prepare-export-relation` сверил проект, IID и время с REST источника. Проверка импорта групп и членства из экспорта CE отдельно охватывает сроки, параллельный повтор и отказ при ошибочных входных данных. [Проверка членства](../tests/import_members.py)
-
-Если интеграция использует числовой CE ID проекта, перед включением записи подставьте ID GitCrab из карты. В прогоне числовой ID `2` уже принадлежал другому закрытому проекту GitCrab. Путь и ID `4` открывали импортированный проект. Для старого пути после переноса между группами проверили отдельный сценарий. Импортировали проект со старым путём, перенесли через `PUT /api/v4/projects/:id/transfer`, затем повторили `import-repository` по новому пути. На CE и GitCrab старый и новый URL открыли один проект и задачу с IID `1`, а Git HTTPS вернул одинаковый OID `001cf9a0d1ab84ff703939a98cfd5f7c0b4b63b9`. Посторонний получил 404 по обоим путям. Штатный импорт всей истории редиректов CE, включая пути групп, остаётся в полном переносе. Полный перенос #44
-
-### Публичные SSH-ключи после восстановления GitCrab
-
-В отдельном CE 19.6.2 `1d622ae` создали тестовую учётную запись и два публичных Ed25519-ключа со сроком действия. Один ключ имел назначение `auth`, второй `signing`. Скрипты `scripts/export-accounts.sql` и `scripts/export-account-ssh-keys.sql` запустили с `-v username=<тестовая запись>`. Выгрузка содержала одну учётную запись и два публичных ключа. GitCrab `1a30bb9` сопоставил владельца и сохранил отпечатки, назначения, время создания и срок действия.
-
-В проверке `tests/import_ssh_keys.py` ключ `auth` получил доступ к закрытому репозиторию по Git SSH после назначения роли Reporter. Ключ `signing` и отдельный истёкший тестовый ключ не получили доступ. Повторный импорт и восстановление сохранили отзыв удалённого ключа. Из отдельной копии со всё ещё действующим ключом восстановили доступ Reporter и те же Git refs с исходным доверенным отпечатком хоста GitCrab. В CE удалили оба тестовых ключа и запросили удаление тестовой записи.
-
-### Перевыпуск персональных токенов
-
-На изолированном GitLab CE 19.6.2 `1d622ae` и GitCrab выпустили для Developer по четыре тестовых PAT со сроком 14 дней, по одному для `api`, `read_api`, `read_repository` и `write_repository`. У каждого нового токена проверили владельца, scope, срок, чтение и запись через REST и Git HTTP по закрытому проекту. GitLab CE хранит SHA-256 с солью из ключа экземпляра в виде Base64 из 44 символов. GitCrab хранит 32 байта SHA-256. В обе стороны реквизиты другой системы получили 401 на REST, а Git отклонил чтение. Тот же отказ получили истёкшие и отозванные токены.
-
-В одной из 16 проверок GitCrab `6378178` отклонял чтение Git с `read_api`, которое разрешал CE. На сборке с исправлением повторили все 16 проверок и холодное восстановление. Проекты сопоставили по пути и OID Git, целевой проект получил новый ID. Совпали коды REST, доступ к Git refs и результат push. Токен `read_api` читал Git у Developer, push и чтение закрытого проекта посторонним отклонялись. Исправление #229
-
-6 декабря на GitCrab `fb738f6caac1c13790407b8108ad4431bb0fb973` повторили `tests/instance_accounts.py` и прямую парную проверку с CE. Токены `read_api` и `api` одного владельца читали закрытый проект. Создание ветки вернуло соответственно 403 и 201. Истёкший токен вернул 401. Перевыпущенный токен прочитал проект с 200, после отзыва вернул 401. SHA-256 бинарника GitCrab `0ebc49d98bbcdca3a57a47f16c20e784e2eb38feba6ed7bf04207021220df860`. Этот же бинарник использован в проверках Runner и OAuth ниже.
-
-### Перевыпуск токена Runner
-
-На CE 19.6.2 создали Runner проекта и зарегистрировали официальный Runner 19.6.0. Старый токен прошёл `POST /api/v4/runners/verify` с 200 на CE и получил 403 на свежем GitCrab `1a30bb9`. GitCrab выдал новый токен через `POST /api/v4/user/runners` с 201. В отдельной конфигурации Runner зарегистрировался с прежними тегами, привязкой к импортированному проекту и `run_untagged=false`. Runner выполнил задание на исходном коммите, API вернул `success` и trace с контрольным содержимым. После удаления Runner новый токен получил 403.
-
-На независимых закрытых проектах CE и GitCrab повторили процедуру с официальным Shell Runner `19.6.0` (`9e4c6b50`). В оба проекта обычным Git push отправили коммит `30da5e6b0d4b925e600e0bdc3ab52dab4d997d9d`. На обоих стендах старый Runner после удаления получил 403, а повторная регистрация завершилась с кодом 1. Новый Runner получил отдельные ID и токен, сохранил проект, теги и `run_untagged=false`. Он скачал тот же коммит, выполнил задание и вернул проверенный trace. После удаления нового Runner его токен тоже получил 403. Активным заданиям при переключении дают завершиться. Отдельная парная проверка подтвердила работу уже выданного токена до завершения задания и запрет новых назначений отозванному Runner. [Приёмка Runner](quality/runner-acceptance-2026-12-06.md)
-
-### Проектные токены и OAuth
-
-CE и GitCrab нативно выпускают проектные и групповые токены. В парных проверках проектный токен Reporter читал свой проект по REST и Git, проверка чужого проекта отказала. Ротация сохраняла ID бота и роль. Старый токен переставал работать. Повтор на GitCrab `fb738f6c` также подтвердил раздельную область группового и проектного deploy token для Git и generic-пакетов. При переключении запишите соответствие исходного и целевого ботов и замените реквизиты интеграции. Приёмка #18
-
-На CE и GitCrab прошли регистрация confidential OAuth-приложения, браузерное согласие, callback с проверкой `state`, PKCE S256, отказ при повторном обмене кода, ограничения `read_user`, обновление и отзыв токена. Для перевыпуска на GitCrab зарегистрируйте новый клиент, обновите его идентификатор и секрет у интеграции и повторите согласие владельца. CE также позволяет сменить секрет с сохранением ID приложения. Приёмка #18
-
-Для deploy keys CE хранит `can_push` отдельно для каждого проекта. На CE 19.6.2 и GitCrab `fb738f6c` один и тот же публичный ключ зарегистрировали в первом закрытом проекте, подключили по ID во втором и установили `can_push: true` только во втором. Git SSH читал оба проекта, а запись прошла только во втором. После отзыва разрешения SSH-доступ ко второму проекту прекратился и чтение первого сохранилось. Старый ключ после удаления был отклонён. В экспериментальной ветке #230 также проверили перенос исключения для защищённой ветки и повтор после локального отзыва. Результаты #230
-
-Для активных CI job tokens завершите задания на исходном стенде или дождитесь их истечения перед переключением. Проверка артефактов подтвердила отказ завершившемуся job token в обоих стендах и доступ активного токена только в разрешённой области. [Приёмка CI-артефактов](quality/ci-artifacts-acceptance-2026-12-06.md)
-
-## Один репозиторий
-
-Извлеките `project.bundle` из доверенного экспорта CE или возьмите локальную bare-копию. Задайте `DATABASE_URL` стенда. Создайте владельца командой `forge-server create-user alice`, если его ещё нет.
+- To preserve project ID `42`, add `--preserve-source-instance ce-lab --preserve-source-project-id 42`. Check `project_id` and `source_instance` in the plan. A conflicting ID or path stops the import. Use a clean target to rehearse ID preservation if you already imported the project with a different ID.
+- For protected refs, add `--source-project 42` with `--protected-branches` and/or `--protected-tags` pointing to the relevant exports. Resolve unsupported exceptions before continuing. For deploy keys, prepare the role-only file below first.
 
 ```sh
-target/debug/forge-server import-repository \
+gitcrab import-repository \
   --owner alice --name demo --source /path/to/project.bundle \
   --default-branch main --repos ./repositories --dry-run > import-plan.json
 ```
 
-Укажите реальную ветку по умолчанию. Сверьте `project`, `default_branch` и `refs` плана с экспортом и исходным проектом. Для первого импорта нового проекта ожидается `"action":"create"`. Команда проверяет Git и переданные правила защиты во временном хранилище. Она печатает `snapshot_sha256` для того же набора входных данных.
-
-С проверенным планом и установленным `jq` выполните импорт в тот же стенд.
+Compare `project`, `default_branch` and `refs` with the CE project. A new project should report `"action":"create"`. Use `jq` to carry the reviewed fingerprint into both commands.
 
 ```sh
 snapshot=$(jq -er '.snapshot_sha256' import-plan.json) &&
-  target/debug/forge-server import-repository \
+  gitcrab import-repository \
     --owner alice --name demo --source /path/to/project.bundle \
     --default-branch main --repos ./repositories --expect-snapshot "$snapshot"
 ```
 
-До открытия проекта для записи сверьте импорт с тем же SHA из плана.
-
 ```sh
-target/debug/forge-server import-repository \
+gitcrab import-repository \
   --owner alice --name demo --repos ./repositories \
   --verify-target --expect-snapshot "$snapshot"
 ```
 
-Команда читает целевую базу и репозиторий. Она возвращает `"action":"verified"` после сверки SHA веток и тегов, Git HEAD и ветки по умолчанию в базе. Под блокировкой репозитория она также проверяет объекты через `git fsck`.
+Require `"action":"verified"`. This checks the branch and tag OIDs, Git HEAD, the database default branch and Git object integrity under the repository lock. Reuse the same snapshot to resume interrupted imports. Import related repositories with `import-wiki`, `import-snippet` and `import-forks` where applicable.
 
-Для проекта с защищёнными ветками или тегами передайте во все три команды ID исходного проекта в `--source-project` и пути к имеющимся файлам экспорта в `--protected-branches` и `--protected-tags`. Сверка проверит эти правила в целевом проекте. Непредставимые исключения защиты останавливают импорт. Клонируйте импортированный проект обычным Git и проверьте чтение и запись несколькими ролями.
+Keep the target private until you finish importing access controls and CI history. Then compare visibility and apply the appropriate value through `PUT /api/v4/projects/:id`. Test numeric and path URLs, authenticated and anonymous clones and allowed and denied pushes.
 
-### Перенос проектных deploy keys
+### Deploy keys and protected branches
 
-Выгрузите связи конкретного проекта из проверенного снимка CE. В выгрузке открытые ключи, отпечатки, владельцы, сроки и `can_push` для каждой связи.
-
-```sh
-PGSERVICE=ce_snapshot psql -XqAt -v project_id=42 \
-  -f scripts/export-project-deploy-keys.sql > deploy-keys.ndjson
-target/debug/forge-server import-deploy-keys \
-  --owner alice --name demo --source-project 42 \
-  --source-instance ce-prod --source deploy-keys.ndjson
-```
-
-Сначала импортируйте аккаунты с тем же `--source-instance` и подготовьте целевой проект. Выполните `import-deploy-keys` при остановленном GitCrab. Команда возвращает исходные и локальные ID. Повтор сохраняет прежний ID, локальные изменения и отзывы. В отчёте отдельно видны `matched`, `removed` и `locally_modified`. Проверьте прежний Git SSH ключ на чтении и записи в каждом проекте.
-
-### Перенос разрешений deploy keys для защищённых веток
-
-GitLab CE 19.6.2 пропускает разрешения для deploy keys в переносимом архиве проекта. Возьмите полный список правил из того же снимка БД CE, из которого выгрузили ключи. Для первого импорта репозитория подготовьте файл с ролевыми правилами. Передайте его в `--protected-branches` при составлении плана, импорте и проверке репозитория.
+CE project exports can omit deploy-key grants. If a branch has these grants, export the full rules from the same CE database snapshot. Use `protected-branches-roles.ndjson` for `--protected-branches` in all three repository commands above.
 
 ```sh
 PGSERVICE=ce_snapshot psql -XqAt -v project_id=42 \
@@ -180,37 +126,81 @@ jq -c '.push_access_levels |= map(select(.deploy_key_id == null))' \
   protected-branches-full.ndjson > protected-branches-roles.ndjson
 ```
 
-При остановленном GitCrab примените полный файл после `import-deploy-keys`. GitCrab сверит базовые правила и подставит локальный ID только для ключа, у которого есть право записи в этом проекте.
+After importing accounts and the project, import the per-project public key associations, owners, fingerprints, expiration and `can_push` settings.
 
 ```sh
-target/debug/forge-server import-protected-branches \
+PGSERVICE=ce_snapshot psql -XqAt -v project_id=42 \
+  -f scripts/export-project-deploy-keys.sql > deploy-keys.ndjson
+gitcrab import-deploy-keys \
+  --owner alice --name demo --source-project 42 \
+  --source-instance ce-lab --source deploy-keys.ndjson
+```
+
+Record source and local key IDs. Inspect `matched`, `removed` and `locally_modified` on replay. For branches with deploy-key grants, apply the full policy offline. GitCrab checks the base rules and requires each mapped key to hold a writable grant on this project.
+
+```sh
+gitcrab import-protected-branches \
   --owner alice --name demo --repos ./repositories \
-  --source-project 42 --source-instance ce-prod \
+  --source-project 42 --source-instance ce-lab \
   --source protected-branches-full.ndjson
 ```
 
-Проверьте итоговые правила той же командой с `--verify-target`. Повтор сравнивает результат с записью импорта и сохраняет локальные изменения, в том числе отзыв разрешений. До переключения трафика проверьте разрешённые и запрещённые push исходным ключом и обычными аккаунтами. Для чтения резервной копии после этого этапа используйте версию GitCrab с поддержкой `import-protected-branches`.
+Repeat with `--verify-target`. Recheck grants after restore using a build that supports `import-protected-branches`. Test a shared key across projects, including a read-only grant, a protected branch, a forbidden push and a revoked grant. Confirm that replay preserves local edits and revocations.
 
-На синтетическом проекте GitLab CE 19.6.2 перенесли три Git refs, ролевые правила и разрешение для deploy key из снимка БД. Сохранили исходный ID проекта 92 и сопоставили ключ 27 с локальным ID 1. Исходный отпечаток Git и итоговую политику проверили до резервной копии и после восстановления в пустые PostgreSQL и каталог репозиториев. Исходный ключ обновил разрешённую ветку, а push в контрольную ветку получил отказ и оставил её SHA прежним.
+## Move files and project policies
 
-### Сохранение числового ID проекта
+Use the same source snapshot for Git refs, `lfs.tar.gz`, `uploads.tar.gz` and `packages.tar.gz`. Verify the repository fingerprint before moving files. Record the owner, size and SHA-256 of each source file. Compare downloaded bytes as an authorized member and confirm denial for an outsider. Repeat imports and confirm that changed files cannot overwrite verified content.
 
-При подготовке стенда к переезду проверьте ID проекта в исходном CE. Передайте `--preserve-source-instance` с постоянным обозначением экземпляра и `--preserve-source-project-id` с этим ID. Укажите оба параметра в плане, импорте и `--verify-target`. Например, для проекта 42 из экземпляра `ce-prod` передайте `--preserve-source-instance ce-prod --preserve-source-project-id 42`. Сверьте `project_id` и `source_instance` в плане. Используйте `--expect-snapshot` из этого плана при записи.
+### Git LFS
 
-Остановите GitCrab на целевом стенде перед записью. Импорт резервирует исходный ID при создании проекта и отклоняет занятый ID или путь. После импорта проверьте исходные числовые URL проекта и вложений с теми же ролями. Если проект уже перенесён с другим ID, используйте отдельный чистый стенд для репетиции с сохранением ID.
-
-Сверьте `visibility` через REST исходного проекта и примените то же значение через `PUT /api/v4/projects/:id` на GitCrab. В тесте это восстановило доступ аутентифицированного пользователя без роли к двум проектам с видимостью `internal` и сохранило прежний отказ для закрытых проектов.
-
-## Git LFS
-
-Before serving imported repositories, [apply and verify the source LFS setting](quality/project-lfs.md) from the owner's full project API response. Git refs and object files alone do not preserve a disabled setting. Check `fields.lfs_enabled` for `matched`, then confirm the transfer decisions as the owner, a Reporter and an outsider.
-
-## Идентификаторы репозиториев Container Registry
-
-Возьмите ID исходного проекта из того же снимка CE, из которого переносите проект. Выгрузите инвентарь из основной базы GitLab Rails. Используйте соединение только для чтения с восстановленной копией исходной БД. Обычный экспорт проекта включает политику очистки, а записи `container_repositories` выгружаются отдельно. Числовые ID в БД метаданных Distribution относятся к другому набору записей.
+A Git bundle omits the LFS policy. Save the group settings and the owner's full `GET /api/v4/projects/:id` response. A simple project listing omits the flag. Apply the settings from the extracted project export and the same API snapshot.
 
 ```sh
-PGSERVICE=ce-snapshot-readonly PGOPTIONS='-c default_transaction_read_only=on -c timezone=UTC' \
+gitcrab import-project-policies --owner alice --name demo \
+  --source-project 42 --source ./tree/project --project-api ./project.json
+```
+
+Check `fields.lfs_enabled` for a boolean source value and `matched` status. The full REST snapshot pins the effective value as a project override. It cannot distinguish an inherited result from an explicit setting. Without a project override, check the group default. Stop on a missing setting, conflicting import record or changed target value.
+
+For `import-lfs` with the default client layout, store the object at `<first two hex digits>/<next two>/<full SHA-256>`. Shared GitLab storage uses the remaining digits as the filename. Select `--layout gitlab` and pass a project-scoped TSV from [export-lfs-manifest.sql](../scripts/export-lfs-manifest.sql) via `--manifest`. Run `check-lfs` against reachable pointers. Check [LFS transfers](../tests/server/lfs_policy.rs) as an owner, a Reporter and an outsider, including previously issued object URLs after disabling LFS or revoking access.
+
+### Uploads and secure files
+
+For `import-uploads`, supply the extracted `uploads/` directory with paths `<secret from original URL>/<filename>`. To preserve upload IDs, add `--source-project 42 --metadata uploads.ndjson --users users.tsv`. Record `project_id`, `id`, `secret`, `filename`, `sha256`, `created_at` and `uploaded_by`. Use `GET /api/v4/projects/:id/uploads` and the original bytes. Stop on ID collisions. Check the original `/-/project/<id>/uploads/…` URLs as well as path-based URLs. Original numeric links also depend on the project ID.
+
+For secure files, put the array from `GET /api/v4/projects/:id/secure_files` in the `secure_files` field of a JSON manifest with `source_instance` and `project_id`. Save each authenticated download as `<id>.bin` in a private directory.
+
+```sh
+gitcrab import-secure-files \
+  --owner alice --name demo --source-instance ce-lab --source-project 42 \
+  --source secure-files.json --files ./secure --repos ./repositories
+```
+
+Verify the original IDs and file hashes through the API. GitCrab encrypts the stored bytes. Ensure a repeat import respects local deletions.
+
+### Generic and npm packages
+
+Use `import-generic-packages` for the project registry NDJSON and a directory of `<source file ID>.bin` files. For npm, combine the project package list, package file records and npm metadata from one snapshot. Use one NDJSON row per `default` version.
+
+- Include `project_id`, `id`, `creator_id`, `name`, `version`, `package_type`, `status`, `created_at`, `last_downloaded_at`, `files` and `npm`. Put the entry from `versions` in `npm.manifest` and the REST tags pointing to that version in `npm.tags`.
+- Include one nonempty tarball up to 16 MiB in `files`. Record `id`, `package_id`, `path`, `file_name`, `created_at`, `size`, `file_sha256` and any available `file_sha1`. Both `path` and `file_name` must equal `<name>-<version>.tgz`. Store its bytes as `<file ID>.bin`.
+- Verify `dist.shasum` and any `dist.integrity` before filling a null CE `file_sha256` with the SHA-256 of the downloaded bytes. Map creators in `users.tsv`.
+
+```sh
+gitcrab import-npm-packages \
+  --owner alice --name demo --repos ./repositories \
+  --source-project 42 --source-instance ce-lab --source ./npm.ndjson \
+  --users ./users.tsv --files ./npm-files
+```
+
+Review the ID mappings and repeat the command. Expect `"action":"unchanged"` for each version. Verify versions, tag assignments and tarball checksums through the project's npm API.
+
+### Container Registry
+
+Export the project inventory from the **Rails database**. The Distribution metadata database uses a separate set of IDs. A portable project export can include the cleanup policy but omits `container_repositories`.
+
+```sh
+PGSERVICE=ce_snapshot PGOPTIONS='-c default_transaction_read_only=on -c timezone=UTC' \
   psql -XqAt -v ON_ERROR_STOP=1 -v source_project=42 > registry-repositories.ndjson <<'SQL'
 SELECT jsonb_build_object(
     'project_id', project_id,
@@ -224,194 +214,114 @@ ORDER BY id;
 SQL
 ```
 
-Сверьте ID и путь проекта с планом переноса. В `name` пустая строка означает базовый OCI-репозиторий. Для вложенного образа используется относительное имя, например `tools/cache`. Сохраните инвентарь вместе со снимком проекта.
+An empty `name` means the base repository. Nested repositories use relative names such as `tools/cache`. Confirm the source project ID and path against the migration plan.
 
 ```sh
-target/debug/forge-server import-project-policies \
+gitcrab import-project-policies \
   --owner alice --name demo --source-project 42 --source ./tree/project \
   --registry-repositories ./registry-repositories.ndjson --dry-run
 ```
 
-Проверьте счётчики `source`, `matched` и `inserted` в разделе `registry_repositories`. Повторите команду без `--dry-run` в том же стенде. Импорт сохраняет ID и время создания. Совпадающие записи учитываются при повторном прогоне. Коллизия ID, относительного имени или времени создания останавливает транзакцию. PostgreSQL выделяет новым записям ID выше импортированного максимума, сохраняя прежнюю позицию последовательности, когда она уже выше.
+Review `source`, `matched` and `inserted` under `registry_repositories`. Repeat without `--dry-run`. GitCrab preserves IDs and creation times. A conflicting ID, relative name or timestamp aborts the transaction.
 
-Перенос blobs и БД метаданных Registry проходит отдельным шагом. После восстановления сверяйте список репозиториев и тегов через API и digest образов через OCI-клиент. [Проверка переноса Registry](quality/oci-registry-resume-index-2026-12-03.md)
-
-## Выключенная политика очистки Container Registry
-
-Выключенную политику CE можно сохранить через импорт проектных настроек. Возьмите `container_expiration_policy.ndjson` из распакованного экспорта проекта или передайте сохранённый `GET /api/v4/projects/:id` через `--project-api`. При использовании обоих источников GitCrab сверяет ID проекта и параметры политики.
+To retain a **disabled** cleanup policy, provide `container_expiration_policy.ndjson` from the project export or the full project response via `--project-api`. If you supply both, the project ID and policy must agree.
 
 ```sh
-target/debug/forge-server import-project-policies \
+gitcrab import-project-policies \
   --owner alice --name demo --source-project 42 --source ./tree/project \
   --retain-disabled-container-expiration-policy --dry-run
 ```
 
-Проверьте `container_expiration_policy.status` и повторите команду без `--dry-run`. GitCrab сохраняет только политику с `enabled: false`. Аутентифицированные пользователи, которым виден проект, получают поле `container_expiration_policy` в полном ответе проекта. Время `next_run_at` относится к снимку CE. Политика остаётся выключенной, а чтение параметров не запускает очистку.
+Check `container_expiration_policy.status` before removing `--dry-run`. Only `enabled: false` is supported. The target keeps `next_run_at` as historical metadata. Compare `container_registry_access_level` from `project_feature.ndjson` or the API response against effective member and nonmember permissions. Investigate `local_value_changed` on replay before continuing.
 
-`import-project-policies` берёт `container_registry_access_level` из `project_feature.ndjson` или сохранённого ответа REST. Перед переключением сверяйте доступ пользователя с ролью и пользователя без роли. Если на GitCrab после переноса изменили настройку, повторный аудит показывает `local_value_changed` и сохраняет локальное значение.
+Restore the external Registry's blobs and metadata database separately. GitCrab issues authorization tokens for the Registry. Verify the signing certificate, repository and tag lists and download manifests, configurations and layers by both tag and digest. Test an owner, a read-only Reporter, an outsider and an anonymous client. A matching tag list alone cannot prove blob availability.
 
-## Вебхуки проекта
+## Import project records
 
-Выгрузите каждый вебхук через `GET /api/v4/projects/:id/hooks/:hook_id` в одну строку NDJSON. Для каждой строки подготовьте запись с `id`, `source_url`, `target_url` и применимыми `token` и `signing_token`. Передайте этот JSON-массив через stdin. Получите авторизованные секреты отдельно от REST-снимка, который содержит только признаки их наличия.
+### Webhooks
+
+Save one `GET /api/v4/projects/:id/hooks/:hook_id` response per NDJSON line. Prepare a private JSON array of `id`, `source_url`, `target_url` and any applicable `token` and `signing_token`. Obtain the secrets separately from the REST snapshot, which only records their presence. Use test receivers and keep delivery disabled during the import.
 
 ```sh
-target/debug/forge-server import-project-webhooks \
+gitcrab import-project-webhooks \
   --owner alice --name demo --source-instance ce-lab --source-project 42 \
   --source hooks.ndjson < hook-map.json
 ```
 
-При импорте остановите целевой GitCrab. Адрес получателя проходит обычную проверку сетевой политики GitCrab. Повтор подтверждает соответствие и сохраняет изменения и удаления, сделанные на целевом сервере. Активные неподдерживаемые параметры останавливают запись всего пакета.
+GitCrab checks destination URLs against its network policy. Unsupported active settings stop the batch. Confirm that replay respects target edits and deletions.
 
-## История состояний задач
+### Issues and state changes
 
-Команда `import-issues` принимает NDJSON с исходными ID задач и файл `--users` для сопоставления авторов. В штатной выгрузке CE отсутствуют ID событий состояния и ссылка на MR-источник. Сверьте каждое событие с REST или доверенной записью того же снимка по исходной задаче, автору, состоянию и времени. Если совпало несколько записей, используйте явную карту ID.
+Use `import-issues` with NDJSON containing original issue IDs and `--users` for the author map. Review confidential issues separately before opting in with `--include-confidential`. CE exports can omit state event IDs and the originating merge request. Match each event to the same snapshot by issue, actor, state and timestamp. Supply an explicit ID map for ambiguous matches.
 
-Для ручных `closed` и `reopened` добавьте в `resource_state_events` исходные `id` и `issue_id`. Укажите явный `null` в `source_commit` и `source_merge_request_id`, а в `close_after_error_tracking_resolve` и `close_auto_resolve_prometheus_alert` укажите `false`. События без этих данных или с автоматическим источником попадут в счётчик пропусков.
+For manual `closed` and `reopened` events, include the original `id` and `issue_id` under `resource_state_events`. Set `source_commit` and `source_merge_request_id` to explicit `null`, and `close_after_error_tracking_resolve` and `close_auto_resolve_prometheus_alert` to `false`. Inspect skipped counts for missing fields and automatic events.
 
-GitCrab хранит исходный ID события отдельно. REST использует локальный ID, поэтому старые URL событий требуют сопоставления. Повторный запуск оставляет историю без дублей. Дополнить прежний импорт можно для того же снимка, пока у целевой задачи нет событий состояния. Порядок событий с совпавшим временем в обсуждении предстоит сверить отдельно.
+REST uses local event IDs. Map old event URLs and check ordering for equal timestamps. You can add events from the same snapshot to an earlier import while the target issue has no state events. Verify that a replay avoids duplicates.
 
-## Внешние версии diff для merge request
+### External merge request diffs
 
-Снимите `merge_requests.ndjson` и внешние версии diff с одного синтетического проекта GitLab CE 19.6.2 при остановленной записи в проект. Выполните экспорт на стенде CE с доступом на чтение к БД и настроенному хранилищу внешних diff. Укажите новый каталог для выгрузки.
+Freeze writes to the synthetic project. Capture `merge_requests.ndjson` and export the external versions from the same snapshot on CE, with read access to its database and diff storage. Use a new output directory.
 
 ```sh
 FORGE_SOURCE_PROJECT_ID=42 FORGE_EXTERNAL_DIFF_DIR=/path/to/external-diffs \
-  gitlab-rails runner /path/to/forge/scripts/export-project-external-diffs.rb
+  gitlab-rails runner /path/to/git-crab/scripts/export-project-external-diffs.rb
 ```
 
-Скопируйте манифест вместе с файлами `external-diff-*.bin`. Подготовьте репозитории и карту пользователей, а для MR из форков добавьте карту проектов. Укажите аккаунт GitCrab с ролью Owner в целевом проекте и доступом на чтение к исходным репозиториям MR. Запустите импорт при остановленном GitCrab.
+Copy `external-diffs.ndjson` and all `external-diff-*.bin` files together. The exporter accepts up to 8 MiB per external diff. Prepare the repositories and user map. For forked reviews, map source project IDs to GitCrab namespace/project paths in `projects.tsv`. The actor needs Owner access to the target and read access to the mapped sources.
 
 ```sh
-target/debug/forge-server import-merge-requests \
-  --owner demo-group --name demo --source-project 42 \
+gitcrab import-merge-requests \
+  --owner alice --name demo --source-project 42 \
   --source ./merge_requests.ndjson --users ./users.tsv \
   --projects ./projects.tsv --actor alice --repos ./repositories \
   --external-diffs ./external-diffs/external-diffs.ndjson
 ```
 
-Повторите команду с тем же манифестом и проверьте, что число новых версий равно нулю. После запуска GitCrab откройте прежние числовые ID в `/api/v4/projects/42/merge_requests/:iid/versions/:id` и сравните коммиты, diff и доступ ролей. В выгрузку входят внешние файлы до 8 МиБ каждый. Смена содержимого или занятый ID версии останавливают импорт.
+Changed content or a conflicting version ID stops the import. Repeat with the same manifest and verify zero new versions. Compare commits, diffs and permissions at `/api/v4/projects/:id/merge_requests/:iid/versions/:version_id` using the mapped project ID.
 
-## npm-пакеты
+## Import CI history
 
-Соберите снимок одного проекта из списка пакетов, списка файлов и метаданных npm-реестра того же экземпляра CE. Для каждой версии со статусом `default` используйте отдельную строку NDJSON с полями `project_id`, `id`, `creator_id`, `name`, `version`, `package_type`, `status`, `created_at`, `last_downloaded_at`, `files` и `npm`. В `npm.manifest` поместите запись версии из `versions`, а в `npm.tags` — имена тегов, которые ссылаются на эту версию. Берите назначенные теги из записей пакетов REST.
+Use a private, writable target project with its source ID preserved and a matching repository import record. Import accounts with the same `--source-instance`. Keep GitCrab offline and finish this step before creating new pipelines in the project.
 
-В `files` укажите один архив размером до 16 МиБ. Запишите `id`, `package_id`, `path`, `file_name`, `created_at`, `size`, `file_sha256` и доступный `file_sha1`. Для `path` и `file_name` используйте исходное имя архива `<name>-<version>.tgz`. Сохраните скачанные байты в `<id>.bin`. Для исходных создателей подготовьте карту TSV с ID и именем пользователя GitCrab.
-
-Если CE возвращает `null` в `file_sha256`, сверяйте скачанный архив с `dist.shasum` из метаданных той же версии. После сверки запишите SHA-256 скачанных байтов в снимок.
-
-Остановите GitCrab на целевом стенде перед импортом. Оставьте базу запущенной.
+Export pipeline, job and artifact metadata from the restored CE database. Set `pipeline_id` only when selecting a single pipeline.
 
 ```sh
-target/debug/forge-server import-npm-packages \
-  --owner alice --name demo --repos ./repositories \
-  --source-project 77 --source-instance ce-demo --source ./npm.ndjson \
-  --users ./users.tsv --files ./npm-files
-```
-
-Сверьте выведенные пары исходных и целевых ID. Повторите команду с тем же снимком. Ожидается `"action":"unchanged"` для каждой версии. Запустите GitCrab и проверьте версии, назначения тегов и контрольные суммы скачанных архивов через проектный npm API.
-
-## Проверка файлов из резервной копии CE
-
-Для контрольного проекта извлеките Gitaly bundle и выбранные файлы из `lfs.tar.gz`, `uploads.tar.gz` и `packages.tar.gz` одной резервной копии. Сверьте объекты с исходным проектом и запишите SHA-256. Для `import-lfs` разложите файлы по пути `<первые 2 символа SHA>/<следующие 2>/<полный SHA>`. Для `import-uploads` используйте `<каталог из исходного URL>/<имя файла>`. Для `import-generic-packages` сохраните файлы под именами `<исходный ID файла>.bin` и подготовьте NDJSON по записи реестра того же снимка.
-
-Сначала импортируйте Git и проверьте отпечаток целевого репозитория. Затем перенесите файлы и повторите каждый импорт. В контрольном прогоне с резервной копией тестового экземпляра CE 19.6.2 сошлись три Git refs, HEAD и SHA-256 трёх файлов. GitCrab вернул исходные байты LFS, вложения и generic-пакета участнику с наследуемой ролью Developer. Посторонний пользователь доступ не получил. Повторы не создали дубли, а подмена вложения или пакета в подготовленных файлах остановила повтор без замены проверенных байтов.
-
-В прогоне без сохранения ID ссылка с путём проекта и ссылка с новым ID открыли вложение. Исходная ссылка `/-/project/<ID CE>/uploads/…` вернула 404. При проверке переезда включите исходные числовые URL в перечень ссылок и фиксируйте, какие из них требуют сопоставления.
-
-Повторная репетиция с сохранением ID 2 открыла тот же числовой URL и вернула исходные байты вложения. Посторонний пользователь доступ не получил. Повторный импорт сохранил ID 2, а обычное создание следующего проекта выдало ID 3.
-
-На GitCrab `6378178` перенесли из одного штатного архива CE 19.6.2 три Git refs, LFS, вложение и версию generic-пакета, сохранив ID проекта 2. Повторили все четыре импорта и сверили результаты. После `verify-backup --git-fsck` восстановили GitCrab в отдельный PostgreSQL и новый каталог репозиториев. Сверили отпечаток импорта, заново клонировали проект, скачали LFS, пакет и вложение по исходному числовому URL. Наследуемый Developer получил исходные байты, посторонний пользователь получил отказ.
-
-## Вложения и secure files
-
-Чтобы сохранить числовой URL REST для вложения, добавьте `--metadata uploads.ndjson` и `--users users.tsv` к `import-uploads`. Для каждой строки сохраните `project_id`, исходный `id`, `secret` из URL, `filename`, `sha256` исходных байтов, `created_at` и `uploaded_by`. Возьмите ID, имя, дату и автора из `GET /api/v4/projects/:id/uploads`. Повтор проверяет исходный файл и соответствие ID. Если ID уже занят другим вложением, импорт отклоняет запись.
-
-Для secure files сохраните `GET /api/v4/projects/:id/secure_files` в массив `secure_files` JSON-манифеста с `source_instance` и `project_id`. Скачайте каждый файл через его штатный URL и сохраните байты в `<ID>.bin`.
-
-```sh
-target/debug/forge-server import-secure-files \
-  --owner alice --name demo --source-instance ce-lab --source-project 42 \
-  --source secure-files.json --files ./secure --repos ./repositories
-```
-
-Проверьте исходные ID и SHA-256 по числовым URL после запуска. GitCrab шифрует сохранённые байты, сверяет каждый файл на повторе и оставляет удалённый на целевом стенде файл удалённым.
-
-## Инвентарь истории CI
-
-Выгрузите метаданные пайплайнов, заданий и артефактов из восстановленной БД GitLab CE 19.6.2. Укажите исходный ID проекта. Параметр `pipeline_id` ограничивает выгрузку одним пайплайном.
-
-```sh
-PGSERVICE=ce_snapshot psql -XqAt -v project_id=93 -v pipeline_id=5 \
+PGSERVICE=ce_snapshot psql -XqAt -v project_id=42 -v pipeline_id=5 \
   -f scripts/export-project-ci-history.sql > ci-history.ndjson
 ```
 
-Для контрольного пайплайна сверьте ID и IID, Git SHA, состояние и временные метки со штатным API CE. Для ZIP сверьте размер и SHA-256. Срок хранения задания и срок хранения каждого файла записаны отдельно. В штатной копии trace может находиться в `builds.tar.gz` или рядом с артефактами в `artifacts.tar.gz`. Для сверки используйте файлы из того же снимка.
+Verify IDs, IIDs, commit SHA, state and timestamps against CE. Compare file hashes and keep job retention and file expiration separate. A trace can reside in `builds.tar.gz` before archival. Use an archived trace from `artifacts.tar.gz` for import. Stage each file as `<artifact ID>.bin`. Supported payloads include ZIP archives and gzip JUnit reports up to 16 MiB each, plus archived traces up to 8 MiB. Check the report for skipped metadata and unsupported files.
 
-На синтетическом CE штатный Runner 19.6.0 выполнил задание 7 в API-пайплайне 5 проекта 93. Сняли две копии CE 19.6.2: до и после архивации trace. Из обеих копий прочитали тот же Git SHA, ZIP, JUnit и trace. После восстановления дампа второй копии в отдельной PostgreSQL 18.7 экспорт CI и данные о приватности проекта и членстве владельца совпали с исходными побайтно. Штатный веб-сервер CE в этой проверке использовался для исходных запросов.
-
-### Импорт завершённых пайплайнов веток
-
-Импортируйте аккаунты с тем же `--source-instance` и репозиторий с сохранением ID приватного проекта. Подготовьте ZIP и уже архивированный trace из `artifacts.tar.gz` того же снимка. Сохраните исходные байты отдельных файлов как `<ID артефакта>.bin` в отдельном каталоге. В примере ZIP называется `3.bin`, а trace — `6.bin`.
-
-При остановленном GitCrab выполните импорт до запуска собственных пайплайнов в целевом проекте.
+- Select completed branch pipelines from `api`, `push` or `schedule` and finished jobs. Require the commit to be reachable from the imported branch.
+- For scheduled history, import the schedule first with `import-ci-schedules`, the same source instance and project, and the user map. Use full branch or tag refs and `raw=false` for schedule variables. GitCrab creates disabled schedules. A missing or deleted schedule mapping blocks the initial history import.
+- For parent and child pipelines, omit `pipeline_id` and export both records together. Keep `parent` and the bridge's local include path. The importer supports one child level, one bridge link and one local configuration file on the same project and branch.
+- To preserve original pipeline, job or schedule URLs, add `--preserve-source-ids` to the corresponding history or schedule command. Resolve any ID collisions before continuing.
 
 ```sh
-target/debug/forge-server import-ci-history \
+gitcrab import-ci-history \
   --owner alice --name demo --repos ./repositories \
-  --source-project 93 --source-instance ce-prod \
+  --source-project 42 --source-instance ce-lab \
   --source ci-history.ndjson --files ./ci-history-files
 ```
 
-Этот этап принимает завершённые пайплайны веток с источниками `api`, `push` и `schedule` и их завершённые задания. Git-коммит должен быть достижим из исходной ветки в импортированном репозитории. Команда сохраняет IID, исходный тип запуска, Git SHA, результат заданий, ZIP, архивированный trace, JUnit в gzip и даты хранения. Отчёт сопоставляет глобальные ID пайплайнов и заданий с локальными и отдельно считает пропущенные метаданные ZIP. Импортированные задания доступны для чтения, их повторный запуск отклоняется. Повтор той же команды сверяет снимок и сохраняет локальные удаления.
+Compare source and target IDs and IIDs, trigger type, owner, SHA, job results, parent links, reports, traces and retention. Verify that users can read permitted history and cannot retry imported jobs. A replay must respect local deletions and avoid new jobs or webhook deliveries. Check unauthenticated downloads explicitly, since CE and GitCrab can return different denial codes.
 
-Добавьте `--preserve-source-ids`, чтобы сохранить исходные числовые URL пайплайнов и заданий. Импорт с этим флагом требует остановленного GitCrab и отклоняет коллизии. Такой же флаг у `import-ci-schedules` сохраняет числовые ID расписаний.
+### Pipeline variables and schedule recovery
 
-Для пайплайна с источником `schedule` сначала перенесите его расписание командой `import-ci-schedules` в тот же проект, с теми же `--source-instance` и `--source-project`. Она создаёт выключенное расписание и сохраняет соответствие его исходного и локального ID. Если этого соответствия нет или расписание удалено до первого импорта истории, команда отклоняет весь пакет. Успешный импорт добавляет пайплайн в историю расписания и сохраняет его отдельно от новых запусков.
+For historical variables, take `GET /api/v4/projects/:id/pipelines/:pipeline_id/variables` from the same snapshot. Create a mode `0600` JSON array of `project_id`, `partition_id`, `pipeline_id`, `sha` and `variables`. Each variable contains `key`, `value`, `variable_type` and `raw`. Pass the file via `--variables-snapshot` together with the original NDJSON. Include only pipelines in that batch.
 
-Для дочернего пайплайна экспортируйте родительскую и дочернюю записи из одного снимка в одном запуске SQL без фильтра `pipeline_id`. Выгрузка добавляет связь `parent` и путь локального include у bridge. Импорт принимает пару завершённых пайплайнов одной ветки и проекта. Поддерживаются один уровень вложенности, одна связь bridge с дочерним запуском и один локальный файл конфигурации. Отберите связанный набор записей целиком, чтобы импорт проверил обе стороны до записи.
+GitCrab encrypts values and import records with the CI key. Back up that key and test rotation and restore. Confirm that an unchanged replay succeeds and a changed snapshot fails. Test REST read permissions. Historical values must stay out of Runner jobs and scheduler inputs.
 
-Из проверенного архива проекта 93 перенесли API-пайплайн 5 с исходным IID 1 и задание 7. REST выдал ZIP и trace с исходными SHA-256 владельцу и Reporter. После холодного восстановления в отдельные PostgreSQL и каталог репозиториев повтор подтвердил те же локальные ID и контрольные суммы. После локального удаления ZIP новый повтор оставил ZIP удалённым и сохранил trace. В тесте без авторизации CE вернул HTTP 404 на прямой запрос ZIP, GitCrab вернул HTTP 401.
+After restore, compare schedule owner, ref, time zone, inputs, variables and history. Confirm that disabled schedules enqueue nothing. Enable one controlled test schedule, let it become due and verify one new pipeline on the expected SHA, the next IID and the expected job output. Check again for duplicates on the following scheduler pass.
 
-Отдельный проект CE 19.6.2 с ID 104 получил пайплайн 8 от обычного Git push в `main`. Его задание выполнил GitLab Runner 19.6.0. На GitCrab `68c62bc` (SHA-256 `3e5a4f8ee78e85d48d62b4940e45b00def9fadbf23fddba6d82047bc0553fe89`) исторический пайплайн сохранил `source=push`, IID, прежний и новый SHA, автора и исходный ZIP по SHA-256. В этом снимке CE trace ещё находился вне архива артефактов. Reporter скачал ZIP, постороннему было отказано, повторный запуск вернул 403. Новый Git push в тот же проект получил следующий IID и завершился на официальном Runner. Очередь и данные подлинного push заполнились только для нового запуска. Повтор импорта подтвердил прежние ID. Целевой тест PostgreSQL прошёл для обоих источников. В полном серверном прогоне прошли 10 из 10 тестов. Clippy со строгими предупреждениями прошёл.
+## Rehearse cutover and rollback
 
-В проекте CE 110 импортировали штатную выгрузку родительского пайплайна 10, bridge 18 и дочернего пайплайна 11. На GitCrab `6ccc0c9` (SHA-256 `64a806881c61079d93d5e912e056d3d2f7dd32e5f0bedc76057b63651424d27c`) после холодного восстановления сохранились оба IID, SHA, связь bridge и архивный trace дочернего задания. Reporter прочитал историю через REST, постороннему было отказано. Повтор подтвердил соответствия ID, не создал заданий или webhook-доставок и сохранил локальное удаление дочерней записи. Вывод SQL для прежнего API-пайплайна совпал побайтно с предыдущим экспортом.
+1. **Verify the restored target.** Run `verify-backup --git-fsck` and restore into a fresh PostgreSQL database and repository directory. Recheck IDs, paths, redirects, permissions, revoked credentials, Git refs, files and registry digests. Account for every skipped object. Stop if any mandatory item is missing.
+2. **Freeze source writes.** Stop new writes over the UI, REST, GraphQL, Git HTTP and SSH, LFS, registries and packages. Pause Runner pickup, mail, schedules, webhooks and background writers. Drain or account for every request and job. Verify denials and stable final identifiers and checksums on two reads. Keep the final database snapshot, storage and decryption material together. Prevent concurrent writers.
+3. **Switch the test address with writes closed.** Check DNS, TLS, SSH host identity, clone URLs, OAuth callbacks and Registry origin. Isolate the old services and storage. Repeat the [browser and API checks](../tests/compat/README.md), Git reads, authorized file downloads and denied operations. Open controlled test writes on GitCrab only after these pass.
+4. **Roll back before any target write.** Block GitCrab access and prove it committed no writes. Reconcile IDs, refs and pending work before reopening CE. Test client reads and writes on CE.
+5. **Roll back after a possible target write.** Keep CE isolated. Freeze GitCrab and preserve its state. Reconcile every acknowledged write, including test writes, using request IDs, actors, receipts, checksums, refs and external deliveries. Replay only verified missing effects into an isolated CE copy. Stop on conflicts, uncertain deliveries or stale access. Check database durability, roles and actual object bytes before resuming traffic. If neither copy is authoritative, keep both closed.
 
-### Переменные исторических запусков
+Measure downtime through the first successful client reads and writes. Measure recovery from failure to verified service and require zero lost acknowledgments. Agree on a recovery window for the target data volume before scheduling a change.
 
-Для дополнительного импорта возьмите ответ `GET /api/v4/projects/:id/pipelines/:id/variables` с источника того же снимка. Сохраните отдельный JSON-файл с правами `0600`. Верхний уровень содержит массив записей с `project_id`, `partition_id`, `pipeline_id`, `sha` и `variables`. В `variables` поместите строки REST с `key`, `value`, `variable_type` и `raw`. Передайте путь к файлу через `--variables-snapshot` команды `import-ci-history` вместе с исходным NDJSON. Каждая запись должна ссылаться на пайплайн из этого же вызова.
-
-GitCrab шифрует значения и квитанцию переменных штатным ключом CI. Тем же файлом можно дополнить существующую запись импорта и сверить её при повторе. Изменённый файл отклоняется. REST применяет действующую проверку доступа к переменным. Runner и планировщик не получают значения из исторических записей. Сохраните ключ CI при резервном копировании. Совместную ротацию этого ключа и новых квитанций ещё предстоит проверить. Приёмка ротации
-
-На GitCrab `1fee818` (SHA-256 `054b98ceb25eddffad7811a81b83cc881ed67ca1169429ba68af62b52159db84`) дополнили историю дочернего пайплайна CE 11 одной тестовой переменной. Полный ответ REST владельцу совпал до и после холодного восстановления с ответом CE 19.6.2. Reporter получил `403`, посторонний получил `404`. Повтор сохранил ID, изменённый снимок отклонили до и после восстановления, удалённая запись повторно не появилась. Значение и квитанция были зашифрованы в PostgreSQL. Новых заданий и webhook-доставок не появилось.
-
-## Расписания CI после восстановления
-
-Из тестового проекта CE 19.6.2 `1d622ae` взяли активное расписание с веткой `main`, часовым поясом Europe/Berlin, владельцем, двумя входными параметрами и переменной с `raw=false`. GitCrab `6378178` импортировал расписание выключенным. После `backup`, `verify-backup --git-fsck` и восстановления в пустые PostgreSQL и каталог репозиториев ключ шифрования CI сохранился. Через REST прочитали те же метаданные, входные параметры и значение переменной. Повторный импорт вернул прежний ID, изменённый снимок был отклонён.
-
-Для проверки планировщика на временном GitCrab передвинули срок только этого выключенного расписания в прошлое. За два прохода оно создало ноль пайплайнов. После явного включения и повторной установки прошедшего срока появился один плановый пайплайн на исходном коммите `c98f27ef39876297924a0fc9bce60cb8e028300e`. Восстановленная переменная выбрала одно ожидающее задание, следующий проход дубль не создал. В этой репетиции проверили постановку задания в очередь.
-
-В отдельном проекте CE 19.6.2 с ID 107 выполнили расписание 2 на GitLab Runner 19.6.0. На GitCrab `230fcc4` (SHA-256 `3ebf752b84ca39ab1e388be48182283e20ef52c3776a674c9927a0abeeb45239`) сохранили привязку завершённого пайплайна 9 к перенесённому расписанию, IID 1, Git SHA, автора и исходный ZIP. После холодного восстановления в пустые PostgreSQL и каталог репозиториев приложение показало ту же историю. Reporter скачал ZIP, постороннему было отказано. Выключенное расписание не создало новых запусков, повтор исторического пайплайна получил отказ. После включения расписания и установки контрольного срока планировщик создал один новый пайплайн с IID 2 на исходном SHA. Официальный Runner завершил его и сохранил файл, сформированный из восстановленной переменной. Повторный импорт вернул прежние ID. Целевой тест PostgreSQL прошёл для API, push и schedule.
-
-## Восстановление OCI Registry
-
-Если Registry хранит метаданные в отдельной PostgreSQL, подготовьте её дамп и копию blobs на одной границе записи. В синтетической копии CE 19.6.2 из того же проекта 93 восстановили штатный Registry `v4.43.0-gitlab` с отдельной PostgreSQL 18.7. Исходный тег указал на тот же digest. Манифест, конфигурация и слой совпали с копией побайтно.
-
-Для проверки авторизации готовый GitCrab выдавал JWT для нового приватного проекта по исходному пути. На этом стенде роли Owner и Reporter задали вручную. Чтение по тегу и digest вернуло HTTP 200 обеим ролям. Посторонний и анонимный клиенты получили 401, загрузка от Reporter также вернула 401. Проверка переноса исходных пользователей и прав для Registry остаётся отдельной частью приёмки.
-
-## Приёмка переключения
-
-[14 December 2026 cutover decision and operator runbook](quality/ce-cutover-decision.md)
-
-В совместной репетиции перенесли девять проектов из одного синтетического GitLab CE 19.6.2. Сверили Git и object pools, права, рабочие объекты, LFS, файлы, историю CI и два реестра. Повторный импорт сохранил связи, а после перезапуска GitCrab выдал исходные байты, старые ссылки на вложение и версию diff. Официальный Runner завершил новые задания и опубликовал пакеты. [Сценарии, контрольные суммы и расхождения](quality/ce-migration-unified-2026-12-07.json)
-
-Для общего прогона на GitCrab `a425343` взяли штатный архив CE 19.6.2 с Git, историей CI и OCI-файлами проекта 93, а также согласованный дамп отдельной PostgreSQL Registry. Сохранили исходный числовой ID и путь приватного проекта, сопоставили аккаунт владельца и выдали проверочную роль Reporter. Один и тот же GitCrab выдавал владельцу и Reporter исходные ZIP и trace и подписывал JWT для чтения образа по тегу и digest.
-
-Остановили обе исходные службы до копирования. После завершения снимков выключили обе PostgreSQL, убрали исходные Git и blobs с рабочих путей и восстановили в пустые базы и каталоги. GitCrab подтвердил Git-снимок через `verify-backup --git-fsck`. После восстановления сохранились Git SHA, ID проекта и IID пайплайна, привязка автора и права на ZIP, trace и OCI. Новый JWT подписан с тем же внешним сертификатом. Повторный импорт сохранил прежнее сопоставление ID и не создал заданий или webhook-доставок. Две службы дошли до проверенного чтения через 11,279 с от начала локального восстановления. Метаданные ZIP и JUnit остались за пределами импорта. Холодное восстановление
-
-В следующую штатную копию проекта 93 добавили вложение и Generic-пакет. На том же GitCrab `a425343` из одного архива CE с парным дампом Registry импортировали Git, CI, OCI, вложение и пакет. После холодного восстановления владелец и Reporter скачали CI ZIP и trace, OCI-образ, файл пакета и вложение по исходному URL. SHA-256 файлов совпали со снимком CE. Посторонний пользователь получил отказ, а повтор импорта сохранил сопоставления ID. Две службы дошли до проверенного чтения через 13,467 с. Git LFS проверялся в других проектах и в этот прогон не входил.
-
-В ещё одном снимке проекта 93 добавили LFS-объект на отдельной ветке. На `a425343` повторили общий импорт и холодное восстановление Git, CI, OCI, вложения и пакета вместе с LFS. Owner и Reporter скачали объект через LFS Batch с тем же SHA-256 и размером 69 байт. Посторонний получил `404`, анонимный клиент получил `401`. Повтор импорта сверил сохранённый объект без копирования. Затем на восстановленном GitCrab Reporter выполнил `git lfs fetch` и `git lfs checkout` штатным Git LFS 3.6.1. Байты в рабочем дереве совпали с CE. Отчёт о восстановлении
-
-Для дальнейшей репетиции используйте `forge-server --help` и `--help` каждой команды импорта. Репозиторий, учётные записи, состав групп и проекты проверяются отдельно от задач, MR, вложений, Git LFS и CI. Сопоставьте идентификаторы пользователей и проектов до импорта связанных данных. Сохраните план, результаты проверок и список пропущенных данных.
-
-На синтетическом стенде переключите один и тот же тестовый адрес с CE на GitCrab. Повторите проверки Git-ссылок, прав, данных, UI, CI и интеграций. На том же объёме данных проверьте время переноса, время отката и сохранность подтверждённых записей. Для бенчмарка зафиксируйте одинаковые лимиты CPU и памяти и измерьте задержки, CPU, память и дисковый ввод-вывод на обоих стендах. Планирование миграции · [Проверки совместимости](../tests/compat/README.md)
+After functional checks, repeat the same synthetic workload on equal CPU and memory limits before and after the two-way exchange. Confirm opposite source identities and matching manifests for the second round. Report direct schema checks separately from conversion. For equal completed work in each round require GitCrab p95 latency, CI queue p95, CPU time and mean and peak proportional set size to stay at or below CE. Require at least CE's successful throughput. Record disk and network I/O separately. Missing coverage, data loss, unintended access or duplicate effects block acceptance.

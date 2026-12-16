@@ -89,10 +89,8 @@ fn exercise(base: &str, owner: &NamedTempFile, project: &Value) {
         "filePath":"README.md","shouldFetchRawText":true,"pageSize":15,"targetBranch":"main",
         "createdAfter":week_ago.to_rfc3339(),"workItemTypeId":"gid://gitlab/WorkItems::Type/1"
     });
-    let baseline: Value = serde_json::from_str(include_str!(
-        "../../docs/quality/api-contracts-2026-12-12.json"
-    ))
-    .unwrap();
+    let baseline: Value =
+        serde_json::from_str(include_str!("../fixtures/ce-19.6.2/api-contracts.json")).unwrap();
     let roots = baseline["browser_roots"].as_object().unwrap();
     // CI can exercise the same fixture without a second GitLab checkout. A
     // paired acceptance run provides all observed operations from that checkout.
