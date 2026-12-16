@@ -20,6 +20,19 @@ To check one package, pass its name. For example, run the CE web adapter checks 
 
 Add the PostgreSQL server and client tools to `PATH`, including `initdb`, `postgres`, `pg_isready`, `pg_dump` and `pg_restore`. The tests create a temporary PostgreSQL instance.
 
+Run the same local integration tests as Quality, including the interrupted import and restore rehearsal.
+
+```sh
+paired=migration_rehearsal::rollback::replay_confirmed_writes_after_a_crash
+cargo test --locked --test server -- --ignored --skip "$paired"
+```
+
+The separate crash replay writes to an isolated GitLab CE 19.6.2 instance and schedules deletion of its test project. Set `FORGE_TEST_CE_URL` to the disposable server's loopback HTTP origin and supply its operator token through `QA_TOKEN`. Never use a production instance. Run the following command in that environment and confirm that one test passed.
+
+```sh
+cargo test --locked --test server -- --ignored --exact migration_rehearsal::rollback::replay_confirmed_writes_after_a_crash
+```
+
 GitCrab keeps the `forge-server` Cargo target and `FORGE_BIN` variable for compatibility with existing scripts. To use the installed command name in a local build, link the debug binary as `gitcrab`.
 
 ```sh
