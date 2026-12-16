@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Render the settings without starting services or reading host credentials.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+export GITCRAB_DOMAIN=code.example.test GITCRAB_HTTP_PORT=13030 GITCRAB_DB_PASSWORD=fixture
+export GITCRAB_REVISION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export GITCRAB_DIGEST="sha256:$(printf '%064d' 1)" FORGE_STOCK_ASSETS_DIR=/opt/gitcrab/ce-web
+unset COMPOSE_PROFILES GITCRAB_APP_MEMORY GITCRAB_DB_MEMORY
+compose=(docker compose --env-file /dev/null -p gitcrab -f compose.host.yaml)
+for profile in external https; do
+    for ui in embedded ce; do
+        options=()
+        if [[ $profile == https ]]; then options+=(--profile https); fi
+        if [[ $ui == ce ]]; then options+=(-f compose.host-assets.yaml); fi
+        "${compose[@]}" "${options[@]}" config --format json | jq -e --arg profile "$profile" --arg ui "$ui" '
+            .services as $s | $s["gitcrab-web"] as $app |
+            ($s.db.ports == null and ($s.db.networks | keys) == ["default"]) and
+            ($s.db.mem_limit == "335544320" and $app.mem_limit == "536870912") and
+            ($app.build == null and ($app.networks | keys) == ["default","edge"]) and
+            ($app.ports | length == 1) and
+            ($app.ports[0] | .host_ip == "127.0.0.1" and .published == "13030" and .target == 3030) and
+            ($app.environment | .FORGE_PUBLIC_URL == "https://code.example.test" and
+                .GITCRAB_REVISION == env.GITCRAB_REVISION and
+                .FORGE_SSH_LISTEN == null and .FORGE_SSH_PUBLIC_PORT == null) and
+            ($app.healthcheck.test[-1] == "http://127.0.0.1:3030/health/ready") and
+            ($app.image == "ruthercode/gitcrab@" + env.GITCRAB_DIGEST) and
+            (any($app.volumes[]; .source == env.FORGE_STOCK_ASSETS_DIR and .read_only) == ($ui == "ce")) and
+            (if $profile == "https" then
+                ($s.proxy.networks | keys) == ["edge"] and
+                (all($s.proxy.environment | .NO_PROXY, .no_proxy; split(",") | index("gitcrab-web") != null)) and
+                ([$s.proxy.ports[].published] | sort) == ["443", "80"] and
+                any($s.proxy.volumes[]; (.source | endswith("/deploy/Caddyfile.host")) and .read_only)
+             else $s.proxy == null end)' >/dev/null
+    done
+done
+for invalid in main '../bad' 'deadbeef' '11111111111111111111111111111111111111111'; do
+    code=0
+    printf '%s\n' "$invalid" | bash deploy/gitcrab-deploy 2>/dev/null || code=$?
+    [[ $code == 64 ]]
+done
+echo 'Verified the host and HTTPS configurations and rejected invalid revisions.'

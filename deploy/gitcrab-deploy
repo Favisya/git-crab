@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Install this script outside the checkout as a forced SSH command. Read only a commit ID.
+set -euo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+[[ $# == 0 ]] || exit 64
+IFS= read -r -t 15 -n 41 revision
+[[ $revision =~ ^[a-f0-9]{40}$ ]] || { echo 'Expected one full commit ID' >&2; exit 64; }
+exec </dev/null
+
+root=/var/lib/gitcrab-deploy
+config=/etc/gitcrab/host.env
+[[ -s $config ]] || { echo "Missing $config" >&2; exit 1; }
+install -d -m 700 "$root"
+cd "$root"
+exec 9>deploy.lock
+flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
+release=$(mktemp -d "$root/release.XXXXXXXX")
+git clone --quiet --single-branch --no-tags --depth 1 --branch main \
+    https://github.com/git-rust/git-crab.git "$release"
+cd "$release"
+[[ $(git rev-parse HEAD) == "$revision" ]] || { echo 'The requested commit is not the current main' >&2; exit 1; }
+tag="ruthercode/gitcrab:sha-$revision"
+docker pull "$tag"
+ref=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" |
+    grep -Em1 '^(docker.io/)?ruthercode/gitcrab@sha256:[0-9a-f]{64}$')
+label=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")
+[[ $label == "$revision" ]] || { echo 'Incorrect image revision' >&2; exit 1; }
+printf 'GITCRAB_REVISION=%s\nGITCRAB_DIGEST=%s\n' "$revision" "${ref#*@}" > revision.env
+compose=(docker compose --env-file "$config" --env-file revision.env -p gitcrab -f compose.host.yaml)
+if [[ -d /opt/gitcrab/ce-web ]]; then
+    export FORGE_STOCK_ASSETS_DIR=/opt/gitcrab/ce-web
+    compose+=(-f compose.host-assets.yaml)
+fi
+"${compose[@]}" config --quiet
+"${compose[@]}" up --detach --no-build --wait --wait-timeout 180
+"${compose[@]}" exec -T gitcrab-web curl --fail --silent --show-error --max-time 8 \
+    -o /dev/null -w '%header{x-gitcrab-revision}\n' http://127.0.0.1:3030/health/ready | grep -Fxq "$revision"
+if [[ -L $root/current && $(git -C "$root/current" rev-parse HEAD) != "$revision" ]]; then
+    ln -sfn "$(readlink "$root/current")" "$root/previous"
+fi
+ln -sfn "$release" "$root/current"
+printf '\nReady %s\n' "$revision"
