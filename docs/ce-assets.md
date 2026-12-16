@@ -1,12 +1,12 @@
-# Install the native CE browser package
+# Install the GitLab CE browser package for GitCrab
 
-Select this installation for the original GitLab FOSS CE 19.6.2 project, repository and account pages. Forge serves the JavaScript, CSS, fonts, translations, icons and dynamic chunks on its own origin. PostgreSQL and the Git repositories stay with Forge. Only the packaging machine needs the pinned CE image.
+Use this package for the original GitLab FOSS CE 19.6.2 project, repository and account pages. GitCrab serves the JavaScript, CSS, fonts, translations, icons and dynamic chunks from its own origin. You keep your GitCrab repositories and PostgreSQL database. Only the packaging machine needs the pinned CE image.
 
 ## Prepare once
 
 Use Linux amd64 with Docker, Bash, jq, GNU coreutils, find, tar and gzip. From the source checkout, set `CE_ASSET_CONTAINER` to a running container from the image in the [catalog](../src/stock_ce_assets/ce-19.6.2.json). A disposable container with its entrypoint set to `sleep infinity` also provides these files. The script reads installed package files and checks the image ID, registry digest, version, architecture and FOSS revision. It needs no database credentials.
 
-Use a new directory outside the checkout for each release. Keep the archive and its checksum together for transfer to the Forge machine.
+Use a new directory outside the checkout for each release. Transfer the archive and its checksum together to the GitCrab host.
 
 ```sh
 set -eu
@@ -16,7 +16,7 @@ bash scripts/prepare-stock-ce-assets.sh --repository --project \
 (cd "$out" && sha256sum ce-web.tar.gz > ce-web.sha256)
 ```
 
-On the Forge host set `out` to the absolute directory holding both files. Use an operator-owned directory on persistent storage for the installation. Set `FORGE_STOCK_ASSETS_DIR` to a new direct path, without a symlink.
+On the GitCrab host, set `out` to the absolute path of the directory holding both files. Use an operator-owned directory on persistent storage. GitCrab keeps the `FORGE_*` configuration names for compatibility. Set `FORGE_STOCK_ASSETS_DIR` to a new directory path without a symlink.
 
 ```sh
 set -eu
@@ -27,16 +27,16 @@ tar -xzf "$out/ce-web.tar.gz" -C "$FORGE_STOCK_ASSETS_DIR"
 chmod -R a+rX,go-w "$FORGE_STOCK_ASSETS_DIR"
 ```
 
-Only extract archives you prepared or received through a trusted channel. The transfer checksum detects copying errors. Forge checks the contents independently against the catalog built into the binary.
+Only extract archives you prepared or received through a trusted channel. Use the transfer checksum to detect copying errors. GitCrab also checks the contents against the catalog built into the binary.
 
 ## Native binary
 
-Complete the [PostgreSQL and user setup](../README.md) first. Use the same binary for verification and serving. Persist these variables in the service configuration. The service account needs read access to the package and search access to its parent directories.
+Complete the [PostgreSQL and user setup](../README.md) first. Use the same binary for verification and serving. For a [local build](../CONTRIBUTING.md#integration-and-browser-tests), use `./target/debug/gitcrab` in both commands. Persist the environment variables in the service configuration. The service account needs read access to the package and search access to its parent directories.
 
 ```sh
 export FORGE_REQUIRE_CE_ASSETS=true FORGE_GRAVATAR_ENABLED=false
-forge-server verify-ce-assets "$FORGE_STOCK_ASSETS_DIR"
-forge-server serve --repos ./repositories
+gitcrab verify-ce-assets "$FORGE_STOCK_ASSETS_DIR"
+gitcrab serve --repos ./repositories
 ```
 
 The check runs before the database connection, migrations or HTTP listener. An incomplete package, unexpected version, changed license, unreadable file or invalid digest stops startup. Inspect the reported path, check read permissions and prepare a fresh package if the bytes differ. Do not edit the manifests to bypass a mismatch.
@@ -59,13 +59,15 @@ For an upgrade, verify a new directory with the target binary or image before sw
 
 The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries to selected chunks and records the FOSS commit, package, image and dependency files. The archive includes the same catalog as `provenance/provenance.json`, the size and SHA-256 of each of the 514 files in `provenance/asset-sha256.json`, both upstream asset maps, package.json, yarn.lock and both license notices. Preserve the archive contents. The combined asset manifest has SHA-256 `89f0c3cb8a7733e73b5867545fbd2f4a3a522c192c328d23b8b49a60db4597e4`.
 
-Rust supplies authorized data, URLs and initial HTML in [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [embedded build](../frontend/README.md) uses verified source components for sign-in and local forms. These adapters replace server rendering and bootstrapping normally performed by Rails. Project overview requires a commit. The text viewer covers UTF-8 blobs up to 512 KiB. Binary files, empty repositories, public profile viewing and Releases have separate renderers. See [#296](https://github.com/git-rust/git-rust/issues/296) for coverage by route and state.
+GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [embedded build](../frontend/README.md) uses verified source components for sign-in and local forms. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
+
+Project overview requires a commit. The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, empty repositories, public profiles and Releases. Check the [browser route matrix](quality/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
 
 For development, plain `serve` and the base Compose file use the minimal embedded UI. Older partial packages still work with `FORGE_STOCK_ASSETS_DIR` alone. These modes can return HTTP 200 without a stock entry. Use the full configuration above for acceptance and migration.
 
 ## Branding
 
-Set any of these environment variables before startup. For containers, pass them to the app service and mount the PNG files read-only at the corresponding paths inside the container.
+GitCrab uses its own name, logo and favicon by default. To customize them, set the environment variables below before startup. For containers, pass them to the app service and mount the PNG files read-only at the corresponding paths inside the container.
 
 | Variable | Effect |
 | --- | --- |
@@ -74,7 +76,7 @@ Set any of these environment variables before startup. For containers, pass them
 | `FORGE_BRAND_LOGO` | Path to a local PNG logo, up to 1 MiB |
 | `FORGE_BRAND_FAVICON` | Path to a local PNG favicon, up to 1 MiB |
 
-The adapter keeps user content and upstream notices intact. Keep the [GitLab license](GitLab-LICENSE) and [component notices](../web/gitlab-ui/THIRD_PARTY.txt). The recipe uses CE assets locally. Redistribution, the project license and trademark decisions remain in [#161](https://github.com/git-rust/git-rust/issues/161). The embedded build still uses Vue 2.7.16. Track dependency review and upgrade testing in [#158](https://github.com/git-rust/git-rust/issues/158).
+Changing the branding leaves user content and upstream notices intact. GitCrab uses the [MIT license](../LICENSE). Keep the [GitLab FOSS license](GitLab-LICENSE), the [component notices](../web/gitlab-ui/THIRD_PARTY.txt) and both license files in the archive. Before redistributing CE assets, review the [upstream sources and licenses](upstream.md) and applicable trademark terms. The [embedded frontend](../frontend/package.json) uses Vue 2.7.16.
 
 ## Verify offline
 

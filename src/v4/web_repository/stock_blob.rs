@@ -80,9 +80,9 @@ pub(super) async fn page(
     let full_name = format!("{} / {}", project.namespace_full_name, project.display_name);
     let title_path = if path.is_empty() { "Files" } else { path };
     let title = if is_project {
-        format!("{full_name} · GitLab")
+        full_name.clone()
     } else {
-        format!("{title_path} · {reference} · {full_name} · GitLab")
+        format!("{title_path} · {reference} · {full_name}")
     };
     let file_browser_style = if is_project {
         ""

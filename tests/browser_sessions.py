@@ -42,8 +42,10 @@ def exercise(root, env):
             page.goto(base + "/")
             assert page.url == base + "/users/sign_in"
             expect(page.get_by_test_id("login-page")).to_be_visible()
-            logo = page.get_by_alt_text("GitLab Community Edition")
-            expect(logo).to_have_attribute("src", "/assets/gitlab-ui/logo.svg")
+            expect(page).to_have_title("Sign in · GitCrab")
+            expect(page.get_by_role("heading", name="GitCrab", exact=True)).to_be_visible()
+            logo = page.get_by_alt_text("GitCrab")
+            expect(logo).to_have_attribute("src", "/assets/shell/gitcrab.svg")
             expect(logo).to_have_js_property("complete", True)
             assert logo.evaluate("(image) => image.naturalWidth > 0")
             assert page.get_by_label("Username or primary email").input_value() == ""

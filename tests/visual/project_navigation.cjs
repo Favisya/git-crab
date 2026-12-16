@@ -81,7 +81,7 @@ async function exercise(browser, options, config, role, locale) {
     assert.equal(Math.max(project_access?.access_level || 0, group_access?.access_level || 0), guest ? 10 : 40);
     const names = project.name_with_namespace.split(' / ');
     assert.ok(names.length >= 3, 'Use a nested namespace');
-    const suffix = project.name_with_namespace + ' · GitLab';
+    const suffix = project.name_with_namespace + ' · ' + (side === 'ce' ? 'GitLab' : 'GitCrab');
     const releases = ru ? 'Релизы' : 'Releases';
     const mr = ru ? 'Запросы на слияние' : 'Merge requests';
     await check('home', '', 200, '', names, suffix);

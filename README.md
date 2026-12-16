@@ -1,41 +1,49 @@
-# Forge Server
+# GitCrab
 
-Forge Server — одноузловой Git-сервер на Rust и PostgreSQL. В нём работают Git по HTTP и SSH, приватные проекты, группы и роли, задачи, merge requests и часть CI/CD. Мы переносим поведение GitLab FOSS CE 19.6.2. Переключение действующего экземпляра и возврат на CE ещё предстоит подтвердить. [Задачи переноса](https://github.com/git-rust/git-rust/issues)
+GitCrab is a self-hosted Git server written in Rust. It runs on a single node with PostgreSQL. It supports Git over HTTP and SSH, private projects, groups, roles, issues, merge requests and a subset of CI/CD.
 
-[Install the original CE browser assets for native Forge](docs/ce-assets.md). The basic Linux and Compose examples use the minimal embedded UI.
+We test against [GitLab FOSS CE 19.6.2](docs/upstream.md). **Keep production data on your existing server.** Full migration, rollback, access parity and performance still need verification. Use an isolated database and disposable repositories for evaluation.
 
-## Запуск на Linux
+## Run locally on Linux with Bash
 
-Нужны Rust из `rust-toolchain.toml`, Git, `flock` и запущенный PostgreSQL. Пример использует локальную роль PostgreSQL с правом создать пустую базу `forge`. Путь сокета зависит от установки PostgreSQL.
+Install the [pinned Rust toolchain](rust-toolchain.toml), Git, `flock`, and PostgreSQL. Start PostgreSQL and use a local role that can create a database. Adjust the socket directory for your installation.
 
 ```sh
 cargo build --locked --bin forge-server
-createdb forge
-export DATABASE_URL='postgresql://localhost/forge?host=/var/run/postgresql'
-target/debug/forge-server create-user alice
-target/debug/forge-server serve --repos ./repositories
+ln -sf forge-server target/debug/gitcrab
+createdb gitcrab
+export DATABASE_URL='postgresql://localhost/gitcrab?host=/var/run/postgresql'
+target/debug/gitcrab create-user alice
+read -rs -p 'Browser password (at least 12 characters) ' password
+printf '\n'
+printf '%s\n' "$password" | target/debug/gitcrab set-password alice
+unset password
+target/debug/gitcrab serve --repos ./repositories
 ```
 
-Сохраните токен, который напечатала команда `create-user`. В другом терминале проверьте готовность, создайте проект и клонируйте его. Введите токен при запросе пароля.
+Save the token printed by `create-user`. Use the password you set for [browser sign-in](http://127.0.0.1:3030/users/sign_in). Use the token when curl and Git ask for a password. In another terminal, check readiness and create a project.
 
 ```sh
 curl --fail http://127.0.0.1:3030/health/ready
 curl --fail --user alice --json '{"name":"demo"}' http://127.0.0.1:3030/api/projects
 git clone http://alice@127.0.0.1:3030/alice/demo.git
-```
-
-В пустом клоне сделайте первый коммит и отправьте его по HTTP.
-
-```sh
 printf '# Demo\n' > demo/README.md
 git -C demo add README.md
 git -C demo -c user.name=Alice -c user.email=alice@example.test commit -m 'Initial commit'
 git -C demo push -u origin HEAD:main
 ```
 
-- [Пароль для браузера, Compose и резервные копии](docs/operations.md)
-- [Эталонный стенд с оригинальным веб-интерфейсом CE](docs/ce-web.md)
-- [Разработка и проверки CI](CONTRIBUTING.md)
-- [QA, контракты API и замеры](tests/compat/README.md)
-- [Репетиция миграции и барьеры переключения](docs/migration.md)
-- [Исходники GitLab и лицензии](docs/upstream.md)
+## Deployment and compatibility
+
+The default build includes a minimal UI. [Install the pinned CE browser assets](docs/ce-assets.md) to run supported upstream pages on GitCrab. The [reference environment](docs/ce-web.md) runs a separate GitLab CE server for comparison.
+
+The installed command is `gitcrab`. The Cargo target and existing `forge-server` executable, `FORGE_*` settings, database names and stored identifiers remain compatible with earlier deployments. GitCrab preserves GitLab protocol names, import formats, client interfaces and upstream attribution.
+
+- [Operations, Compose and backups](docs/operations.md)
+- [Migration rehearsal](docs/migration.md)
+- [Development and tests](CONTRIBUTING.md)
+- [Report an issue](https://github.com/git-rust/git-crab/issues)
+
+## License
+
+GitCrab code is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [upstream sources and notices](docs/upstream.md) and [browser dependencies](web/gitlab-ui/THIRD_PARTY.txt).

@@ -28,7 +28,7 @@ use uuid::Uuid;
 pub struct ReviewOptions {
     #[command(flatten)]
     export: import_export::Options,
-    /// TSV file mapping GitLab user IDs to existing Forge usernames.
+    /// TSV file mapping GitLab user IDs to existing GitCrab usernames.
     #[arg(long)]
     users: PathBuf,
     /// Check the batch without publishing reviews, notes or Git references.

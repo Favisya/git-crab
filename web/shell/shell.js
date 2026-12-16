@@ -17,7 +17,7 @@
     "Browse all features":"Все возможности","Manage":"Управление","Plan":"План","Code":"Код","Build":"Сборка",
     "Deploy":"Развёртывание","Settings":"Настройки","General":"Общие","Repository":"Репозиторий","Compare revisions":"Сравнение ревизий","Integrations":"Интеграции","Webhooks":"Вебхуки",
     "Releases":"Релизы","New release":"Новый релиз","Repository settings":"Настройки репозитория","Fork project":"Создать форк проекта","Package registry":"Реестр пакетов","Labels":"Метки","Milestones":"Этапы","Wiki":"Вики","External wiki":"Внешняя вики","Forks":"Форки",
-    "In this project":"В этом проекте","In GitLab":"В GitLab","New project/repository":"Новый проект/репозиторий",
+    "In this project":"В этом проекте","In GitCrab":"В GitCrab","New project/repository":"Новый проект/репозиторий",
     "New group":"Новая группа","New work item":"Новый рабочий элемент","New merge request":"Создать запрос на слияние",
     "GitLab documentation":"Документация GitLab","Places":"Места","Projects and groups":"Проекты и группы","No results found":"Ничего не найдено",
     "Branches":"Ветки","Commits":"Коммиты","Merge request":"Запрос на слияние","New pipeline":"Новый конвейер","Secure":"Безопасность","Operate":"Операции",
@@ -596,7 +596,7 @@
     if (issuesEnabled) $("#shell-create-items").append(newWork);
     if (!metadataOnly && project?.merge_requests_enabled !== false) addCreate("New merge request","new_mr",root("/-/merge_requests/new"));
   }
-  $("#shell-create-items").append(text("strong",tr("In GitLab")));
+  $("#shell-create-items").append(text("strong",tr("In GitCrab")));
   addCreate("New project/repository","general_new_project","/projects/new");
   addCreate("New group","general_new_group","/dashboard/groups#group-create");
 

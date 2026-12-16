@@ -110,12 +110,8 @@ fn translate(lang: Language, mut html: String) -> String {
         ("{{sign-in}}", "Sign in", "Войти"),
         ("{{password}}", "Password", "Пароль"),
         ("{{help}}", "Help", "Справка"),
-        ("{{about}}", "About GitLab", "О GitLab"),
-        (
-            "{{forum}}",
-            "GitLab community forum",
-            "Форум сообщества GitLab",
-        ),
+        ("{{about}}", "About GitCrab", "О GitCrab"),
+        ("{{forum}}", "GitCrab issues", "Задачи GitCrab"),
         ("{{resources}}", "Resources", "Ресурсы"),
     ] {
         html = html.replace(key, text(en, ru));

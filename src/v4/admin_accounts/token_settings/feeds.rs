@@ -110,7 +110,7 @@ async fn calendar(
     .await
     .map_err(internal)?;
     let mut body = String::from(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Forge//Personal access token expirations//EN\r\n",
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GitCrab//Personal access token expirations//EN\r\n",
     );
     for (id, name, date, created_at) in rows {
         let date = date.format("%Y%m%d");

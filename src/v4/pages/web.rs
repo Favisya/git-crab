@@ -63,7 +63,7 @@ async fn show(
         )
     };
     let mut body =
-        String::from(r#"<div class="gl-mt-5"><h1 class="gl-heading-1">GitLab Pages</h1>"#);
+        String::from(r#"<div class="gl-mt-5"><h1 class="gl-heading-1">GitCrab Pages</h1>"#);
     if records.iter().any(|r| r.2 == "active") {
         write!(
             body,

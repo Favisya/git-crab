@@ -6,7 +6,7 @@
     if (link) link.setAttribute("aria-label", label);
     return link;
   };
-  if (!applyLabel() && document.querySelector(".js-super-topbar")) {
+  if (label && !applyLabel() && document.querySelector(".js-super-topbar")) {
     const observer = new MutationObserver(() => {
       if (applyLabel()) observer.disconnect();
     });
@@ -20,7 +20,7 @@
   const normalize = () => {
     const title = element.textContent;
     if (title.endsWith(" · " + name)) return;
-    const updated = title.replace(/ · (GitLab|Forge)$/, () => " · " + name);
+    const updated = title.replace(/ · (GitLab|Forge|GitCrab)$/, () => " · " + name);
     if (updated !== title) element.textContent = updated;
   };
   normalize();

@@ -189,7 +189,7 @@ impl Mail {
                 .append_pair("confirmation_token", &self.token);
             let host = app.origin.host_str().unwrap_or("localhost");
             let body = format!(
-                "From: GitLab <noreply@{host}>\nTo: {}\nSubject: Confirmation instructions\nContent-Type: text/plain; charset=utf-8\n\nConfirm your new primary email address\n\n{link}\n",
+                "From: GitCrab <noreply@{host}>\nTo: {}\nSubject: Confirmation instructions\nContent-Type: text/plain; charset=utf-8\n\nConfirm your new primary email address\n\n{link}\n",
                 self.email,
             );
             if let Err(error) = send_mail(&body).await {

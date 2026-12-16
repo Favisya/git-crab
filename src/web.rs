@@ -44,7 +44,7 @@ pub(crate) fn auxiliary_page(
     let guest = if guest { "true" } else { "false" };
     let page = format!(
         r##"<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{title} · GitLab</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{title} · GitCrab</title>
 <link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/shell/shell.css">{assets}
 <script defer src="/assets/shell/shell.js"></script></head>
 <body class="application-shell" data-repository-guest="{guest}"><header {shell}<main id="content-body" tabindex="-1">{content}</main></div></body></html>"##
@@ -961,6 +961,7 @@ pub async fn shell_asset(Path(asset): Path<String>) -> Response {
             "font/woff2",
             include_bytes!("../web/shell/GitLabSans.woff2"),
         ),
+        "gitcrab.svg" => ("image/svg+xml", include_bytes!("../web/shell/gitcrab.svg")),
         "logo.svg" => ("image/svg+xml", include_bytes!("../web/shell/logo.svg")),
         "icons.svg" => ("image/svg+xml", include_bytes!("../web/shell/icons.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),

@@ -143,7 +143,7 @@ impl Row {
         if self.has_imported_approvals {
             body["has_imported_approvals"] = json!(true);
         }
-        // Forge validates branches and publishes the source snapshot before returning
+        // GitCrab validates branches and publishes the source snapshot before returning
         // from a native creation. Imported history can lack its original preparation time.
         if !self.historical {
             body["prepared_at"] = json!(self.created_at);

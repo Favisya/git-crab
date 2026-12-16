@@ -52,10 +52,10 @@ VISIBLE_LOADERS = '''() => Array.from(document.querySelectorAll(
 }).length'''
 
 
-def routes(fixture, suite="core"):
+def routes(fixture, suite="core", brand="GitLab"):
     if 'empty_profile' in fixture:
         return [('home-empty', '/', ['Good job! All your to-do items are done.', 'No merge requests assigned to you.'], 'main'),
-                ('projects-empty', '/dashboard/projects', ['Welcome to GitLab, ' + fixture['empty_profile'] + '!',
+                ('projects-empty', '/dashboard/projects', [f'Welcome to {brand}, ' + fixture['empty_profile'] + '!',
                                                           'Create a project', 'Create a group'], 'main')]
     project = '/' + fixture['path']
     if suite == 'stock-repository':
@@ -273,7 +273,7 @@ def main():
     parser.add_argument('--side', choices=['ce', 'forge'], required=True)
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--fixture', required=True, type=Path)
-    parser.add_argument('--revision', required=True, help='Running CE tag or Forge source revision, supplied by operator')
+    parser.add_argument('--revision', required=True, help='Running CE tag or GitCrab source revision, supplied by operator')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--suite', choices=['core', 'project-tools', 'standalone', 'stock-repository', 'frontend-contracts', 'account-settings'], default='core')
     parser.add_argument('--pages', nargs='+', help='Subset of named pages')
@@ -301,7 +301,7 @@ def main():
     account = api(cfg, '/user')
     if 'empty_profile' in fixture and args.suite != 'core':
         parser.error('project tools need a seeded project')
-    available = routes(fixture, args.suite)
+    available = routes(fixture, args.suite, 'GitLab' if args.side == 'ce' else 'GitCrab')
     selected = [item for item in available if not args.pages or item[0] in args.pages]
     if args.pages and set(args.pages) != {item[0] for item in selected}:
         parser.error('unknown page name')
