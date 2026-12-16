@@ -463,7 +463,7 @@ async fn stop(
     Query(query): Query<Stop>,
     headers: HeaderMap,
     request: Request,
-) -> Result<Response, Response> {
+) -> Response {
     async fn execute(
         app: &App,
         ctx: &issues::Context,
@@ -490,11 +490,15 @@ async fn stop(
             Ok(Redirect::to(&target).into_response())
         }
     }
-    let ctx = write_context(&app, &headers, &format!("{owner}/{project}"))
-        .await
-        .map_err(IntoResponse::into_response)?;
+    let ctx = match write_context(&app, &headers, &format!("{owner}/{project}")).await {
+        Ok(ctx) => ctx,
+        Err(error) => return error.into_response(),
+    };
     let body = if headers.contains_key(header::CONTENT_TYPE) {
-        Input::<Stop>::from_request(request, &app).await?.0
+        match Input::<Stop>::from_request(request, &app).await {
+            Ok(Input(body)) => body,
+            Err(rejection) => return rejection,
+        }
     } else {
         Stop::default()
     };
@@ -506,7 +510,7 @@ async fn stop(
         body.force.or(query.force).unwrap_or_default(),
     )
     .await
-    .map_err(IntoResponse::into_response)
+    .into_response()
 }
 
 async fn cancel_auto_stop(

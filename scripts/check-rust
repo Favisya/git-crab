@@ -3,6 +3,26 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+check_clippy() {
+    if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+        cargo clippy "$@" -- -D warnings
+        return
+    fi
+
+    # Actions shows only ten annotations per step. Keep every location in the overflow summary.
+    cargo clippy "$@" --message-format=json -- -D warnings | jq -sr '
+        def escape: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+        map(select(.reason == "compiler-message") | .message) |
+        (.[] | .rendered),
+        (map(select(.level == "error") | . as $error |
+            first(.spans[] | select(.is_primary)) |
+            {file: .file_name, line: .line_start, col: .column_start, reason: $error.message}) |
+            (if length > 10 then
+                "::error::\(map("\(.file):\(.line) \(.reason)") | join("\n") | escape)"
+            else empty end),
+            (.[] | "::error file=\(.file | escape | gsub(","; "%2C") | gsub(":"; "%3A")),line=\(.line),col=\(.col)::\(.reason | escape)"))'
+}
+
 if (( $# == 0 )); then
     set -- forge-server forge-ce-web forge-gitaly forge-ce-work-items
 fi
@@ -19,7 +39,7 @@ for package in "$@"; do
     esac
 
     cargo fmt --manifest-path "$manifest" --package "$package" --check
-    cargo clippy --manifest-path "$manifest" --package "$package" --locked \
-        --all-targets --all-features -- -D warnings
+    check_clippy --manifest-path "$manifest" --package "$package" --locked \
+        --all-targets --all-features
     cargo test --manifest-path "$manifest" --package "$package" --locked --all-features
 done

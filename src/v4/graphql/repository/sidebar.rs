@@ -40,6 +40,10 @@ impl EntryType {
 }
 
 #[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "GraphQL fields share return types"
+)]
 #[graphql(
     field(name = "id", ty = "&ID"),
     field(name = "sha", ty = "&String"),

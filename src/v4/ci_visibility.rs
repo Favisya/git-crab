@@ -55,13 +55,13 @@ pub(super) async fn existing_reader<'c>(
     db: impl sqlx::PgExecutor<'c>,
     project: &Project,
 ) -> WebResult<()> {
-    if let Some(settings) = stored(db, project).await? {
-        if !settings.permits(
+    if let Some(settings) = stored(db, project).await?
+        && !settings.permits(
             &project.visibility,
             project.direct_level.max(project.group_level),
-        ) {
-            return Err(issues::forbidden());
-        }
+        )
+    {
+        return Err(issues::forbidden());
     }
     Ok(())
 }

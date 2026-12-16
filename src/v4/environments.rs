@@ -1,6 +1,9 @@
 use super::{
-    Pagination, bad_request, ci_job_token_scope::job_token_query, environment_access::Access,
-    input::Input, issues, project_summary,
+    Pagination, bad_request,
+    ci_job_token_scope::job_token_query,
+    environment_access::Access,
+    input::{Input, WriteResult},
+    issues, parameter_error, project_summary,
 };
 use crate::{
     App,
@@ -12,7 +15,7 @@ use axum::{
     extract::{FromRequest, OriginalUri, Path, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware,
-    response::{IntoResponse, Response},
+    response::Response,
     routing::{get, post},
 };
 use chrono::{DateTime, Months, NaiveDate, NaiveTime, SecondsFormat, TimeDelta, Utc};
@@ -492,58 +495,38 @@ async fn stop_stale(
     headers: HeaderMap,
     Query(query): Query<StopStaleQuery>,
     request: Request,
-) -> Result<Json<Value>, Response> {
-    let access = Access::load(&app, &headers, &id, Permission::Write)
-        .await
-        .map_err(IntoResponse::into_response)?;
-    let invalid = || {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error":"before is invalid"})),
-        )
-            .into_response()
-    };
+) -> WriteResult<Json<Value>> {
+    let access = Access::load(&app, &headers, &id, Permission::Write).await?;
     let body = if has_request_body(&headers) {
         Input::<StopStaleQuery>::from_request(request, &app)
             .await
-            .map_err(|_| invalid())?
+            .map_err(|_| parameter_error("before is invalid"))?
             .0
             .before
     } else {
         None
     };
-    let before = body.or(query.before).ok_or_else(|| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error":"before is missing"})),
-        )
-            .into_response()
-    })?;
+    let before = body
+        .or(query.before)
+        .ok_or_else(|| parameter_error("before is missing"))?;
     let before = DateTime::parse_from_rfc3339(&before)
         .map(|date| date.with_timezone(&Utc))
         .or_else(|_| {
             NaiveDate::parse_from_str(&before, "%Y-%m-%d")
                 .map(|date| date.and_time(NaiveTime::MIN).and_utc())
         })
-        .map_err(|_| invalid())?;
+        .map_err(|_| parameter_error("before is invalid"))?;
     let now = Utc::now();
     if now
         .checked_sub_months(Months::new(120))
         .is_some_and(|oldest| before < oldest)
         || before > now - TimeDelta::weeks(1)
     {
-        return Err(bad_request("400 Bad request - Invalid Date").into_response());
+        return Err(bad_request("400 Bad request - Invalid Date").into());
     }
-    let mut db = access
-        .transaction(&app, &id, Permission::Write)
-        .await
-        .map_err(IntoResponse::into_response)?;
-    stop_jobs::schedule(&mut db, access.ctx.project.id, before)
-        .await
-        .map_err(IntoResponse::into_response)?;
-    db.commit()
-        .await
-        .map_err(|error| internal(error).into_response())?;
+    let mut db = access.transaction(&app, &id, Permission::Write).await?;
+    stop_jobs::schedule(&mut db, access.ctx.project.id, before).await?;
+    db.commit().await.map_err(internal)?;
     Ok(Json(
         json!({"message":"Successfully requested stop for all stale environments"}),
     ))

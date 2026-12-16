@@ -116,10 +116,8 @@ fn exercise(base: &str, owner: &NamedTempFile, peer: &NamedTempFile, project: &V
             assert_eq!(node["fromMrDescription"], true);
             let item = &node["workItem"];
             let iid = item["iid"].as_str().unwrap();
-            let issue = issues
-                .iter()
-                .find(|row| row["iid"].to_string() == iid)
-                .unwrap();
+            let number = iid.parse::<u64>().unwrap();
+            let issue = issues.iter().find(|row| row["iid"] == number).unwrap();
             assert_eq!(item["id"], format!("gid://gitlab/WorkItem/{}", issue["id"]));
             assert_eq!(item["title"], issue["title"]);
             assert!(

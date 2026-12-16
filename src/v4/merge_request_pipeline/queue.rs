@@ -1,5 +1,6 @@
 use super::{
-    INSUFFICIENT_PERMISSION, can_create_in_target, launch, load, may_create, target_readable,
+    INSUFFICIENT_PERMISSION, Revision, can_create_in_target, launch, load, may_create,
+    target_readable,
 };
 use crate::{
     App,
@@ -27,9 +28,7 @@ pub(super) async fn enqueue(
     db: &mut PgConnection,
     repo: &Repo,
     target: Uuid,
-    review: Uuid,
-    branch: &str,
-    head: &str,
+    revision: Revision<'_>,
     visible_in_merge_request: bool,
     payload: Payload,
 ) -> WebResult<Uuid> {
@@ -52,10 +51,10 @@ pub(super) async fn enqueue(
     .bind(id)
     .bind(repo.id)
     .bind(target)
-    .bind(review)
+    .bind(revision.merge_request.id)
     .bind(&repo.actor)
-    .bind(branch)
-    .bind(head)
+    .bind(revision.branch)
+    .bind(revision.head)
     .bind(payload)
     .bind(visible_in_merge_request)
     .execute(db)
@@ -187,9 +186,11 @@ async fn finish(
         app,
         db,
         &repo,
-        &work.branch,
-        &work.sha,
-        &merge_request,
+        Revision {
+            merge_request: &merge_request,
+            branch: &work.branch,
+            head: &work.sha,
+        },
         &overrides,
         inputs.as_ref(),
     )
