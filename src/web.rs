@@ -777,7 +777,7 @@ pub async fn revision(
             )
             .await;
         };
-        if current != owner {
+        if kind == "issues" || current != owner {
             return Ok(work_item_redirect(
                 &current,
                 &name,

@@ -464,6 +464,14 @@ async fn interrupted_imports_resume_and_restore_to_an_independent_instance() {
         "destination repository directory already exists",
     );
     checked(restore().arg("--resume"));
+    assert_eq!(
+        sql(
+            &db,
+            "SELECT reltuples >= 0 FROM pg_class WHERE oid = 'public.projects'::regclass"
+        ),
+        "t",
+        "restore must collect planner statistics before the first project lookup"
+    );
     expect_failure(
         restore().arg("--resume"),
         "restore requires an empty database",
