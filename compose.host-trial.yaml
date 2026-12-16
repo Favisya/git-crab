@@ -1,0 +1,11 @@
+# Opt-in overlay for a disposable public instance with its own Git SSH port.
+services:
+  gitcrab-web:
+    environment:
+      GITCRAB_TRIAL_SIGNUP: "true"
+      FORGE_SSH_LISTEN: 0.0.0.0:2222
+      FORGE_SSH_PUBLIC_PORT: "2223"
+      FORGE_NPM_ALLOW_PACKAGES_IN_MULTIPLE_PROJECTS: "true"
+      FORGE_PACKAGES_PROTECTED_PACKAGES_DELETE: "true"
+    ports:
+      - "2223:2222"

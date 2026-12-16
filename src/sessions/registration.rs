@@ -1,4 +1,4 @@
-//! New web registrations need operator approval before they can authenticate.
+//! Manual approval by default. A public trial can opt in to username-only accounts.
 use super::{
     PASSWORD_WORK, same_origin,
     view::{self, Language},
@@ -16,23 +16,25 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 #[derive(Deserialize, Default)]
 pub struct Signup {
-    #[serde(rename = "new_user[first_name]")]
+    #[serde(default, rename = "new_user[first_name]")]
     first_name: String,
-    #[serde(rename = "new_user[last_name]")]
+    #[serde(default, rename = "new_user[last_name]")]
     last_name: String,
     #[serde(rename = "new_user[username]")]
     username: String,
-    #[serde(rename = "new_user[email]")]
+    #[serde(default, rename = "new_user[email]")]
     email: String,
     #[serde(rename = "new_user[password]")]
     password: String,
 }
+fn trial() -> bool {
+    std::env::var("GITCRAB_TRIAL_SIGNUP").as_deref() == Ok("true")
+}
+
 pub fn enabled() -> bool {
     !std::env::var("FORGE_SIGNUP_ENABLED").is_ok_and(|v| matches!(v.as_str(), "false" | "0"))
 }
@@ -54,10 +56,18 @@ pub(crate) async fn minimum_password_length(db: &PgPool) -> WebResult<usize> {
 }
 fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
     let title = lang.text("Sign up", "Регистрация");
-    let form = include_str!("../../web/login/signup-form.html");
+    let identity = if trial() {
+        lang.text(
+            r#"<p data-testid="trial-signup">Public test instance. Use a disposable username and a unique password. No email recovery. Do not upload sensitive data.</p>"#,
+            r#"<p data-testid="trial-signup">Публичный тестовый сервер. Используйте временный логин и уникальный пароль. Восстановление по почте недоступно. Не загружайте конфиденциальные данные.</p>"#,
+        )
+    } else {
+        include_str!("../../web/login/signup-identity.html")
+    };
+    let form = include_str!("../../web/login/signup-form.html").replace("{{identity}}", identity);
     // Substitute each original marker once without treating data entered in one field as template text.
     let mut body = String::new();
-    let mut rest = form;
+    let mut rest = form.as_str();
     while let Some((prefix, suffix)) = rest.split_once("{{") {
         body.push_str(prefix);
         let (name, tail) = suffix.split_once("}}").expect("registration form marker");
@@ -148,10 +158,12 @@ pub async fn submit(
     input.email = input.email.trim().to_owned();
     input.first_name = input.first_name.trim().to_owned();
     input.last_name = input.last_name.trim().to_owned();
+    let trial = trial();
     if !valid_name(&input.username)
-        || !super::valid_email(&input.email)
-        || !valid_person_name(&input.first_name)
-        || !valid_person_name(&input.last_name)
+        || (!trial
+            && (!super::valid_email(&input.email)
+                || !valid_person_name(&input.first_name)
+                || !valid_person_name(&input.last_name)))
         || input.password.chars().count() < minimum_password_length(&app.db).await?
         || input.password.len() > 1024
         || input.password.contains(['\0', '\n', '\r'])
@@ -160,13 +172,73 @@ pub async fn submit(
             lang,
             &input,
             Some(lang.text(
-                "Please check your name, username, email and password.",
-                "Проверьте имя, фамилию, логин, почту и пароль.",
+                "Please check your registration details.",
+                "Проверьте данные для регистрации.",
             )),
         ));
     }
     let hash = password_hash(std::mem::take(&mut input.password)).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
+    if trial {
+        // Never attach an unverified email or consume a pending application.
+        lock_username(&mut tx, &input.username).await?;
+        sqlx::query("SELECT FROM instance_settings WHERE singleton AND signup_enabled FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .ok_or_else(crate::access::missing)?;
+        let busy: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM accounts WHERE created_at > clock_timestamp()-interval '1 minute' OFFSET 19)"
+        ).fetch_one(&mut *tx).await.map_err(internal)?;
+        if busy {
+            return Err(WebError(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Please retry in a minute",
+            ));
+        }
+        let (_, digest) = crate::access::random_credential("fg_");
+        let created = match sqlx::query(
+            "INSERT INTO accounts(username,display_name,password_hash,token_digest,projects_limit)
+             SELECT $1,$1,$2,$3,least(10,forge_default_projects_limit())
+             WHERE NOT EXISTS(SELECT FROM account_registrations WHERE username=$1)",
+        )
+        .bind(&input.username)
+        .bind(hash)
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        {
+            Ok(result) => result.rows_affected(),
+            // The account trigger also reserves a namespace, shared with groups.
+            Err(e)
+                if e.as_database_error()
+                    .is_some_and(|db| db.is_unique_violation()) =>
+            {
+                0
+            }
+            Err(e) => return Err(internal(e)),
+        };
+        if created == 0 {
+            return Ok(page(
+                lang,
+                &input,
+                Some(lang.text(
+                    "Username has already been taken.",
+                    "Имя пользователя уже занято.",
+                )),
+            ));
+        }
+        tx.commit().await.map_err(internal)?;
+        return Ok(view::login_notice(
+            lang,
+            &super::login_csrf::Form::new(&app, &headers),
+            lang.text(
+                "Account created. Sign in with your username and password.",
+                "Аккаунт создан. Войдите по логину и паролю.",
+            ),
+            StatusCode::OK,
+        ));
+    }
     lock_identity(&mut tx, &input.username, &input.email).await?;
     let inserted=sqlx::query("INSERT INTO account_registrations(username,email,first_name,last_name,password_hash)
         SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS(SELECT FROM accounts WHERE username=$1 OR lower(primary_email)=lower($2))
@@ -240,8 +312,7 @@ pub(crate) async fn password_hash(password: String) -> WebResult<String> {
 pub async fn approve(db: &PgPool, user: &str) -> Result<()> {
     let mut tx = db.begin().await?;
     // This bootstrap token is never delivered. Existing CLI token rotation remains available to operators.
-    let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-    let digest = Sha256::digest(secret.as_bytes());
+    let (_, digest) = crate::access::random_credential("fg_");
     let rows=sqlx::query("WITH approval AS (
       DELETE FROM account_registrations WHERE username=$1 RETURNING username,email,first_name,last_name,password_hash
     ) INSERT INTO accounts(username,primary_email,display_name,password_hash,token_digest)

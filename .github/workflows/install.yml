@@ -1,14 +1,24 @@
-name: First GitCrab installation
+name: GitCrab installation
 
 on:
   pull_request:
     paths:
       - .github/workflows/install.yml
       - deploy/install-host.sh
+      - deploy/open-trial.sh
+      - compose.host-trial.yaml
       - deploy/test-install.sh
       - deploy/check-https.sh
   workflow_dispatch:
     inputs:
+      operation:
+        description: Install a closed instance or open an empty installation for public testing
+        type: choice
+        required: true
+        default: install
+        options:
+          - install
+          - open-trial
       revision:
         description: Published main commit (40 hex characters)
         required: true
@@ -16,7 +26,7 @@ on:
         description: Reviewed Docker Hub index digest (sha256 followed by a colon and 64 hex characters)
         required: true
       domain:
-        description: Unused public hostname on the existing Caddy host
+        description: Public hostname on the existing Caddy host
         required: true
       existing_domain:
         description: Existing Caddy site to verify before and after the reload
@@ -50,6 +60,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
           REVISION: ${{ inputs.revision }}
           DIGEST: ${{ inputs.digest }}
           DOMAIN: ${{ inputs.domain }}
@@ -65,6 +76,7 @@ jobs:
             [[ $PREVIOUS =~ ^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$ && $PREVIOUS != *..* && $PREVIOUS != "$DOMAIN" ]]
           fi
           [[ $HOST_KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/]{68}$ ]]
+          [[ $OPERATION == install || ( $OPERATION == open-trial && $REVISION == "$GITHUB_SHA" && $PORT != 2223 ) ]]
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           # The bootstrap files can be newer than the already published release.
           git diff --quiet "$REVISION" "$GITHUB_SHA" -- . ':!.github/workflows/install.yml' \
@@ -88,9 +100,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Install by digest on a new stack and check public HTTPS
+      - name: Apply the selected operation by digest and check public HTTPS
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
           REVISION: ${{ inputs.revision }}
           DIGEST: ${{ inputs.digest }}
           DOMAIN: ${{ inputs.domain }}
@@ -102,7 +115,7 @@ jobs:
           set -euo pipefail
           umask 077
           dir=$(mktemp -d)
-          trap 'rm -f -- "$dir/key" "$dir/known_hosts" "$dir/status"' EXIT
+          trap 'rm -rf -- "$dir"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
           unset DEPLOY_SSH_KEY
           ssh-keygen -y -P '' -f "$dir/key" >/dev/null 2>&1 || { echo 'Invalid deployment identity'; exit 1; }
@@ -111,14 +124,30 @@ jobs:
           host="[$DOMAIN]:$PORT"
           if [[ $PORT == 22 ]]; then host=$DOMAIN; fi
           printf '%s %s\n' "$host" "$HOST_KEY" > "$dir/known_hosts"
+          script=deploy/install-host.sh
+          if [[ $OPERATION == open-trial ]]; then script=deploy/open-trial.sh; fi
           ssh -T -F /dev/null -p "$PORT" -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" \
             -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
             -o ConnectTimeout=15 -o ServerAliveInterval=20 -o LogLevel=ERROR \
-            "root@$DOMAIN" "bash -s -- $REVISION $DIGEST $DOMAIN $PREVIOUS" < deploy/install-host.sh | tee "$dir/status"
+            "root@$DOMAIN" "bash -s -- $REVISION $DIGEST $DOMAIN $PREVIOUS" < "$script" | tee "$dir/status"
           grep -Fxq "Ready $REVISION" "$dir/status" || { echo '::error::Incomplete remote installation'; exit 1; }
           bash deploy/check-https.sh "$DOMAIN" "$REVISION"
           if [[ -n $PREVIOUS ]]; then
             curl -fs --max-time 15 "https://$PREVIOUS/users/sign_in" -o /dev/null
             echo '::notice::The original sign-in URL is still accessible.'
+          fi
+
+          if [[ $OPERATION == open-trial ]]; then
+            curl -fsS --max-time 15 "https://$DOMAIN/users/sign_up" > "$dir/signup"
+            grep -Fq 'data-testid="trial-signup"' "$dir/signup"
+            grep -Fq 'data-testid="signup-form"' "$dir/signup"
+            curl -fsS --max-time 15 "https://$DOMAIN/users/sign_in" > "$dir/login"
+            grep -Fq 'data-testid="register-link"' "$dir/login"
+            echo '::notice::Public trial registration is available.'
+            if ssh-keyscan -T 10 -p 2223 -t ed25519 "$DOMAIN" 2>/dev/null | grep -q ' ssh-ed25519 '; then
+              echo '::notice::Git SSH on port 2223 is reachable.'
+            else
+              echo '::warning::Git SSH could not be verified externally. Check port 2223.'
+            fi
           fi
