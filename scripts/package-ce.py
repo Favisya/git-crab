@@ -95,8 +95,21 @@ def build(container):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-container", metavar="CONTAINER")
+    parser.add_argument("--export-notices", type=Path, metavar="NEW_DIRECTORY",
+                        help="Export the verified license and dependency files for distribution")
     args = parser.parse_args()
     if args.from_container:
         build(args.from_container)
     check(ARCHIVE)
+    if args.export_notices:
+        args.export_notices.mkdir()
+        with zipfile.ZipFile(ARCHIVE) as package:
+            for name, metadata in CATALOG["release_license_files"].items():
+                data = package.read(name)
+                verify(name, data, metadata)
+                if Path(name).is_absolute() or ".." in Path(name).parts:
+                    raise ValueError(f"Unsafe CE notice path: {name}")
+                path = args.export_notices / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
     print(f"Verified {len(manifest())} GitLab CE files in {ARCHIVE.name}")

@@ -22,6 +22,17 @@ def version():
     return tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
 
+def check_ce(read):
+    catalog = json.loads((ROOT / "src/stock_ce_assets/ce-19.6.2.json").read_bytes())
+    for name, metadata in catalog["release_license_files"].items():
+        data = read(name)
+        require(
+            len(data) == metadata["bytes"]
+            and hashlib.sha256(data).hexdigest() == metadata["sha256"],
+            f"CE file mismatch {name}",
+        )
+
+
 def check_rust(read):
     expected = set(read("crates.txt").decode().splitlines())
     covered = set()
@@ -88,8 +99,6 @@ def validate(path, expected, arch, sha, dest=None):
             "docs/GitLab-LICENSE",
             "Cargo.lock",
             "frontend/vendor/gitlab/LICENSE",
-            "frontend/package-lock.json",
-            "web/gitlab-ui/THIRD_PARTY.txt",
             "web/*/*LICENSE*",
             "web/*/*NOTICE*",
             "web/*/SOURCES.md",
@@ -101,6 +110,7 @@ def validate(path, expected, arch, sha, dest=None):
                     read(doc + str(source.relative_to(ROOT))) == source.read_bytes(),
                     f"Different notice or inventory {source.name}",
                 )
+        check_ce(lambda name: read(doc + "ce/" + name))
         check_rust(lambda name: read(doc + "rust/" + name))
         info = json.loads(read("build.json"))
         require(

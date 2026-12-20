@@ -12,3 +12,7 @@ GitCrab uses GitLab FOSS CE 19.6.2 as its compatibility reference. The REST sche
 ## Browser distribution
 
 [GitCrab embeds the CE distribution](ce-assets.md) and serves the supported pages directly. The original scripts manage personal access tokens through GitCrab at `/-/user_settings/personal_access_tokens`. Verification uses the [profile checksums](../scripts/ce-19.6.2-profile-assets.json) and other per-feature manifests. Preserve both upstream licenses in the distribution.
+
+The Docker build verifies the archive and exports the files listed in `release_license_files` in the [CE catalog](../src/stock_ce_assets/ce-19.6.2.json). Find the FOSS and Omnibus texts under `/usr/share/doc/gitcrab/ce/licenses/` in the image or `share/doc/gitcrab/ce/licenses/` in a Linux archive. The adjacent `provenance/` directory contains the upstream package manifest, Yarn lockfile and asset manifests. The SPDX inventories include declared dependencies, which can include build tools.
+
+To inspect the same files locally, run `python3 scripts/package-ce.py --export-notices /path/to/new-directory`. The output directory must be new.

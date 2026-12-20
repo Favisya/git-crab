@@ -2,6 +2,15 @@
 FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS rust-build
 WORKDIR /src
 
+# Only the packaging stage needs Python. Verify the same browser archive as CI.
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS ce-notices
+WORKDIR /src
+COPY scripts/package-ce.py scripts/ce-19.6.2-*-assets.json scripts/
+COPY src/stock_ce_assets/ce-19.6.2.json src/stock_ce_assets/
+COPY tests/fixtures/ce-19.6.2/ce-web-routes.tsv tests/fixtures/ce-19.6.2/
+COPY web/ce.zip web/
+RUN python3 scripts/package-ce.py --export-notices /notices
+
 FROM rust-build AS build
 COPY . .
 RUN --mount=type=cache,id=forge-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
@@ -11,12 +20,9 @@ RUN --mount=type=cache,id=forge-cargo-registry,target=/usr/local/cargo/registry,
     && install -m 0755 target/release/forge-server /usr/local/bin/ \
     && sh deploy/rust-notices.sh
 
-RUN cp --parents Cargo.lock frontend/vendor/gitlab/LICENSE /usr/share/doc/gitcrab/ \
-    && if [ -f frontend/package-lock.json ]; then cp --parents frontend/package-lock.json /usr/share/doc/gitcrab/; fi
-
 # Keep relative links between bundled asset notices and their licenses intact.
 RUN install -d /usr/share/doc/gitcrab \
-    && cp --parents LICENSE docs/GitLab-LICENSE \
+    && cp --parents LICENSE docs/GitLab-LICENSE Cargo.lock frontend/vendor/gitlab/LICENSE \
         web/*/*LICENSE* web/*/*NOTICE* web/*/SOURCES.md \
         src/v4/templates/*-LICENSE src/v4/templates/SOURCES.md /usr/share/doc/gitcrab/ \
     && chmod -R a+rX /usr/share/doc/gitcrab/
@@ -55,4 +61,5 @@ COPY --from=build /usr/local/bin/forge-server /usr/local/bin/gitcrab
 RUN ln -s gitcrab /usr/local/bin/forge-server
 COPY --from=ce-web-build /usr/local/bin/forge-ce-web /usr/local/bin/forge-ce-web
 COPY --from=build /usr/share/doc/gitcrab/ /usr/share/doc/gitcrab/
+COPY --from=ce-notices /notices/ /usr/share/doc/gitcrab/ce/
 USER forge

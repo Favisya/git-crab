@@ -29,6 +29,10 @@ start
     test -s /usr/share/doc/gitcrab/LICENSE
     test -s /usr/share/doc/gitcrab/docs/GitLab-LICENSE
     test -s /usr/share/doc/gitcrab/web/shell/icons-LICENSE.txt
+    cd /usr/share/doc/gitcrab/ce
+    for file in licenses/GITLAB-FOSS-LICENSE.txt licenses/OMNIBUS-LICENSE.txt provenance/yarn.lock provenance/package.json; do
+        test -r "$file" && test -s "$file" || exit 1
+    done
 '
 token=$("${compose[@]}" run --rm -T --no-deps app create-user imagecheck)
 [[ -n $token ]]
