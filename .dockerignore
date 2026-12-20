@@ -13,3 +13,6 @@
 !interop/
 !interop/ce-web/
 !interop/ce-web/**
+!frontend/package-lock.json
+!frontend/vendor/gitlab/LICENSE
+!deploy/rust-notices.sh

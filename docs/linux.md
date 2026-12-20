@@ -1,0 +1,25 @@
+# Evaluate the GitCrab Linux archive
+
+Use a fresh Debian 13 (trixie) system on amd64 or arm64. The binary links to the system libraries. Other distributions and older glibc versions are untested. The archive contains the standalone server and its embedded UI. The separate `forge-ce-web` adapter is available in the container image.
+
+Choose a published version from [GitHub Releases](https://github.com/git-rust/git-crab/releases). Until the first release, use the [source build](https://github.com/git-rust/git-crab#run-locally-on-linux-with-bash). Download the assets together into an empty directory and [verify provenance and checksums](https://github.com/git-rust/git-crab/blob/main/docs/releasing.md#verify-a-download) before extraction. Set `version` to the verified version without the `v` prefix.
+
+Install Git, curl, trusted certificates, the PostgreSQL 17 client and util-linux (for `flock`) from trixie. Ask a database administrator for an empty PostgreSQL 17 database and a role that owns it. This example uses a local Unix socket with peer authentication for the current unprivileged user.
+
+```sh
+sudo apt-get update
+sudo apt-get install git curl ca-certificates postgresql-client-17 util-linux
+base="gitcrab-v${version:?set the verified version}-linux-$(dpkg --print-architecture)"
+tar -xzf "$base.tar.gz"
+cd "$base"
+bin/gitcrab --version
+bin/forge-server --version
+export DATABASE_URL='postgresql://localhost/gitcrab?host=/var/run/postgresql'
+umask 077
+export FORGE_REPOS="$HOME/gitcrab-test/repositories"
+mkdir -p "$FORGE_REPOS"
+bin/gitcrab create-user alice
+bin/gitcrab serve --listen 127.0.0.1:3030
+```
+
+Keep the printed token private. Check `curl --fail http://127.0.0.1:3030/health/ready` in another terminal. Keep `build.json` and `share/doc/gitcrab/` with the binaries for provenance, licenses and notices. Store repositories outside the installation directory. See the [backup and recovery guide](https://github.com/git-rust/git-crab/blob/main/docs/operations.md) before changing versions. Keep production data on the existing server.

@@ -1,0 +1,103 @@
+"""Validate the Linux package before extraction or promotion (Python 3.12+)."""
+
+import json
+from pathlib import Path
+import re
+import sys
+import tarfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCHES = {"amd64": 62, "arm64": 183}
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def version():
+    return tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+
+
+def validate(path, expected, arch, sha, dest=None):
+    require(
+        expected == version() and arch in ARCHES, "Unexpected version or architecture"
+    )
+    prefix = f"gitcrab-v{expected}-linux-{arch}"
+    names = set()
+    with tarfile.open(path, "r:gz") as archive:
+        for entry in archive:
+            parts = entry.name.split("/")
+            require(
+                parts[0] == prefix
+                and not {"", ".", ".."}.intersection(parts)
+                and entry.name not in names,
+                f"Unsafe path {entry.name}",
+            )
+            names.add(entry.name)
+            if parts[1:3] == ["bin", "forge-server"]:
+                require(
+                    len(parts) == 3 and entry.issym() and entry.linkname == "gitcrab",
+                    "Unsafe command alias",
+                )
+            else:
+                require(entry.isfile() or entry.isdir(), f"Unsafe type {entry.name}")
+
+        def read(name, length=None):
+            member = archive.getmember(f"{prefix}/{name}")
+            require(member.isfile() and member.size > 0, f"Missing file {name}")
+            return archive.extractfile(member).read(length)
+
+        require(f"{prefix}/bin/forge-server" in names, "Missing alias")
+        binary = read("bin/gitcrab", 20)
+        require(
+            binary.startswith(b"\x7fELF\x02\x01")
+            and int.from_bytes(binary[18:20], "little") == ARCHES[arch]
+            and archive.getmember(f"{prefix}/bin/gitcrab").mode & 0o111,
+            "Invalid executable",
+        )
+        read("README.md", 1)
+        doc = "share/doc/gitcrab/"
+        for pattern in (
+            "LICENSE",
+            "docs/GitLab-LICENSE",
+            "Cargo.lock",
+            "frontend/vendor/gitlab/LICENSE",
+            "frontend/package-lock.json",
+            "web/gitlab-ui/THIRD_PARTY.txt",
+            "web/*/*LICENSE*",
+            "web/*/*NOTICE*",
+            "web/*/SOURCES.md",
+            "src/v4/templates/*-LICENSE",
+            "src/v4/templates/SOURCES.md",
+        ):
+            for source in ROOT.glob(pattern):
+                require(
+                    read(doc + str(source.relative_to(ROOT))) == source.read_bytes(),
+                    f"Different notice or inventory {source.name}",
+                )
+        read(doc + "rust/crates.txt", 1)
+        require(
+            any(
+                name.startswith(f"{prefix}/{doc}rust/axum-") and "/LICENSE" in name
+                for name in names
+            ),
+            "Missing Rust notices",
+        )
+        info = json.loads(read("build.json"))
+        require(
+            info["version"] == expected
+            and info["commit"] == sha
+            and info["platform"] == f"linux/{arch}"
+            and DIGEST.fullmatch(info["config"]),
+            "Archive provenance mismatch",
+        )
+        if dest:
+            archive.extractall(dest, filter="data")
+        return info
+
+
+if __name__ == "__main__":
+    validate(*sys.argv[1:])
