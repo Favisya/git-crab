@@ -44,7 +44,9 @@ jobs:
           rust=false dependencies=false python=false frontend=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              docs/*|README.md|CONTRIBUTING.md) ;;
+              docs/*.md|README.md|CONTRIBUTING.md|CODE_OF_CONDUCT.md|SECURITY.md|SUPPORT.md|ACCESSIBILITY.md) ;;
+              .github/ISSUE_TEMPLATE/*.yml|.github/PULL_REQUEST_TEMPLATE.md) ;;
+              AGENTS.md|CLAUDE.md|.github/copilot-instructions.md|.agents/skills/*/SKILL.md) ;;
               Cargo.toml|Cargo.lock|rust-toolchain.toml|*/Cargo.toml|*/Cargo.lock)
                 rust=true dependencies=true ;;
               deny.toml) dependencies=true ;;
@@ -58,6 +60,27 @@ jobs:
           done < "$paths"
           printf 'rust=%s\ndependencies=%s\npython=%s\nfrontend=%s\n' \
             "$rust" "$dependencies" "$python" "$frontend" >> "$GITHUB_OUTPUT"
+
+  community:
+    name: Contributor documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-community.py
+      - name: Parse issue forms and dependency configuration
+        shell: /usr/bin/python3 {0}
+        run: |
+          from pathlib import Path
+          import yaml
+
+          for path in [Path(".github/dependabot.yml"), *Path(".github/ISSUE_TEMPLATE").glob("*.yml")]:
+              data = yaml.safe_load(path.read_text())
+              if path.name not in {"dependabot.yml", "config.yml"}:
+                  if not all(data.get(key) for key in ("name", "description", "body")):
+                      raise SystemExit(f"{path} requires a name, description and body")
 
   rust:
     name: Rust (${{ matrix.package }})
@@ -202,3 +225,36 @@ jobs:
             printf '%s\n' "$changed"
             exit 1
           fi
+
+  gate:
+    name: Quality gate
+    if: always()
+    needs: [changes, community, rust, dependencies, secrets, python, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every selected check to pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          jobs = json.loads(os.environ["NEEDS"])
+          allowed_skips = set()
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              allowed_skips.add("changes")
+          elif jobs["changes"]["result"] == "success":
+              flags = jobs["changes"]["outputs"]
+              allowed_skips = {key for key in ("dependencies", "python", "frontend")
+                               if flags.get(key) == "false"}
+          failed = []
+          for name, job in jobs.items():
+              result = job["result"]
+              if result == "skipped" and name in allowed_skips:
+                  continue
+              if result != "success":
+                  failed.append(f"{name}: {result}")
+          if failed:
+              raise SystemExit("\n".join(failed))
+          PY

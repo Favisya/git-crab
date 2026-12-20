@@ -13,6 +13,8 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md). Use [private reporting](SECURI
 
 ## A first check with Python
 
+For changes to the contributor guides or issue forms, run `python3 scripts/check-community.py` from the repository root. It checks required files and local links without a network connection. CI also parses the GitHub forms.
+
 From the repository root, compare how the visual test helpers count repeated and disabled controls. This one test needs only Python 3.10 or later.
 
 ```sh
@@ -85,4 +87,4 @@ npm --prefix frontend run build
 - Use a full clone and Gitleaks 8.30.1 to scan the Git history with `./scripts/check-secrets`.
 - Preserve [source attribution and license notices](docs/upstream.md) when updating third-party files.
 
-See the [quality workflow](.github/workflows/quality.yml) for the checks that run on each pull request.
+The [quality workflow](.github/workflows/quality.yml) runs the documentation check and history scan on every PR. It selects other checks by changed path. The **Quality gate** reports a failure if a selected check fails, gets cancelled or unexpectedly skips. A push to `main` runs the full set.
