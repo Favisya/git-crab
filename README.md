@@ -39,7 +39,7 @@ git -C demo push -u origin HEAD:main
 
 ## Deployment and compatibility
 
-The default build embeds the [GitLab CE 19.6.2 frontend](docs/ce-assets.md). GitCrab serves the assets, navigation and supported CE pages from the same origin. The [reference environment](docs/ce-web.md) runs a separate GitLab CE server for comparison.
+The default build embeds the [GitLab CE 19.6.2 frontend](docs/ce-assets.md). GitCrab serves the assets, navigation and supported CE pages from the same origin. See the [frontend guide](frontend/README.md) to open the pinned Vue sources and trace a browser request through the Rust handlers. The [reference environment](docs/ce-web.md) runs a separate GitLab CE server for comparison.
 
 The installed command is `gitcrab`. The Cargo target and existing `forge-server` executable, `FORGE_*` settings, database names and stored identifiers remain compatible with earlier deployments. GitCrab preserves GitLab protocol names, import formats, client interfaces and upstream attribution.
 

@@ -4,6 +4,7 @@
 __pycache__/
 forge-local-ca.crt
 /frontend/node_modules/
+/frontend/upstream/
 
 # Local benchmark runs and browser output
 /docs/quality/

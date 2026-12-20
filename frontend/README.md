@@ -1,17 +1,53 @@
-# GitCrab frontend
+# Developing the GitCrab frontend
 
-The server ships the original GitLab FOSS CE 19.6.2 browser assets in [web/ce.zip](../web/ce.zip). See [verification and packaging](../docs/ce-assets.md). The Rust handlers provide the page metadata, permissions, initial data and HTML normally supplied by Rails. Use the original entry point and its Rspack dependency order when adding a page. Keep GitLab code unmodified.
+Run the commands below from the GitCrab repository root. Start the server with the [quick start](../README.md). A normal server build needs neither Node.js nor a GitLab installation.
 
-Some workflows still use individual CE components with GitCrab API adapters, including the repository editor, CI forms and settings. The steps below rebuild those components in `web/gitlab-ui/`. They do not rebuild the CE distribution.
+## Open the GitLab CE sources
 
-## Build and verify the embedded UI
+With Git and Node.js 22.12 or later installed, run
 
-Use Node.js 22.12 or later and npm. Run these commands from the repository root. Replace `/path/to/gitlab-foss` with a Git checkout that contains the [pinned GitLab commit](../docs/upstream.md).
+```sh
+npm --prefix frontend run upstream
+```
+
+This checks out the pinned [GitLab FOSS revision](../docs/upstream.md) in `frontend/upstream` and verifies the imported files in `frontend/vendor/gitlab` against Git. The checkout includes Vue components, GraphQL operations, stylesheets and Haml views. GitCrab ignores this nested checkout. You can edit it and run the command again without overwriting your work.
+
+## Trace a page
+
+Start with the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). Look up the URL, then follow the controller action and the GitCrab handler. For example, the release list uses the `pages.projects.releases.index` entry point.
+
+| To inspect | Open |
+| --- | --- |
+| Original mount and page data | `frontend/upstream/app/views/projects/releases/index.html.haml` |
+| Vue entry point | `frontend/upstream/app/assets/javascripts/pages/projects/releases/index/index.js` |
+| Components and queries | `frontend/upstream/app/assets/javascripts/releases/` |
+| HTML served by GitCrab | [web/releases/index.html](../web/releases/index.html) |
+| Route, permissions and mount data | [src/v4/releases/web_assets.rs](../src/v4/releases/web_assets.rs) |
+| GraphQL response | [src/v4/graphql/releases.rs](../src/v4/graphql/releases.rs) |
+| Shared release storage | [src/v4/releases.rs](../src/v4/releases.rs) |
+
+Change the GitCrab template or Rust adapter for a data or navigation fix. Rebuild after changing embedded HTML. With PostgreSQL tools on your PATH, the [test dependencies](../CONTRIBUTING.md#integration-and-browser-tests) installed and `CHROMIUM` set to the browser executable, run
+
+```sh
+cargo build --locked --bin forge-server
+python3 tests/releases.py
+```
+
+Use the [browser comparison guide](../tests/visual/README.md) to compare the same account, fixture and viewport in CE and GitCrab. Check the browser console and GraphQL responses as well as the screenshot.
+
+## Update browser assets
+
+GitCrab serves the original compiled CE scripts, CSS, icons, fonts and translations from [web/ce.zip](../web/ce.zip). Edits to the source checkout do not change this distribution. To work on Vue itself, use `git -C frontend/upstream sparse-checkout disable` to get the full pinned project and its build configuration. Keep any upstream changes in that checkout. Production packaging accepts the pinned CE release files only.
+
+For a new page, find its original entry in `app/assets/javascripts/pages`. Use the Rspack manifest through `stock_ce_assets::scripts` for a standalone page or `stock_shell::scripts` for a project page. The latter skips chunks already loaded by the layout. Include any lazy-loaded chunks, illustrations and page styles in the asset manifest. Follow the [packaging instructions](../docs/ce-assets.md) to rebuild the archive. Run `python3 scripts/package-ce.py` to verify its contents.
+
+## Rebuild individual components
+
+Some routes still embed isolated CE components. The inventory marks those rows as `component`. Rebuild them in `web/gitlab-ui` with
 
 ```sh
 npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
 npm --prefix frontend run build
-node frontend/verify_sources.mjs /path/to/gitlab-foss
 ```
 
-The last command compares each file in `frontend/vendor/gitlab/`, including the [GitLab license](vendor/gitlab/LICENSE), byte for byte with the pinned commit. Preserve the [third-party notices](../web/gitlab-ui/THIRD_PARTY.txt) in the build output. Test each changed workflow in a browser on both GitCrab and GitLab CE using the [browser comparison guide](../tests/visual/README.md).
+Keep the [GitLab license](vendor/gitlab/LICENSE) and [third-party notices](../web/gitlab-ui/THIRD_PARTY.txt). If you already have a GitLab FOSS checkout, run `node frontend/verify_sources.mjs /path/to/gitlab-foss` to check the imported components against the pinned commit.
