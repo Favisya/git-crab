@@ -33,11 +33,9 @@ This checklist covers the [published release `b38536dc`](https://github.com/git-
 
 ## 4. Browser and API compatibility
 
-- [x] The image includes the embedded UI. The [optional CE package](ce-assets.md) adds original scripts and styles for selected pages. The release catalog lists 34 page entries. The upstream text viewer handles UTF-8 blobs up to 512 KiB.
-- [x] The server handles selected [private project queries](../tests/server/graphql_browser.rs) and [release asset actions](../tests/server/release_assets.rs). Each needs a separate browser comparison.
-- [ ] **Known UI gaps.** The [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv) classifies 130 page states. It lists 32 upstream renderers, 20 component integrations, 70 local renderers and eight missing CE views. These are renderer classifications. A renderer can still differ from CE in layout or behavior.
-- [ ] Restore and compare public profile privacy, release lists, details, editing and downloads. The release uses separate renderers for profiles and releases. Check empty, populated and denied states.
-- [ ] Cover the remaining missing CE views for personal milestones, language preferences, CI settings, the project job list, the registry overview, search results and unmatched URLs. Compare desktop and mobile layouts, navigation, submitted forms and their effects.
+- [x] The default binary and image include [GitLab CE 19.6.2 browser assets](ce-assets.md). Run `npm --prefix frontend run verify` to check the release files and dependencies for every entry point in the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv).
+- [x] The server handles selected [private project queries](../tests/server/graphql_browser.rs) and [release asset actions](../tests/server/release_assets.rs).
+- [ ] Compare [desktop and mobile captures](../tests/visual/README.md) with the pinned CE version. The inventory identifies the upstream page behind each supported workflow. Its coverage excludes CE features without a GitCrab counterpart. Check navigation and persisted changes for empty, populated and denied states.
 - [ ] Run [REST, GraphQL and upstream QA comparisons](../tests/compat/README.md) against both systems. The [pinned inventory](../tests/fixtures/ce-19.6.2/) contains 1,544 REST routes, 991 GraphQL operations, 953 root fields and 368 QA examples. An endpoint returning HTTP 200 can still expose the wrong fields or permissions.
 
 ## 5. CI/CD, publishing and integrations

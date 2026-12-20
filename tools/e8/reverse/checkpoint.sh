@@ -35,10 +35,10 @@ fi
 # Non-empty tables outside the fixture (including custom emoji and active
 # project shares) must fail the inventory comparison below.
 sed "s/^_sqlx_migrations|258$/_sqlx_migrations|$((258 + schema - 284))/" "$base/shape.v1" >expected.counts
-# Only 296+ records the marker's one real title edit. A second event,
+# Only 297+ records the marker's one real title edit. A second event,
 # a different author or an unsupported description edit fails the inventory.
 echo null > issue-edit
-if (( schema >= 296 )); then
+if (( schema >= 297 )); then
     source_sql -v label="$E7_LABEL" <<'SQL' >issue-edit
 SELECT json_build_object('issue',i.id,'iid',i.iid,'author',e.author,
     'old_title',e.old_title,'new_title',e.new_title,

@@ -1,3 +1,4 @@
+use super::super::human_bytes;
 use super::{Job, redirect, session, stock_shell};
 use crate::{
     App,
@@ -185,16 +186,6 @@ fn entry_path(job: &Job, action: &str, path: &str) -> String {
         .collect::<Vec<_>>()
         .join("/");
     format!("{}/artifacts/{action}/{suffix}", job.path)
-}
-
-fn human_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-    }
 }
 
 fn header(job: &Job, id: i64) -> String {

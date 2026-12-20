@@ -19,9 +19,9 @@ pg_ctl -D "$root/db" -o "-h '' -k $root -p $PGPORT" -w -l "$root/log" start >/de
 source_sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
 [[ $(source_sql -c 'SHOW data_directory') == "$root/db" ]]
 DATABASE_URL="postgres://bench@localhost:$PGPORT/postgres?host=$root" "$FORGE_BIN" create-user tester >/dev/null
-check_schema migrations 298
-[[ $(visit_table 298) == navigation_namespace_visits ]]
-[[ $(source_sql -c "SELECT to_regclass('$(visit_table 298)') IS NOT NULL") == t ]]
+check_schema migrations 299
+[[ $(visit_table 299) == navigation_namespace_visits ]]
+[[ $(source_sql -c "SELECT to_regclass('$(visit_table 299)') IS NOT NULL") == t ]]
 source_sql -c 'DELETE FROM _sqlx_migrations WHERE version > 293'
 check_schema migrations 293
 [[ $(visit_table 293) == navigation_project_visits ]]

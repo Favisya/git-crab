@@ -102,8 +102,11 @@ def exercise(root):
                 result=updated_reviewers.value.json()
                 mutations=result if isinstance(result,list) else [result]
                 assert any((row.get("data") or {}).get("mergeRequestSetReviewers",{}).get("errors")==[] for row in mutations),mutations
-                expect(reviewer_box.get_by_test_id("reviewer")).to_have_count(0)
                 assert not api(api_root+"/merge_requests/1")["reviewers"]
+                # Verify persisted sidebar state independently of CE's live subscription.
+                page.reload(wait_until="domcontentloaded")
+                reviewer_box.get_by_test_id("reviewers-edit-button").wait_for()
+                expect(reviewer_box.get_by_test_id("reviewer")).to_have_count(0)
                 awards=page.locator(".js-noteable-awards")
                 awards.get_by_test_id("add-reaction-button").click()
                 page.get_by_label("Search for an emoji").fill("heart")
@@ -156,7 +159,7 @@ def exercise(root):
                 changes.get_by_text("a real browser review",exact=False).first.wait_for()
                 page.goto(url+"/1/diffs?view=parallel&w=1")
                 changes.get_by_test_id("hunk-lines-parallel").first.wait_for()
-                changes.get_by_role("button",name="Preferences",exact=True).click()
+                changes.get_by_role("combobox",name="Side-by-side",exact=True).click()
                 page.get_by_role("option",name="Inline",exact=True).click()
                 changes.get_by_test_id("hunk-lines-inline").first.wait_for()
                 edit = page.get_by_test_id("edit-title-button")

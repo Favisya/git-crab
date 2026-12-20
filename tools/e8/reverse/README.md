@@ -2,7 +2,7 @@
 
 Use this converter only for the synthetic [E8 exchange](../exchange.md).
 Version 1 accepts the round A shape in [shape.v1](shape.v1), SQLx migration
-284 through 298, the private E7 projects and the loopback integration. It requires the
+284 through 299, the private E7 projects and the loopback integration. It requires the
 Forge SQL dump and matching archive from the same fenced run. It reads no
 request log. Production data and other source shapes remain unsupported.
 
@@ -12,10 +12,12 @@ file in this checkout. Matching version numbers alone cannot identify a schema.
 Migration 294 renamed the project visit table to `navigation_namespace_visits`.
 The checkpoint accepts project visits only. A group visit makes the row counts diverge.
 
-Migration 295 adds the group emoji catalog. The group in this workload has
+Migration 295 adds wiki discussions. This workload has no wiki notes.
+
+Migration 296 adds the group emoji catalog. The group in this workload has
 no custom emoji. Both converters reject a populated catalog in that group.
 
-Migration 296 records the marker issue's title change. On recovery, the
+Migration 297 records the marker issue's title change. On recovery, the
 Owner creates the issue under its original title and changes it once.
 After restart, verify that CE has one [system note](../issue-edit.sql)
 with the original author and timestamp. Earlier Forge snapshots lack this

@@ -68,12 +68,18 @@ pub(super) async fn read_text(
 
 pub(super) async fn page(repo: &Repo, commit: &str, path: &str) -> WebResult<Response> {
     let text = load(repo, commit, path).await?.ok_or_else(missing)?;
+    // CE projects/blob/viewers/_markup supplies this wrapper for the blob
+    // and repository README. Work-item descriptions own their own .md root.
+    let html = format!(
+        r#"<div class="file-content js-markup-content md">{}</div>"#,
+        render(&text)
+    );
     Ok((
         [
             (header::CACHE_CONTROL, "no-store"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
-        Json(json!({"html": render(&text)})),
+        Json(json!({"html": html})),
     )
         .into_response())
 }

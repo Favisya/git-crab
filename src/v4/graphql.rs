@@ -10,9 +10,9 @@ use crate::{
     access::{Permission, WebError, internal},
 };
 use async_graphql::{
-    BatchRequest, BatchResponse, ComplexObject, Context, CustomDirective, Directive,
-    EmptySubscription, Enum, Error, ID, InputObject, InputValueError, InputValueResult, Object,
-    Result, Scalar, ScalarType, Schema, SimpleObject, Value,
+    BatchRequest, BatchResponse, ComplexObject, Context, CustomDirective, Directive, Enum, Error,
+    ID, InputObject, InputValueError, InputValueResult, Object, Result, Scalar, ScalarType, Schema,
+    SimpleObject, Value,
     connection::{self, Connection, CursorType, Edge, OpaqueCursor},
     parser::types::{OperationType, Selection},
 };
@@ -31,6 +31,7 @@ mod autocomplete;
 mod blob_merge_requests;
 pub(super) mod boards;
 mod branch_rules;
+mod cable;
 mod ci_settings;
 mod commit_references;
 mod dashboard_merge_requests;
@@ -62,6 +63,7 @@ mod release_create;
 mod release_update;
 mod releases;
 mod repository;
+pub(super) use repository::blob_language;
 mod schedule_table;
 mod sidebar;
 pub(super) mod time_tracking;
@@ -77,10 +79,11 @@ const SCHEDULE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineSchedule/";
 const SCHEDULE_VARIABLE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineScheduleVariable/";
 const MAX_BATCH_OPERATIONS: usize = 16;
 
-type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
+type ApiSchema = Schema<Query, Mutation, cable::Subscriptions>;
 
 pub(crate) fn routes() -> Router<App> {
-    let schema = Schema::build(Query, Mutation, EmptySubscription)
+    let schema = Schema::build(Query, Mutation, cable::Subscriptions)
+        .data(cable::Updates::new(128))
         .limit_depth(12)
         .limit_complexity(250)
         .register_output_type::<repository::sidebar::Entry>()
@@ -92,6 +95,7 @@ pub(crate) fn routes() -> Router<App> {
         .finish();
     Router::new()
         .route("/api/graphql", post(execute))
+        .route("/cable", axum::routing::get(cable::upgrade))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(Extension(schema))
 }
@@ -3303,6 +3307,14 @@ impl Mutation {
         input: work_items::detail::awards::AwardEmojiToggleInput,
     ) -> Option<work_items::detail::awards::AwardEmojiTogglePayload> {
         mutation_payload(ctx, work_items::detail::awards::toggle(ctx, input).await)
+    }
+
+    async fn discussion_toggle_resolve(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::notes::wiki::DiscussionToggleResolveInput,
+    ) -> Result<work_items::detail::notes::wiki::DiscussionToggleResolvePayload> {
+        work_items::detail::notes::wiki::resolve(ctx, input).await
     }
 
     async fn create_note(

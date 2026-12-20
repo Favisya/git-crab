@@ -8,7 +8,7 @@ The [frontend guide](../frontend/README.md) traces the original CE page sources 
 
 The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.
 
-The project and dashboard work item lists, details and creation dialog use the original CE bundles. GitCrab provides the GraphQL data and uses the same visibility rules, template files and write transactions as its REST API. A project can provide Markdown templates in `.gitlab/issue_templates` on its default branch. The current backend rejects CRM contacts and start dates on creation. Group planning and some advanced filters still need work.
+The project, group and dashboard work item lists, details and creation dialog use the original CE bundles. GitCrab provides the GraphQL data and uses the same visibility rules, template files and write transactions as its REST API. A project can provide Markdown templates in `.gitlab/issue_templates` on its default branch. The current backend rejects CRM contacts and start dates on creation. Some advanced filters still need work.
 
 Track individual pages in the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). Only full CE pages qualify as upstream. A custom page that embeds a CE component still needs migration. The target is the original CE layout and behavior with GitCrab branding, served by Rust without Ruby or Rails.
 
@@ -92,6 +92,10 @@ The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries
 GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
 
 For the role, renderer and known limitations of each page, see the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). The [user picker](../src/stock_ce_assets/user_select.rs) precompiles four static CE templates so the merge request forms work with the content security policy. The [blob controls](../src/stock_ce_assets/page_adaptations.rs) keep the single-file editor available without the Web IDE. Both adapters pin the original and adapted script digests. The original filenames still serve the original bytes.
+
+### Live updates
+
+The CE reviewer sidebar uses Action Cable on `/cable`. Forward WebSocket upgrades to the same GitCrab origin. The [Caddy configuration](../deploy/Caddyfile) already does this. A change made through the reviewer picker notifies other tabs connected to the same server process after the transaction commits. GitCrab rechecks the session and project permissions before returning reviewer data. Other subscription types, changes from the REST API and notifications between server processes still require a refresh.
 
 ## Branding
 

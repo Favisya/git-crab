@@ -4,7 +4,7 @@
 check_schema() {
     local dir=$1 version=$2
     case $version in
-        28[4-9]|29[0-8]) ;;
+        28[4-9]|29[0-9]) ;;
         *) echo "Unsupported SQLx migration $version" >&2; return 1 ;;
     esac
     local expected actual

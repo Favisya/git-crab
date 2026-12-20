@@ -1,3 +1,4 @@
+mod sidebar;
 use super::{markdown, stock_shell::with_path};
 use crate::{
     App,
@@ -34,15 +35,27 @@ pub(super) async fn build(
     let root = with_path(&app.origin, full_path.split('/'))?;
     let empty = matches!(view, View::Empty(_));
     let can_read = project.code_visible();
+    let meta = project_summary::full(app, actor, project).await?;
+    let ci_enabled = meta["builds_access_level"] != "disabled";
     let instructions;
+    let mut details = sidebar::Sidebar::default();
     let (repository, stats) = match view {
-        View::Files(repo, body) => (body, statistics(repo, project).await?),
+        View::Files(repo, body) => {
+            let (counts, info) = tokio::try_join!(
+                statistics(repo, project),
+                sidebar::build(app, project, repo, root.path(), lang, false, ci_enabled)
+            )?;
+            details = info;
+            (body, counts)
+        }
         View::Empty(repo) => {
             let writable = repo.permission >= Permission::Write && {
                 let mut connection = app.db.acquire().await.map_err(internal)?;
                 crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
             };
             instructions = empty_repository(app, project, lang, writable)?;
+            details =
+                sidebar::build(app, project, repo, root.path(), lang, true, ci_enabled).await?;
             (instructions.as_str(), [0; 3])
         }
         View::Activity(headers) => {
@@ -50,7 +63,6 @@ pub(super) async fn build(
             (instructions.as_str(), [0; 3])
         }
     };
-    let meta = project_summary::full(app, actor, project).await?;
     let starred: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM project_stars WHERE project_id=$1 AND username=$2)",
     )
@@ -132,15 +144,20 @@ pub(super) async fn build(
             entries,
             r#"<li class="nav-item gl-leading-1"><a class="nav-link stat-link !gl-px-0 !gl-pb-2" href="{}">{}<strong class="project-stat-value">{count}</strong> {}</a></li>"#,
             escape(path),
-            sprite(icon, "gl-mr-3"),
+            sprite(icon, "gl-fill-icon-subtle gl-mr-3"),
             words[form],
         )
         .expect("writing HTML to a String");
     }
-    let statistics = if can_read {
+    let sidebar::Sidebar {
+        languages,
+        storage,
+        buttons,
+    } = details;
+    let statistics = if can_read && !empty {
         format!(
             r#"<div class="project-page-sidebar-block gl-py-4 gl-border-b gl-border-b-subtle">
-<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}</ul></nav></div>
+<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}{storage}</ul></nav></div>
 "#
         )
     } else {
@@ -181,6 +198,7 @@ pub(super) async fn build(
     let visibility = sprite(visibility_icon, "gl-fill-icon-subtle");
     let visibility_label = escape(if lang == "ru" { ru } else { en });
     let project_id = project.api_id;
+    let avatar_color = project_id.rem_euclid(7) + 1;
     let identifier = if lang == "ru" {
         "ID проекта"
     } else {
@@ -192,7 +210,7 @@ pub(super) async fn build(
 <div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
 <h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
 <span class="gl-flex gl-items-center gl-gap-4 gl-pt-2 -gl-mb-5">
-<span class="gl-avatar gl-avatar-s48 gl-avatar-identicon gl-avatar-identicon-bg1 gl-font-normal gl-self-start gl-shrink-0" itemprop="image" aria-hidden="true">{initial}</span>
+<span class="gl-avatar gl-avatar-s48 gl-avatar-identicon gl-avatar-identicon-bg{avatar_color} gl-font-normal gl-self-start gl-shrink-0" itemprop="image" aria-hidden="true">{initial}</span>
 <span class="gl-flex gl-items-center gl-flex-wrap gl-gap-x-3 gl-gap-y-1 gl-break-anywhere">
 <span data-testid="project-name-content" itemprop="name">{name}</span>
 <button type="button" class="has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit visibility-icon gl-inline-flex"
@@ -206,8 +224,8 @@ pub(super) async fn build(
 <div class="project-page-sidebar-block home-panel-home-desc gl-py-4 gl-border-b gl-border-b-subtle">
 <h2 class="gl-text-base gl-font-bold gl-leading-reset gl-text-heading gl-m-0 gl-mb-1">{information}</h2>
 <span class="gl-sr-only" itemprop="identifier" data-testid="project-id-content">{identifier}: {project_id}</span>
-{description}{topics}</div>
-{statistics}
+{description}{topics}{languages}</div>
+{statistics}{buttons}
 <div class="project-page-sidebar-block gl-pt-4">
 <p class="gl-font-bold gl-text-strong gl-m-0 gl-mb-1">{created_label}</p><span>{date}</span></div>
 </aside></div></div>

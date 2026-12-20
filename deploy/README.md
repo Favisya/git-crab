@@ -55,7 +55,7 @@ install -o root -g root -m 0755 deploy/gitcrab-deploy /usr/local/sbin/gitcrab-de
 
 The default test limits are 512 MiB for the app and 320 MiB for PostgreSQL. Check available memory, CPU and disk space first. Set `GITCRAB_APP_MEMORY` or `GITCRAB_DB_MEMORY` in the host file to adjust the limits. Set `GITCRAB_HTTP_PORT` if port 3030 is taken. The application leaves both administrative and Git SSH ports untouched.
 
-For the original browser pages, install the [verified CE package](../docs/ce-assets.md) in `/opt/gitcrab/ce-web`. The deployment command uses the minimal UI if this directory is absent. Keep the package readable by UID 10001. Run `bash deploy/test-host.sh` to check both proxy modes and both UI options without starting containers.
+The image includes the [GitLab CE frontend](../docs/ce-assets.md). For an external asset package, place it in `/opt/gitcrab/ce-web` and grant read access to UID 10001. Run `bash deploy/test-host.sh` to check both proxy modes with and without the external package.
 
 ## Stage the first release and connect the proxy
 

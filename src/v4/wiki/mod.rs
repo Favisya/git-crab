@@ -87,7 +87,7 @@ async fn delete_attachment_page(
 ) -> WebResult<Response> {
     remove(State(app), headers, Path((id, "attachments".into()))).await
 }
-async fn access(db: &mut sqlx::PgConnection, id: Uuid, actor: &str) -> WebResult<()> {
+pub(super) async fn access(db: &mut sqlx::PgConnection, id: Uuid, actor: &str) -> WebResult<()> {
     let allowed:bool=sqlx::query_scalar("SELECT wiki_access_level='enabled' OR (wiki_access_level='private' AND
        EXISTS(SELECT FROM project_access WHERE id=$1 AND actor=$2)) FROM projects WHERE id=$1 FOR SHARE")
         .bind(id).bind(actor).fetch_optional(db).await.map_err(internal)?.ok_or_else(missing)?;
