@@ -12,6 +12,10 @@ The project and dashboard work item lists, details and creation dialog use the o
 
 Track individual pages in the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). Only full CE pages qualify as upstream. A custom page that embeds a CE component still needs migration. The target is the original CE layout and behavior with GitCrab branding, served by Rust without Ruby or Rails.
 
+### Pages pipeline wizard
+
+The original 19.6.2 wizard can omit installation and build steps when it reuses a mutated YAML document. In [the component adapter](../src/stock_ce_assets/page_adaptations.rs), Vue’s `markRaw` keeps YAML nodes outside its reactive proxies. Passing a fresh document clone to the stock Monaco watcher makes the preview and committed file include each step. The server verifies both SHA-256 digests and serves the adapted chunk at a separate immutable URL. The original bundle remains in `web/ce.zip`. [The browser test](../tests/pages_browser.py) submits the wizard, claims the job, uploads a site through the runner API and manages deployments.
+
 ## Verify or refresh the embedded distribution
 
 Run `python3 scripts/package-ce.py` to check every path, byte count and SHA-256 digest. The package uses the manifests in `scripts/ce-19.6.2-*-assets.json` and the [pinned catalog](../src/stock_ce_assets/ce-19.6.2.json). It includes English and Russian, the two locales selected by the server, plus original Rspack and Sprockets manifests and redistribution notices. The extraction step checks the image ID and does not execute the GitLab application.
@@ -87,7 +91,7 @@ The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries
 
 GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
 
-For the role, renderer and known limitations of each page, see the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). The [user picker](../src/stock_ce_assets/user_select.rs) precompiles four static CE templates so the merge request forms work with the content security policy. The [blob controls](../src/stock_ce_assets/blob_controls.rs) keep the single-file editor available without the Web IDE. Both adapters pin the original and adapted script digests. The original filenames still serve the original bytes.
+For the role, renderer and known limitations of each page, see the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). The [user picker](../src/stock_ce_assets/user_select.rs) precompiles four static CE templates so the merge request forms work with the content security policy. The [blob controls](../src/stock_ce_assets/page_adaptations.rs) keep the single-file editor available without the Web IDE. Both adapters pin the original and adapted script digests. The original filenames still serve the original bytes.
 
 ## Branding
 

@@ -32,6 +32,7 @@ def publish(driver, base, call, project_id):
         raise AssertionError("The pipeline did not offer the Pages job")
     job = json.loads(raw)
     assert job["artifacts"][0]["paths"] == ["public"]
+    assert job["steps"][0]["script"] == ["mkdir -p public", "echo Pages > public/index.html"]
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as site:
         site.writestr("public/index.html", "Pages fixture")
@@ -69,6 +70,7 @@ def exercise(root, env):
             api = f"/api/v4/projects/{project['id']}/pages"
             path = "/publisher/demo/-/pages"
             browser = driver.chromium.launch(executable_path=env["CHROMIUM"])
+            expect.set_options(timeout=30000)
             page = browser.new_page(base_url=base, locale="en-US")
             sign_in(page, base, "publisher", password(env, "publisher"))
             errors = []
@@ -83,6 +85,9 @@ def exercise(root, env):
             page.locator('[data-testid="next-button"]:visible').click()
             page.locator('[data-testid="step"]:visible input').fill("echo Pages > public/index.html")
             page.locator('[data-testid="next-button"]:visible').click()
+            draft = page.locator("#source-editor-yaml-editor .view-lines").first
+            expect(draft).to_contain_text("before_script:")
+            expect(draft).to_contain_text("index.html")
             # CE's Monaco extension debounces the generated pipeline value while typing.
             page.get_by_test_id("commit_message").press_sequentially("Deploy the static site", delay=20)
             page.get_by_role("button", name="Commit", exact=True).click()

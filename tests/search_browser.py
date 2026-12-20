@@ -53,6 +53,7 @@ def exercise(root, env):
             results = page.locator(".js-search-results")
             expect(results).to_contain_text("atlasprivate")
             expect(results).to_contain_text("atlaspublic")
+            expect(results.locator(".project-row").first).to_have_css("display", "table-row")
             tabs = page.get_by_test_id("search-filter")
             expect(tabs).to_contain_text("Work items")
             for scope, text, count in [
@@ -84,6 +85,10 @@ def exercise(root, env):
             assert guest.request.get("/search/count?search=atlas&scope=work_items").json()["count"] == "1"
             assert guest.request.get(start + f"&project_id={private['id']}").status == 404
             assert guest.request.get(start + "&scope=users").status == 404
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.goto(start)
+            expect(page.get_by_role("button", name="Filters", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("/search?search=%3Cscript%3E")
             expect(page.get_by_test_id("empty-state-description")).to_contain_text("<script>")
             assert not errors, errors

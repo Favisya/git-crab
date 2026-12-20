@@ -22,6 +22,7 @@ pub(crate) const PERSONAL_TOKEN_SCOPES: &[&str] = &[
 
 pub type WebResult<T> = Result<T, WebError>;
 
+#[derive(Debug)]
 pub struct WebError(pub StatusCode, pub &'static str);
 impl IntoResponse for WebError {
     fn into_response(self) -> Response {

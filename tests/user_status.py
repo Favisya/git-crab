@@ -177,7 +177,28 @@ def check(base, username, token, password, dsn=None, peer_password=None):
             assert result.value.json()["message"] == "Profile was successfully updated"
         assert request("/user/status")[1] == blank
 
-        set_status({"message": message})
+        owner.goto(base + "/dashboard/projects")
+        owner.get_by_test_id("user-menu-toggle").click()
+        item = owner.get_by_test_id("status-item")
+        expect(item).to_contain_text("Set status")
+        item.click()
+        menu_status = owner.get_by_role("dialog", name="Set a status")
+        menu_status.get_by_role("textbox", name="Status message").fill(message)
+        with owner.expect_response(
+            lambda response: response.url == base + "/api/v4/user/status"
+            and response.request.method == "PATCH"
+        ) as update:
+            menu_status.get_by_role("button", name="Set status", exact=True).click()
+        assert update.value.ok and update.value.json()["message"] == message
+        expect(menu_status).not_to_be_visible()
+        assert request("/user/status")[1]["message"] == message
+
+        owner.goto(profile_settings)
+        owner.get_by_test_id("user-menu-toggle").click()
+        expect(item).to_contain_text("Edit status")
+        item.click()
+        expect(menu_status.get_by_role("textbox", name="Status message")).to_have_value(message)
+
         owner.goto(base + "/dashboard/home")
         owner.get_by_test_id("status-emoji-badge").click()
         dialog = owner.get_by_role("dialog", name="Set a status")

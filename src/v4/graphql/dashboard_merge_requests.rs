@@ -26,6 +26,7 @@ pub(super) enum Scope {
     Authored(bool),
     Requested,
     Search,
+    Source(Uuid),
     Group { id: i64, include_subgroups: bool },
 }
 
@@ -79,6 +80,9 @@ impl Filters {
             Scope::Authored(true) => query.push(" AND (r.author=$1 OR r.assignee_name=$1)"),
             Scope::Authored(false) => query.push(" AND r.author=$1"),
             Scope::Requested => query.push(" AND v.username=$1"),
+            Scope::Source(id) => query
+                .push(" AND coalesce((SELECT s.source_project_id FROM review_sources s WHERE s.review_id=r.id),r.project_id)=")
+                .push_bind(id),
             Scope::Group {
                 id,
                 include_subgroups: true,
@@ -252,6 +256,10 @@ impl Filters {
                 .push_bind(names.clone())
                 .push(")");
         }
+        if matches!(scope, Scope::Source(_)) {
+            query.push(" ORDER BY r.api_id DESC");
+            return Ok(());
+        }
         query
             .push(" ORDER BY ")
             .push(match self.sort.unwrap_or(Sort::UpdatedDesc) {
@@ -386,7 +394,7 @@ impl Filters {
         paging: Pagination,
     ) -> Result<MergeRequestConnection> {
         let request = ctx.data::<ApiRequest>()?;
-        if (request.actor.is_empty() && !matches!(scope, Scope::Group { .. }))
+        if (request.actor.is_empty() && !matches!(scope, Scope::Group { .. } | Scope::Source(_)))
             || username.is_some_and(|u| u != request.actor)
         {
             return Err(Error::new(DENIED));

@@ -1,6 +1,6 @@
 //! Verified stock GitLab CE browser assets for standalone pages.
-mod blob_controls;
 mod delivery;
+mod page_adaptations;
 mod user_select;
 
 use std::{
@@ -170,7 +170,7 @@ pub(crate) fn scripts_excluding(entries: &[&str], base: &str) -> String {
     entries
         .iter()
         .flat_map(|name| &MANIFEST.entrypoints[*name].assets)
-        .map(|file| blob_controls::filename(user_select::filename(file)))
+        .map(|file| page_adaptations::filename(user_select::filename(file)))
         .filter(|file| seen.insert(*file) && !base.contains(*file))
         .map(|file| format!(r#"<script defer src="/assets/webpack/{file}"></script>"#))
         .collect()
@@ -205,7 +205,7 @@ impl Assets {
             });
         }
         user_select::install(&mut assets)?;
-        blob_controls::install(&mut assets)?;
+        page_adaptations::install(&mut assets)?;
         assets.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         Ok(Self {
             assets,
