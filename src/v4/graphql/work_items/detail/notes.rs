@@ -173,9 +173,8 @@ fn discussion_object(
     let notes = group
         .notes
         .into_iter()
-        .map(|value| {
-            let row =
-                serde_json::from_value(value).map_err(|error| graphql_error(internal(error)))?;
+        .map(|item| {
+            let row = NoteRow::read(item.value, item.editor)?;
             Ok(note_object(request, issue, project, iid, row, tracker))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -202,7 +201,7 @@ fn note_object(
     tracker: Option<&crate::v4::integrations::tracker::Tracker>,
 ) -> WorkItemNote {
     let editable = issue.may_edit_note(&row.author.username);
-    let author = PipelineUser::account(
+    let mut author = PipelineUser::account(
         &request.app,
         row.author.id,
         row.author.username,
@@ -212,16 +211,29 @@ fn note_object(
         "{}{project}/-/work_items/{iid}#note_{}",
         request.app.origin, row.id
     );
-    let last_edited = (row.updated_at != row.created_at).then_some(row.updated_at);
-    let system_note_icon_name = match (row.system, row.body.as_str()) {
-        (true, "closed") => Some("issue-close"),
-        (true, "reopened") => Some("work-item-issue"),
+    let last_edited =
+        (row.edit.is_some() || row.updated_at != row.created_at).then_some(row.updated_at);
+    let system_note_icon_name = match (row.edit.is_some(), row.system, row.body.as_str()) {
+        (true, _, _) => Some("pencil"),
+        (_, true, "closed") => Some("issue-close"),
+        (_, true, "reopened") => Some("work-item-issue"),
         _ => None,
     };
+    let (body, body_html) = match &row.edit {
+        Some(edit) => {
+            author = author.with_uploaded_avatar(edit.has_avatar);
+            edit.body()
+        }
+        None => {
+            let html = markdown::render_tracked(&row.body, Some(issue.project.api_id), tracker);
+            (row.body, html)
+        }
+    };
+    let access = row.edit.as_ref().and_then(|edit| edit.access.clone());
     WorkItemNote {
         id: ID(format!("gid://gitlab/Note/{}", row.id)),
-        body_html: markdown::render_tracked(&row.body, Some(issue.project.api_id), tracker),
-        body: row.body,
+        body_html,
+        body,
         system: row.system,
         internal: row.internal,
         imported: row.imported,
@@ -230,19 +242,25 @@ fn note_object(
         updated_at: Time::millis(row.updated_at),
         last_edited_at: last_edited.map(Time::millis),
         url,
-        author_is_contributor: None,
-        max_access_level_of_author: None,
+        // CE only considers external authors for the contributor badge.
+        author_is_contributor: access.as_ref().map(|_| false),
+        max_access_level_of_author: access,
         external_author: None,
-        last_edited_by: None,
+        last_edited_by: row.editor.map(|editor| {
+            PipelineUser::account(&request.app, editor.id, editor.username, editor.name)
+        }),
         author,
         award_emoji: AwardEmojiConnection::new(false, false),
         user_permissions: NotePermissions {
             admin_note: !row.system && editable,
             create_note: false,
             resolve_note: false,
-            award_emoji: false,
+            award_emoji: !request.actor.is_empty()
+                && row.edit.as_ref().is_some_and(|edit| edit.writable),
         },
-        system_note_metadata: None,
+        system_note_metadata: row.edit.map(|_| SystemNoteMetadata {
+            id: ID(format!("gid://gitlab/SystemNoteMetadata/{}", row.id)),
+        }),
         discussion: None,
     }
 }
@@ -252,13 +270,83 @@ struct NoteRow {
     id: i64,
     body: String,
     author: NoteAuthor,
+    editor: Option<NoteAuthor>,
     created_at: chrono::DateTime<chrono::Utc>,
     updated_at: chrono::DateTime<chrono::Utc>,
     system: bool,
+    edit: Option<IssueEdit>,
     #[serde(default)]
     internal: bool,
     #[serde(default)]
     imported: bool,
+}
+
+impl NoteRow {
+    fn read(mut note: serde_json::Value, editor: Option<serde_json::Value>) -> Result<Self> {
+        if let Some(editor) = editor {
+            note["editor"] = editor;
+        }
+        serde_json::from_value(note).map_err(|error| graphql_error(internal(error)))
+    }
+}
+
+#[derive(Deserialize)]
+struct IssueEdit {
+    old_title: Option<String>,
+    new_title: Option<String>,
+    has_avatar: bool,
+    writable: bool,
+    access: Option<String>,
+}
+
+impl IssueEdit {
+    fn body(&self) -> (String, String) {
+        let (Some(old), Some(new)) = (&self.old_title, &self.new_title) else {
+            return (
+                "changed the description".into(),
+                r#"<p dir="auto">changed the description</p>"#.into(),
+            );
+        };
+        let text = title_change(old, new);
+        (
+            format!("<p>{text}</p>"),
+            format!(r#"<p dir="auto">{text}</p>"#),
+        )
+    }
+}
+
+fn title_change(old: &str, new: &str) -> String {
+    use crate::web::escape;
+    // shortcut: highlight one span per title, use CE's semantic diff for disjoint edits.
+    // Split on character boundaries before escaping the title segments.
+    let common = |a: char, b: char| (a == b).then_some(a.len_utf8());
+    let start = old
+        .chars()
+        .zip(new.chars())
+        .map_while(|(a, b)| common(a, b))
+        .sum::<usize>();
+    let end = old[start..]
+        .chars()
+        .rev()
+        .zip(new[start..].chars().rev())
+        .map_while(|(a, b)| common(a, b))
+        .sum::<usize>();
+    let prefix = escape(&old[..start]);
+    let suffix = escape(&old[old.len() - end..]);
+    let marked = |title: &str, class: &str| {
+        let changed = escape(&title[start..title.len() - end]);
+        let span = if changed.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<span class="idiff left right {class}">{changed}</span>"#)
+        };
+        format!(r#"<code class="idiff">{prefix}{span}{suffix}</code>"#)
+    };
+    format!(
+        "changed title from {} to {}",
+        marked(old, "deletion"),
+        marked(new, "addition")
+    )
 }
 
 #[derive(Deserialize)]
@@ -436,9 +524,9 @@ pub(in crate::v4::graphql) async fn create(
     let saved = group
         .notes
         .iter()
-        .find(|value| value["id"].as_i64() == Some(id))
+        .find(|item| item.value["id"].as_i64() == Some(id))
         .ok_or_else(|| Error::new("The saved note is missing from its discussion"))?;
-    let row = NoteRow::deserialize(saved).map_err(|error| graphql_error(internal(error)))?;
+    let row = NoteRow::deserialize(&saved.value).map_err(|error| graphql_error(internal(error)))?;
     let tracker = crate::v4::integrations::tracker::load(&request.app, &issue.project)
         .await
         .map_err(graphql_error)?;
@@ -523,8 +611,10 @@ pub(in crate::v4::graphql) async fn update(
     )
     .await
     .map_err(graphql_error)?;
-    let row = serde_json::from_value(note.json(issue_notes::ISSUE, issue.project.api_id, iid))
-        .map_err(|error| graphql_error(internal(error)))?;
+    let row = NoteRow::read(
+        note.json(issue_notes::ISSUE, issue.project.api_id, iid),
+        note.editor,
+    )?;
     let tracker = crate::v4::integrations::tracker::load(&request.app, &issue.project)
         .await
         .map_err(graphql_error)?;

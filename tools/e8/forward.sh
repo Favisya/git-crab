@@ -27,7 +27,11 @@ check_profile() {
         (SELECT count(*) FROM issues WHERE project_id IN ($ids))=3
         AND (SELECT count(*) FROM notes WHERE project_id IN ($ids) AND NOT system)=1
         AND (SELECT count(*) FROM merge_requests WHERE target_project_id IN ($ids))=1
+        AND NOT EXISTS (SELECT FROM ci_pipeline_schedules WHERE project_id IN ($ids))
+        AND NOT EXISTS (SELECT FROM ci_pipeline_schedule_variables WHERE project_id IN ($ids))
+        AND NOT EXISTS (SELECT FROM ci_pipeline_schedule_inputs WHERE project_id IN ($ids))
         AND (SELECT count(*) FROM releases WHERE project_id IN ($ids))=1
+        AND NOT EXISTS (SELECT FROM release_links)
         AND (SELECT count(*) FROM snippets WHERE project_id IN ($ids))=1
         AND (SELECT count(*) FROM uploads WHERE project_id IN ($ids))=1
         AND NOT EXISTS (SELECT FROM project_group_links WHERE project_id IN ($ids))
@@ -35,6 +39,9 @@ check_profile() {
         AND (SELECT count(*) FROM integrations WHERE project_id IN ($ids) AND active)=1
         AND (SELECT count(*) FROM subscriptions WHERE project_id IN ($ids))=1
         AND (SELECT count(*) FROM environments WHERE project_id IN ($ids))=1
+        AND NOT EXISTS (SELECT FROM ci_variables)
+        AND NOT EXISTS (SELECT FROM ci_triggers)
+        AND NOT EXISTS (SELECT FROM ci_group_variables)
         AND (SELECT count(*) FROM boards WHERE project_id IN ($ids))=1") == t ]]
 }
 
@@ -71,6 +78,13 @@ forward_base() {
     [[ $(wc -l < "$source/repositories") == 4 ]]
     cp "$dir/ce/issues" "$source/issues"
     source tools/e8/forward-core.sh
+    ce -v project="$(jq -er .projects.ui "$manifest")" -v iid="$(jq -er .marker.iid "$manifest")" \
+        -v title="$E7_LABEL-ce" <tools/e8/issue-edit.sql >"$source/edit"
+    jq -es --slurpfile m "$manifest" --arg owner "$owner" \
+        'length==1 and .[0].issue==$m[0].marker.id and .[0].author==$owner' "$source/edit" >/dev/null
+    for _ in 1 2; do
+        target_db -v label="$E7_LABEL" -v edit="$(<"$source/edit")" -v write=true <tools/e8/forward-edit.sql
+    done
     target_db -v project="$(jq -er .projects.ui "$manifest")" -v issue="$(jq -er .marker.id "$manifest")" \
         -v iid="$(jq -er .marker.iid "$manifest")" <<'SQL' > "$work/marker.json"
 SELECT json_build_object('origin',i.title,'events',(SELECT count(*) FROM issue_state_events))
@@ -180,15 +194,21 @@ failed_stage() {
 prepare() {
     forward_base
     issue_credentials
+    source tools/e8/revoke-record.sh
+    capture_revoked ce ce "$source/revoked-pat"
+    restore_revoked forge target_db "$source/revoked-pat"
     source tools/e8/forward-project.sh
     source tools/e8/forward-relations.sh
     source tools/e8/forward-visits.sh
+    source tools/e8/callouts.sh
+    callout_rows ce ce > "$source/callouts"
+    restore_callouts forge target_db "$source/callouts"
     bash tools/e8/forward-registry.sh import > "$work/distribution.json"
     bash tools/e8/forward-ci.sh import > "$work/history.json"
     sha256sum < "$dir/direct/ce.sql" | cut -d' ' -f1 > "$work/source_sha256"
     cp "$manifest" "$work/manifest.json"
     cp "$dir/ce/lfs" "$work/lfs"
-    (cd "$work" && sha256sum ce/{keys,group,visits,issues,delivery,reviews,releases,grants,event,attachments,integration,relations,hook} \
+    (cd "$work" && sha256sum ce/{keys,revoked-pat,group,visits,callouts,issues,edit,delivery,reviews,releases,grants,event,attachments,integration,relations,hook} \
         manifest.json lfs source_sha256 expected-keys *.json > SHA256SUMS)
     start_server
     api owner "projects/$ui_id/integrations/external-wiki" 200 -X PUT --json "@$source/integration"

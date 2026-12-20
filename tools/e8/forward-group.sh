@@ -23,6 +23,7 @@ WHERE n.type='Group' AND n.parent_id IS NULL AND n.visibility_level=0 AND n.stat
   AND m.expires_at IS NULL AND m.requested_at IS NULL AND m.invite_token IS NULL AND m.member_role_id IS NULL
   AND NOT EXISTS (SELECT FROM members WHERE source_type='Namespace' AND source_id=n.id AND id<>m.id)
   AND NOT EXISTS (SELECT FROM namespaces WHERE parent_id=n.id)
+  AND NOT EXISTS (SELECT FROM custom_emoji WHERE namespace_id=n.id)
   AND NOT EXISTS (SELECT FROM projects WHERE namespace_id=n.id)
   AND NOT EXISTS (SELECT FROM project_group_links WHERE group_id=n.id)
   AND NOT EXISTS (SELECT FROM group_group_links WHERE n.id IN (shared_group_id,shared_with_group_id));

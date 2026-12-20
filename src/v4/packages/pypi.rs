@@ -267,11 +267,12 @@ async fn index(
             json!({"meta":{"api-version":"1.0"},"projects":projects}),
         ));
     }
-    let title: String = sqlx::query_scalar("SELECT display_name FROM projects WHERE id=$1")
-        .bind(access.project.id)
-        .fetch_one(&mut *access.tx)
-        .await
-        .map_err(internal)?;
+    let title: String =
+        sqlx::query_scalar("SELECT COALESCE(display_name,name) FROM projects WHERE id=$1")
+            .bind(access.project.id)
+            .fetch_one(&mut *access.tx)
+            .await
+            .map_err(internal)?;
     let base = format!(
         "{}api/v4/projects/{}/packages/pypi/simple",
         app.origin, access.project.api_id

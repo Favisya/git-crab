@@ -104,7 +104,7 @@ async fn authorize(
                         error
                     }
                 })?;
-            if g.access_level < 50 || (!disable && g.archived) {
+            if g.access_level < 50 || (!disable && (g.archived || g.pending_deletion)) {
                 return Err(forbidden);
             }
             Target {

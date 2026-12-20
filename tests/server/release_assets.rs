@@ -511,10 +511,7 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
         .0,
         404
     );
-    assert_eq!(
-        link["direct_asset_url"],
-        format!("{base}/api/v4{releases}/stable%2Fcurrent/downloads/bin/source.tar.gz")
-    );
+    assert_eq!(link["direct_asset_url"], format!("{base}{tagged_link}"));
     for path in [
         latest_link.as_str(),
         tagged_link.as_str(),

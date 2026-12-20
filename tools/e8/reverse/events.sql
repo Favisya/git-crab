@@ -28,6 +28,19 @@ BEGIN
 END $$;
 UPDATE issues i SET created_at=m.created_at AT TIME ZONE 'UTC'
 FROM issue_map m WHERE i.id=m.target;
+-- Preserve the time of the source edit on the native CE system note.
+WITH changed AS (
+    UPDATE notes n SET created_at=(:'edit'::json->>'created_at')::timestamptz AT TIME ZONE 'UTC',
+                       updated_at=(:'edit'::json->>'created_at')::timestamptz AT TIME ZONE 'UTC'
+    FROM issue_map i JOIN issues t ON t.id=i.target
+    WHERE i.source=(:'edit'::json->>'issue')::bigint AND n.noteable_type='Issue'
+        AND n.noteable_id=i.target AND n.system AND n.author_id=t.author_id
+        AND n.created_at IS DISTINCT FROM (:'edit'::json->>'created_at')::timestamptz AT TIME ZONE 'UTC'
+        AND EXISTS(SELECT FROM system_note_metadata s WHERE s.note_id=n.id AND s.action='title')
+    RETURNING n.id,n.created_at
+)
+UPDATE system_note_metadata s SET created_at=n.created_at,updated_at=n.created_at
+FROM changed n WHERE s.note_id=n.id;
 -- Deleted issues still reserve their IID. Never recycle their links.
 UPDATE internal_ids s SET last_value=greatest(s.last_value,m.last_iid)
 FROM issue_map m JOIN issues i ON i.id=m.target

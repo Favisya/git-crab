@@ -73,6 +73,15 @@ async function checkProfile(page, observeStatus = () => {}) {
   return { chunks, bioUpdatedAndRestored: true };
 }
 
+async function checkReadme(page, project) {
+  const chunks = await checkPage(page, project + '/-/blob/main/README.md', 'projects:blob:show');
+  await page.getByTestId('simple-blob-viewer-button').click();
+  await page.locator('main').getByText('# Interface parity', { exact: true }).first().waitFor();
+  await page.getByTestId('rich-blob-viewer-button').click();
+  await page.locator('main').getByRole('heading', { level: 1 }).filter({ hasText: /^Interface parity$/ }).waitFor();
+  return { chunks, sourceAndRendered: true };
+}
+
 async function run() {
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
@@ -99,20 +108,15 @@ async function run() {
     await checkDirectory(page, '/dashboard/groups', 'dashboard:groups:index', 'pages.dashboard.groups.index');
     assert.deepEqual(errors, [], 'Uncaught browser errors');
 
-    const chunks = await checkPage(page, '/' + config.username + '/interface-parity/-/blob/main/README.md',
-      'projects:blob:show');
-    await page.getByTestId('simple-blob-viewer-button').click();
-    await page.locator('main').getByText('# Interface parity', { exact: true }).first().waitFor();
-    await page.getByTestId('rich-blob-viewer-button').click();
-    await page.locator('main').getByRole('heading', { level: 1 }).filter({ hasText: /^Interface parity$/ }).waitFor();
+    const repository = await checkReadme(page, '/' + config.username + '/interface-parity');
     const profile = await checkProfile(page);
     context.assertClean();
     console.log(JSON.stringify({ chromium: browser.version(), origins: [...origins],
-      repository: { chunks, sourceAndRendered: true }, profile }));
+      repository, profile }));
   } finally {
     await browser.close();
   }
 }
 
-module.exports = { checkProfile };
+module.exports = { checkProfile, checkReadme };
 if (require.main === module) run().catch(error => { console.error(error); process.exitCode = 1; });

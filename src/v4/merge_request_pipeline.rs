@@ -307,7 +307,7 @@ async fn on_source_revision(
         return Ok(());
     }
     if let Some(merge_request) = load(app, db, repo, target, review, head).await? {
-        launch(
+        let result = launch(
             app,
             db,
             repo,
@@ -320,6 +320,31 @@ async fn on_source_revision(
             None,
         )
         .await?;
+        // The pipeline ran synchronously. Store the finished attempt in the
+        // same transaction so the creation worker never launches it again.
+        let (pipeline, error) = match result {
+            TriggerResult::Started(id) => (Some(id), None),
+            TriggerResult::Rejected(message) => (None, Some(message.to_owned())),
+            TriggerResult::Invalid(message) => (None, Some(message)),
+        };
+        sqlx::query(
+            "INSERT INTO ci_merge_request_pipeline_requests
+             (id,project_id,target_project_id,merge_request_id,actor,branch,sha,
+              visible_in_merge_request,user_initiated,finished_at,pipeline_id,error)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,true,false,clock_timestamp(),$8,$9)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(repo.id)
+        .bind(target)
+        .bind(review)
+        .bind(&repo.actor)
+        .bind(branch)
+        .bind(head)
+        .bind(pipeline)
+        .bind(error)
+        .execute(db)
+        .await
+        .map_err(internal)?;
     }
     Ok(())
 }

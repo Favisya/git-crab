@@ -1,5 +1,5 @@
--- Reconcile the four fresh mirror-push events with the validated snapshot.
--- CE coalesces a multi-branch push and does not infer previous push authors.
+-- CE coalesces the 32 Git branches, but records both CI branches separately
+-- even when they point to the same commit. Restore original push authors.
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 LOCK TABLE events, push_event_payloads IN SHARE ROW EXCLUSIVE MODE;
@@ -11,34 +11,51 @@ SELECT p.id AS source, (:'project_map'::jsonb->'projects'->p.project_id->>'id'):
        p.branch AS ref, p.commit_title, row_number() OVER (PARTITION BY p.project_id,p.tag ORDER BY p.id) AS ordinal
 FROM json_to_recordset(:'pushes'::json) p(id bigint, project_id text, actor text, created_at timestamptz,
     commit_count bigint, tag boolean, branch text, old_oid text, new_oid text, commit_title text)
-JOIN users u ON u.username=p.actor;
+LEFT JOIN users u ON u.username=p.actor;
 CREATE TEMP VIEW applied AS
     SELECT e.project_id,e.author_id,e.created_at,p.commit_count,p.action,p.ref_type,p.commit_from,p.commit_to,
            p.ref,p.commit_title FROM push_event_payloads p JOIN events e ON p.event_id=e.id AND p.project_id=e.project_id
     WHERE e.action=5;
 CREATE TEMP VIEW expected AS
     SELECT project_id,author_id,created_at,commit_count,action,ref_type,commit_from,commit_to,ref,commit_title FROM source_pushes;
+CREATE TEMP VIEW proof AS
+    SELECT e.source FROM source_pushes e JOIN source_pushes m USING(project_id,commit_to)
+    WHERE e.project_id=:ci AND e.ref='e8-proof-a' AND e.author_id=:owner
+      AND e.action=0 AND e.ref_type=0 AND e.commit_count=0
+      AND m.ordinal=1 AND m.ref='main' AND m.ref_type=0 AND m.action=0 AND m.source<e.source;
+-- Materialize the association before replacing the initial mirror payloads.
+CREATE TEMP TABLE mirror ON COMMIT DROP AS
+SELECT p.event_id,s.source
+FROM push_event_payloads p JOIN events e ON p.event_id=e.id AND p.project_id=e.project_id
+JOIN source_pushes s ON p.project_id=s.project_id AND p.ref_type=s.ref_type
+WHERE e.action=5 AND p.action=0 AND (s.ordinal=1 OR s.source IN (TABLE proof))
+  AND ((p.project_id=:git_id AND p.ref_type=0 AND p.ref_count=32)
+       OR (p.commit_to=s.commit_to AND p.ref=s.ref));
 DO $$
+DECLARE
+   extra integer := (SELECT count(*) FROM proof);
 BEGIN
-   IF (SELECT count(*) FROM source_pushes) NOT IN (79,81) OR
-      EXISTS(SELECT FROM source_pushes WHERE project_id IS NULL OR (commit_from IS NULL AND commit_to IS NULL))
+   IF extra NOT IN (0,1) OR (SELECT count(*) FROM source_pushes WHERE ref='e8-proof-a')<>extra OR
+      NOT ((extra=0 AND (SELECT count(*) FROM source_pushes)=79) OR
+           (SELECT count(*) FROM source_pushes)=81+extra) OR
+      EXISTS(SELECT FROM source_pushes WHERE project_id IS NULL OR author_id IS NULL
+          OR (commit_from IS NULL AND commit_to IS NULL))
    THEN RAISE EXCEPTION 'Missing push source'; END IF;
-   IF (SELECT count(*) FROM applied)=4 THEN
+   IF (SELECT count(*) FROM applied)=4+extra THEN
        -- The only entries on this disposable destination must be the mirror push.
-       IF (SELECT count(*) FROM push_event_payloads p JOIN source_pushes s
-             ON p.project_id=s.project_id AND p.ref_type=s.ref_type AND s.ordinal=1
-             AND p.action=0 AND (p.ref_count=32 OR p.commit_to=s.commit_to))<>4
+       IF (SELECT count(*) FROM mirror)<>4+extra OR
+          (SELECT count(DISTINCT event_id) FROM mirror)<>4+extra OR
+          (SELECT count(DISTINCT source) FROM mirror)<>4+extra
        THEN RAISE EXCEPTION 'Unexpected push history before recovery'; END IF;
        UPDATE events e SET created_at=s.created_at, updated_at=s.created_at,author_id=s.author_id
-       FROM push_event_payloads p JOIN source_pushes s
-           ON p.project_id=s.project_id AND p.ref_type=s.ref_type AND s.ordinal=1
-       WHERE e.id=p.event_id;
+       FROM mirror m JOIN source_pushes s USING(source) WHERE e.id=m.event_id;
        UPDATE push_event_payloads p SET ref=s.ref,ref_count=NULL,commit_count=s.commit_count,commit_from=s.commit_from,
-           commit_to=s.commit_to,commit_title=s.commit_title,action=s.action FROM source_pushes s
-       WHERE p.project_id=s.project_id AND p.ref_type=s.ref_type AND s.ordinal=1;
+           commit_to=s.commit_to,commit_title=s.commit_title,action=s.action
+       FROM mirror m JOIN source_pushes s USING(source) WHERE p.event_id=m.event_id;
        WITH added AS (
            INSERT INTO events(project_id,author_id,action,created_at,updated_at)
-             SELECT project_id,author_id,5,created_at,created_at FROM source_pushes WHERE ordinal>1 ORDER BY source
+             SELECT project_id,author_id,5,created_at,created_at FROM source_pushes
+             WHERE source NOT IN (SELECT source FROM mirror) ORDER BY source
              RETURNING id,project_id,created_at
        )
        INSERT INTO push_event_payloads(event_id,project_id,commit_count,action,ref_type,commit_from,commit_to,ref,commit_title)

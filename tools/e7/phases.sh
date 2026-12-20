@@ -54,31 +54,44 @@ verify() {
 # One clock barrier for both stacks. Keep the faster side in the same window,
 # including any background work after its last client exits.
 measure() {
-    local window=$1 seconds=$2 side pid
+    local window=$1 seconds=$2 side
     monitors=()
-    rm -f "$E7_RUN/resources.start" "$E7_RUN"/{ce,forge}/resources.ready
+    rm -f "$E7_RUN"/resources.{start,stop} "$E7_RUN"/{ce,forge}/resources.{ready,ending}
     for side in ce forge; do
         target "$side"
-        "$E7_MONITOR" measure "$seconds" > "$E7_RUN/results/$side-$window.json" &
+        "$E7_MONITOR" measure "$seconds" > "$E7_RUN/results/$side-$window.partial.json" &
         monitors+=("$!")
     done
-    for _ in {1..600}; do
-        for pid in "${monitors[@]}"; do kill -0 "$pid"; done
-        if [[ -s $E7_RUN/ce/resources.ready && -s $E7_RUN/forge/resources.ready ]]; then
-            echo "$(date -u +%T) $window"
-            echo "$(($(date +%s%3N)+500))" > "$E7_RUN/resources.start"
-            sleep 1
+    resource_barrier ready start
+    echo "$(date -u +%T) $window"
+    sleep 1
+}
+
+resource_barrier() {
+    local ready=$1 stamp=$2 pid
+    for _ in {1..1200}; do
+        for pid in "${monitors[@]}"; do kill -0 "$pid" || return 1; done
+        if [[ -s $E7_RUN/ce/resources.$ready && -s $E7_RUN/forge/resources.$ready ]]; then
+            echo "$(($(date +%s%3N)+500))" > "$E7_RUN/resources.$stamp"
             return
         fi
         sleep 0.1
     done
-    echo 'Resource sampler did not start' >&2
+    echo "Resource sampler did not reach $stamp" >&2
     return 1
 }
 
+# Only promote counters after both monitors finish a complete window. Interrupted
+# observations are diagnostic and must stay outside the report input.
 finish_window() {
+    local window=$1 pid side
+    resource_barrier ending stop
     for pid in "${monitors[@]}"; do wait "$pid"; done
     monitors=()
+    if [[ $window == partial ]]; then return; fi
+    for side in ce forge; do
+        mv "$E7_RUN/results/$side-$window.partial.json" "$E7_RUN/results/$side-$window.json"
+    done
 }
 
 paired() {
@@ -93,6 +106,13 @@ paired() {
         forge_pid=$!
         wait "$ce_pid" || failed=1
         wait "$forge_pid" || failed=1
-        if (( failed )); then echo "Failed workload $name" >&2; return 1; fi
+        if (( failed )); then
+            echo "Failed workload $name" >&2
+            if [[ $1 == load ]]; then
+                kill -USR1 "${monitors[@]}"
+                finish_window partial
+            fi
+            return 1
+        fi
     done
 }

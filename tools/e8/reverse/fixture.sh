@@ -142,7 +142,8 @@ s.update!(gravatar_enabled:false, outbound_local_requests_whitelist:['127.0.0.1:
           snowplow_enabled:false, gitlab_product_usage_data_enabled:false)
 raise 'Unexpected frontend tracking' if Gitlab::Tracking::EventEligibilityChecker.send_frontend_events?
 u = User.find_by_username!('root')
-token = u.personal_access_tokens.create!(name:'E8 reverse only disposable', scopes:[:api], expires_at: Date.current + 1.day)
+# CE expires tokens at midnight. Keep the same date horizon as the four test users.
+token = u.personal_access_tokens.create!(name:'E8 reverse only disposable', scopes:[:api], expires_at: Date.current + 2.days)
 puts "PRIVATE-TOKEN: #{token.token}"
 RUBY
 grep -q '^PRIVATE-TOKEN:' admin.hdr

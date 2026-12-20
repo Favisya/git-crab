@@ -7,8 +7,21 @@ base=$(cd "$(dirname "$0")" && pwd)
 printf '%s\n' '{"version":1,"complete":false,"reconciled":false}' >"$FBASE/proof.json"
 trap 'echo "Reverse verification stopped at line $LINENO" >&2' ERR
 bash "$base/checkpoint.sh"
+source "$base/../snippet-sequence.sh"
+snippet_sequence source_sql | cmp "$FBASE/snippet-sequence.json" -
+snippet_sequence target_sql | cmp "$FBASE/snippet-sequence.json" -
+source "$base/../project-sequence.sh"
+project_sequence target_sql ce | cmp "$FBASE/project-sequence" -
+project_sequence target_sql ce saved-view | cmp "$FBASE/saved-view-sequence" -
+source "$base/../callouts.sh"
+callout_rows ce target_sql | cmp "$FBASE/callouts" -
+bash "$base/issues.sh" verify-edit
 bash "$base/relations.sh"
 bash "$base/sequences.sh"
+if [[ -s $FBASE/revoked-pat ]]; then
+    source "$base/../revoke-record.sh"
+    revoked_record ce target_sql forge | cmp "$FBASE/revoked-pat" -
+fi
 jq -e '.before>0 and .after>0 and .before!=.after and .elapsed_ms>0' "$FBASE/restart.json" >/dev/null
 [[ $FBASE/ci-read.json -nt $FBASE/restart.json && $FBASE/pkg-read.json -nt $FBASE/restart.json ]]
 # Neither original storage nor either old CE database is available to the target.
@@ -54,6 +67,10 @@ pushes=$(source_sql -c 'SELECT count(*) FROM push_events')
 [[ $(target_sql -c 'SELECT count(*) FROM push_event_payloads') == "$pushes" ]]
 [[ $(target_sql -c 'SELECT count(*) FROM projects') == 4 ]]
 [[ $(target_sql -c 'SELECT count(*) FROM issues') == 3 ]]
+[[ $(target_sql -c 'SELECT NOT EXISTS (SELECT FROM release_links)') == t ]]
+[[ $(target_sql -c 'SELECT NOT EXISTS (SELECT FROM ci_group_variables)
+    AND NOT EXISTS (SELECT FROM ci_variables)
+    AND NOT EXISTS (SELECT FROM ci_triggers)') == t ]]
 [[ $(target_sql -c 'SELECT count(*) FROM p_ci_pipelines') == 22 ]]
 [[ $(target_sql -c 'SELECT count(*) FROM p_ci_builds') == 44 ]]
 cp queue-events observed.events

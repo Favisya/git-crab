@@ -73,11 +73,11 @@ done
 paired warm
 sleep 5
 measure idle 60
-finish_window
+finish_window idle
 measure load 0
 paired load
 kill -USR1 "${monitors[@]}"
-finish_window
+finish_window load
 target ce
 verify ce
 target forge

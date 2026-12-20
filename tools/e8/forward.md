@@ -4,7 +4,9 @@
 
 ## Prepare a reader
 
-Use Linux with the paired workload prerequisites, PostgreSQL 17 tools, Ruby 3.4 with OpenSSL and YAML, Redis 7.2 and a local build of Forge with the complete CE assets. Keep the four users' original numeric IDs and usernames in `E7_CE_CREDS`. The converter issues fresh passwords and tokens. It does not import sessions, password hashes, personal tokens or private SSH keys.
+Use Linux with the paired workload prerequisites, PostgreSQL 17 tools, Ruby 3.4 with OpenSSL and YAML, Redis 7.2 and a local build of Forge with the complete CE assets. Keep the four users' original numeric IDs and usernames in `E7_CE_CREDS`. The converter issues fresh passwords and tokens. Sessions, password hashes, token digests and private SSH keys stay on the source side.
+
+The [credential check](revoke.sh) revokes one Developer token and deletes its test SSH key. Forge retains the revoked token's owner, name, scope, dates and last-use information with a fresh random digest. Keep the private round A client directory until round B finishes. The client retries the original token and key before the first write and after restart. Both must fail.
 
 For a fresh paired run, use four ordinary confirmed accounts with no existing SSH keys. Retain the default CE branch protection and local artifact storage. The pinned CE build writes live logs to `gitlab-ci/builds/YYYY_MM/project_id/job_id.log` when `ci_job_live_trace_enabled` is false. The fixture uses this default. The SSH bridge needs the default Docker bridge network. Set the allowlist for the loopback receiver as described in the exchange guide. Keep the workload at 22 successful pipelines with 44 jobs and 102 versions of both the generic package and the OCI image. The converter reads the marker's global ID, project and IID from the new manifest and checks its import receipt.
 
@@ -78,6 +80,15 @@ jobs each, no retries and only the `on_success` policy. A cleanup job must
 use the default queue and have empty arguments. Preserve the scheduled
 record with its original identifier and due time. Unknown workers, unexpected
 arguments and any unfinished job still stop conversion.
+
+Opening the new pipeline form can leave two kinds of expiring read cache
+in the schedule. The [queue check](ci-preview.jq) compares the project,
+actor, ref and SHA with either the CI history or the Developer's grant and
+the Git repository's frozen main branch. CE emits both `main` and
+`refs/heads/main` for the Git form. The converter keeps each original entry
+and its due time. It never dispatches these requests. Run
+`bash tools/e8/test-ci-preview.sh` to check both forms and reject mismatched
+commits, users, queues, workers, arguments and refs.
 
 Build `cargo build --locked --example e8_ci` and set `E8_CI_EXE` to the absolute path of `target/debug/examples/e8_ci`. Put `redis-server` and `redis-cli` compatible with the CE dump on `PATH` (tested with Redis 7.2.16). Keep the temporary directory and target private. The queue reader opens a disposable RDB copy on a mode 0700 Unix socket with TCP disabled. Never attach Sidekiq. The preserved queue payloads and schedule contain private data.
 

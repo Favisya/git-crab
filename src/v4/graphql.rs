@@ -54,6 +54,7 @@ mod pipeline_inputs;
 mod pipeline_launch;
 mod pipeline_list;
 mod pipeline_needs;
+mod planning;
 pub(super) mod project_id;
 mod project_overview;
 mod project_topics;
@@ -560,21 +561,23 @@ impl Query {
         .map_err(graphql_error)
     }
 
-    async fn current_user(
-        &self,
-        ctx: &Context<'_>,
-    ) -> Result<Option<pipeline_header::PipelineUser>> {
+    async fn current_user(&self, ctx: &Context<'_>) -> Result<Option<autocomplete::CurrentUser>> {
         let request = ctx.data::<ApiRequest>()?;
-        let account: Option<(i64, String)> = sqlx::query_as(
-            "SELECT api_id,coalesce(display_name,username) FROM accounts WHERE username=$1",
+        let account: Option<(i64, String, bool)> = sqlx::query_as(
+            "SELECT api_id,coalesce(display_name,username),
+                    EXISTS(SELECT FROM account_avatars WHERE username=$1)
+             FROM accounts WHERE username=$1",
         )
         .bind(&request.actor)
         .fetch_optional(&request.app.db)
         .await
         .map_err(|error| graphql_error(internal(error)))?;
-        Ok(account.map(|(id, name)| {
-            pipeline_header::PipelineUser::account(&request.app, id, request.actor.clone(), name)
-        }))
+        Ok(
+            account.map(|(id, name, has_avatar)| autocomplete::CurrentUser {
+                user: ScheduleOwner::account(&request.app, id, request.actor.clone(), name)
+                    .with_uploaded_avatar(has_avatar),
+            }),
+        )
     }
 
     async fn user(
@@ -943,44 +946,6 @@ impl ProjectObject {
         releases::list(self, ctx, sort, after, before, first, last).await
     }
 
-    async fn labels(
-        &self,
-        ctx: &Context<'_>,
-        search_in: Option<Vec<work_items::create::LabelSearchIn>>,
-        search_term: Option<String>,
-        include_ancestor_groups: Option<bool>,
-        #[graphql(name = "fuzzySearch")] _fuzzy_search: Option<bool>,
-    ) -> Result<mr_list::item::LabelConnection> {
-        work_items::create::labels(
-            ctx,
-            &self.0,
-            search_term,
-            include_ancestor_groups.unwrap_or_default(),
-            search_in,
-        )
-        .await
-    }
-
-    async fn milestones(
-        &self,
-        ctx: &Context<'_>,
-        search_title: Option<String>,
-        state: Option<work_items::create::MilestoneStateEnum>,
-        #[graphql(name = "sort")] _sort: Option<work_items::create::MilestoneSort>,
-        first: Option<i32>,
-        include_ancestors: Option<bool>,
-    ) -> Result<work_items::create::MilestoneConnection> {
-        work_items::create::milestones(
-            ctx,
-            &self.0,
-            search_title,
-            state,
-            include_ancestors.unwrap_or_default(),
-            first,
-        )
-        .await
-    }
-
     async fn id(&self) -> ID {
         ID(format!("gid://gitlab/Project/{}", self.0.api_id))
     }
@@ -1172,14 +1137,14 @@ impl ProjectObject {
     async fn issue(
         &self,
         ctx: &Context<'_>,
-        iid: String,
+        iid: Option<String>,
     ) -> Result<Option<boards::label_lists::cards::Card>> {
-        let Ok(iid) = iid.parse::<i64>() else {
+        // CE's single issue resolver picks the first visible result when unfiltered.
+        let Ok(iid) = iid.as_deref().map(str::parse).transpose() else {
             return Ok(None);
         };
         let mut page =
-            boards::label_lists::cards::project_issues(ctx, self.0.id, Some(iid), None, Some(1))
-                .await?;
+            boards::label_lists::cards::project_issues(ctx, self.0.id, iid, None, Some(1)).await?;
         Ok(page.edges.pop().map(|edge| edge.node))
     }
 
@@ -1319,6 +1284,92 @@ impl ProjectObject {
         boards::recent(ctx, super::group_planning::Scope::Project(self.0.id))
             .await
             .map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn labels(
+        &self,
+        ctx: &Context<'_>,
+        title: Option<String>,
+        search_term: Option<String>,
+        #[graphql(default_with = "planning::search_fields()")] search_in: Vec<
+            planning::LabelSearchFieldList,
+        >,
+        #[graphql(name = "fuzzySearch", default_with = "Some(false)")] _fuzzy_search: Option<bool>,
+        #[graphql(default_with = "Some(false)")] archived: Option<bool>,
+        #[graphql(default_with = "Some(false)")] include_ancestor_groups: Option<bool>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<planning::LabelConnection>> {
+        let filter = planning::Labels {
+            title,
+            search_term,
+            search_in,
+            archived,
+            include_ancestor_groups,
+            include_descendant_groups: None,
+            only_group_labels: None,
+        };
+        filter
+            .read(
+                ctx,
+                super::group_planning::Scope::Project(self.0.id),
+                planning::Page {
+                    after,
+                    before,
+                    first,
+                    last,
+                },
+            )
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn milestones(
+        &self,
+        ctx: &Context<'_>,
+        ids: Option<Vec<ID>>,
+        title: Option<String>,
+        search_title: Option<String>,
+        state: Option<planning::MilestoneStateEnum>,
+        #[graphql(default_with = "Some(planning::MilestoneSort::DueDateAsc)")] sort: Option<
+            planning::MilestoneSort,
+        >,
+        include_ancestors: Option<bool>,
+        timeframe: Option<planning::Timeframe>,
+        containing_date: Option<Time>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<planning::MilestoneConnection>> {
+        let filter = planning::Milestones {
+            ids,
+            title,
+            search_title,
+            state,
+            sort,
+            include_ancestors,
+            include_descendants: None,
+            timeframe,
+            containing_date,
+        };
+        filter
+            .read(
+                ctx,
+                super::group_planning::Scope::Project(self.0.id),
+                planning::Page {
+                    after,
+                    before,
+                    first,
+                    last,
+                },
+            )
+            .await
     }
 
     async fn boards(
@@ -3256,8 +3307,8 @@ impl Mutation {
         &self,
         ctx: &Context<'_>,
         input: work_items::detail::awards::AwardEmojiToggleInput,
-    ) -> Result<work_items::detail::awards::AwardEmojiTogglePayload> {
-        work_items::detail::awards::toggle(ctx, input).await
+    ) -> Option<work_items::detail::awards::AwardEmojiTogglePayload> {
+        mutation_payload(ctx, work_items::detail::awards::toggle(ctx, input).await)
     }
 
     async fn discussion_toggle_resolve(
@@ -3288,40 +3339,40 @@ impl Mutation {
         &self,
         ctx: &Context<'_>,
         input: work_items::saved_views::WorkItemSavedViewCreateInput,
-    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
-        work_items::saved_views::create(ctx, input).await
+    ) -> Option<work_items::saved_views::WorkItemSavedViewPayload> {
+        mutation_payload(ctx, work_items::saved_views::create(ctx, input).await)
     }
 
     async fn work_item_saved_view_update(
         &self,
         ctx: &Context<'_>,
         input: work_items::saved_views::WorkItemSavedViewUpdateInput,
-    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
-        work_items::saved_views::update(ctx, input).await
+    ) -> Option<work_items::saved_views::WorkItemSavedViewPayload> {
+        mutation_payload(ctx, work_items::saved_views::update(ctx, input).await)
     }
 
     async fn work_item_saved_view_delete(
         &self,
         ctx: &Context<'_>,
         input: work_items::saved_views::WorkItemSavedViewDeleteInput,
-    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
-        work_items::saved_views::delete(ctx, input).await
+    ) -> Option<work_items::saved_views::WorkItemSavedViewPayload> {
+        mutation_payload(ctx, work_items::saved_views::delete(ctx, input).await)
     }
 
     async fn work_item_saved_view_subscribe(
         &self,
         ctx: &Context<'_>,
         input: work_items::saved_views::WorkItemSavedViewSubscribeInput,
-    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
-        work_items::saved_views::subscribe(ctx, input).await
+    ) -> Option<work_items::saved_views::WorkItemSavedViewPayload> {
+        mutation_payload(ctx, work_items::saved_views::subscribe(ctx, input).await)
     }
 
     async fn work_item_saved_view_unsubscribe(
         &self,
         ctx: &Context<'_>,
         input: work_items::saved_views::WorkItemSavedViewUnsubscribeInput,
-    ) -> Result<work_items::saved_views::WorkItemSavedViewPayload> {
-        work_items::saved_views::unsubscribe(ctx, input).await
+    ) -> Option<work_items::saved_views::WorkItemSavedViewPayload> {
+        mutation_payload(ctx, work_items::saved_views::unsubscribe(ctx, input).await)
     }
 
     async fn work_item_user_preference_update(

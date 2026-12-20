@@ -7,16 +7,16 @@ docker exec "$CE_REVERSE_CONTAINER" cat /opt/gitlab/embedded/service/gitlab-rail
 [[ $(docker port "$CE_REVERSE_CONTAINER" 8080/tcp) == "${CE_REVERSE_URL#http://}" ]]
 
 check_downloads() {
-    local job pipe sha digest name stage_name zip traces=0 archives=0 producer code resource
+    local job pipe sha ref digest name stage_name zip traces=0 archives=0 producer code resource
     api owner GET "projects/$id" | jq -e --slurpfile src "$work/input" \
         '.visibility=="private" and .path_with_namespace==$src[0].history[0].path' >/dev/null
-    jq -r '.history[] as $p | $p.builds[] | [$p.id,$p.sha,.id,.name,.stage,.trace_digest,(.archive.digest//"-")] | @tsv' \
+    jq -r '.history[] as $p | $p.builds[] | [$p.id,$p.sha,$p.ref,.id,.name,.stage,.trace_digest,(.archive.digest//"-")] | @tsv' \
         "$work/input" > "$work/jobs"
-    while read -r pipe sha job name stage_name digest zip; do
+    while read -r pipe sha ref job name stage_name digest zip; do
         api owner GET "projects/$id/jobs/$job" | jq -e --arg name "$name" --argjson pipe "$pipe" \
-            --arg sha "$sha" --arg stage "$stage_name" --argjson job "$job" \
+            --arg sha "$sha" --arg ref "$ref" --arg stage "$stage_name" --argjson job "$job" \
             '.id==$job and .name==$name and .stage==$stage and .pipeline.id==$pipe and
-             .status=="success" and .commit.id==$sha and .ref=="main" and
+             .status=="success" and .commit.id==$sha and .ref==$ref and
              (.queued_duration|type)=="number" and (.duration|type)=="number"' >/dev/null
         api owner GET "projects/$id/jobs/$job/trace" > "$work/trace"
         [[ $(sha256sum < "$work/trace") == "$digest "* ]]

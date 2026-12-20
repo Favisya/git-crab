@@ -52,3 +52,8 @@ done
     --id "$(jq -er .id "$source/snippet")" --source "$source/${snippet##*/}.bundle" --visibility private \
     --title "$(jq -er .title "$source/snippet")" --created-at "$(jq -er .created "$source/snippet")" \
     --updated-at "$(jq -er .updated "$source/snippet")" > "$work/snippet.json"
+source tools/e8/snippet-sequence.sh
+restore_snippet_sequence ce target_db "$work/snippet-sequence.json"
+source tools/e8/project-sequence.sh
+restore_project_sequence ce ce target_db forge "$work/project-sequence"
+restore_project_sequence ce ce target_db forge "$work/saved-view-sequence" saved-view

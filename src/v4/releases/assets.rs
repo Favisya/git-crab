@@ -46,7 +46,7 @@ const COLUMNS: &str = "id,release_id,name,url,link_type,filepath";
 impl Link {
     fn json(&self, app: &App, project: &Project, tag: &str) -> WebResult<Value> {
         let direct = if let Some(path) = &self.filepath {
-            download_url(app, project, tag, path)?.to_string()
+            super::web_assets::download_url(app, project, tag, path)?.to_string()
         } else {
             self.url.clone()
         };
@@ -56,7 +56,7 @@ impl Link {
         )
     }
 }
-fn download_url(app: &App, project: &Project, tag: &str, file: &str) -> WebResult<Url> {
+fn api_download_url(app: &App, project: &Project, tag: &str, file: &str) -> WebResult<Url> {
     let mut url = app.origin.clone();
     url.path_segments_mut()
         .map_err(|_| internal("invalid public origin"))?
@@ -474,7 +474,7 @@ async fn latest_download(
         return Err(missing());
     }
     let tag = latest_tag(&app.db, project.id).await?;
-    let mut target = download_url(&app, &project, &tag, &file)?;
+    let mut target = api_download_url(&app, &project, &tag, &file)?;
     append_latest_query(&mut target, &uri);
     // Keep credentials on the incoming origin for the tagged download request.
     let location = &target[url::Position::BeforePath..];

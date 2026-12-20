@@ -11,6 +11,8 @@ e8_prepare() {
     [[ -f tools/e8/fence.sh && -x $CHROMIUM ]]
     [[ $(docker inspect -f '{{.Id}}' "$E7_CE_CONTAINER") == "$E8_DISPOSABLE_CE_ID" ]]
     [[ $(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}' "$E8_DISPOSABLE_CE_ID") == '0 0 0 ' ]]
+    local qa_versions
+    qa_versions=$(bash tools/e8/qa.sh --versions)
     export E7_CE_CONTAINER=$E8_DISPOSABLE_CE_ID FORGE_REQUIRE_CE_ASSETS=true
     export FORGE_WEBHOOK_LOCAL_ORIGINS=http://127.0.0.1:39623
     local limits=(/sys/fs/cgroup/{cpu.max,memory.max,cpuset.cpus.effective})
@@ -26,15 +28,17 @@ e8_prepare() {
     e8_results=$E7_RUN/results
     jq -n --arg image "$(docker inspect -f '{{.Image}}' "$E7_CE_CONTAINER")" --arg driver "$(git rev-parse HEAD)" \
         --arg sha "$E8_FORGE_SHA" --arg digest "$(sha256sum < "$FORGE_BIN" | cut -d' ' -f1)" \
-        --arg git "$(git --version)" --arg lfs "$(git lfs version)" --arg node "$(node --version)" --arg chromium "$("$CHROMIUM" --version)" \
+        --argjson qa "$qa_versions" --arg git "$(git --version)" --arg lfs "$(git lfs version)" --arg node "$(node --version)" --arg chromium "$("$CHROMIUM" --version)" \
         --arg playwright "$(node -p "require('playwright/package.json').version")" \
         --arg postgres "$(postgres --version)" --arg cpu "$(<"${limits[0]}")" \
-        --arg memory "$(<"${limits[1]}")" --arg cpus "$(<"${limits[2]}")" \
+        --arg memory "$(<"${limits[1]}")" --arg cpus "$(<"${limits[2]}")" --arg ui_cpus "${E8_BROWSER_CPUS:-}" \
         '{driver_revision:$driver,ce:{revision:"1d622aeef067af01274e9569ac3760c8c15c7e1d",image:$image,version:"19.6.2"},
           forge:{revision:$sha,sha256:$digest,postgres:$postgres,require_ce_assets:true},
-          clients:{git:$git,lfs:$lfs,node:$node,chromium:$chromium,playwright:$playwright,runner:"19.6.0",registry:"v4.43.0-gitlab"},
+          clients:{qa:$qa,git:$git,lfs:$lfs,node:$node,chromium:$chromium,playwright:$playwright,runner:"19.6.0",registry:"v4.43.0-gitlab"},
           limits:{cpu_max:$cpu,memory_max:$memory,cpus:$cpus,shared:true},
           profile:{warmups:{api:8,other:2}, repetitions:{api:80,registry:100,other:20},
+            ui_clients:(if $ui_cpus=="" then {affinity:"inherited",nice_adjustment:0}
+                        else {affinity:"per_client",cpus:($ui_cpus|split(",")|map(tonumber)),nice_adjustment:10} end),
             concurrency:{api:[1,4],other:1},cache:"warm services, browser HTTP cache disabled",
             projects:4,git:{commits:64,branches:32,file_bytes:8192},payload_bytes:65536}}' > "$e8_results/environment.json"
     e8_stopped=0
@@ -42,11 +46,10 @@ e8_prepare() {
     trap e8_exit EXIT
 }
 
-# Write the marker through the real UI project API. A denied update must leave it untouched.
 e8_api() {
     local expected=$1 role=$2 method=$3 path=$4 status
     shift 4
-    if [[ $path != groups && $path != groups/* ]]; then path=projects/$path; fi
+    if [[ $path != projects && $path != groups && $path != groups/* && $path != todos\?* ]]; then path=projects/$path; fi
     status=$(jq -er --arg role "$role" '"PRIVATE-TOKEN: " + .[$role].token' "$E7_CREDS" |
         curl -qsS --noproxy '*' --cacert "$E7_CA" --max-time 30 --header @- -o "$E7_ROOT/response" \
           -w '%{http_code}' -X "$method" "$E7_BASE/api/v4/$path" "$@")
@@ -57,8 +60,32 @@ e8_api() {
     fi
 }
 
+# Both the transfer check and stock QA leave a scheduled project. Verify
+# the original path and numeric ID again before requesting permanent removal.
+e8_purge_marked_project() {
+    local id=$1 path=$2 marked
+    [[ $id =~ ^[1-9][0-9]*$ && -n $path ]] || return 1
+    e8_api 200 owner GET "$id" || return 1
+    marked=$(jq -ser --arg path "$path" --argjson id "$id" '
+        select(length==1) | .[0] |
+        select(.id==$id and .visibility=="private" and .marked_for_deletion_on!=null and
+            (.path_with_namespace==$path or .path_with_namespace==($path+"-deletion_scheduled-"+($id|tostring)))) |
+        .path_with_namespace | @uri' "$E7_ROOT/response") || return 1
+    e8_api 202 owner DELETE "$id?permanently_remove=true&full_path=$marked" || return 1
+    for _ in {1..90}; do
+        : >"$E7_ROOT/poll"
+        if ! witness="$E7_ROOT/poll" e8_api 200 owner GET "$id" 2>/dev/null; then
+            [[ $(<"$E7_ROOT/poll") == 404 ]] || return 1
+            break
+        fi
+        sleep 0.4
+    done
+    e8_api 404 owner GET "$id"
+}
+
+# Write the marker through the real UI project API. A denied update must leave it untouched.
 e8_marker() {
-    local project marker iid deleted witness=
+    local project marker iid witness=
     project=$(jq -er '.id | tonumber' "$E7_ROOT/ui.json")
     marker="$E7_LABEL-$E7_SIDE"
     e8_api 201 owner POST "$project/issues" --json '{"title":"Origin pending"}'
@@ -69,10 +96,31 @@ e8_marker() {
     done
     e8_api 404 outsider PUT "$project/issues/$iid" --json '{"title":"Denied"}'
     e8_api 201 owner POST "$project/issues" --json '{"title":"Disposable"}'
-    deleted=$(jq -er '.iid | tonumber' "$E7_ROOT/response")
+    jq -er '.iid | tonumber' "$E7_ROOT/response" > "$E7_ROOT/disposable"
+    printf '%s\n' "$iid" > "$E7_ROOT/marker-iid"
+}
+
+# Exercise the same temporary issue in both rounds without consuming another IID.
+e8_delete_disposable() {
+    local project deleted iid marker witness= title=Disposable
+    project=$(jq -er '.id | tonumber' "$E7_ROOT/ui.json")
+    deleted=$(<"$E7_ROOT/disposable")
+    [[ $project =~ ^[1-9][0-9]*$ && $deleted =~ ^[1-9][0-9]*$ ]] || return 1
+    if [[ ${E8_REPLAY:-} == 1 ]]; then title='Round B retry'; fi
+    e8_api 200 owner GET "$project/issues/$deleted" || return 1
+    jq -e --arg title "$title" --argjson iid "$deleted" --argjson project "$project" --slurpfile c "$E7_CREDS" \
+        '.iid==$iid and .title==$title and .project_id==$project and .author.username==$c[0].owner.username' \
+        "$E7_ROOT/response" >/dev/null || return 1
     e8_api 204 owner DELETE "$project/issues/$deleted"
     e8_api 404 owner GET "$project/issues/$deleted"
     e8_api 200 owner GET "$project/issues"
+    if [[ ${E8_REPLAY:-} == 1 ]]; then
+        jq -e --argjson iid "$deleted" 'length==2 and all(.[]; .iid!=$iid)' "$E7_ROOT/response" >/dev/null
+        printf '%s\n' "$deleted" > "$E7_ROOT/new-deletion"
+        return
+    fi
+    marker="$E7_LABEL-$E7_SIDE"
+    iid=$(<"$E7_ROOT/marker-iid")
     jq -e --arg title "$marker" --argjson iid "$iid" --argjson deleted "$deleted" \
         'select(length==2 and all(.[]; .iid!=$deleted)) | map(select(.title==$title and .iid==$iid)) |
         select(length==1) | .[0] | {origin:.title,marker:{id,iid,project_id,deleted:$deleted,retried:true,outsider:404}}' \
@@ -88,9 +136,11 @@ e8_project() {
       '{($name):({passed:$passed,statuses:.}+$detail[0])}' "$E7_ROOT/statuses" >> "$E7_ROOT/checks.jsonl"
 }
 
-e8_checks() {
+e8_batch() {
     local name left right
-    for name in $(jq -er '.supplemental | keys_unsorted[]' tools/e8/coverage.json); do
+    for name in $(jq -er --argjson disposable "$1" '
+        .supplemental | to_entries[] | select((.value.disposable // false)==$disposable) | .key
+    ' tools/e8/coverage.json); do
         (target ce; e8_project "$name") &
         left=$!
         (target forge; e8_project "$name") &
@@ -98,6 +148,16 @@ e8_checks() {
         wait "$left"
         wait "$right"
     done
+}
+
+e8_checks() {
+    local side
+    e8_batch true
+    for side in ce forge; do
+        target "$side"
+        e8_delete_disposable
+    done
+    e8_batch false
 }
 
 e8_source() {
@@ -120,9 +180,16 @@ e8_reads() (
         echo "$side: missing browser evidence" >&2
         echo null > "$browser"
     fi
-    jq -e --slurpfile reads "$E7_ROOT/reads.json" --slurpfile browser "$browser" \
+    local qa=$E7_ROOT/qa.json
+    bash tools/e8/qa.sh > "$qa" || {
+        [[ $? == 2 ]] || exit 1
+        # A failed example still carries the outcomes of its peers.
+        if [[ ! -s $qa ]]; then echo null > "$qa"; fi
+    }
+    jq -e --slurpfile reads "$E7_ROOT/reads.json" --slurpfile browser "$browser" --slurpfile qa "$qa" \
         'select(($reads | length) == 1 and ($reads[0] | type) == "object")
-         | .reads=$reads[0] | .browser=$browser[0]' \
+         | select(($qa | length) == 1 and ($qa[0] == null or ($qa[0] | type) == "object"))
+         | .reads=$reads[0] | .browser=$browser[0] | .qa=$qa[0]' \
         "$state" > "$E7_ROOT/paired-state.json"
     mv "$E7_ROOT/paired-state.json" "$state"
 )

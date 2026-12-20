@@ -208,6 +208,8 @@ mod preserve_project_id;
 mod profile_public_email;
 #[path = "server/project_lifecycle.rs"]
 mod project_lifecycle;
+#[path = "server/project_shares.rs"]
+mod project_shares;
 
 #[path = "server/lfs_policy.rs"]
 mod lfs_policy;

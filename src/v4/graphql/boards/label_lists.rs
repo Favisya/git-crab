@@ -30,10 +30,14 @@ impl ScalarType for ListId {
     }
 }
 
+#[derive(async_graphql::NewType)]
+#[graphql(name = "LabelID")]
+struct LabelId(ID);
+
 #[derive(SimpleObject)]
 #[graphql(name = "Label")]
 pub(in crate::v4::graphql) struct LabelObject {
-    id: ID,
+    id: LabelId,
     title: String,
     color: String,
     text_color: &'static str,
@@ -58,7 +62,7 @@ impl LabelObject {
             "ProjectLabel"
         };
         Self {
-            id: ID(format!("gid://gitlab/{model}/{id}")),
+            id: LabelId(ID(format!("gid://gitlab/{model}/{id}"))),
             title,
             text_color: text_color(&color),
             color,

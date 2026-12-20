@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn catalogs() -> BTreeMap<String, Vec<String>> {
-    // tools/e8/contract-ids.sh extracts the identifiers from the pinned #11 captures.
+    // tools/e8/contract-ids.sh extracts the identifiers from the pinned CE captures.
     let mut ids: BTreeMap<String, Vec<String>> = serde_json::from_str(include_str!(
         "../../tests/fixtures/ce-19.6.2/ce-19.6.2-contract-ids.json"
     ))

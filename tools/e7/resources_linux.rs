@@ -1,7 +1,8 @@
 // Linux procfs accounting for a native process tree or a read-only Omnibus observer.
 use super::{BTreeMap, Result, Sample, Snapshot};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
+use std::os::unix::fs::DirEntryExt;
 use std::sync::{Arc, Mutex};
 use std::{fs, thread};
 
@@ -21,6 +22,7 @@ unsafe extern "C" {
 }
 
 pub type Roots = BTreeMap<u32, String>;
+pub type Zombies = HashSet<(u32, u64)>;
 
 fn field(text: &str, name: &str) -> Result<u64> {
     Ok(text
@@ -61,20 +63,31 @@ fn counters(
 pub fn sample(
     roots: &Roots,
     mut sockets: Option<&mut HashMap<String, String>>,
+    zombies: &mut Zombies,
 ) -> Result<Snapshot> {
     let mut processes = HashMap::new();
     let mut roots = roots.clone();
+    // A zombie cannot run again. Keep its procfs identity for one scan so
+    // reaping or PID reuse never hides a live process in the next snapshot.
+    let previous = std::mem::take(zombies);
+    zombies.reserve(previous.len());
     for dir in fs::read_dir("/proc")? {
         let dir = dir?;
         let Ok(pid) = dir.file_name().to_string_lossy().parse::<u32>() else {
             continue;
         };
+        let identity = (pid, dir.ino());
+        if previous.contains(&identity) {
+            zombies.insert(identity);
+            continue;
+        }
         let Ok(stat) = fs::read_to_string(dir.path().join("stat")) else {
             continue;
         };
         let (comm, fields) = stat.rsplit_once(") ").ok_or("invalid stat")?;
         let mut f = fields.split_ascii_whitespace();
         if f.next() == Some("Z") {
+            zombies.insert(identity);
             continue;
         }
         let parent = f.next().ok_or("missing ppid")?.parse::<u32>()?;
@@ -219,7 +232,8 @@ pub fn observer(service: &str) -> Result<()> {
     }
     let roots = Roots::from([(1, service.to_owned())]);
     let mut sockets = HashMap::new();
-    sample(&roots, Some(&mut sockets))?;
+    let mut zombies = Zombies::new();
+    sample(&roots, Some(&mut sockets), &mut zombies)?;
     let ports = listeners(&sockets)?;
     let expected: &[(u16, &str)] = if service == "omnibus" {
         &[(8080, "ce-nginx"), (22, "ce-sshd")]
@@ -282,7 +296,7 @@ pub fn observer(service: &str) -> Result<()> {
         unsafe {
             alarm(180);
         }
-        let mut totals = sample(&roots, None)?;
+        let mut totals = sample(&roots, None, &mut zombies)?;
         let mut stats = [0; 2];
         let mut size = 8;
         if unsafe { getsockopt(fd, 263, 6, stats.as_mut_ptr(), &mut size) } != 0 {

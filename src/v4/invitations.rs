@@ -1,9 +1,7 @@
-use super::{
-    Pagination, READABLE_PROJECTS, bad_request, find_from_connection, groups, input::Input, issues,
-};
+use super::{Pagination, bad_request, groups, input::Input, members::transaction};
 use crate::{
     App,
-    access::{Permission, WebResult, authenticated_v4, internal, lock_token, missing},
+    access::{WebResult, internal, missing},
     membership::{Expiry, validate_expiry},
     projects::{MemberChange, Role, change_member},
     sessions,
@@ -19,7 +17,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{Acquire, PgConnection, Postgres, Transaction};
+use sqlx::{Acquire, PgConnection};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -109,11 +107,7 @@ async fn target(
             groups::invitation_group(conn, actor, id).await?,
         )),
         Source::Project => {
-            let project = find_from_connection(&mut *conn, actor, id, READABLE_PROJECTS).await?;
-            if Permission::from_role(&project.role)? < Permission::Maintain {
-                return Err(issues::forbidden());
-            }
-            super::lifecycle::writable(conn, project.id).await?;
+            let project = super::members::managed_project(conn, actor, id).await?;
             Ok(Target::Project {
                 id: project.id,
                 owner: project.owner,
@@ -121,17 +115,6 @@ async fn target(
             })
         }
     }
-}
-
-async fn transaction(
-    app: &App,
-    headers: &HeaderMap,
-) -> WebResult<(String, Transaction<'static, Postgres>)> {
-    let (actor, digest) = authenticated_v4(&app.db, headers).await?;
-    let mut tx = app.db.begin().await.map_err(internal)?;
-    groups::lock(&mut tx).await?;
-    lock_token(&mut tx, &actor, &digest).await?;
-    Ok((actor, tx))
 }
 
 #[derive(Deserialize)]

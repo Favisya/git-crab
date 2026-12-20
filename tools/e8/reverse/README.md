@@ -2,21 +2,48 @@
 
 Use this converter only for the synthetic [E8 exchange](../exchange.md).
 Version 1 accepts the round A shape in [shape.v1](shape.v1), SQLx migration
-284, 285 or 286, the private E7 projects and the loopback integration. It requires the
+284 through 301, the private E7 projects and the loopback integration. It requires the
 Forge SQL dump and matching archive from the same fenced run. It reads no
 request log. Production data and other source shapes remain unsupported.
+
+Before replay, the converter compares each SQLx checksum with the corresponding
+file in this checkout. Matching version numbers alone cannot identify a schema.
+
+Only complete migration histories are supported. Upgrade snapshots missing
+296–299 before recording a new checkpoint. The converter rejects issue start
+dates introduced by migration 300. Migration 301 adds reviewer notifications.
+
+Migration 294 renamed the project visit table to `navigation_namespace_visits`.
+The checkpoint accepts project visits only. A group visit makes the row counts diverge.
+
+Migration 295 adds wiki discussions. This workload has no wiki notes.
+
+Migration 296 adds the group emoji catalog. The group in this workload has
+no custom emoji. Both converters reject a populated catalog in that group.
+
+Migration 297 records the marker issue's title change. On recovery, the
+Owner creates the issue under its original title and changes it once.
+After restart, verify that CE has one [system note](../issue-edit.sql)
+with the original author and timestamp. Earlier Forge snapshots lack this
+history, so recovery keeps the final title without recreating a note.
 
 [Repository checks](repository-state.sql) supplement the fixed counts. A
 completed measurement or a pending refresh must cover each populated repository.
 CE recomputes all three. The original 79 pushes grow to 81 when the revocation
-case runs. The extra pair must create and remove the same temporary branch at
+case runs. Runs with the push-triggered CI warm-up also include one Owner
+push to `e8-proof-a` on the CI project, for 82 pushes in all. The revocation pair must create and remove the same temporary branch at
 the main commit, first as the temporarily elevated user and then as Owner.
 The branch must be absent at the fence. The importer compares every event
 and author after replay, including the deletion with a null destination.
 
-Migration 286 checkpoints include three project visits. The Owner visited the
+Migration 286 introduced the three project visits below. The standalone
+README check adds a fourth visit by the Owner to the CI project. The Owner visited the
 UI project, and the Reporter and Developer each visited the Git project.
-Earlier captures include only the Owner visit. Check the accounts and projects
+Earlier captures include only the Owner visit. CE and Forge record another
+visit to the same project when the interval exceeds 15 minutes. The UI
+workload has two warmups, twenty measured visits and one screenshot, so
+either converter can accept up to 23 distinct visits for that pair. Other
+role and project pairs must still occur exactly once. Check the accounts and projects
 before conversion and compare the entire mapped history including timestamps
 inside the CE transaction. Reject a partial replay or an extra visit.
 
@@ -67,7 +94,11 @@ and zero projects. Use a fresh container or the rotation below for a new run.
 
 `prepare` restores the source on a private Unix socket. `import` reads that
 copy in read-only transactions. It creates accounts, assigns observed access,
-copies Git objects and LFS, and reconstructs application state. It imports
+copies Git objects and LFS, and reconstructs application state. Before
+enabling CI it checks the pinned Omnibus Sidekiq log for completed push
+workers for every eligible ref in the same push on the new project.
+Missing evidence or an unexpected pipeline or job stops the import.
+This prevents a delayed worker from taking a source pipeline ID. It imports
 existing CI history through CE models without running jobs. It retains the
 completed delivery, recomputes two repository measurements and keeps one
 notification in `queue-receipt` without sending it. Keep this file with the
@@ -89,6 +120,10 @@ inherited edits, deletions and durability after another restart.
 Keep credentials, `map.json`, `relations.json`, `push.map`, `queue-receipt` and
 the Registry map private. CE uses new passwords and PATs. Original sessions,
 password hashes, token digests and host keys never grant access to CE.
+The [credential check](../revoke.sh) also requires the Developer's revoked
+token to remain visible. CE stores the revocation and last-use information
+with a null token digest. The client retries the revoked token and deleted
+SSH key before writing to CE and again after restart.
 The public SSH keys keep their original owners. The recovered external
 wiki URL comes from the authenticated encrypted integration. The lab disables
 signup and permits the loopback callback on port 39623.

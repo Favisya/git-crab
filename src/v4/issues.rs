@@ -840,6 +840,7 @@ pub(super) async fn edit_report(
         issue_type: String,
         title: String,
         description: String,
+        description_is_null: bool,
         start_date: Option<NaiveDate>,
         due_date: Option<NaiveDate>,
     }
@@ -849,10 +850,11 @@ pub(super) async fn edit_report(
         issue_type: old_type,
         title: old_title,
         description: old_description,
+        description_is_null: was_null,
         start_date: old_start,
         due_date: old_due,
     } = sqlx::query_as(
-        "SELECT author,is_closed,issue_type,title,description,start_date,due_date
+        "SELECT author,is_closed,issue_type,title,description,description_is_null,start_date,due_date
          FROM issues WHERE project_id=$1 AND iid=$2 FOR UPDATE",
     )
     .bind(ctx.project.id)
@@ -989,6 +991,21 @@ pub(super) async fn edit_report(
         != 0;
     let issue = read_issue(&mut tx, ctx.project.id, iid).await?;
     if changed && (input.title.is_some() || input.description.is_some()) {
+        // Compare the stored values under the row lock. Retrying an edit or
+        // applying a metadata-only quick action must not add another note.
+        sqlx::query(
+            "INSERT INTO issue_edit_events(issue_id,author,old_title,new_title)
+             SELECT $1::bigint,$2::text,$3::text,$4::text WHERE $3 <> $4
+             UNION ALL SELECT $1,$2,NULL,NULL WHERE $5",
+        )
+        .bind(actual_id)
+        .bind(&ctx.actor)
+        .bind(&old_title)
+        .bind(&issue.title)
+        .bind(old_description != issue.description || was_null != issue.description_is_null)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
         super::notifications::edited(
             &mut tx,
             ctx.project.id,

@@ -196,8 +196,19 @@ impl Thread {
             }
             _ => "jsonb_build_object('internal',n.internal,'confidential',n.internal)",
         };
+        // Discussion and timeline views share the comment ID sequence. Read
+        // edited comments in the same visibility snapshot as their authors.
+        let editor = if self.is_issue() {
+            "CASE WHEN n.updated_at<>n.created_at THEN
+                (SELECT jsonb_build_object('id',a.api_id,'username',a.username,
+                    'name',coalesce(a.display_name,a.username))
+                 FROM issue_notes c JOIN accounts a ON a.api_id=c.last_edited_by_id
+                 WHERE c.issue_id=n.issue_id AND c.id=n.id) END"
+        } else {
+            "NULL::jsonb"
+        };
         format!(
-            "{extra} AS attributes,n.id,n.body,n.author,n.created_at,n.updated_at,a.api_id AS author_id,a.display_name AS author_name,p.{} AS parent_id",
+            "{editor} AS editor,{extra} AS attributes,n.id,n.body,n.author,n.created_at,n.updated_at,a.api_id AS author_id,a.display_name AS author_name,p.{} AS parent_id",
             self.public_id
         )
     }
@@ -232,6 +243,8 @@ impl Thread {
 #[derive(sqlx::FromRow)]
 pub(super) struct Note {
     attributes: Value,
+    #[sqlx(default)]
+    pub(super) editor: Option<Value>,
     id: i64,
     body: String,
     pub(super) author: String,
@@ -474,16 +487,25 @@ pub(super) async fn update(
         return Ok((ctx, note));
     };
     thread.validate(body)?;
-    let changed = sqlx::query(&format!(
-        "UPDATE {} SET body=$2,updated_at=now() WHERE id=$1 AND body<>$2",
-        thread.table
-    ))
-    .bind(nid)
-    .bind(body)
-    .execute(&mut *tx)
-    .await
-    .map_err(internal)?
-    .rows_affected()
+    let query = if thread.is_issue() {
+        sqlx::query(
+            "UPDATE issue_notes SET body=$2,updated_at=now(),
+                last_edited_by_id=(SELECT api_id FROM accounts WHERE username=$3)
+             WHERE id=$1 AND body<>$2",
+        )
+        .bind(nid)
+        .bind(body)
+        .bind(&ctx.actor)
+    } else {
+        sqlx::query("UPDATE review_comments SET body=$2,updated_at=now() WHERE id=$1 AND body<>$2")
+            .bind(nid)
+            .bind(body)
+    };
+    let changed = query
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?
+        .rows_affected()
         != 0;
     let note = thread
         .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)

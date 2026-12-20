@@ -4,12 +4,17 @@ mod access;
 mod ci;
 mod git;
 mod graphql;
+mod nuget;
+mod public;
 mod review;
+
+pub(super) use graphql::contract as graphql_contract;
 
 pub(super) const PROJECT_QUERY: &str = "getPermissions";
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -23,20 +28,132 @@ struct Probe {
 }
 
 // Do not accept a JSON string containing the expected text for a raw file.
-fn response_body(path: &str, body: &str) -> Value {
-    if path.split('?').next().unwrap().ends_with("/raw") {
-        return Value::String(body.to_owned());
+fn response_body(path: &str, body: &[u8]) -> Value {
+    let path = path.split('?').next().unwrap();
+    if path.ends_with("/repository/archive") {
+        return git::archived_config(body).unwrap_or_default();
     }
-    serde_json::from_str(body).unwrap_or_default()
+    let binary =
+        |bytes: &[u8]| json!({"size":bytes.len(),"sha256":format!("{:x}", Sha256::digest(bytes))});
+    if path.ends_with("/jobs/artifacts/main/download") {
+        return ci::archived_artifact(body)
+            .as_deref()
+            .map_or(Value::Null, binary);
+    }
+    if path.ends_with("/artifacts/assembled.bin")
+        || path.ends_with("/jobs/artifacts/main/raw/assembled.bin")
+        || path.ends_with("/download")
+    {
+        return binary(body);
+    }
+    if path.ends_with("/raw")
+        || path.ends_with("/raw_diffs")
+        || path.ends_with("/packages/pypi/simple")
+        || path.ends_with("/packages/nuget/v2")
+        || path.contains("/packages/nuget/v2/")
+        || path.contains("/uploads/")
+    {
+        return std::str::from_utf8(body).map_or(Value::Null, |v| Value::String(v.to_owned()));
+    }
+    serde_json::from_slice(body).unwrap_or_default()
 }
 
 #[test]
 fn raw_responses_preserve_quotes_and_line_endings() {
     let path = "/projects/1/snippets/2/files/main/demo.txt/raw?ref=main";
-    assert_eq!(response_body(path, "example"), "example");
-    assert_ne!(response_body(path, "\"example\""), "example");
-    assert_ne!(response_body(path, "example\n"), "example");
-    assert!(response_body("/projects/1/users", "invalid").is_null());
+    assert_eq!(response_body(path, b"example"), "example");
+    assert_ne!(response_body(path, br#""example""#), "example");
+    assert_ne!(response_body(path, b"example\n"), "example");
+    assert!(response_body("/projects/1/users", b"invalid").is_null());
+    let path = "/projects/1/jobs/2/artifacts/assembled.bin";
+    assert_eq!(response_body(path, b"\xff\n")["size"], 2);
+    assert_ne!(
+        response_body(path, b"\xff\n")["sha256"],
+        response_body(path, b"\xff")["sha256"]
+    );
+}
+
+fn empty(v: &Value) -> bool {
+    v.as_array().is_some_and(Vec::is_empty)
+}
+
+fn issue_counts(v: &Value, opened: usize) -> bool {
+    let counts = &v["statistics"]["counts"];
+    counts["all"] == opened && counts["opened"] == opened && counts["closed"] == 0
+}
+
+fn project_label(state: &Value) -> &str {
+    state["ui"]["title"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("E7 work item "))
+        .filter(|s| s.len() == 10 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        .unwrap_or("invalid")
+}
+
+// Some endpoints filter the same request for the outsider instead of denying
+// the entire route. Check the absence of the member's private data.
+fn filtered(route: &str) -> bool {
+    matches!(
+        route,
+        "GET /projects"
+            | "GET /groups"
+            | "GET /namespaces"
+            | "GET /issues"
+            | "GET /issues_statistics"
+            | "GET /snippets"
+            | "GET /snippets/all"
+            | "GET /user/emails"
+            | "GET /notification_settings"
+    )
+}
+
+fn shared(route: &str) -> bool {
+    nuget::contract(route).is_some()
+        || route.starts_with("GET /templates/")
+        || matches!(
+            route,
+            "GET /metadata"
+                | "GET /version"
+                | "GET /snippets/public"
+                | "GET /todos"
+                | "GET /user_counts"
+                | "GET /user/status"
+                | "GET /users"
+                | "GET /users/:id"
+                | "GET /users/:user_id/status"
+        )
+}
+
+fn member_status(route: &str) -> u16 {
+    if route == "GET /groups/:id/integrations" {
+        403
+    } else {
+        200
+    }
+}
+
+pub(super) fn rest_contract(route: &str) -> &'static str {
+    if route.starts_with("GET /projects/:id/jobs/artifacts/:ref_name/") {
+        "Owner reads the last successful main producer's assembled.bin with the manifest size and SHA-256, outsider HTTP 404"
+    } else if route == "GET /user/emails" {
+        "Reporter and outsider each see only their own confirmed primary address with distinct IDs"
+    } else if route == "GET /user/emails/:email_id" {
+        "Reporter sees the listed primary address by ID, outsider HTTP 404 for that ID"
+    } else if route == "GET /notification_settings" {
+        "Reporter and outsider each see participating notifications at their own primary address"
+    } else if route.ends_with("/:id/notification_settings") {
+        "member inherits global notifications without disclosing an email, outsider HTTP 404"
+    } else if member_status(route) == 403 {
+        "pending group deletion denies the owner HTTP 403 and hides the group from the outsider HTTP 404"
+    } else if filtered(route) {
+        "verified member response and outsider HTTP 200 without private results"
+    } else if let Some(expected) = nuget::contract(route) {
+        expected
+    } else if shared(route) {
+        "identical verified HTTP 200 responses for member and outsider"
+    } else {
+        "verified HTTP 200 response and outsider HTTP 404"
+    }
 }
 
 impl Probe {
@@ -45,8 +162,21 @@ impl Probe {
     }
 
     fn request(&self, role: &str, path: &str) -> Result<(u16, Value)> {
+        let route = format!("GET {}", path.split('?').next().unwrap());
         ensure!(
-            (path == "/user" || path.starts_with("/projects/"))
+            (path == "/user"
+                || [
+                    "/projects/",
+                    "/groups/",
+                    "/namespaces/",
+                    "/snippets/",
+                    "/user/emails/",
+                    "/users/"
+                ]
+                .iter()
+                .any(|prefix| path.starts_with(prefix))
+                || filtered(&route)
+                || shared(&route))
                 && !path.chars().any(char::is_control),
             "invalid path"
         );
@@ -102,8 +232,13 @@ impl Probe {
         writeln!(child.stdin.take().unwrap(), "PRIVATE-TOKEN: {token}")?;
         let output = child.wait_with_output()?;
         ensure!(output.status.success(), "curl failed");
-        let s = String::from_utf8(output.stdout)?;
-        let (body, status) = s.rsplit_once('\n').context("no status")?;
+        let split = output
+            .stdout
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .context("no status")?;
+        let body = &output.stdout[..split];
+        let status = std::str::from_utf8(&output.stdout[split + 1..])?;
         Ok((status.parse()?, response_body(path, body)))
     }
 
@@ -128,14 +263,38 @@ impl Probe {
             return Value::Null;
         }
         let (status, value) = self.request(role, path).unwrap_or_default();
-        let (denied, _) = self.request("outsider", path).unwrap_or_default();
-        let matched = status == 200 && valid(&value);
-        self.results[key] =
-            json!({"role":role,"status":status,"matched":matched,"outsider":denied});
+        let (outsider, other) = self.request("outsider", path).unwrap_or_default();
+        let matched = status == member_status(&key) && valid(&value);
+        self.results[&key] =
+            json!({"role":role,"status":status,"matched":matched,"outsider":outsider});
+        if filtered(&key) {
+            self.results[key]["isolated"] = json!(match contract {
+                "/issues_statistics" => issue_counts(&other, 0),
+                "/user/emails" | "/notification_settings" => {
+                    public::own_settings(contract, &self.creds["outsider"]["username"], &other)
+                        && (contract != "/user/emails" || other[0]["id"] != value[0]["id"])
+                }
+                _ => empty(&other),
+            });
+        } else if shared(&key) {
+            self.results[key]["identical"] = json!(value == other);
+        }
         if matched { value } else { Value::Null }
     }
 
+    fn check_empty_lists(&mut self, role: &str, template: &str, path: &str, suffixes: &[&str]) {
+        for suffix in suffixes {
+            self.check(
+                &format!("{template}/{suffix}"),
+                role,
+                &format!("{path}/{suffix}"),
+                empty,
+            );
+        }
+    }
+
     fn collect(mut self) -> Value {
+        public::run(&mut self);
         access::run(&mut self);
         git::run(&mut self);
         ci::run(&mut self);
@@ -160,9 +319,15 @@ pub(super) fn verified(route: &str, result: &Value, role: &Value) -> bool {
         return graphql::verified(operation, result, role);
     }
     result["role"] == *role
-        && result["status"] == 200
+        && result["status"] == member_status(route)
         && result["matched"] == true
-        && result["outsider"] == 404
+        && if filtered(route) {
+            result["outsider"] == 200 && result["isolated"] == true
+        } else if shared(route) {
+            result["outsider"] == 200 && result["identical"] == true
+        } else {
+            result["outsider"] == 404
+        }
 }
 
 #[cfg(test)]
@@ -170,7 +335,37 @@ pub(super) fn fixture(route: &str, role: &Value) -> Value {
     if let Some(operation) = route.strip_prefix("GraphQL ") {
         return graphql::fixture(operation, role);
     }
-    json!({"role":role,"status":200,"matched":true,"outsider":404})
+    if filtered(route) {
+        json!({"role":role,"status":200,"matched":true,"outsider":200,"isolated":true})
+    } else if shared(route) {
+        json!({"role":role,"status":200,"matched":true,"outsider":200,"identical":true})
+    } else {
+        json!({"role":role,"status":member_status(route),"matched":true,"outsider":404})
+    }
+}
+
+#[test]
+fn private_search_results_must_be_hidden() {
+    let role = json!("owner");
+    let mut result = fixture("GET /projects", &role);
+    assert!(verified("GET /projects", &result, &role));
+    result["isolated"] = json!(false);
+    assert!(!verified("GET /projects", &result, &role));
+    assert!(!issue_counts(
+        &json!({"statistics":{"counts":{"all":1,"opened":0,"closed":1}}}),
+        0
+    ));
+    assert!(!empty(&Value::Null));
+    let mut same = fixture("GET /users/:id", &role);
+    assert!(verified("GET /users/:id", &same, &role));
+    assert!(!verified("GET /projects", &same, &role));
+    same["identical"] = json!(false);
+    assert!(!verified("GET /users/:id", &same, &role));
+    let restricted = "GET /groups/:id/integrations";
+    let mut pending = fixture(restricted, &role);
+    assert!(verified(restricted, &pending, &role));
+    pending["status"] = json!(200);
+    assert!(!verified(restricted, &pending, &role));
 }
 
 pub(super) fn run(state: Value) -> Result<Value> {

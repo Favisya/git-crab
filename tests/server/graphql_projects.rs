@@ -75,6 +75,14 @@ fn project_cursors_counts_and_mutations_recheck_access() {
             201,
         );
     }
+    let pages = r#"{project(fullPath:"owner/glrs26-141cd6dd-alpha"){
+        pagesDeployments(first:1,active:true){count nodes{id} pageInfo{hasNextPage endCursor}}
+    }}"#;
+    assert_eq!(
+        graph(&owner, pages, json!({}))["project"]["pagesDeployments"],
+        json!({"count":0,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}})
+    );
+    assert_eq!(graph("", pages, json!({})), json!({"project":null}));
     let query = r#"query($search:String, $sort:String, $first:Int, $after:String="", $before:String, $last:Int,
                        $minAccessLevel:AccessLevelEnum, $ids:[ID!]){
         projects(search:$search,sort:$sort,first:$first,after:$after,last:$last,before:$before,

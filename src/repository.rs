@@ -143,6 +143,23 @@ impl Repo {
             .map_err(|_| WebError(StatusCode::GATEWAY_TIMEOUT, "Repository read timed out"))?
     }
 
+    /// A tag or a non-default branch counts. Internal refs do not.
+    pub async fn has_visible_refs(&self) -> WebResult<bool> {
+        let refs = self
+            .read(
+                &[
+                    "for-each-ref",
+                    "--count=1",
+                    "--format=%(objectname)",
+                    "refs/heads/",
+                    "refs/tags/",
+                ],
+                128,
+            )
+            .await?;
+        Ok(!refs.is_empty())
+    }
+
     pub async fn read(&self, args: &[&str], limit: u64) -> WebResult<Vec<u8>> {
         self.output(args, limit).await?.ok_or_else(missing)
     }

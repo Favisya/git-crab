@@ -69,7 +69,8 @@ def exercise(root):
             assert external_latest.headers["Location"]==f"/api/v4/projects/{p.id}/releases{encoded}/downloads/manual/index.html"
             out=req("GET",encoded+"/downloads/manual/index.html")
             assert out.status_code==300 and "Location" not in out.headers and out.json()["url"]==ext["url"]
-            basic=requests.get(ext["direct_asset_url"],auth=("reader",tokens["reader"]),allow_redirects=False,timeout=5)
+            assert ext["direct_asset_url"]==f"{p.web_url}/-/releases{encoded}/downloads/manual/index.html"
+            basic=requests.get(root_url+encoded+"/downloads/manual/index.html",auth=("reader",tokens["reader"]),allow_redirects=False,timeout=5)
             assert basic.status_code==302 and basic.headers["Location"]==ext["url"]
             assert req("PUT",encoded,{"milestone_ids":[second.id]}).json()["milestones"][0]["title"]=="Stable"
             assert req("PUT",encoded,{"name":"Changed?","milestones":["missing"]}).status_code==400

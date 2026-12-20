@@ -26,17 +26,38 @@ if [[ ${1:-} != restore ]]; then cmp source.sha.new source.sha >&2; fi
 [[ $(source_sql -c 'SHOW data_directory') == "$FBASE/db" ]]
 schema=$(source_sql -c 'SELECT max(version) FROM _sqlx_migrations WHERE success')
 [[ $(source_sql -c 'SELECT count(*) FROM _sqlx_migrations WHERE NOT success') == 0 ]]
-case $schema in
-    284) cp "$base/shape.v1" expected.counts ;;
-    285|286)
-        # 285 permits projects to inherit LFS from the immediate namespace.
-        # A disabled or missing effective policy cannot be converted to enabled.
-        [[ $(source_sql -c 'SELECT count(*) FROM projects p JOIN namespaces n ON n.id=p.namespace_id
-             WHERE n.lfs_enabled IS TRUE AND p.lfs_enabled IS NOT FALSE AND forge_lfs_enabled(p.id) IS TRUE') == 4 ]]
-        # 286 adds provenance to import receipts. Round A has no imported issues.
-        sed "s/^_sqlx_migrations|258$/_sqlx_migrations|$((258 + schema - 284))/" "$base/shape.v1" >expected.counts ;;
-    *) echo "Unsupported SQLx migration $schema" >&2; exit 1 ;;
-esac
+check_schema "$base/../../../migrations" "$schema"
+if (( schema >= 300 )); then
+    # The synthetic exchange does not replay issue start dates.
+    [[ $(source_sql -c 'SELECT count(*) FROM issues WHERE start_date IS NOT NULL') == 0 ]] || {
+        echo 'Issue start dates cannot be restored by this exchange' >&2
+        exit 1
+    }
+fi
+if (( schema >= 285 )); then
+    # Inherited LFS must remain enabled for all four repositories.
+    [[ $(source_sql -c 'SELECT count(*) FROM projects p JOIN namespaces n ON n.id=p.namespace_id
+         WHERE n.lfs_enabled IS TRUE AND p.lfs_enabled IS NOT FALSE AND forge_lfs_enabled(p.id) IS TRUE') == 4 ]]
+fi
+# Non-empty tables outside the fixture (including custom emoji and active
+# project shares) must fail the inventory comparison below.
+sed "s/^_sqlx_migrations|258$/_sqlx_migrations|$((258 + schema - 284))/" "$base/shape.v1" >expected.counts
+# Only 297+ records the marker's one real title edit. A second event,
+# a different author or an unsupported description edit fails the inventory.
+echo null > issue-edit
+if (( schema >= 297 )); then
+    source_sql -v label="$E7_LABEL" <<'SQL' >issue-edit
+SELECT json_build_object('issue',i.id,'iid',i.iid,'author',e.author,
+    'old_title',e.old_title,'new_title',e.new_title,
+    'created_at',to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+FROM issue_edit_events e JOIN issues i ON i.id=e.issue_id JOIN projects p ON p.id=i.project_id
+WHERE p.name=:'label'||'-ui' AND i.title=:'label'||'-forge' AND e.author=i.author AND e.author=p.owner
+    AND e.old_title='Origin pending' AND e.new_title=i.title
+    AND isfinite(e.created_at) AND e.created_at>=i.created_at;
+SQL
+    jq -es 'length==1 and .[0].issue>0 and .[0].iid>0' issue-edit >/dev/null
+    echo 'issue_edit_events|1' >>expected.counts
+fi
 # A completed measurement replaces a queued job. A later write may also
 # leave an old measurement alongside a pending refresh.
 git_id=$(source_sql -c "SELECT id FROM projects WHERE name='$E7_LABEL-git'")
@@ -44,19 +65,63 @@ git_id=$(source_sql -c "SELECT id FROM projects WHERE name='$E7_LABEL-git'")
 git_dir=$FBASE/repos/$git_id.git
 head=$(git --git-dir="$git_dir" rev-parse --verify refs/heads/main)
 [[ -z $(git --git-dir="$git_dir" for-each-ref "refs/heads/$E7_LABEL-granted") ]]
-source_sql -v label="$E7_LABEL" -v head="$head" -f "$base/repository-state.sql" >>expected.counts
-# Older captures predate the role-specific browser pass.
-visits=1
-if (( schema >= 286 )); then visits=3; fi
-source_sql -v label="$E7_LABEL" -v visits="$visits" <<'SQL' | grep -Fx "navigation_project_visits|$visits" >>expected.counts
+# Only newer runs start the second pipeline from a pushed ref. Check the
+# frozen Git objects independently of the push receipt and pipeline rows.
+ci_id=$(source_sql -c "SELECT id FROM projects WHERE name='$E7_LABEL-ci'")
+[[ $ci_id =~ ^[0-9a-f-]{36}$ ]]
+ci_dir=$FBASE/repos/$ci_id.git
+ci_head=$(git --git-dir="$ci_dir" rev-parse --verify refs/heads/main)
+ci_push=0
+if [[ -n ${E8_A:-} ]]; then
+    ci_push=$(jq -er --arg head "$ci_head" '.rounds.A.state.forge |
+        if .supplemental | has("standalone_push") then
+            select(.ci.sha==$head and .supplemental.standalone_push.passed==true and
+                   .supplemental.standalone_push.branch=="e8-proof-a" and
+                   .supplemental.standalone_push.source=="push" and .supplemental.standalone_push.iid==2 and
+                   .supplemental.standalone_push.deliveries==1 and
+                   .supplemental.standalone_push.sha==$head) | 1
+        else 0 end' "$E8_A")
+fi
+if (( ci_push )); then
+    [[ $(git --git-dir="$ci_dir" rev-parse --verify refs/heads/e8-proof-a) == "$ci_head" ]]
+else
+    [[ -z $(git --git-dir="$ci_dir" for-each-ref refs/heads/e8-proof-a) ]]
+fi
+source_sql -v label="$E7_LABEL" -v head="$head" -v ci_head="$ci_head" -v ci_push="$ci_push" \
+    -f "$base/repository-state.sql" >>expected.counts
+source "$base/../revoke-record.sh"
+capture_revoked forge source_sql revoked-pat
+if [[ -s revoked-pat ]]; then echo 'personal_access_tokens|1' >>expected.counts; fi
+source "$base/../callouts.sh"
+callout_rows forge source_sql > callouts
+if [[ $(<callouts) != '[]' ]]; then
+    echo "user_callout_dismissals|$(jq -er length callouts)" >>expected.counts
+fi
+# Older captures predate the role-specific browser pass or the CI README.
+git_visit=0
+if (( schema >= 286 )); then git_visit=1; fi
+ci_visit=0
+if [[ -n ${E8_A:-} ]]; then
+    ci_visit=$(jq -er '.rounds.A.state.forge.supplemental |
+        if has("standalone_readme") then select(.standalone_readme.passed==true) | 1
+        else 0 end' "$E8_A")
+fi
+# On a slow host, the Owner can return to the UI project after the
+# 15-minute deduplication interval. Account for every such visit.
+visits=$(visit_table "$schema")
+source_sql -v visits="$visits" -v label="$E7_LABEL" -v git="$git_visit" -v ci="$ci_visit" <<'SQL' | grep -E "^$visits[|][1-9][0-9]*$" >>expected.counts
 WITH history AS (
-    SELECT v.username, p.name, v.visited_at FROM navigation_project_visits v JOIN projects p ON p.id=v.project_id
+    SELECT v.username, p.name, p.owner, v.visited_at,
+        lag(v.visited_at) OVER (PARTITION BY v.username,v.project_id ORDER BY v.visited_at) AS previous
+    FROM :"visits" v JOIN projects p ON p.id=v.project_id
 )
-SELECT 'navigation_project_visits', count(*) FROM history
-HAVING count(*)=:'visits' AND bool_and(isfinite(visited_at))
-    AND count(*) FILTER (WHERE name=:'label'||'-ui' AND username LIKE '%owner')=1
-    AND count(*) FILTER (WHERE name=:'label'||'-git' AND username LIKE '%reporter')=(:'visits'::int-1)/2
-    AND count(*) FILTER (WHERE name=:'label'||'-git' AND username LIKE '%developer')=(:'visits'::int-1)/2;
+SELECT :'visits', count(*) FROM history
+HAVING bool_and(isfinite(visited_at) AND (previous IS NULL OR visited_at-previous>interval '15 minutes'))
+    AND count(*) FILTER (WHERE name=:'label'||'-ui' AND username=owner) BETWEEN 1 AND 23
+    AND count(*)=count(*) FILTER (WHERE name=:'label'||'-ui' AND username=owner) + 2*:'git'::int + :'ci'::int
+    AND count(*) FILTER (WHERE name=:'label'||'-ci' AND username=owner)=:'ci'
+    AND count(*) FILTER (WHERE name=:'label'||'-git' AND username LIKE '%reporter')=:'git'
+    AND count(*) FILTER (WHERE name=:'label'||'-git' AND username LIKE '%developer')=:'git';
 SQL
 LC_ALL=C sort -o expected.counts expected.counts
 source_sql >source.counts <<'SQL'

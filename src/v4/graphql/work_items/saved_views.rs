@@ -119,9 +119,11 @@ struct Row {
     author: String,
     author_id: i64,
     author_name: String,
+    author_has_avatar: bool,
     last_updated_by: String,
     updater_id: i64,
     updater_name: String,
+    updater_has_avatar: bool,
 }
 
 impl Row {
@@ -143,13 +145,15 @@ impl Row {
                 self.author_id,
                 self.author,
                 self.author_name,
-            ),
+            )
+            .with_uploaded_avatar(self.author_has_avatar),
             last_updated_by: PipelineUser::account(
                 &request.app,
                 self.updater_id,
                 self.last_updated_by,
                 self.updater_name,
-            ),
+            )
+            .with_uploaded_avatar(self.updater_has_avatar),
             user_permissions: SavedViewPermissions {
                 update_saved_view: editable,
                 delete_saved_view: if self.is_private { author } else { editable },
@@ -161,7 +165,9 @@ impl Row {
 
 const SELECT: &str = "SELECT s.*, sub.saved_view_id IS NOT NULL AS subscribed,
     a.api_id AS author_id,coalesce(a.display_name,a.username) AS author_name,
-    u.api_id AS updater_id,coalesce(u.display_name,u.username) AS updater_name
+    EXISTS(SELECT FROM account_avatars WHERE username=a.username) AS author_has_avatar,
+    u.api_id AS updater_id,coalesce(u.display_name,u.username) AS updater_name,
+    EXISTS(SELECT FROM account_avatars WHERE username=u.username) AS updater_has_avatar
     FROM work_item_saved_views s
     JOIN accounts a ON a.username=s.author
     JOIN accounts u ON u.username=s.last_updated_by

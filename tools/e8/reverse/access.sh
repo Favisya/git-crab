@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/env.sh"
+source "$(dirname "$0")/../revoke-record.sh"
+source "$(dirname "$0")/../callouts.sh"
 cd "$FBASE"
+restore_revoked ce target_sql revoked-pat
+restore_callouts ce target_sql callouts
 # Restore direct CE grants as imported, never assign access to make a probe pass.
 source_sql -F $'\t' -c "SELECT project_id,username,CASE role WHEN 'writer' THEN 30 WHEN 'reader' THEN 20 ELSE 0 END
     FROM members WHERE expires_at IS NULL ORDER BY 1,2" > members

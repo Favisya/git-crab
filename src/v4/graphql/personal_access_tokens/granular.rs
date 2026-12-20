@@ -94,7 +94,7 @@ fn permission_details(permission: &granular::Permission) -> AccessTokenPermissio
         category_name: match permission.category {
             "groups" => "Groups",
             "projects" => "Projects",
-            "system_access" => "System access",
+            "system_access" => "System Access",
             _ => "Repository",
         },
         resource: permission.resource,
@@ -104,7 +104,7 @@ fn permission_details(permission: &granular::Permission) -> AccessTokenPermissio
             "user" => "User",
             "metadata" => "Metadata",
             "branch" => "Branch",
-            "tag" => "Tag",
+            "repository_tag" => "Repository Tag",
             "code" => "Code",
             _ => "Repository",
         },
@@ -112,6 +112,14 @@ fn permission_details(permission: &granular::Permission) -> AccessTokenPermissio
             "project" => {
                 "Grants the ability to archive, create, delete, fork, read, share, transfer, and update projects."
             }
+            "group" => {
+                "Grants the ability to archive, create, delete, read, share, transfer, and update groups."
+            }
+            "user" => {
+                "Grants the ability to activate, approve, ban, block, create, deactivate, delete, disable two factor, follow, read, reject, transfer, unban, unblock, unfollow, and update users."
+            }
+            "branch" => "Grants the ability to create, delete, protect, and read branches.",
+            "repository_tag" => "Grants the ability to create, delete, and read repository tags.",
             "repository" => "Grants the ability to create, delete, read, and update repositories.",
             "metadata" => "Grants the ability to read instance metadata.",
             "code" => "Grants the ability to download, push, and read code via Git.",

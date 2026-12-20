@@ -337,21 +337,7 @@ fn root_tree_permalink_keeps_its_trailing_slash() {
 #[Object(name = "Repository")]
 impl RepositoryObject {
     async fn empty(&self) -> Result<bool> {
-        let refs = self
-            .repo
-            .read(
-                &[
-                    "for-each-ref",
-                    "--count=1",
-                    "--format=%(objectname)",
-                    "refs/heads/",
-                    "refs/tags/",
-                ],
-                128,
-            )
-            .await
-            .map_err(graphql_error)?;
-        Ok(refs.is_empty())
+        Ok(!self.repo.has_visible_refs().await.map_err(graphql_error)?)
     }
 
     async fn root_ref(&self) -> Result<Option<&str>> {

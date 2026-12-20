@@ -1,26 +1,36 @@
-# Read and idempotently update one setting on the disposable pair. The public
-# runner never accepts a caller-supplied administrator token or database URL.
+# Only the disposable lab supplies administrator credentials or a database URL.
 [[ $E7_LABEL =~ ^e7[0-9a-f]{8}$ && $E8_LAB_SLOT =~ ^e7[0-9a-f]{8}$ ]]
 [[ -O $E7_RUN && ! -L $E7_RUN && -O $E7_CA ]]
 owner=$(jq -er .owner.username "$E7_CREDS")
 [[ $owner =~ ^e8[0-9a-f]{12}owner$ ]]
 
-settings() {
-    local role=$1 method=$2 expected=$3 status
-    local args=()
-    if [[ $method == PUT ]]; then args=(--json "{\"default_projects_limit\":$4}"); fi
+account_api() {
+    local role=$1 method=$2 route=$3 expected=$4 status
+    shift 4
     status=$(
-        if [[ $role == admin && $E7_SIDE == ce ]]; then
+        if [[ $role == probe ]]; then
+            cat "$pat_header"
+        elif [[ $role == admin && $E7_SIDE == ce ]]; then
             cat "$admin"
         else
             if [[ $role == admin ]]; then role=owner; fi
             jq -er --arg role "$role" '"PRIVATE-TOKEN: "+.[$role].token' "$E7_CREDS"
         fi | curl -qsS --noproxy '*' --cacert "$E7_CA" --max-time 30 --header @- -o "$response" \
-            -w '%{http_code}' -X "$method" "$E7_BASE/api/v4/application/settings" "${args[@]}"
+            -w '%{http_code}' -X "$method" "$E7_BASE/api/v4/$route" "$@"
     )
     echo "$status" >> "$witness"
-    [[ $status == "$expected" ]]
-    if [[ $status == 200 ]]; then jq -e '.default_projects_limit==100000' "$response"; fi
+    if [[ $status != "$expected" ]]; then
+        echo "$E7_SIDE $method $route returned $status, expected $expected" >&2
+        return 1
+    fi
+}
+
+settings() {
+    local role=$1 method=$2 expected=$3
+    local args=()
+    if [[ $method == PUT ]]; then args=(--json "{\"default_projects_limit\":$4}"); fi
+    account_api "$role" "$method" application/settings "$expected" "${args[@]}"
+    if [[ $expected == 200 ]]; then jq -e '.default_projects_limit==100000' "$response"; fi
 }
 
 if [[ $E7_SIDE == ce ]]; then
@@ -47,21 +57,26 @@ else
        AND (SELECT count(*) FROM projects WHERE owner='$owner' AND name LIKE '$E7_LABEL-%')=4 FROM accounts") == t ]]
 fi
 
-settings owner GET 403
-if [[ $E7_SIDE == forge ]]; then
-    # This account is generated solely for the current isolated run. Revoke
-    # before the next case, even if a request or assertion fails.
-    trap '"$FORGE_BIN" revoke-instance-admin "$owner" || exit 1' EXIT
-    "$FORGE_BIN" grant-instance-admin "$owner"
+with_admin() (
+    if [[ $E7_SIDE == forge ]]; then
+        # Revoke the grant before returning, including on failure.
+        trap '"$FORGE_BIN" revoke-instance-admin "$owner" || exit 1' EXIT
+        "$FORGE_BIN" grant-instance-admin "$owner"
+    fi
+    "$@"
+)
+
+check_settings() {
+    settings admin GET 200
+    settings outsider GET 403
+    settings outsider PUT 403 99999
+    settings admin GET 200
+    settings admin PUT 200 100000
+    settings admin GET 200
+}
+
+if [[ $1 == administration ]]; then
+    settings owner GET 403
+    with_admin check_settings
+    settings owner GET 403
 fi
-settings admin GET 200
-settings outsider GET 403
-settings outsider PUT 403 99999
-settings admin GET 200
-settings admin PUT 200 100000
-settings admin GET 200
-if [[ $E7_SIDE == forge ]]; then
-    "$FORGE_BIN" revoke-instance-admin "$owner"
-    trap - EXIT
-fi
-settings owner GET 403

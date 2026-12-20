@@ -19,8 +19,33 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
+
+pub(super) async fn transaction(
+    app: &App,
+    headers: &HeaderMap,
+) -> WebResult<(String, Transaction<'static, Postgres>)> {
+    let (actor, digest) = crate::access::authenticated_v4(&app.db, headers).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock(&mut tx).await?;
+    crate::access::lock_token(&mut tx, &actor, &digest).await?;
+    Ok((actor, tx))
+}
+
+pub(super) async fn managed_project(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: &str,
+) -> WebResult<super::Project> {
+    use crate::access::Permission;
+    let project = find_from_connection(&mut *conn, actor, id, super::READABLE_PROJECTS).await?;
+    if Permission::from_role(&project.role)? < Permission::Maintain {
+        return Err(super::issues::forbidden());
+    }
+    super::lifecycle::writable(conn, project.id).await?;
+    Ok(project)
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Inherited(pub bool);

@@ -4,6 +4,7 @@ use super::super::{
     boards::label_lists::{LabelObject, cards::CardMilestone},
     graphql_error,
     pipeline_header::PipelineUser,
+    planning::{LabelConnection, StoredLabel, assigned_labels},
     repository::{commits::CommitConnection, last_commit::Commit},
     time_tracking::{Logs, Timelog, Tracking},
 };
@@ -41,17 +42,6 @@ struct MergeRequestReviewerConnection {
 #[derive(SimpleObject)]
 struct MergeRequestParticipantConnection {
     nodes: Vec<PipelineUser>,
-}
-
-#[derive(SimpleObject)]
-pub(in crate::v4::graphql) struct LabelConnection {
-    nodes: Vec<LabelObject>,
-}
-
-impl LabelConnection {
-    pub(in crate::v4::graphql) fn new(nodes: Vec<LabelObject>) -> Self {
-        Self { nodes }
-    }
 }
 
 #[derive(SimpleObject)]
@@ -130,16 +120,6 @@ enum MergeabilityCheckStatus {
 struct MergeRequestMergeabilityCheck {
     identifier: MergeabilityCheckIdentifier,
     status: MergeabilityCheckStatus,
-}
-
-#[derive(sqlx::FromRow)]
-struct StoredLabel {
-    id: i64,
-    group_id: Option<i64>,
-    name: String,
-    color: String,
-    description: String,
-    archived: bool,
 }
 
 pub(in crate::v4::graphql) struct MergeRequestObject {
@@ -770,21 +750,9 @@ impl MergeRequestObject {
              WHERE x.project_id=$1 AND x.review_iid=$2 AND forge_planning_scope(x.project_id,l.project_id,l.group_id)
              ORDER BY l.name,l.id",
         ).bind(self.project.id).bind(self.row.iid).fetch_all(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
-        Ok(LabelConnection {
-            nodes: labels
-                .into_iter()
-                .map(|label| {
-                    LabelObject::new(
-                        label.id,
-                        label.group_id,
-                        label.name,
-                        label.color,
-                        label.description,
-                        label.archived,
-                    )
-                })
-                .collect(),
-        })
+        Ok(assigned_labels(
+            labels.into_iter().map(LabelObject::from).collect(),
+        ))
     }
 
     async fn milestone(&self) -> Option<CardMilestone> {

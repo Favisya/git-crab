@@ -2,6 +2,18 @@
 source "$(dirname "$0")/env.sh"
 base=$(cd "$(dirname "$0")" && pwd)
 cd "$FBASE"
+verify_edit() {
+    if [[ $(<issue-edit) == null ]]; then return; fi
+    target_sql -v project="$(jq -er .id ui.project)" -v iid="$(jq -er .iid issue-edit)" \
+        -v title="$E7_LABEL-forge" <"$base/../issue-edit.sql" |
+        jq -es --slurpfile e issue-edit --slurpfile map issue-map --slurpfile owner owner.id '
+            length==1 and .[0].user_id==$owner[0] and
+            .[0].issue==($map[0][]|select(.source==$e[0].issue).target) and
+            (.[0]|del(.user_id,.issue,.project))==($e[0]|del(.issue))' >/dev/null
+}
+if [[ ${1:-} == verify-edit ]]; then verify_edit; exit; fi
+# A completed import must still match before a retry restores timestamps.
+if [[ -f relations.json ]]; then verify_edit; fi
 source_sql -c "SELECT json_build_object('id',i.id,'iid',i.iid,'uuid',i.project_id,'author',i.author,
     'title',i.title,'description',CASE WHEN i.description_is_null THEN NULL ELSE i.description END,
     'created_at',i.created_at,'last_iid',c.last_iid,'version',i.state_version,
@@ -16,7 +28,19 @@ while IFS= read -r source; do
     iid=$(jq -er .iid <<<"$source")
     file="$project.$iid.issue"
     if ! api owner GET "projects/$project/issues" |jq -e --argjson iid "$iid" 'any(.[];.iid==$iid)' >/dev/null; then
-        jq '{title,description,iid}' <<<"$source" |api "$role" POST "projects/$project/issues" --json @- > /dev/null
+        jq --slurpfile edit issue-edit '
+            if .id==$edit[0].issue then .title=$edit[0].old_title else . end |
+            {title,description,iid}' <<<"$source" |api "$role" POST "projects/$project/issues" --json @- > /dev/null
+    fi
+    # Let CE produce its own note and metadata. Resume after an interrupted
+    # creation, but never replay the PUT when the final title already exists.
+    if jq -e --slurpfile edit issue-edit '.id==$edit[0].issue' <<<"$source" >/dev/null; then
+        current=$(api "$role" GET "projects/$project/issues/$iid")
+        jq -e --slurpfile e issue-edit '.author.username==$e[0].author and
+            (.title==$e[0].old_title or .title==$e[0].new_title)' <<<"$current" >/dev/null
+        if jq -e --slurpfile e issue-edit '.title==$e[0].old_title' <<<"$current" >/dev/null; then
+            jq '{title:.new_title}' issue-edit | api "$role" PUT "projects/$project/issues/$iid" --json @- >/dev/null
+        fi
     fi
     if jq -e '.subscribed==false' <<<"$source" >/dev/null; then
         if api "$role" GET "projects/$project/issues/$iid" | jq -e '.subscribed' >/dev/null; then
@@ -34,7 +58,8 @@ events=$(source_sql -c 'SELECT json_agg(json_build_object(
     $$issue_id$$,issue_id,$$author$$,author,$$state$$,state,$$created_at$$,created_at) ORDER BY id)
     FROM issue_state_events')
 [[ $(jq length <<<"$events") == 44 ]]
-target_sql -v issues="$(<issue-map)" -v events="$events" < "$base/events.sql"
+target_sql -v issues="$(<issue-map)" -v events="$events" -v edit="$(<issue-edit)" < "$base/events.sql"
+verify_edit
 ui=$(jq -er .id ui.project)
 api owner GET "projects/$ui/issues/1/resource_state_events?per_page=100" |
     jq -e --argjson source "$events" 'sort_by(.id)| map([.state,.user.username])==($source|map([.state,.author]))' >/dev/null

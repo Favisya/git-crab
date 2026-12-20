@@ -1,4 +1,4 @@
-use super::Probe;
+use super::{Probe, empty, project_label};
 use serde_json::Value;
 
 fn rows(value: &Value) -> &[Value] {
@@ -13,6 +13,13 @@ fn changed_file(value: &Value) -> bool {
     matches!(rows(value), [file] if file["new_path"] == "file-00.bin"
         && file["old_path"] == "file-00.bin"
         && file["new_file"] == false && file["deleted_file"] == false)
+}
+
+fn no_time_logged(v: &Value) -> bool {
+    v["time_estimate"] == 0
+        && v["total_time_spent"] == 0
+        && v.get("human_time_estimate") == Some(&Value::Null)
+        && v.get("human_total_time_spent") == Some(&Value::Null)
 }
 
 pub(super) fn run(p: &mut Probe) {
@@ -88,12 +95,14 @@ pub(super) fn run(p: &mut Probe) {
         .iter()
         .find(|n| n["system"] == false)
         .map_or(0, |n| number(&n["id"]));
-    let original_comment = |d: &Value| {
+    let comment = |n: &Value| {
         note > 0
-            && d["individual_note"] == true
-            && matches!(rows(&d["notes"]), [n]
-            if n["id"] == note && n["body"] == "Please review" && n["author"]["username"] == owner)
+            && n["id"] == note
+            && n["body"] == "Please review"
+            && n["author"]["username"] == owner
     };
+    let original_comment =
+        |d: &Value| d["individual_note"] == true && matches!(rows(&d["notes"]), [n] if comment(n));
     let discussions = p.check(
         "/projects/:id/merge_requests/:noteable_id/discussions",
         "developer",
@@ -111,6 +120,36 @@ pub(super) fn run(p: &mut Probe) {
         "developer",
         &format!("{path}/discussions/{discussion}"),
         |v| v["id"] == discussion && original_comment(v),
+    );
+    p.check(
+        "/projects/:id/merge_requests/:noteable_id/discussions/:discussion_id/notes",
+        "developer",
+        &format!("{path}/discussions/{discussion}/notes"),
+        |v| matches!(rows(v), [n] if comment(n)),
+    );
+    p.check(
+        "/projects/:id/merge_requests/:noteable_id/discussions/:discussion_id/notes/:note_id",
+        "developer",
+        &format!("{path}/discussions/{discussion}/notes/{note}"),
+        comment,
+    );
+    p.check_empty_lists(
+        "developer",
+        "/projects/:id/merge_requests/:merge_request_iid",
+        &path,
+        &["award_emoji", "closes_issues", "pipelines", "reviewers"],
+    );
+    p.check(
+        "/projects/:id/merge_requests/:merge_request_iid/approvals",
+        "owner",
+        &format!("{path}/approvals"),
+        |v| v["approved"] == false && empty(&v["approved_by"]) && v["user_has_approved"] == false,
+    );
+    p.check(
+        "/projects/:id/merge_requests/:merge_request_iid/time_stats",
+        "developer",
+        &format!("{path}/time_stats"),
+        no_time_logged,
     );
     p.check(
         "/projects/:id/merge_requests/:merge_request_iid/participants",
@@ -141,6 +180,18 @@ pub(super) fn run(p: &mut Probe) {
         changed_file,
     );
     p.check(
+        "/projects/:id/merge_requests/:merge_request_iid/raw_diffs",
+        "developer",
+        &format!("{path}/raw_diffs"),
+        |v| {
+            v.as_str().is_some_and(|text| {
+                text.starts_with("diff --git a/file-00.bin b/file-00.bin\n")
+                    && text.contains("Binary files a/file-00.bin and b/file-00.bin differ")
+                    && text.matches("diff --git ").count() == 1
+            })
+        },
+    );
+    p.check(
         "/projects/:id/merge_requests/:merge_request_iid/changes",
         "developer",
         &format!("{path}/changes"),
@@ -167,6 +218,74 @@ pub(super) fn run(p: &mut Probe) {
     );
 
     let issue = number(&p.state["work_item"]);
+    let item = format!("/projects/{ui}/issues/{issue}");
+    p.check_empty_lists(
+        "owner",
+        "/projects/:id/issues/:issue_iid",
+        &item,
+        &["award_emoji", "links", "related_merge_requests"],
+    );
+    p.check(
+        "/projects/:id/issues/:issue_iid/time_stats",
+        "owner",
+        &format!("{item}/time_stats"),
+        no_time_logged,
+    );
+    let marker = p.state["marker"].clone();
+    let marker_iid = number(&marker["iid"]);
+    let path = format!("/projects/{ui}/issues/{marker_iid}");
+    p.check(
+        "/projects/:id/issues/:noteable_id/notes",
+        "owner",
+        &format!("{path}/notes"),
+        |v| {
+            v.as_array()
+                .is_some_and(|notes| notes.iter().all(|n| n["system"] == true))
+        },
+    );
+    p.check(
+        "/projects/:id/issues/:noteable_id/discussions",
+        "owner",
+        &format!("{path}/discussions"),
+        |v| {
+            v.as_array().is_some_and(|threads| {
+                threads
+                    .iter()
+                    .all(|d| matches!(rows(&d["notes"]), [n] if n["system"] == true))
+            })
+        },
+    );
+    let title = p.state["ui"]["title"].clone();
+    let origin = p.state["origin"].clone();
+    // The namespace endpoint takes the full path. CE only includes the state
+    // field when requested, so compare both projections explicitly.
+    let namespace = format!(
+        "{}%2F{}-ui",
+        owner.as_str().unwrap_or_default(),
+        project_label(&p.state)
+    );
+    for (scope, key) in [("projects", ui.to_string()), ("namespaces", namespace)] {
+        p.check(
+            &format!("/{scope}/:id/-/work_items"),
+            "owner",
+            &format!("/{scope}/{key}/-/work_items?fields=state"),
+            |v| {
+                rows(v).len() == 2
+                    && [(issue, &title), (marker_iid, &origin)]
+                        .iter()
+                        .all(|&(iid, expected)| {
+                            rows(v).iter().any(|r| {
+                                let id = number(&r["id"]);
+                                id > 0
+                                    && r["global_id"] == format!("gid://gitlab/WorkItem/{id}")
+                                    && r["iid"] == iid
+                                    && r["title"] == *expected
+                                    && r["state"] == "opened"
+                            })
+                        })
+            },
+        );
+    }
     let history = format!("/projects/{ui}/issues/{issue}/resource_state_events");
     let changes = p.lookup("owner", &format!("{history}?per_page=100"));
     let event = number(&changes[0]["id"]);
@@ -180,6 +299,8 @@ pub(super) fn run(p: &mut Probe) {
                 && v["state"] == "closed"
                 && v["user"]["username"] == owner
                 && rows(&changes).len() as u64 == events
+                && v["resource_type"] == "Issue"
+                && number(&v["resource_id"]) > 0
                 && v["resource_id"] == changes[0]["resource_id"]
         },
     );
@@ -193,6 +314,12 @@ pub(super) fn run(p: &mut Probe) {
         "owner",
         &format!("/projects/{ui}/boards/{board}"),
         |v| board > 0 && v["id"] == board && v["name"] == "Delivery" && v["lists"].is_array(),
+    );
+    p.check(
+        "/projects/:id/boards/:board_id/lists",
+        "owner",
+        &format!("/projects/{ui}/boards/{board}/lists"),
+        empty,
     );
 
     let snippets = p.check(
@@ -217,6 +344,41 @@ pub(super) fn run(p: &mut Probe) {
         "/projects/:id/snippets/:snippet_id/files/:ref/:file_path/raw",
         "owner",
         &format!("{path}/files/main/demo.txt/raw"),
+        |v| v == "example",
+    );
+    let same_snippet = |r: &Value| {
+        snippet > 0
+            && r["id"] == snippet
+            && r["title"] == "Example"
+            && r["visibility"] == "private"
+            && r["author"]["username"] == owner
+            && r["project_id"] == git
+    };
+    for path in ["/snippets", "/snippets/all"] {
+        p.check(
+            path,
+            "owner",
+            path,
+            |v| matches!(rows(v),[s] if same_snippet(s)),
+        );
+    }
+    p.check("/snippets/public", "owner", "/snippets/public", empty);
+    p.check(
+        "/snippets/:id",
+        "owner",
+        &format!("/snippets/{snippet}"),
+        same_snippet,
+    );
+    p.check(
+        "/snippets/:id/raw",
+        "owner",
+        &format!("/snippets/{snippet}/raw"),
+        |v| v == "example",
+    );
+    p.check(
+        "/snippets/:id/files/:ref/:file_path/raw",
+        "owner",
+        &format!("/snippets/{snippet}/files/main/demo.txt/raw"),
         |v| v == "example",
     );
     p.check(
@@ -251,5 +413,11 @@ pub(super) fn run(p: &mut Probe) {
                     })
                 })
         },
+    );
+    p.check(
+        "/projects/:id/releases/:tag_name/assets/links",
+        "reporter",
+        &format!("/projects/{git}/releases/v1/assets/links"),
+        empty,
     );
 }

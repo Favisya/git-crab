@@ -28,3 +28,26 @@
 rustc --edition 2024 --test tools/e7/resources.rs -o "$E7_RUN/resources-test"
 "$E7_RUN/resources-test"
 ```
+
+## Measurement boundaries
+
+Both samplers wait for the same start time. After the idle interval or
+the final client request, each finishes any sample in progress and signals
+readiness for the last sample. The driver schedules that sample for both
+processes at the same time. Each sampler reports its actual elapsed time.
+E8 rejects the resource comparison if the windows differ by 100 ms or more.
+
+## Interrupted measurements
+
+When either client fails during a load phase, the driver stops both resource
+samplers at the same barrier. Inspect `ce-load.partial.json` and
+`forge-load.partial.json` in the private results directory. A sampler that
+exited unexpectedly may leave an empty file. Only a completed window gets the
+ordinary filename used by the evaluator. A client failure still fails the run.
+
+For a missing issue button, the UI sample reports `issue_button_timeout`.
+`graphql_status` records the HTTP status of the latest observed
+`namespaceWorkItem` response or `null` if none arrived. A successful response
+alone cannot confirm that the page rendered. The sample omits the response
+body. Run `bash tools/e7/test-windows.sh` and
+`node --test tools/e7/ui-sample.test.cjs` to check the failure paths.

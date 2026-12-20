@@ -118,9 +118,6 @@ impl Query {
         project: &Project,
     ) -> async_graphql::Result<Option<Deployments>> {
         let req = ctx.data::<ApiRequest>()?;
-        let Some(cfg) = req.app.pages.as_deref() else {
-            return Ok(None);
-        };
         let mut db = req.app.db.acquire().await.map_err(error)?;
         let Some(site) = Site::load(&mut db, project.id)
             .await
@@ -128,7 +125,6 @@ impl Query {
         else {
             return Ok(None);
         };
-        let url = site.url(cfg).map_err(graphql_error)?;
         let order = match self.sort.unwrap_or_default() {
             Sort::CreatedAsc => "created_at,id",
             Sort::CreatedDesc => "created_at DESC,id DESC",
@@ -146,6 +142,14 @@ impl Query {
             };
             let (start, end) = crate::v4::graphql::boards::window(count, after, before, first, last);
             let mut connection = Connection::with_additional_fields(start > 0, end < count, PagesCount { count });
+            // CE exposes an empty connection even without a configured Pages host.
+            if count == 0 {
+                return Ok(Some(connection));
+            }
+            let Some(cfg) = req.app.pages.as_deref() else {
+                return Ok(None);
+            };
+            let url = site.url(cfg).map_err(graphql_error)?;
             // CE exposes the collection size but filters out deployment nodes below Maintainer.
             if end > start && matches!(project.role.as_str(), "maintainer" | "owner") {
                 let rows=sqlx::query_as::<_,Record>(&format!("SELECT {} FROM pages_deployments WHERE {FILTER} ORDER BY {order} LIMIT $3 OFFSET $4",Record::COLUMNS))

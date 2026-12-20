@@ -627,6 +627,9 @@ async fn submit(
         ) => TriggerResult::Invalid(reason.message().into()),
         (_, Configuration::Filtered(reason, _)) => TriggerResult::Rejected(reason.message()),
         (_, Configuration::Invalid(reason)) => TriggerResult::Invalid(reason),
+        (PipelineSource::MergeRequestEvent, Configuration::Missing) => {
+            TriggerResult::Rejected("Missing CI config file")
+        }
         _ => TriggerResult::Rejected("No valid CI configuration on this ref"),
     })
 }

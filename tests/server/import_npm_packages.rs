@@ -222,6 +222,7 @@ fn imports_npm_versions_with_verified_tarballs_and_tags() {
     assert_eq!(status, 200);
     assert!(page.contains(r#"data-page="projects:packages:packages:index""#));
     assert!(page.contains(r#"id="js-vue-packages-list""#));
+    assert!(page.contains(r#"data-endpoint="/owner/archive/-/packages""#));
     assert_eq!(request(&base, link, &[]).0, 404);
 }
 

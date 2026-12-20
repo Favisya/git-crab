@@ -728,6 +728,54 @@ fn work_item_dates_validate_both_endpoints_and_follow_metadata_permissions() {
 }
 
 #[test]
+#[ignore = "requires local PostgreSQL, Git and curl or a disposable CE with mail delivery disabled"]
+fn private_saved_view_denials_keep_the_mutation_field() {
+    with_project(
+        json!({"visibility":"private"}),
+        |base, owner, peer, project| {
+            let owner = Client {
+                base,
+                auth: Some(owner),
+            };
+            let peer = Client {
+                base,
+                auth: Some(peer),
+            };
+            let mutate = |action: &str, input: Value| {
+                let field = format!("workItemSavedView{action}");
+                let query = format!(
+                    "mutation($input: WorkItemSavedView{action}Input!) {{
+                        {field}(input:$input) {{ savedView {{ id }} }}
+                    }}"
+                );
+                let variables = json!({"input":input});
+                let denial = peer.graphql(&query, variables.clone());
+                assert_eq!(denial["data"], json!({(field.as_str()):null}));
+                assert_eq!(denial["errors"].as_array().unwrap().len(), 1);
+                assert_eq!(denial["errors"][0]["path"], json!([field]));
+                assert_eq!(denial["errors"][0]["message"], DENIED);
+                let result = owner.data(&query, variables);
+                result[&field]["savedView"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let id = mutate(
+                "Create",
+                json!({
+                    "name":"Plan","namespacePath":project["path_with_namespace"],"filters":{"state":"opened"},
+                    "displaySettings":{"viewMode":"list"},"isPrivate":true,"sort":"TITLE_ASC"
+                }),
+            );
+            assert_eq!(mutate("Update", json!({"id":id,"name":"Next"})), id);
+            for action in ["Unsubscribe", "Subscribe", "Delete"] {
+                assert_eq!(mutate(action, json!({"id":id})), id);
+            }
+        },
+    );
+}
+
+#[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
 fn work_item_description_edits_share_the_issue_transaction() {
     use super::{Postgres, deploy_keys::auth_for, serve};
@@ -888,11 +936,19 @@ fn work_item_avatars_and_repository_links_follow_the_project() {
         serve,
     };
     const PEOPLE: &str = r#"
-        query people($id: WorkItemID!) {
+        query people($id: WorkItemID!, $iid: String!) {
+          currentUser { __typename gitpodEnabled ...Person }
+          project(fullPath: "owner/timeline") {
+            issue(iid: $iid) {
+              author { __typename ...Person }
+              assignees { nodes { ...Person } }
+            }
+          }
           workItem(id: $id) {
-            features { participants { participants { nodes { username avatarUrl } } } }
+            features { participants { participants { nodes { ...Person } } } }
           }
         }
+        fragment Person on User { username avatarUrl }
     "#;
     let root = tempfile::tempdir().unwrap();
     let db = Postgres::start(root.path());
@@ -907,7 +963,10 @@ fn work_item_avatars_and_repository_links_follow_the_project() {
         json!({"name":"timeline", "visibility":"private"}),
     );
     let scope = format!("/api/v4/projects/{}", project["id"]);
-    let issue = owner.post(&format!("{scope}/issues"), json!({"title":"Release"}));
+    let issue = owner.post(
+        &format!("{scope}/issues"),
+        json!({"title":"Release","assignee_id":owner.get("/api/v4/user")["id"]}),
+    );
     let path = format!("/owner/timeline/-/work_items/{}", issue["iid"]);
     let jar = root.path().join("cookies");
     let jar = jar.to_str().unwrap();
@@ -916,10 +975,26 @@ fn work_item_avatars_and_repository_links_follow_the_project() {
         serde_json::from_str(&field(html, r#"data-sidebar=""#).replace("&quot;", "\"")).unwrap()
     };
     let check = |has_branch: bool, avatar: Option<&str>| {
-        let people = owner.item(PEOPLE, &issue);
+        let data = owner.data(
+            PEOPLE,
+            json!({"id":gid(&issue),"iid":issue["iid"].to_string()}),
+        );
+        let person =
+            json!({"username":"owner","avatarUrl":avatar.map(|url| format!("{base}{url}"))});
+        let mut current = person.clone();
+        current["__typename"] = json!("CurrentUser");
+        current["gitpodEnabled"] = json!(false);
+        assert_eq!(data["currentUser"], current);
+        let mut author = person.clone();
+        author["__typename"] = json!("UserCore");
+        assert_eq!(data["project"]["issue"]["author"], author);
         assert_eq!(
-            people["features"]["participants"]["participants"]["nodes"],
-            json!([{"username":"owner","avatarUrl":avatar.map(|url| format!("{base}{url}"))}])
+            data["project"]["issue"]["assignees"]["nodes"],
+            json!([person])
+        );
+        assert_eq!(
+            data["workItem"]["features"]["participants"]["participants"]["nodes"],
+            json!([person])
         );
         if std::env::var_os("FORGE_STOCK_ASSETS_DIR").is_none() {
             return;
