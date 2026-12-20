@@ -218,7 +218,7 @@ fn render(
         )
     };
     let notice = error
-        .map(|text| format!("<p role=\"alert\">{}</p>", view::escape(text)))
+        .map(|text| view::flash(text, true))
         .unwrap_or_default();
     let status = if error.is_some() {
         StatusCode::UNAUTHORIZED
@@ -236,7 +236,7 @@ fn render(
     );
     let mut response = view::response(
         status,
-        view::frame_with_head(lang, &body, title, &notice, &head),
+        view::frame(view::Page::SignIn, lang, &body, title, &notice, &head),
     );
     csrf.set_cookie(&mut response);
     response

@@ -1,0 +1,21 @@
+<div class="top-area">
+  <div class="nav-text">{counts}</div>
+  <div class="gl-flex gl-flex-col @md/panel:gl-flex-row @md/panel:gl-items-center">
+    <form class="project-filter-form gl-flex gl-mt-3 @md/panel:gl-mt-0" id="project-filter-form" action="{base}" accept-charset="UTF-8" method="get">
+      <input type="search" name="filter_projects" id="filter_projects" placeholder="{search}" value="{filter}" class="projects-list-filter project-filter-form-field form-control input-short gl-grow" spellcheck="false" data-filter-selector="span.namespace-name">
+      <input type="hidden" name="sort" value="{sort}">
+    </form>
+    <div class="dropdown gl-inline gl-mt-3 @md/panel:gl-ml-3 @md/panel:gl-mt-0">
+      <div class="btn-group" role="group">
+        <div class="gl-new-dropdown js-redirect-listbox btn-group" data-items="{items}" data-selected="{selected}">
+          <button class="gl-button btn btn-md btn-default gl-new-dropdown-toggle" type="button">
+            <span class="gl-button-text"><span class="gl-new-dropdown-button-text">{label}</span><svg class="s16 gl-button-icon gl-new-dropdown-chevron gl-icon" data-testid="chevron-down-icon"><use href="{icons}#chevron-down"></use></svg></span>
+          </button>
+        </div>
+        <a class="gl-button btn btn-icon btn-md btn-default has-tooltip reverse-sort-btn rspec-reverse-sort" title="{direction}" href="{reverse}"><svg class="s16 gl-icon gl-button-icon" data-testid="{icon}-icon"><use href="{icons}#{icon}"></use></svg></a>
+      </div>
+    </div>
+    {action}
+  </div>
+</div>
+<div class="js-projects-list-holder" data-testid="projects-list">{projects}</div>

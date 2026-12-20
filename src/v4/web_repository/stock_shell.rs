@@ -22,6 +22,7 @@ pub(super) const ILLUSTRATIONS: &str =
 // Inline styles emitted by the pinned webpack chunks for the stock pages.
 // The loader inserts an empty style element before applying the bundled CSS.
 const STOCK_STYLE_HASHES: &str = concat!(
+    "'sha256-W7n2kEBv+G6XvKH85YLKSI4fXj/UjWH+pJm+Nc1GoeE=' ",
     "'sha256-PeaBxOfnGjdaloAHXkV1KeUDzm+IkySeood6ugLiFZA=' ",
     "'sha256-0m4RDH5XAiSphI+u4vFSHwQBIbu74TRmLDPrl2D8El0=' ",
     "'sha256-2nUuXX2BnQCRjv+IUNqLJLY1SPI9QujJPYPUbWcXuH8=' ",
@@ -56,6 +57,10 @@ pub(in crate::v4) fn enabled(app: &App) -> bool {
         .is_some_and(|assets| assets.repository_pages && assets.project_overview)
 }
 
+pub(in crate::v4) fn scripts(entries: &[&str]) -> String {
+    crate::stock_ce_assets::scripts_excluding(entries, ASSET_TAGS)
+}
+
 pub(in crate::v4) async fn render(
     app: &App,
     project: &Project,
@@ -85,7 +90,10 @@ pub(in crate::v4) async fn render_with_actions(
         actions,
     )
     .await?;
-    document(app, Some(project), actor, page, shell, ASSET_TAGS)
+    let (page_id, type_id) = (page.id, page.type_id);
+    let response = document(app, Some(project), actor, page, shell, ASSET_TAGS)?;
+    crate::v4::dashboard::recent::record_page(app, actor, project.api_id, page_id, type_id).await;
+    Ok(response)
 }
 
 fn document(
@@ -138,7 +146,10 @@ fn document(
     }
     if matches!(
         id,
-        "projects:environments:new" | "projects:environments:edit"
+        "projects:environments:new"
+            | "projects:environments:edit"
+            | "projects:releases:new"
+            | "projects:releases:edit"
     ) {
         bootstrap["text_editor"] = json!("rich_text_editor");
     }
@@ -185,9 +196,19 @@ fn document(
         context.push_str(&format!(r#" data-namespace-id="{}" data-project="{}" data-project-full-path="{}/{}" data-project-id="{}""#,
             project.namespace_id, escape(&project.name), escape(&project.owner), escape(&project.name), project.api_id));
     }
+    // shared/boards/show supplies a full-width content wrapper and a sidebar target.
+    let (page_classes, container, portal) = if boards_page(id) {
+        (
+            " issue-boards-page gl-overflow-auto",
+            "issue-boards-content js-focus-mode-board",
+            r#"<div id="js-right-sidebar-portal"></div>"#,
+        )
+    } else {
+        ("", "container-fluid repository-max-width", "")
+    };
     let html = format!(
         r#"<!doctype html>
-<html lang="{lang}" class="gl-system ui-neutral with-top-bar with-header page-with-panels {login}"><head>
+<html lang="{lang}" class="gl-system ui-neutral with-top-bar{page_classes} with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
 <script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};</script>
@@ -196,11 +217,12 @@ fn document(
 {assets}
 </head><body data-page="{id}" data-page-type-id="{type_id}"{context}>
 {shell_start}
-<div class="container-fluid repository-max-width">
+<div class="{container}">
 <main id="content-body" class="content gl-@container/panel" tabindex="-1">
 <div id="js-drawer-container"></div>
 {body}
 </main></div>
+{portal}
 {shell_end}
 </body></html>"#,
         title = escape(title),
@@ -221,7 +243,7 @@ fn document(
         .into_response())
 }
 
-pub(in crate::v4) fn with_path<'a>(
+pub(crate) fn with_path<'a>(
     origin: &Url,
     parts: impl IntoIterator<Item = &'a str>,
 ) -> WebResult<Url> {
@@ -427,13 +449,13 @@ async fn project(
         plan.push(item(
             "milestones",
             text("Milestones", "Этапы"),
-            &format!("{path}?view=milestones"),
+            &format!("{path}/-/milestones"),
             active,
         ));
         plan.push(item(
             "labels",
             text("Labels", "Метки"),
-            &format!("{path}?view=labels"),
+            &format!("{path}/-/labels"),
             active,
         ));
         code.push(item(
@@ -598,6 +620,10 @@ async fn project(
     breadcrumbs.push(json!({"text":project.display_name,"href":path,"avatarPath":null}));
     if active == "files" {
         breadcrumbs.push(json!({"text":repository,"href":file_root,"avatarPath":null}));
+    } else if active == "boards" {
+        breadcrumbs.push(json!({"text":text("Issue Boards","Доски задач"),"href":format!("{path}/-/boards"),"avatarPath":null}));
+    } else if page.id == "projects:forks:new" {
+        breadcrumbs.push(json!({"text":text("Fork project", "Создать форк проекта"),"href":format!("{path}/-/forks/new"),"avatarPath":null}));
     } else if active != "project_overview"
         && let Some(link) = menu
             .iter()
@@ -675,6 +701,7 @@ async fn project(
         json!({})
     };
     Ok(navigation(
+        page.id,
         sidebar,
         command_palette,
         breadcrumbs,
@@ -683,7 +710,12 @@ async fn project(
     ))
 }
 
+fn boards_page(id: &str) -> bool {
+    id.starts_with("projects:boards:") || id.starts_with("groups:boards:")
+}
+
 fn navigation(
+    id: &str,
     sidebar: Value,
     command_palette: Value,
     breadcrumbs: Vec<Value>,
@@ -693,16 +725,26 @@ fn navigation(
     let sidebar = escape(&sidebar.to_string());
     let command_palette = escape(&command_palette.to_string());
     let breadcrumbs = escape(&json!(breadcrumbs).to_string());
+    let layout = if id.ends_with(":milestones:show") {
+        " right-sidebar-expanded"
+    } else {
+        ""
+    };
+    let panel = if boards_page(id) {
+        " gl-relative gl-pb-0"
+    } else {
+        ""
+    };
     let before_content = format!(
         r#"
 <header class="super-topbar js-super-topbar"></header>
-<div class="layout-page js-page-layout page-with-super-sidebar">
+<div class="layout-page js-page-layout page-with-super-sidebar{layout}">
 <aside class="js-super-sidebar super-sidebar super-sidebar-loading" data-sidebar="{sidebar}"
  data-command-palette="{command_palette}" data-is-saas="false"></aside>
 <div class="broadcast-wrapper gl-rounded-lg gl-overflow-hidden"></div>
 <div class="panels-container gl-flex gl-gap-3">
 <div class="content-panels gl-flex-1 gl-w-full gl-flex gl-relative js-content-panels">
-<div class="paneled-view static-panel js-static-panel js-paneled-view content-wrapper">
+<div class="paneled-view static-panel js-static-panel js-paneled-view content-wrapper{panel}">
 <div class="panel-header gl-@container/panel"><div class="panel-header-inner js-panel-header-inner">
 <div id="js-vue-page-breadcrumbs-wrapper" data-testid="breadcrumb-links">
 <div id="js-vue-page-breadcrumbs" data-breadcrumbs-json="{breadcrumbs}"></div>
@@ -860,6 +902,23 @@ fn create_groups(
 mod tests {
     use super::*;
     use crate::v4::integrations::wiki::Links;
+
+    #[test]
+    fn planning_pages_use_their_own_static_panel_classes() {
+        let panel =
+            |id| navigation(id, json!({}), json!({}), vec![], "", Value::Null).before_content;
+        for id in ["projects:boards:index", "groups:boards:show"] {
+            let html = panel(id);
+            assert!(html.contains("content-wrapper gl-relative gl-pb-0"));
+            assert!(!html.contains("right-sidebar-expanded"));
+        }
+        for id in ["projects:milestones:show", "groups:milestones:show"] {
+            let html = panel(id);
+            assert!(html.contains("page-with-super-sidebar right-sidebar-expanded"));
+            assert!(!html.contains("content-wrapper gl-relative gl-pb-0"));
+        }
+        assert!(!panel("projects:milestones:index").contains("right-sidebar-expanded"));
+    }
 
     #[test]
     fn create_menu_respects_roles_features_and_creation_limits() {

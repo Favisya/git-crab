@@ -102,9 +102,9 @@ def check_remember(page, browser, base, alice_password):
         assert any(cookie["name"] == "forge_session" for cookie in remembered.cookies())
 
         page.goto(base + SESSIONS)
-        device = page.get_by_role("listitem").filter(has_text="Firefox on Linux")
-        device.get_by_role("button", name="Revoke").click()
-        page.get_by_test_id("revoke-session-modal").get_by_role("button", name="Revoke").click()
+        device = page.get_by_role("listitem").filter(has_text="Firefox on GNU/Linux")
+        device.get_by_role("link", name="Revoke").click()
+        page.get_by_role("dialog").get_by_role("button", name="Revoke").click()
         expect(device).to_have_count(0)
         assert revoked.request.get(base + "/api/v4/user").status == 401
         assert remembered.request.get(base + "/api/v4/user").status == 200
@@ -229,11 +229,11 @@ def exercise(root, env):
                 use_token(rotated, 401)
 
                 page.goto(base + SESSIONS)
-                expect(page.get_by_text("Chrome on Linux", exact=True)).to_have_count(2)
+                expect(page.get_by_role("listitem").filter(has_text="Chrome on GNU/Linux")).to_have_count(2)
                 expect(page.get_by_text("Last accessed on")).to_be_visible()
-                page.get_by_role("button", name="Revoke").click()
-                page.get_by_test_id("revoke-session-modal").get_by_role("button", name="Revoke").click()
-                expect(page.get_by_role("button", name="Revoke")).to_have_count(0)
+                page.get_by_role("link", name="Revoke").click()
+                page.get_by_role("dialog").get_by_role("button", name="Revoke").click()
+                expect(page.get_by_role("link", name="Revoke")).to_have_count(0)
                 assert second.request.get(base + "/api/v4/user").status == 401
                 assert peer.request.get(base + "/api/v4/user").status == 200
 

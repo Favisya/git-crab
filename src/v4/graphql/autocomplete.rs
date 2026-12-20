@@ -6,7 +6,7 @@ use crate::{
     access::internal,
     v4::{group_planning::Scope, profiles::PUBLIC_EMAIL},
 };
-use async_graphql::{Context, ID, Interface, Result, SimpleObject};
+use async_graphql::{Context, ID, Interface, Object, Result};
 
 // The workspace selector combines fragments on User with ones on AutocompletedUser.
 #[derive(Interface)]
@@ -34,16 +34,41 @@ pub(super) enum User {
     Autocomplete(AutocompletedUser),
 }
 
-#[derive(SimpleObject)]
+// Keep the autocomplete schema independent of the current user's dashboard.
+// Flattening UserCore here makes field registration depend on schema traversal order.
 pub(super) struct AutocompletedUser {
-    #[graphql(flatten)]
     user: ScheduleOwner,
 }
 
-impl std::ops::Deref for AutocompletedUser {
-    type Target = ScheduleOwner;
-    fn deref(&self) -> &Self::Target {
-        &self.user
+#[Object]
+impl AutocompletedUser {
+    async fn id(&self) -> &ID {
+        &self.user.id
+    }
+    async fn name(&self) -> &String {
+        &self.user.name
+    }
+    async fn username(&self) -> &String {
+        &self.user.username
+    }
+    #[graphql(name = "type")]
+    async fn user_type(&self) -> &UserType {
+        &self.user.user_type
+    }
+    async fn avatar_url(&self) -> &Option<String> {
+        &self.user.avatar_url
+    }
+    async fn web_path(&self) -> &String {
+        &self.user.web_path
+    }
+    async fn web_url(&self, ctx: &Context<'_>) -> Result<String> {
+        self.user.web_url(ctx).await
+    }
+    async fn status(&self, ctx: &Context<'_>) -> Result<Option<UserStatus>> {
+        self.user.status(ctx).await
+    }
+    async fn composite_identity_enforced(&self) -> &bool {
+        &self.user.composite_identity_enforced
     }
 }
 

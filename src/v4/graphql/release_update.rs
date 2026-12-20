@@ -84,3 +84,29 @@ pub(super) async fn update(
         client_mutation_id,
     })
 }
+
+#[derive(InputObject)]
+pub(super) struct ReleaseDeleteInput {
+    project_path: ID,
+    tag_name: String,
+    client_mutation_id: Option<String>,
+}
+
+pub(super) async fn delete(
+    ctx: &Context<'_>,
+    input: ReleaseDeleteInput,
+) -> Result<ReleaseUpdatePayload> {
+    let req = ctx.data::<ApiRequest>()?;
+    crate::v4::releases::remove_release(
+        &req.app,
+        &req.headers,
+        &input.project_path,
+        &input.tag_name,
+    )
+    .await
+    .map_err(graphql_error)?;
+    Ok(ReleaseUpdatePayload {
+        errors: vec![],
+        client_mutation_id: input.client_mutation_id,
+    })
+}

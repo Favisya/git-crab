@@ -23,6 +23,11 @@ def exercise(root, env):
                 status, raw = smoke.api(base,path,auth.get(user),method,body)
                 assert status == expected, (path,method,status,expected,raw[:100])
                 return json.loads(raw) if raw else None
+            def graphql(user, query, variables=None):
+                payload={"query":query,"variables":variables or {}}
+                answer=call(user,"/api/graphql","POST",payload)
+                assert not answer.get("errors"),answer.get("errors")
+                return answer["data"]
             v4="/api/v4"
             project=call("owner",v4+"/projects","POST",{"name":"team","initialize_with_readme":True},201)
             scope = v4+"/projects/"+str(project["id"])
@@ -44,6 +49,21 @@ def exercise(root, env):
             # Finish the automatic assignments before exercising independent manual reminders.
             automatic=call("reader",v4+"/todos?action=assigned")
             assert {t["target_type"] for t in automatic} == {"Issue","MergeRequest"}
+            todo_counts="""query {
+              currentUser {
+                assigned: todos(state:[pending],action:[assigned]) { count(limit: 5) }
+                pending: todos(state:[pending],type:[ISSUE,MERGEREQUEST]) { count }
+              }
+            }"""
+            counts=graphql("reader",todo_counts)["currentUser"]
+            assert counts["assigned"]["count"]==2 and counts["pending"]["count"]==2
+            # A different account must not be able to resolve even one known ID.
+            resolve="""mutation bulkResolveTodos($ids:[TodoID!]!) {
+              todoResolveMany(input:{ids:$ids}) { todos { id state } errors }
+            }"""
+            ids={"ids":["gid://gitlab/Todo/"+str(item["id"]) for item in automatic]}
+            assert graphql("other",resolve,ids)["todoResolveMany"]["todos"]==[]
+            assert graphql("reader",todo_counts)["currentUser"]==counts
             for item in automatic:
                 call("reader",v4+"/todos/"+str(item["id"])+"/mark_as_done","POST",expected=201)
             def race(_):
@@ -57,6 +77,7 @@ def exercise(root, env):
             assert call("other",todos)==[]
             call("reader",scope+"/issues/99999/todo","POST",expected=404)
             with sync_playwright() as driver:
+                expect.set_options(timeout=15000)
                 browser=driver.chromium.launch(executable_path=env.get("CHROMIUM"))
                 context=browser.new_context(locale="en-US")
                 page=context.new_page()
@@ -69,11 +90,28 @@ def exercise(root, env):
                 page.get_by_role("button",name="Add to To-Do List",exact=True).click()
                 expect(page.get_by_role("button",name="Mark as done",exact=True)).to_be_visible()
                 page.get_by_test_id("todos-shortcut-button").filter(visible=True).click()
-                row=page.locator("#personal-list li").filter(has_text="Review topic")
+                expect(page.locator("body")).to_have_attribute("data-page", "dashboard:todos:index")
+                # The earlier assignment and the manual reminder share a title.
+                reminder=call("reader", todos+"?type=MergeRequest&action=marked")[0]
+                row=page.get_by_test_id("todo-item-gid://gitlab/Todo/"+str(reminder["id"]))
+                expect(row).to_contain_text("Review topic")
+                pending=page.get_by_test_id("pending-todos-count")
+                expect(pending).to_have_text("2")
+                row.get_by_role("button", name="Snooze...").click()
+                row.get_by_role("button", name="For one hour").click()
+                expect(pending).to_have_text("1")
+                page.get_by_role("tab", name="Snoozed").click()
+                row.get_by_test_id("un-snooze-button").click()
+                expect(pending).to_have_text("2")
+                page.get_by_role("tab", name="To Do").click()
                 row.get_by_role("button",name="Mark as done").click()
+                expect(pending).to_have_text("1")
+                # CE defers removal while the pointer is over the list to allow Undo.
+                done=page.get_by_role("tab",name="Done",exact=True)
+                done.hover()
                 expect(row).to_have_count(0)
-                page.get_by_role("link",name="Done").click()
-                expect(page.locator("#personal-list")).to_contain_text("Review topic")
+                done.click()
+                expect(row.get_by_role("button", name="Undo",exact=True)).to_be_visible()
                 browser.close()
             item=call("reader",todos+"?state=done")[0]
             assert item["target_type"]=="MergeRequest" and item["target"]["id"]==mr["id"]
@@ -83,6 +121,9 @@ def exercise(root, env):
             assert call("reader",todos+"?per_page=1&page=2")[0]["id"]==task["id"]
             call("owner",member,"DELETE",expected=204)
             assert call("reader",todos)==[] and call("reader",todos+"?state=done")==[]
+            assert graphql("reader",todo_counts)["currentUser"]["pending"]["count"]==0
+            ids={"ids":["gid://gitlab/Todo/"+str(task["id"])]}
+            assert graphql("reader",resolve,ids)["todoResolveMany"]["todos"]==[]
             assert call("reader",dashboard+"issues")==[] and call("reader",dashboard+"merge-requests")==[]
             call("reader",todos+"/"+str(task["id"])+"/mark_as_done","POST",expected=404)
     print("PASS: personal issue/MR assignments, manual to-dos, pagination, duplicate races, revoked membership and Chromium navigation")

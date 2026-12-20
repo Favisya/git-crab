@@ -10,8 +10,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use argon2::{Argon2, password_hash::PasswordHasher};
 use axum::{
-    Form,
-    extract::State,
+    Form, Json,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
@@ -28,6 +28,7 @@ pub struct Signup {
     username: String,
     #[serde(default, rename = "new_user[email]")]
     email: String,
+    invite_email: Option<String>,
     #[serde(rename = "new_user[password]")]
     password: String,
 }
@@ -54,9 +55,36 @@ pub(crate) async fn minimum_password_length(db: &PgPool) -> WebResult<usize> {
         .map(|n| n as usize)
         .map_err(internal)
 }
-fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
+pub async fn exists(
+    State(app): State<App>,
+    Path(username): Path<String>,
+) -> WebResult<Json<serde_json::Value>> {
+    if !signup_enabled(&app.db).await? {
+        return Err(crate::access::missing());
+    }
+    let username = username.to_ascii_lowercase();
+    if !valid_name(&username) {
+        return Err(WebError(StatusCode::BAD_REQUEST, "Invalid username"));
+    }
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM accounts WHERE username=$1)
+             OR EXISTS(SELECT FROM namespaces WHERE full_path=$1)
+             OR EXISTS(SELECT FROM account_registrations WHERE username=$1)",
+    )
+    .bind(username)
+    .fetch_one(&app.db)
+    .await
+    .map_err(internal)?;
+    Ok(Json(serde_json::json!({"exists":taken})))
+}
+
+fn page(lang: Language, input: &Signup, minimum: usize, error: Option<&str>) -> Response {
     let title = lang.text("Sign up", "Регистрация");
-    let identity = if trial() {
+    let trial = trial();
+    let invited = !trial
+        && input.invite_email.as_deref() == Some(input.email.as_str())
+        && super::valid_email(&input.email);
+    let identity = if trial {
         lang.text(
             r#"<p data-testid="trial-signup">Public test instance. Use a disposable username and a unique password. No email recovery. Do not upload sensitive data.</p>"#,
             r#"<p data-testid="trial-signup">Публичный тестовый сервер. Используйте временный логин и уникальный пароль. Восстановление по почте недоступно. Не загружайте конфиденциальные данные.</p>"#,
@@ -64,7 +92,23 @@ fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
     } else {
         include_str!("../../web/login/signup-identity.html")
     };
-    let form = include_str!("../../web/login/signup-form.html").replace("{{identity}}", identity);
+    let form = include_str!("../../web/login/signup-form.html")
+        .replace("{{invite}}", if invited {
+            r#"<div class="form-group"><label class="gl-block" for="new_user_email">{{email-label}}</label>
+<div class="gl-font-bold" data-testid="invite-email">{{email-value}}</div>
+<input type="hidden" name="new_user[email]" id="new_user_email" value="{{email-value}}">
+<input type="hidden" name="invite_email" value="{{email-value}}"></div>"#
+        } else { "" })
+        .replace("{{identity}}", identity)
+        .replace("{{email}}", if trial || invited { "" } else { include_str!("../../web/login/signup-email.html") })
+        .replace("{{sign-in-link}}",&view::sign_in_link(lang));
+    let hint = lang
+        .text(
+            "Minimum length is %n characters.",
+            "Минимальная длина — %n символов.",
+        )
+        .replace("%n", &minimum.to_string());
+    let minimum = minimum.to_string();
     // Substitute each original marker once without treating data entered in one field as template text.
     let mut body = String::new();
     let mut rest = form.as_str();
@@ -72,6 +116,17 @@ fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
         body.push_str(prefix);
         let (name, tail) = suffix.split_once("}}").expect("registration form marker");
         let value = match name {
+            "first-length" => lang.text("First name is too long (maximum is 128 characters).", "Слишком длинное имя (максимум 128 символов)."),
+            "last-length" => lang.text("Last name is too long (maximum is 128 characters).", "Слишком длинная фамилия (максимум 128 символов)."),
+            "username-length" => lang.text("Username is too long (maximum is 64 characters).", "Слишком длинное имя пользователя (максимум 64 символа)."),
+            "username-rule" => lang.text("Start with a letter and use only letters, numbers, underscores or hyphens.", "Начните с латинской буквы. Используйте только латинские буквы, цифры, дефис и знак подчёркивания."),
+            "required" => lang.text("This field is required.", "Обязательное поле."),
+            "taken" => lang.text("Username is already taken.", "Имя пользователя уже занято."),
+            "available" => lang.text("Username is available.", "Имя пользователя доступно."),
+            "checking" => lang.text("Checking username availability…", "Проверка доступности имени пользователя…"),
+            "email-label" => lang.text("Email", "Электронная почта"),
+            "email-rule" => lang.text("Please provide a valid email address.", "Укажите действительный адрес электронной почты."),
+            "email-warning" => lang.text("Email address without top-level domain. Make sure that you have entered the correct email address.", "В адресе нет домена верхнего уровня. Проверьте адрес электронной почты."),
             "first-name" => lang.text("First name", "Имя"),
             "last-name" => lang.text("Last name", "Фамилия"),
             "username" => lang.text("Username", "Имя пользователя"),
@@ -80,15 +135,9 @@ fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
                 "We recommend a work email address.",
                 "Рекомендуем использовать рабочую почту.",
             ),
-            "password-hint" => lang.text(
-                "Minimum length is 8 characters.",
-                "Минимальная длина — 8 символов.",
-            ),
+            "minimum" => &minimum,
+            "password-hint" => &hint,
             "continue" => lang.text("Continue", "Продолжить"),
-            "already" => lang.text("Already have an account?", "Уже есть учётная запись?"),
-            "sign-in" => lang.text("Sign in", "Войти"),
-            "reveal" => lang.text("Reveal password", "Показать пароль"),
-            "hide" => lang.text("Hide password", "Скрыть пароль"),
             "first-value" => &input.first_name,
             "last-value" => &input.last_name,
             "username-value" => &input.username,
@@ -99,16 +148,15 @@ fn page(lang: Language, input: &Signup, error: Option<&str>) -> Response {
         rest = tail;
     }
     body.push_str(rest);
-    let notice = error
-        .map(|msg| format!("<p role=\"alert\">{}</p>", view::escape(msg)))
-        .unwrap_or_default();
+    let notice = view::flash(error.unwrap_or_default(), true);
+    let style = r#"<link rel="stylesheet" href="/assets/page_bundles/signup-6f64ea9001e568837ca613e7e1ccb9170fec888bcd5c5f5abc9115fe943f642c.css">"#;
     view::response(
         if error.is_some() {
             StatusCode::UNPROCESSABLE_ENTITY
         } else {
             StatusCode::OK
         },
-        view::frame(lang, &body, title, &notice),
+        view::frame(view::Page::Register, lang, &body, title, &notice, style),
     )
 }
 #[derive(Deserialize)]
@@ -124,15 +172,15 @@ pub async fn new(
     if !signup_enabled(&app.db).await? {
         return Err(crate::access::missing());
     }
+    let invite_email = query.invite_email.filter(|email| super::valid_email(email));
     Ok(page(
         Language::preferred(&headers),
         &Signup {
-            email: query
-                .invite_email
-                .filter(|email| super::valid_email(email))
-                .unwrap_or_default(),
+            email: invite_email.clone().unwrap_or_default(),
+            invite_email,
             ..Signup::default()
         },
+        minimum_password_length(&app.db).await?,
         None,
     ))
 }
@@ -159,18 +207,20 @@ pub async fn submit(
     input.first_name = input.first_name.trim().to_owned();
     input.last_name = input.last_name.trim().to_owned();
     let trial = trial();
+    let minimum = minimum_password_length(&app.db).await?;
     if !valid_name(&input.username)
         || (!trial
             && (!super::valid_email(&input.email)
                 || !valid_person_name(&input.first_name)
                 || !valid_person_name(&input.last_name)))
-        || input.password.chars().count() < minimum_password_length(&app.db).await?
+        || input.password.chars().count() < minimum
         || input.password.len() > 1024
         || input.password.contains(['\0', '\n', '\r'])
     {
         return Ok(page(
             lang,
             &input,
+            minimum,
             Some(lang.text(
                 "Please check your registration details.",
                 "Проверьте данные для регистрации.",
@@ -222,6 +272,7 @@ pub async fn submit(
             return Ok(page(
                 lang,
                 &input,
+                minimum,
                 Some(lang.text(
                     "Username has already been taken.",
                     "Имя пользователя уже занято.",
@@ -242,6 +293,7 @@ pub async fn submit(
     lock_identity(&mut tx, &input.username, &input.email).await?;
     let inserted=sqlx::query("INSERT INTO account_registrations(username,email,first_name,last_name,password_hash)
         SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS(SELECT FROM accounts WHERE username=$1 OR lower(primary_email)=lower($2))
+        AND NOT EXISTS(SELECT FROM namespaces WHERE full_path=$1)
         AND NOT EXISTS(SELECT FROM account_secondary_emails WHERE lower(email)=lower($2)
           AND (confirmed_at IS NOT NULL OR created_at > clock_timestamp()-interval '3 days'))
         ON CONFLICT DO NOTHING").bind(&input.username).bind(&input.email).bind(&input.first_name).bind(&input.last_name).bind(hash)
@@ -251,6 +303,7 @@ pub async fn submit(
         return Ok(page(
             lang,
             &input,
+            minimum,
             Some(lang.text(
                 "Username or email has already been taken.",
                 "Имя пользователя или адрес уже заняты.",

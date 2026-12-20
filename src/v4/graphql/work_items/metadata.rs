@@ -18,7 +18,7 @@ pub(in crate::v4::graphql) struct NamespaceAvailableFeatures {
     has_duo_remote_flows_feature: bool,
 }
 
-#[derive(SimpleObject)]
+#[derive(Default, SimpleObject)]
 pub(in crate::v4::graphql) struct NamespacePermissions {
     pub(in crate::v4::graphql) create_work_item: bool,
     set_new_work_item_metadata: bool,
@@ -33,6 +33,16 @@ pub(in crate::v4::graphql) struct NamespacePermissions {
 }
 
 impl NamespacePermissions {
+    pub(in crate::v4::graphql) fn group(group: &crate::v4::groups::Namespace) -> Self {
+        let writable = !group.archived;
+        Self {
+            set_new_work_item_metadata: writable && group.access_level >= 10,
+            create_label: writable && group.access_level >= 30,
+            admin_issue: writable && group.access_level >= 15,
+            ..Default::default()
+        }
+    }
+
     pub(in crate::v4::graphql) async fn project(
         db: &sqlx::PgPool,
         project: &Project,

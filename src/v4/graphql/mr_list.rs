@@ -22,7 +22,7 @@ pub(super) mod todos;
 
 const GLOBAL_PREFIX: &str = "gid://gitlab/MergeRequest/";
 
-pub(super) struct MergeRequestId(i64);
+pub(super) struct MergeRequestId(pub(super) i64);
 
 #[Scalar(name = "MergeRequestID")]
 impl ScalarType for MergeRequestId {
@@ -388,8 +388,12 @@ pub(super) struct MergeRequestConnection {
 
 impl MergeRequestConnection {
     pub(super) fn from_nodes(nodes: Vec<MergeRequestObject>) -> Self {
+        Self::with_total(nodes.len() as i64, nodes)
+    }
+
+    pub(super) fn with_total(total: i64, nodes: Vec<MergeRequestObject>) -> Self {
         Self {
-            total: nodes.len() as i64,
+            total,
             offset: 0,
             nodes,
         }

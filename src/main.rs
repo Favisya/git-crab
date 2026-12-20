@@ -701,6 +701,7 @@ async fn run() -> Result<()> {
                 .merge(sessions::group_mfa::routes())
                 .merge(sessions::account_lock::routes())
                 .route("/users/sign_up", get(sessions::registration::new))
+                .route("/users/{username}/exists", get(sessions::registration::exists))
                 .route(
                     "/-/invites/{token}",
                     get(v4::invitations::accept)
@@ -736,7 +737,7 @@ async fn run() -> Result<()> {
                 .route("/{owner}/{project}/-/issues", get(web::issue_index))
                 .route("/{owner}/{project}/-/incidents", get(web::issue_index))
                 .route("/{owner}/{project}/-/boards", get(web::board_index))
-                .route("/{owner}/{project}/-/milestones/{iid}", get(v4::milestones::page))
+                .merge(v4::planning_pages::routes())
                 .route(
                     "/{owner}/{project}/-/{kind}/{*reference}",
                     get(web::revision).put(v4::draft_event),

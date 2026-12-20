@@ -444,6 +444,8 @@ pub(super) async fn detail(
 #[derive(Default, Deserialize)]
 pub(super) struct NewIssue {
     #[serde(skip)]
+    pub(super) move_after_id: Option<i64>,
+    #[serde(skip)]
     pub(super) label_ids: Vec<i64>,
     pub(super) issue_type: Option<String>,
     #[serde(default)]
@@ -592,6 +594,11 @@ pub(super) async fn create_locked(
         )
         .await?;
     let issue = read_issue(tx, ctx.project.id, iid).await?;
+    if let Some(anchor) = input.move_after_id
+        && ctx.can_set_issue_metadata()
+    {
+        super::boards::position_new(tx, ctx, issue.id, anchor).await?;
+    }
     super::notifications::created(
         tx,
         ctx.project.id,

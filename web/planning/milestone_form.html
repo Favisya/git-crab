@@ -1,0 +1,52 @@
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+{heading}
+</h1>
+</div>
+</header>
+<form class="milestone-form common-note-form js-quick-submit" id="{form_id}" action="{action}" accept-charset="UTF-8" method="post">{method}
+<div class="form-group">
+<label for="milestone_title">Title</label>
+<input maxlength="255" class="form-control gl-form-input" data-testid="milestone-title-field" required="required" autofocus="autofocus" size="255" type="text" value="{title}" name="milestone[title]" id="milestone_title">
+</div>
+<div class="gl-form-group">
+<div>
+<label for="milestone_start_date">Start Date</label>
+</div>
+<div>
+<div class="issuable-form-select-holder">
+<input data-testid="start-date-field" placeholder="Select start date" autocomplete="off" class="datepicker form-control gl-form-input" type="text" value="{start_date}" name="milestone[start_date]" id="milestone_start_date">
+</div>
+<a class="gl-whitespace-nowrap gl-pl-4 js-clear-start-date" href="#">Clear start date</a>
+</div>
+</div>
+<div class="gl-form-group">
+<div>
+<label for="milestone_due_date">Due Date</label>
+</div>
+<div>
+<div class="issuable-form-select-holder">
+<input data-testid="due-date-field" placeholder="Select due date" autocomplete="off" class="datepicker form-control gl-form-input" type="text" value="{due_date}" name="milestone[due_date]" id="milestone_due_date">
+</div>
+<a class="gl-whitespace-nowrap gl-pl-4 js-clear-due-date" href="#">Clear due date</a>
+</div>
+</div>
+<div class="form-group">
+<label for="milestone_description">Description</label>
+<div class="js-markdown-editor" data-autofocus="false" data-enable-autocomplete="true" data-form-field-classes="note-textarea js-gfm-input markdown-area" data-form-field-placeholder="Write milestone description..." data-markdown-docs-path="/help/user/markdown.md" data-render-markdown-path="/{path}/-/preview_markdown?target_type=Milestone" data-supports-quick-actions="false" data-supports-table-of-contents="true" data-testid="milestone-description-field">
+<input autocomplete="off" type="hidden" value="{description}" name="milestone[description]" id="milestone_description">
+</div>
+<div class="gl-clearfix"></div>
+<div class="error-alert"></div>
+</div>
+<input autocomplete="off" type="hidden" value="0" name="milestone[lock_version]" id="milestone_lock_version">
+<button data-testid="create-milestone-button" class="gl-button btn btn-md btn-confirm gl-mr-2 js-reset-autosave" type="submit"><span class="gl-button-text">
+{submit}
+</span>
+</button>
+<a class="gl-button btn btn-md btn-default " href="{action}"><span class="gl-button-text">
+Cancel
+</span>
+</a>
+</form>

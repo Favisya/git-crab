@@ -29,6 +29,8 @@ mod blob_merge_requests;
 pub(super) mod boards;
 mod environment_changes;
 mod environment_history;
+mod fork_targets;
+mod home;
 mod job_actions;
 mod mr_list;
 pub(super) use mr_list::item::TaskCompletionStatus;
@@ -44,10 +46,12 @@ mod project_overview;
 mod projects;
 mod release_create;
 mod release_update;
+mod releases;
 mod repository;
 mod schedule_table;
 mod sidebar;
 pub(super) mod time_tracking;
+mod todo_dashboard;
 mod work_items;
 use schedule_table::{
     PageRequest, PipelineScheduleSort, PipelineScheduleStatus, ProjectPlanLimits,
@@ -206,6 +210,15 @@ struct Query;
 
 #[Object]
 impl Query {
+    async fn board_list(
+        &self,
+        ctx: &Context<'_>,
+        id: boards::label_lists::ListId,
+        issue_filters: Option<boards::label_lists::cards::CardFilters>,
+    ) -> Result<Option<boards::label_lists::ListObject>> {
+        boards::actions::detail(ctx, id, issue_filters).await
+    }
+
     async fn organization(&self, ctx: &Context<'_>) -> Result<Option<work_items::Organization>> {
         let request = ctx.data::<ApiRequest>()?;
         Ok(
@@ -580,6 +593,55 @@ struct ProjectPermissions {
 
 #[Object(name = "Project")]
 impl ProjectObject {
+    async fn web_path(&self) -> String {
+        format!("/{}/{}", self.0.owner, self.0.name)
+    }
+
+    async fn namespace(&self) -> home::ProjectNamespace {
+        home::ProjectNamespace::from(&self.0)
+    }
+
+    async fn fork_targets(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+    ) -> Result<fork_targets::NamespaceConnection> {
+        fork_targets::resolve(ctx, &self.0, search).await
+    }
+
+    async fn description(&self) -> &str {
+        &self.0.description
+    }
+
+    async fn release(
+        &self,
+        ctx: &Context<'_>,
+        tag_name: String,
+    ) -> Result<Option<releases::Release>> {
+        let page = self
+            .release_page(
+                ctx,
+                Some(tag_name),
+                releases::ReleaseSort::default(),
+                |_| (0, 1),
+            )
+            .await?;
+        Ok(page.edges.into_iter().next().map(|edge| edge.node))
+    }
+
+    #[graphql(complexity = "20 + child_complexity")]
+    async fn releases(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<releases::ReleaseSort>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<releases::ReleaseConnection> {
+        releases::list(self, ctx, sort, after, before, first, last).await
+    }
+
     async fn labels(
         &self,
         ctx: &Context<'_>,
@@ -894,6 +956,22 @@ impl ProjectObject {
                 .await?
                 .permanent_deletion_date,
         ))
+    }
+
+    async fn recent_issue_boards(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<Connection<OpaqueCursor<i64>, boards::BoardObject>>> {
+        if !self
+            .overview(ctx.data::<ApiRequest>()?)
+            .await?
+            .issues_available
+        {
+            return Ok(None);
+        }
+        boards::recent(ctx, super::group_planning::Scope::Project(self.0.id))
+            .await
+            .map(Some)
     }
 
     async fn boards(
@@ -2022,6 +2100,7 @@ struct UserCallout {
 enum UserCalloutFeatureNameEnum {
     InlineBlamePopover,
     FileTreeBrowserPopover,
+    UseGitlabLocallyHomepageWidget,
 }
 
 impl UserCalloutFeatureNameEnum {
@@ -2029,6 +2108,7 @@ impl UserCalloutFeatureNameEnum {
         match name {
             "inline_blame_popover" => Some(Self::InlineBlamePopover),
             "file_tree_browser_popover" => Some(Self::FileTreeBrowserPopover),
+            "use_gitlab_locally_homepage_widget" => Some(Self::UseGitlabLocallyHomepageWidget),
             _ => None,
         }
     }
@@ -2037,6 +2117,19 @@ impl UserCalloutFeatureNameEnum {
 #[derive(InputObject)]
 struct UserCalloutCreateInput {
     feature_name: String,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct UserCalloutDeleteInput {
+    feature_name: String,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct UserCalloutDeletePayload {
+    user_callout: Option<UserCallout>,
+    errors: Vec<String>,
     client_mutation_id: Option<String>,
 }
 
@@ -2288,6 +2381,10 @@ fn mutation_payload<T>(ctx: &Context<'_>, result: Result<T>) -> Option<T> {
 
 #[derive(InputObject)]
 struct CreateIssueInput {
+    move_after_id: Option<ID>,
+    label_ids: Option<Vec<ID>>,
+    assignee_ids: Option<Vec<personal_access_tokens::UserId>>,
+    milestone_id: Option<ID>,
     project_path: ID,
     title: String,
     description: Option<String>,
@@ -2308,11 +2405,30 @@ async fn create_issue(ctx: &Context<'_>, input: CreateIssueInput) -> Result<Crea
         return Err(Error::new(DENIED));
     }
     let request = ctx.data::<ApiRequest>()?;
-    let item = issues::NewIssue::report(
+    let mut item = issues::NewIssue::report(
         input.title,
         input.description,
         input.confidential.unwrap_or_default(),
     );
+    item.move_after_id = input
+        .move_after_id
+        .map(|id| work_items::create::global_id(&id, &["Issue"]))
+        .transpose()?;
+    let assignees = input.assignee_ids.unwrap_or_default();
+    if assignees.len() > 1 {
+        return Err(Error::new("Only one assignee is supported"));
+    }
+    item.assignment = super::members::Assignment::single(assignees.first().map(|user| user.0));
+    item.label_ids = input
+        .label_ids
+        .unwrap_or_default()
+        .iter()
+        .map(|id| work_items::create::global_id(id, &["ProjectLabel", "GroupLabel"]))
+        .collect::<Result<_>>()?;
+    item.milestone_id = input
+        .milestone_id
+        .map(|id| work_items::create::global_id(&id, &["Milestone"]))
+        .transpose()?;
     let mut payload = CreateIssuePayload {
         issue: None,
         errors: Vec::new(),
@@ -2362,6 +2478,62 @@ impl Mutation {
         input: todos::TodoMarkDoneInput,
     ) -> Result<todos::TodoPayload> {
         todos::mark_done(ctx, input).await
+    }
+
+    async fn todo_restore(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::change_one(ctx, input, todos::Change::Restore).await
+    }
+
+    async fn todo_snooze(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoSnoozeInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::snooze(ctx, input).await
+    }
+
+    async fn todo_un_snooze(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::change_one(ctx, input, todos::Change::Unsnooze).await
+    }
+
+    async fn todo_resolve_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Resolve).await
+    }
+
+    async fn todo_restore_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Restore).await
+    }
+
+    async fn todo_snooze_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Snooze).await
+    }
+
+    async fn todo_unsnooze_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Unsnooze).await
     }
 
     async fn delete_pages_deployment(
@@ -2617,6 +2789,35 @@ impl Mutation {
         work_items::preferences::update_user(ctx, input).await
     }
 
+    async fn user_callout_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: UserCalloutDeleteInput,
+    ) -> Result<UserCalloutDeletePayload> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Err(Error::new(DENIED));
+        }
+        let feature = UserCalloutFeatureNameEnum::from_feature(&input.feature_name)
+            .ok_or_else(|| Error::new("Invalid callout feature name"))?;
+        let dismissed_at = sqlx::query_scalar(
+            "DELETE FROM user_callout_dismissals WHERE username=$1 AND feature_name=$2 RETURNING dismissed_at",
+        )
+        .bind(&request.actor)
+        .bind(input.feature_name)
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(UserCalloutDeletePayload {
+            user_callout: dismissed_at.map(|timestamp| UserCallout {
+                feature_name: Some(feature),
+                dismissed_at: Some(Time::millis(timestamp)),
+            }),
+            errors: Vec::new(),
+            client_mutation_id: input.client_mutation_id,
+        })
+    }
+
     async fn user_callout_create(
         &self,
         ctx: &Context<'_>,
@@ -2680,6 +2881,30 @@ impl Mutation {
         mutation_payload(ctx, release_create::create(ctx, input).await)
     }
 
+    async fn release_asset_link_create(
+        &self,
+        ctx: &Context<'_>,
+        input: release_create::ReleaseAssetLinkCreateInput,
+    ) -> Option<release_create::ReleaseAssetLinkPayload> {
+        mutation_payload(ctx, release_create::create_link(ctx, input).await)
+    }
+
+    async fn release_asset_link_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: release_create::ReleaseAssetLinkDeleteInput,
+    ) -> Option<release_create::ReleaseAssetLinkPayload> {
+        mutation_payload(ctx, release_create::delete_link(ctx, input).await)
+    }
+
+    async fn release_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: release_update::ReleaseDeleteInput,
+    ) -> Option<release_update::ReleaseUpdatePayload> {
+        mutation_payload(ctx, release_update::delete(ctx, input).await)
+    }
+
     async fn release_update(
         &self,
         ctx: &Context<'_>,
@@ -2694,6 +2919,46 @@ impl Mutation {
         input: CreateIssueInput,
     ) -> Option<CreateIssuePayload> {
         mutation_payload(ctx, create_issue(ctx, input).await)
+    }
+
+    async fn board_list_create(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::BoardListCreateInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::create_list(ctx, input).await
+    }
+
+    async fn update_board_list(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::UpdateBoardListInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::update_list(ctx, input).await
+    }
+
+    async fn destroy_board_list(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::DestroyBoardListInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::destroy_list(ctx, input).await
+    }
+
+    async fn update_board(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::UpdateBoardInput,
+    ) -> Result<boards::actions::BoardPayload> {
+        boards::actions::update_board(ctx, input).await
+    }
+
+    async fn destroy_board(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::DestroyBoardInput,
+    ) -> Result<boards::actions::BoardPayload> {
+        boards::actions::destroy_board(ctx, input).await
     }
 
     async fn create_board(

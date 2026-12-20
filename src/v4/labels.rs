@@ -361,6 +361,45 @@ async fn change(
     Ok(Json(result.json(false)))
 }
 
+pub(super) async fn save_form(
+    app: &App,
+    headers: &HeaderMap,
+    path: &str,
+    id: Option<i64>,
+    name: String,
+    color: String,
+    description: String,
+) -> WebResult<()> {
+    if let Some(id) = id {
+        let edit = Edit {
+            new_name: Some(name),
+            color: Some(color),
+            description: Some(description),
+            name: None,
+            label_id: None,
+            archived: None,
+            priority: None,
+        };
+        let _ = change(app, headers, path, &id.to_string(), edit).await?;
+    } else {
+        let new = New {
+            name,
+            color,
+            description,
+            archived: false,
+            priority: None,
+        };
+        let _ = create(
+            State(app.clone()),
+            headers.clone(),
+            Path(path.to_owned()),
+            Input(new),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn edit(
     State(app): State<App>,
     headers: HeaderMap,

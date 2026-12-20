@@ -1,3 +1,4 @@
+mod web;
 use super::{Project, ProjectQuery, bad_request, find, groups, issues, project_page_sql};
 use crate::{
     App,
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::{fs, path::Path as FsPath};
 use uuid::Uuid;
+pub(super) use web::settings;
 
 pub(crate) const STAGING: &str = ".forge-fork-staging";
 
@@ -24,6 +26,10 @@ pub(crate) fn browser_routes() -> Router<App> {
     Router::new()
         .route("/{owner}/{project}/-/forks", get(browser_page))
         .route("/{owner}/{project}/-/forks/new", get(browser_page))
+        .route(
+            "/{owner}/{project}/-/remove_fork",
+            axum::routing::post(web::remove_fork),
+        )
 }
 
 async fn browser_page(
@@ -64,10 +70,10 @@ async fn browser_page(
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
         return Ok(response);
     }
-    Ok(crate::web::render_page(
-        &headers,
-        super::web_repository::guest(&headers),
-    ))
+    // Release the source repository permit before reading fork commit titles.
+    let actor = repo.actor.clone();
+    drop(repo);
+    web::render(&app, &headers, &uri, &project, &actor, new).await
 }
 
 pub(crate) fn prepared(storage: &FsPath, id: Uuid) -> std::path::PathBuf {
@@ -116,6 +122,8 @@ enum Namespace {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
+    // The CE client sends the source ID in both the URL and the JSON body.
+    id: Option<String>,
     namespace_id: Option<i64>,
     namespace_path: Option<String>,
     namespace: Option<Namespace>,
@@ -311,9 +319,21 @@ pub(super) async fn create(
 ) -> WebResult<(StatusCode, Json<Value>)> {
     let (actor, credential) = authenticated_v4(&app.db, &headers).await?;
     let source = super::contribution_project(&app, &actor, &id).await?;
+    for supplied in [
+        query.id.as_deref(),
+        body.as_ref().and_then(|input| input.id.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if supplied != id && supplied.parse::<i64>().ok() != Some(source.api_id) {
+            return Err(bad_request("Source project does not match the URL"));
+        }
+    }
     let input = match body {
         None => query,
         Some(Json(body)) => Input {
+            id: body.id,
             namespace_id: body.namespace_id.or(query.namespace_id),
             namespace_path: body.namespace_path.or(query.namespace_path),
             namespace: body.namespace.or(query.namespace),

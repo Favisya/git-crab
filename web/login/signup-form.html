@@ -1,8 +1,25 @@
-<form method="post" action="/users" class="signup" data-testid="signup-form">
-  {{identity}}
-  <div class="form-group"><label for="new_user_username">{{username}}</label><input class="form-control gl-form-input" id="new_user_username" name="new_user[username]" autocomplete="username" autocapitalize="off" spellcheck="false" data-testid="new-user-username-field" value="{{username-value}}" maxlength="64" required></div>
-  <div class="form-group"><label for="user_password">{{password}}</label><div class="secret"><input class="form-control gl-form-input" id="user_password" type="password" name="new_user[password]" autocomplete="new-password" data-testid="new-user-password-field" minlength="8" required>
-    <button type="button" class="gl-button btn btn-default btn-default-tertiary" id="reveal" aria-label="{{reveal}}" data-show="{{reveal}}" data-hide="{{hide}}">◉</button></div><small>{{password-hint}}</small></div>
-  <button type="submit" class="gl-button btn btn-confirm btn-block" data-testid="new-user-register-button">{{continue}}</button>
+<div class="signup-page">
+<div class="gl-mb-3 gl-p-4">
+<form data-testid="signup-form" class="gl-show-field-errors js-arkose-labs-form" id="new_new_user" aria-live="assertive" action="/users" accept-charset="UTF-8" method="post">
+<div class="devise-errors"></div>
+{{invite}}
+{{identity}}
+<div class="username form-group">
+<label for="new_user_username">{{username}}</label>
+<input class="form-control gl-form-input js-block-emoji js-validate-length js-validate-username js-track-error" data-max-length="64" data-max-length-message="{{username-length}}" data-testid="new-user-username-field" pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,63}" required title="{{username-rule}}" type="text" name="new_user[username]" id="new_user_username" value="{{username-value}}">
+<p class="validation-error gl-text-danger gl-field-error-ignore gl-mt-2 field-validation hide">{{taken}}</p>
+<p class="validation-success gl-text-success gl-field-error-ignore gl-mt-2 field-validation hide">{{available}}</p>
+<p class="validation-pending gl-field-error-ignore gl-mt-2 field-validation hide">{{checking}}</p>
+</div>
+{{email}}
+<div class="form-group gl-mb-5">
+<label for="new_user_password">{{password}}</label>
+<input class="form-control gl-form-input js-password" data-autocomplete="new-password" data-id="new_user_password" data-minimum-password-length="{{minimum}}" data-name="new_user[password]" data-testid="new-user-password-field" data-title="{{password-hint}}">
+<p class="gl-field-hint-valid gl-text-subtle">{{password-hint}}</p>
+</div>
+<div class="form-group"></div>
+<div class="gl-mt-4" data-view-model="{&quot;buttonText&quot;:&quot;{{continue}}&quot;}" id="js-signup-submit-button"></div>
 </form>
-<p class="register">{{already}} <a href="/users/sign_in">{{sign-in}}</a></p>
+</div>
+{{sign-in-link}}
+</div>

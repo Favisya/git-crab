@@ -230,6 +230,32 @@ pub async fn project(
     // Older GitCrab bookmarks should use the same CE router as repository links.
     let filters = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
     if let Some((key, value)) = filters.clone().find(|(k, v)| {
+        k == "milestone" || (k == "view" && matches!(v.as_ref(), "forks" | "labels" | "milestones"))
+    }) {
+        if key == "milestone" || value == "milestones" {
+            let id = if key == "milestone" {
+                Some(value.parse().map_err(|_| missing())?)
+            } else {
+                None
+            };
+            return crate::v4::planning_pages::legacy(&app, &headers, &current, &name, id).await;
+        }
+        return Ok(Redirect::temporary(&format!("/{current}/{name}/-/{value}")).into_response());
+    }
+    if let Some((key, value)) = filters
+        .clone()
+        .find(|(k, v)| k == "release" || (k == "view" && v == "releases"))
+    {
+        let path = crate::v4::web_repository::stock_shell::with_path(
+            &app.origin,
+            current
+                .split('/')
+                .chain([name.as_str(), "-", "releases"])
+                .chain((key == "release").then_some(value.as_ref())),
+        )?;
+        return Ok(Redirect::temporary(path.path()).into_response());
+    }
+    if let Some((key, value)) = filters.clone().find(|(k, v)| {
         k == "issue" || (k == "view" && matches!(v.as_ref(), "issues" | "issue-new"))
     }) {
         let suffix = if key == "issue" {

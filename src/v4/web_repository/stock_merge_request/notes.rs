@@ -1,7 +1,7 @@
 use super::{View, drafts, enabled, markdown};
 use crate::{
     App,
-    access::{WebResult, internal, missing},
+    access::{Permission, WebResult, internal, missing},
     v4::{bad_request, discussions, issues, notes},
 };
 use axum::{
@@ -230,7 +230,12 @@ pub(super) async fn preview(
     Query(target): Query<Target>,
     Json(input): Json<Preview>,
 ) -> WebResult<Response> {
-    if target.target_id <= 0 && target.target_type != "Environment" {
+    if target.target_id <= 0
+        && !matches!(
+            target.target_type.as_str(),
+            "Environment" | "Milestone" | "Release"
+        )
+    {
         return Err(missing());
     }
     let path = format!("{owner}/{project}");
@@ -246,6 +251,26 @@ pub(super) async fn preview(
             context.readable_issue_id(&mut db, target.target_id).await?;
             drop(db);
             (65536, super::tracker::load(&app, &context.project).await?)
+        }
+        "Milestone" => {
+            let actor = crate::v4::viewer(&app, &headers).await?;
+            let context = issues::Context::issue_member_for(&app, actor, &path).await?;
+            if context.permission < Permission::Plan
+                || !issues::available(&app.db, context.project.id, &context.actor).await?
+            {
+                return Err(missing());
+            }
+            (65536, super::tracker::load(&app, &context.project).await?)
+        }
+        "Release" => {
+            let actor = crate::v4::viewer(&app, &headers).await?;
+            let (project, repo) = crate::v4::repository_for(&app, actor, &path).await?;
+            if repo.permission < Permission::Write
+                || !crate::v4::releases::check_read(&app, &project).await?
+            {
+                return Err(missing());
+            }
+            (65536, super::tracker::load(&app, &project).await?)
         }
         "Environment" if crate::v4::web_repository::stock_environment::enabled(&app) => {
             crate::v4::environments::authorized(

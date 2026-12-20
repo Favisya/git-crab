@@ -1,0 +1,194 @@
+<div class="detail-page-header gl-gap-3">
+<div class="detail-page-header-body">
+<span class="gl-badge badge badge-pill badge-{variant} gl-mr-3"><span class="gl-badge-content">{status}</span></span>
+<div class="header-text-content gl-grow gl-truncate">
+<span class="identifier">
+<strong>
+Milestone
+</strong>{dates}
+</span>
+</div>
+<button aria-label="Toggle sidebar" class="gl-button btn btn-icon btn-md btn-default btn-grouped !gl-float-right @sm/panel:gl-hidden js-sidebar-toggle js-milestone-toggle" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="chevron-double-lg-left-icon"><use href="{icons}#chevron-double-lg-left"></use></svg>
+</button>
+</div>
+<div class="milestone-buttons detail-page-header-actions gl-flex gl-self-start gl-gap-3">
+{actions}
+</div>
+</div>
+<div class="detail-page-description milestone-detail gl-py-4">
+<h2 class="gl-m-0" data-testid="milestone-title-content">
+{title}
+</h2>
+{description}
+</div>
+<div class="scrolling-tabs-container inner-page-scroll-tabs is-smaller">
+<button aria-label="Scroll left" class="fade-left" title="Scroll left" type="button">
+<svg class="s12" data-testid="chevron-lg-left-icon"><use href="{icons}#chevron-lg-left"></use></svg>
+</button>
+<button aria-label="Scroll right" class="fade-right" title="Scroll right" type="button">
+<svg class="s12" data-testid="chevron-lg-right-icon"><use href="{icons}#chevron-lg-right"></use></svg>
+</button>
+<ul class="scrolling-tabs js-milestone-tabs nav gl-tabs-nav" role="tablist"><li role="presentation" class="nav-item"><a data-endpoint="/{path}/-/milestones/{iid}/issues.json?show_project_name={group}" role="tab" class="nav-link gl-tab-nav-item active gl-tab-nav-item-active" href="#tab-issues">Work items
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{issues}</span></span>
+</a></li><li role="presentation" class="nav-item"><a data-endpoint="/{path}/-/milestones/{iid}/merge_requests.json?show_project_name={group}" role="tab" class="nav-link gl-tab-nav-item" href="#tab-merge-requests">Merge requests
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{reviews}</span></span>
+</a></li><li role="presentation" class="nav-item"><a data-endpoint="/{path}/-/milestones/{iid}/participants.json" role="tab" class="nav-link gl-tab-nav-item" href="#tab-participants">Participants
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{participants}</span></span>
+</a></li><li role="presentation" class="nav-item"><a data-endpoint="/{path}/-/milestones/{iid}/labels.json" role="tab" class="nav-link gl-tab-nav-item" href="#tab-labels">Labels
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{labels}</span></span>
+</a></li></ul></div>
+<div class="tab-content">
+<div class="tab-pane active" id="tab-issues">
+<div class="gl-spinner-container gl-mt-3" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+<div class="tab-pane" id="tab-merge-requests">
+<div class="gl-spinner-container gl-mt-3" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+<div class="tab-pane" id="tab-participants">
+<div class="gl-spinner-container gl-mt-3" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+<div class="tab-pane" id="tab-labels">
+<div class="gl-spinner-container gl-mt-3" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+</div>
+<aside aria-label="Milestone" aria-live="polite" class="right-sidebar js-right-sidebar right-sidebar-expanded !gl-hidden @sm/panel:!gl-block" data-always-show-toggle="" data-auto-collapse="" data-offset-top="{sidebar_offset}" data-spy="affix">
+<div class="issuable-sidebar milestone-sidebar">
+<div class="block milestone-progress issuable-sidebar-header">
+<a aria-label="Toggle sidebar" class="gutter-toggle gl-float-right js-sidebar-toggle has-tooltip" data-boundary="viewport" data-container="body" data-placement="left" href="#" role="button" title="Collapse sidebar">
+<span class="js-sidebar-toggle-container gl-button-text" data-is-expanded="true"><svg class="s16 js-sidebar-expand hidden" data-testid="chevron-double-lg-left-icon"><use href="{icons}#chevron-double-lg-left"></use></svg><svg class="s16 js-sidebar-collapse " data-testid="chevron-double-lg-right-icon"><use href="{icons}#chevron-double-lg-right"></use></svg></span>
+</a>
+<div class="title hide-collapsed">
+<strong class="gl-font-bold">{progress}%</strong>
+<span class="hide-collapsed">
+complete
+</span>
+</div>
+<div class="value hide-collapsed">
+<div class="gl-progress-bar progress">
+<div class="gl-progress gl-progress-bar-primary" style="width: {progress}%;"></div>
+</div>
+</div>
+</div>
+<div class="block milestone-progress hide-expanded">
+<div class="sidebar-collapsed-icon has-tooltip" data-boundary="viewport" data-container="body" data-html="true" data-placement="left" title="Progress">
+<span>{progress}%</span>
+<div class="gl-progress-bar progress">
+<div class="gl-progress gl-progress-bar-primary" style="width: {progress}%;"></div>
+</div>
+</div>
+</div>
+<div class="block start_date hide-collapsed">
+<div class="title">
+Start date
+{edit}
+</div>
+<div class="value">
+<span class="value-content" data-testid="start-date-content">
+{start_date}
+</span>
+</div>
+</div>
+<div class="block due_date">
+<div class="sidebar-collapsed-icon !gl-h-auto">
+<span aria-hidden="true">
+<svg class="s16" data-testid="calendar-icon"><use href="{icons}#calendar"></use></svg>
+</span>
+<span class="collapsed-milestone-date">
+<div class="has-tooltip" data-boundary="viewport" data-container="body" data-html="true" data-placement="left" title="Start date">
+{start_label}
+</div>
+</span>
+</div>
+<div class="title hide-collapsed">
+Due date
+{edit}
+</div>
+<div class="value hide-collapsed">
+<span class="value-content" data-testid="due-date-content">
+{due_date}
+</span>
+</div>
+</div>
+<div class="block issues">
+<div class="sidebar-collapsed-icon has-tooltip" data-boundary="viewport" data-container="body" data-html="true" data-placement="left" title="Issues">
+<strong>
+<svg class="s16" data-testid="work-items-icon"><use href="{icons}#work-items"></use></svg>
+</strong>
+<span>{issues}</span>
+</div>
+<div class="title hide-collapsed">
+Work items
+<span class="gl-badge badge badge-pill badge-neutral"><span class="gl-badge-content">{issues}</span></span>
+{create}</div>
+<div class="value hide-collapsed gl-font-bold">
+<span class="milestone-stat">
+<a href="/{path}/-/work_items?{query}">Open:
+{open_issues}
+</a></span>
+<span class="milestone-stat">
+<a href="/{path}/-/work_items?{query}&amp;state=closed">Closed:
+{closed_issues}
+</a></span>
+</div>
+</div>
+<div class="block">
+<div class="js-sidebar-time-tracking-root" data-iid="{iid}" data-limit-to-hours="false" data-time-estimate="{estimate}" data-time-spent="{spent}"></div>
+</div>
+<div class="block merge-requests">
+<div class="sidebar-collapsed-icon has-tooltip" data-boundary="viewport" data-container="body" data-html="true" data-placement="left" title="Merge requests">
+<strong>
+<svg class="s16" data-testid="merge-request-icon"><use href="{icons}#merge-request"></use></svg>
+</strong>
+<span>{reviews}</span>
+</div>
+<div class="title hide-collapsed">
+Merge requests
+<span class="gl-badge badge badge-pill badge-neutral"><span class="gl-badge-content">{reviews}</span></span>
+</div>
+<div class="value hide-collapsed gl-font-bold">
+<span class="milestone-stat">
+<a href="/{path}/-/merge_requests?{query}">Open:
+{open_reviews}
+</a></span>
+<span class="milestone-stat">
+<a href="/{path}/-/merge_requests?{query}&amp;state=closed">Closed:
+{closed_reviews}
+</a></span>
+<span class="milestone-stat">
+<a href="/{path}/-/merge_requests?{query}&amp;state=merged">Merged:
+{merged_reviews}
+</a></span>
+</div>
+</div>
+<div class="block releases" data-testid="milestone-sidebar-releases">
+<div class="sidebar-collapsed-icon has-tooltip" data-boundary="viewport" data-container="body" data-placement="left" data-testid="milestone-sidebar-releases-collapsed-icon" title="Releases">
+<strong>
+<svg class="s16" data-testid="rocket-icon"><use href="{icons}#rocket"></use></svg>
+</strong>
+<span>{releases_count}</span>
+</div>
+<div class="title hide-collapsed">Releases</div>
+<div class="hide-collapsed">
+{releases}
+</div>
+</div>
+<div class="block reference">
+<button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary sidebar-collapsed-icon js-dont-change-state" title="Copy reference" aria-label="Copy reference" aria-live="polite" data-toggle="tooltip" data-placement="left" data-container="body" data-html="true" data-boundary="viewport" data-clipboard-text="{path}%&quot;{title}&quot;" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="{icons}#copy-to-clipboard"></use></svg>
+</button>
+<div class="gl-flex gl-items-center gl-justify-between gl-mb-2 hide-collapsed">
+<span class="gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap">
+Reference:
+<span title="{path}%&quot;{title}&quot;">
+{path}%"{title}"
+</span>
+</span>
+<button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary " title="Copy reference" aria-label="Copy reference" aria-live="polite" data-toggle="tooltip" data-placement="left" data-container="body" data-html="true" data-boundary="viewport" data-clipboard-text="{path}%&quot;{title}&quot;" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="{icons}#copy-to-clipboard"></use></svg>
+</button>
+</div>
+</div>
+</div>
+</aside>

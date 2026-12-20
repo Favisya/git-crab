@@ -201,15 +201,15 @@ async fn get_label(
 }
 
 #[derive(Deserialize)]
-struct LabelFields {
-    name: Option<String>,
-    new_name: Option<String>,
-    color: Option<String>,
-    description: Option<String>,
-    archived: Option<bool>,
+pub(super) struct LabelFields {
+    pub(super) name: Option<String>,
+    pub(super) new_name: Option<String>,
+    pub(super) color: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) archived: Option<bool>,
 }
 
-async fn save_label(
+pub(super) async fn save_label(
     app: &App,
     headers: &HeaderMap,
     id: &str,
@@ -270,7 +270,7 @@ async fn update_label(
     ))
 }
 
-async fn delete_label(
+pub(super) async fn delete_label(
     State(app): State<App>,
     headers: HeaderMap,
     Path((id, label)): Path<(String, String)>,
@@ -402,7 +402,7 @@ async fn update_milestone(
     Ok(Json(milestones::body_at(&app, &group.full_path, row)))
 }
 
-async fn delete_milestone(
+pub(super) async fn delete_milestone(
     State(app): State<App>,
     headers: HeaderMap,
     Path((id, milestone)): Path<(String, i64)>,

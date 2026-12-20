@@ -293,8 +293,11 @@ fn reaction_filter(
 }
 
 #[derive(SimpleObject)]
-#[graphql(name = "Milestone")]
+#[graphql(name = "Milestone", complex)]
 pub(in crate::v4::graphql) struct CardMilestone {
+    #[graphql(skip)]
+    number: i64,
+    description: Option<String>,
     id: ID,
     title: String,
     state: String,
@@ -319,6 +322,8 @@ impl CardMilestone {
             None => format!("/{project_path}/-/milestones/{iid}"),
         };
         Some(Self {
+            number: data["id"].as_i64()?,
+            description: data["description"].as_str().map(str::to_owned),
             id: ID(format!("gid://gitlab/Milestone/{}", data["id"].as_i64()?)),
             title: data["title"].as_str()?.to_owned(),
             state: data["state"].as_str()?.to_ascii_uppercase(),
@@ -328,6 +333,22 @@ impl CardMilestone {
             web_path,
             project_milestone: data["group_path"].is_null(),
         })
+    }
+}
+
+#[derive(SimpleObject, sqlx::FromRow)]
+struct MilestoneStats {
+    total_issues_count: i64,
+    closed_issues_count: i64,
+}
+
+#[ComplexObject]
+impl CardMilestone {
+    async fn stats(&self, ctx: &Context<'_>) -> Result<MilestoneStats> {
+        let req = ctx.data::<ApiRequest>()?;
+        sqlx::query_as("SELECT count(*) AS total_issues_count, count(*) FILTER (WHERE i.is_closed) AS closed_issues_count
+            FROM projects p CROSS JOIN LATERAL forge_readable_issues($1,p.id) i WHERE i.milestone_id=$2 AND forge_issues_available(p.id,$1)")
+            .bind(&req.actor).bind(self.number).fetch_one(&req.app.db).await.map_err(internal).map_err(graphql_error)
     }
 }
 
@@ -382,6 +403,10 @@ pub(in crate::v4::graphql) struct Card {
 
 #[ComplexObject]
 impl Card {
+    pub(in crate::v4::graphql) async fn name(&self) -> &str {
+        &self.title
+    }
+
     async fn user_discussions_count(&self) -> i64 {
         self.user_notes_count
     }
@@ -529,7 +554,7 @@ const FIELDS: &str = "i.id,i.iid,i.title,i.confidential,i.author_id,i.author,coa
 const ACCOUNT_JOINS: &str = "JOIN accounts author ON author.username=i.author
     LEFT JOIN accounts assigned ON assigned.username=i.assignee_name";
 const BOARD_PROJECTS: &str = "JOIN forge_visible_projects($1) p ON p.id=board.project_id OR forge_project_in_group(p.id,board.group_id)
-    JOIN LATERAL forge_readable_issues($1,p.id) i ON true
+    JOIN LATERAL forge_readable_issues($1,p.id) i ON forge_issues_available(p.id,$1)
     LEFT JOIN board_issue_positions pos ON pos.board_id=board.id AND pos.issue_id=i.id";
 const BOARD_VISIBLE: &str = "(board.group_id IS NULL OR EXISTS(
     SELECT FROM namespaces n WHERE n.id=board.group_id AND
@@ -738,6 +763,21 @@ fn card_page(
 
 #[ComplexObject]
 impl ListObject {
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn issues_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        let request = ctx.data::<ApiRequest>()?;
+        let mut count = card_query("count(*)", &request.actor, self.board_id, self.list_id);
+        if let Some(filters) = &self.issue_filters {
+            filters.append(&mut count, &request.actor)?;
+        }
+        count
+            .build_query_scalar()
+            .fetch_one(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)
+    }
+
     #[graphql(complexity = "20 + child_complexity")]
     async fn issues(
         &self,

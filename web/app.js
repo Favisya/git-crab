@@ -5,13 +5,7 @@ const pathParts = location.pathname.split("/").filter(Boolean);
 const separator = pathParts.indexOf("-");
 const wikiPath = separator >= 2 && pathParts[separator + 1] === "wikis";
 const mergeRequestPath = separator >= 2 && pathParts[separator + 1] === "merge_requests";
-const forkPath = separator >= 2 && pathParts[separator + 1] === "forks";
-const forkNew = forkPath && pathParts[separator + 2] === "new";
-const releasePath = separator >= 2 && pathParts[separator + 1] === "releases";
-const releaseRoute = releasePath ? pathParts.slice(separator + 2) : [];
-const releaseNew = releaseRoute.length === 1 && releaseRoute[0] === "new";
-const releaseEdit = releaseRoute.length > 1 && releaseRoute.at(-1) === "edit";
-const params = new URLSearchParams(releasePath ? "" : location.search);
+const params = new URLSearchParams(location.search);
 const parts = separator >= 2 ? pathParts.slice(0,separator) : pathParts;
 const repositoryLocation = new URLSearchParams(document.querySelector('meta[name="repository-location"]')?.content);
 const repositoryPath = repositoryLocation.has("view");
@@ -35,12 +29,6 @@ if (mergeRequestPath) {
   const number = pathParts[separator + 2];
   if (!number || number === "new") params.set("view", "reviews");
   else params.set("review", number);
-}
-if (forkPath) params.set("view", "forks");
-if (releasePath) {
-  const tag = (releaseEdit ? releaseRoute.slice(0,-1) : releaseRoute).map(decodeURIComponent).join("/");
-  if (tag && !releaseNew) params.set("release", tag);
-  else params.set("view", "releases");
 }
 if (separator >= 2 && ["pipelines", "jobs"].includes(pathParts[separator + 1])) {
   const number = pathParts[separator + 2];
@@ -312,7 +300,7 @@ async function project() {
   }
   byId("project").hidden = false;
   const info = await json(projectApi + (projectPath && !params.size ? "?statistics=true" : ""));
-  document.title = projectTitle(info, forkPath ? (forkNew ? "Fork project" : "Forks") : "");
+  document.title = projectTitle(info, "");
   if (info.marked_for_deletion_on || info.archived) {
     const state = byId("project-state");
     state.textContent = info.marked_for_deletion_on
@@ -331,34 +319,10 @@ async function project() {
       view:"compare", from:"HEAD", to:currentRef, from_project_id:info.forked_from_project.id
     });
   }
-  const form = byId("fork-form");
-  form.elements.path.value = info.path;
-  if (forkNew) form.hidden = false;
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      const submit = form.querySelector("button[type=submit]");
-      submit.disabled = true;
-      try {
-        const input = {path: form.elements.path.value};
-        if (form.elements.namespace.value) input.namespace_path = form.elements.namespace.value;
-        if (form.elements.branch.value) input.branches = form.elements.branch.value;
-        const result = await (await sendJson(projectApi + "/fork", input)).json();
-        location.href = result.web_url;
-      } finally { submit.disabled = false; }
-    });
-  };
   const showCommit = params.get("view") === "commit";
-  const showLabels = params.get("view") === "labels";
-  const milestoneId=params.get("milestone");
-  const showMilestones=params.get("view")==="milestones" || milestoneId;
-  const showIssues = showLabels || showMilestones;
-  const releaseTag = params.get("release");
-  const showReleases = params.get("view") === "releases" || Boolean(releaseTag);
   const showReviews = params.get("view") === "reviews";
   const showComparison = params.get("view") === "compare";
   const showSettings = params.get("view") === "settings";
-  const showForks = params.get("view") === "forks";
   const reviewId = params.get("review");
   const showCI=params.get("view")==="pipelines" || params.has("pipeline") || params.has("job");
   projectWikiLinks = await json("/api/project-navigation/wiki/"+encodeURIComponent(info.path_with_namespace));
@@ -541,213 +505,17 @@ async function project() {
     }
     return;
   }
-  byId("code-view").hidden = Boolean(showCommit || showReleases || showIssues || reviewId || showReviews || showSettings || showComparison || showForks);
+  byId("code-view").hidden = Boolean(showCommit || reviewId || showReviews || showSettings || showComparison);
   if (showCommit) await showCommitDetail(params.get("sha"), info);
-  else if (releaseTag) await releaseDetail(info,releaseTag);
-  else if (showReleases) await releaseList(info);
-  else if (showMilestones) await milestones(milestoneId);
-  else if (showLabels) await labelList();
   else if (reviewId && mergeRequestPath && pathParts[separator+3]==="edit") await mrEditPage(info,reviewId);
   else if (reviewId) await renderReview(reviewId);
   else if (showReviews && mergeRequestPath && pathParts[separator + 2] === "new") await mrNewPage(info);
   else if (showReviews && mergeRequestPath) await mrPageList(info);
   else if (showReviews) await reviewList(info);
   else if (showSettings) await settings(info);
-  else if (showForks && !forkNew) await forkList(info);
-  else if (forkNew) form.elements.path.focus();
   else if (showComparison) await compareView();
   else await repositoryView(info);
 }
-function releaseDate(release) {
-  return new Date(release.released_at).toLocaleString("ru-RU") + (release.upcoming_release ? " · Upcoming release" : "");
-}
-async function releaseMilestones(form,existing) {
-  const select=form.elements.milestone_ids,more=form.elements.more_milestones;
-  const seen=new Set();
-  function add(milestone,selected) {
-    if (seen.has(milestone.id)) return;
-    seen.add(milestone.id);
-    select.add(new Option(milestone.title,milestone.id,selected,selected));
-  }
-  for (const m of existing) add(m,true);
-  let next="1";
-  async function fetchPage() {
-    more.disabled=true;
-    try {
-      const response=await requestApi(projectApi+"/milestones?"+new URLSearchParams({per_page:25,page:next}));
-      if (!response.ok) throw new Error("HTTP "+response.status);
-      for (const m of await response.json()) add(m,false);
-      next=response.headers.get("x-next-page");
-      more.hidden=!next;
-    } finally {more.disabled=false;}
-  }
-  more.onclick=()=>run(fetchPage);
-  await fetchPage();
-}
-function releaseFields(form) {
-  const data=Object.fromEntries(new FormData(form));
-  data.milestone_ids=Array.from(form.elements.milestone_ids.selectedOptions,option=>Number(option.value));
-  return data;
-}
-function releaseCancelUrl(fallback) {
-  const back = new URLSearchParams(location.search).get("back_url");
-  if (back) {
-    try {
-      const target = new URL(back,location.origin);
-      if (target.origin === location.origin) return target.href;
-    } catch {}
-  }
-  return fallback;
-}
-function releaseAssets(release,url,writable) {
-  const list=byId("release-assets"),editor=byId("release-asset-editor"),form=byId("asset-form");
-  editor.hidden=!writable;
-  list.hidden=!release.assets.links.length;
-  let selected=null;
-  function edit(asset) {
-    selected=asset;
-    form.reset();
-    if (asset) {
-      for (const key of ["name","url","link_type","direct_asset_path"]) form.elements[key].value=asset[key] || "";
-      editor.open=true;
-    }
-    form.elements.submit_asset.textContent=asset?"Save link":"Add link";
-    form.elements.cancel_asset.hidden=!asset;
-  }
-  for (const asset of release.assets.links) {
-    const row=node("li","",list);
-    const a=link(row,asset.name,asset.direct_asset_url);
-    a.rel="noreferrer";
-    if (!writable) continue;
-    const change=node("button","Edit",row);
-    change.onclick=()=>edit(asset);
-    const drop=node("details","",row);
-    node("summary","Delete link",drop);
-    node("button","Confirm deletion",drop).onclick=()=>run(async()=>{
-      await sendJson(url+"/assets/links/"+asset.id,undefined,"DELETE");location.reload();
-    });
-  }
-  form.elements.cancel_asset.onclick=()=>edit(null);
-  form.onsubmit=event=>{
-    event.preventDefault();run(async()=>{
-      const data=Object.fromEntries(new FormData(form));
-      data.direct_asset_path=data.direct_asset_path||null;
-      const path=url+"/assets/links"+(selected?"/"+selected.id:"");
-      await sendJson(path,data,selected?"PUT":"POST");location.reload();
-    });
-  };
-}
-async function releaseList(project) {
-  document.title = projectTitle(project,releaseNew ? repoText("New release","Новый релиз") : repoText("Releases","Релизы"));
-  byId("releases-view").hidden = false;
-  const path = projectPath + "/-/releases";
-  if (!releaseNew) {
-    const list = byId("release-list");
-    await issuePages(projectApi + "/releases", list, byId("more-releases"), (release,row) => {
-      node("a","",row).name = release.tag_name;
-      link(row,release.name,release._links.self);
-      node("small", release.tag_name + " · " + releaseDate(release),row);
-    });
-    byId("releases-empty").hidden = Boolean(list.children.length);
-  }
-  if (effectiveLevel(project) < 30 || project.archived || project.marked_for_deletion_on) return;
-  if (releasePath && !releaseNew) {
-    const action = byId("release-new-link");
-    action.href = path + "/new";
-    action.hidden = false;
-    return;
-  }
-  const panel = byId("release-create");
-  const form = byId("release-create-form");
-  if (releaseNew) {
-    panel.open = true;
-    byId("release-list-heading").textContent = "Create release";
-    form.elements.tag_name.value = new URLSearchParams(location.search).get("tag_name") || "";
-    const cancel = byId("release-create-cancel");
-    cancel.href = releaseCancelUrl(path);
-    cancel.hidden = false;
-  }
-  await releaseMilestones(form,[]);
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      const data = releaseFields(form);
-      if (!data.name) delete data.name;
-      if (!data.ref) delete data.ref;
-      const release = await (await sendJson(projectApi+"/releases",data)).json();
-      location.href = release._links.self;
-    });
-  };
-  panel.hidden = false;
-}
-async function releaseDetail(project,tag) {
-  const url = projectApi + "/releases/" + encodeURIComponent(tag);
-  const release = await json(url);
-  byId("release-view").hidden = false;
-  byId("release-title").textContent = release.name;
-  document.title = projectTitle(project,release.name);
-  const meta = byId("release-meta");
-  meta.textContent = release.tag_name+" · ";
-  if (release.author) link(meta, release.author.username, release.author.web_url);
-  else meta.append("Unknown author");
-  meta.append(" · "+releaseDate(release));
-  link(byId("release-commit"), "Commit " + release.commit.short_id, viewUrl("",false,release.commit.id));
-  byId("release-description").textContent = release.description;
-  for (const source of release.assets.sources) link(byId("release-downloads"),"Download " + source.format,source.url);
-  const milestones=release.milestones||[];
-  byId("release-milestones").hidden=!milestones.length;
-  for (const m of milestones) link(node("li","",byId("release-milestones")),m.title,m.web_url);
-  const writable = releasePath ? repositoryLocation.has("release-editable") : effectiveLevel(project) >= 30;
-  releaseAssets(release,url,writable);
-  if (!writable) return;
-  byId("release-delete").hidden = false;
-  byId("delete-release-confirm").onclick = () => run(async () => {
-    await sendJson(url,undefined,"DELETE");
-    location.href = projectPath + "/-/releases";
-  });
-  if (releasePath && !releaseEdit) {
-    const action = byId("release-edit-link");
-    action.href = release._links.self + "/edit";
-    action.hidden = false;
-    return;
-  }
-  const panel = byId("release-edit");
-  if (releaseEdit) {
-    panel.open = true;
-    const cancel = byId("release-edit-cancel");
-    cancel.href = releaseCancelUrl(projectPath + "/-/releases#" + encodeURIComponent(tag).replaceAll("%2F","/"));
-    cancel.hidden = false;
-  }
-  const form = byId("release-edit-form");
-  await releaseMilestones(form,milestones);
-  form.elements.name.value = release.name;
-  form.elements.description.value = release.description;
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      await sendJson(url,releaseFields(form),"PUT");
-      if (releaseEdit) location.href = release._links.self;
-      else location.reload();
-    });
-  };
-  panel.hidden = false;
-}
-async function forkList(project) {
-  byId("forks-view").hidden = false;
-  if (!repositoryLocation.has("guest")) link(byId("shell-breadcrumb-actions"), repoText("Fork","Создать форк"), projectPath + "/-/forks/new");
-  const list = byId("forks-list");
-  await issuePages(projectApi + "/forks", list, byId("more-forks"),
-    (fork, row) => link(row, fork.path_with_namespace, fork.web_url));
-  byId("forks-empty").hidden = list.children.length > 0;
-  if (effectiveLevel(project) === 50 && (project.forked_from_project || project.forks_count)) {
-    byId("unlink-fork").hidden = false;
-    byId("unlink-confirm").onclick = () => run(async () => {
-      await sendJson(projectApi + "/fork", undefined, "DELETE");
-      location.reload();
-    });
-  }
-}
-
 async function compareSuggestions() {
   const refs=await json(endpoint+"/refs");
   for (const ref of refs) {
@@ -1600,123 +1368,6 @@ function itemMetadata(issue,container,view="issues") {
   }
 }
 
-function milestoneStatus(item) {
-  const dates=[item.start_date,item.due_date].filter(Boolean).join(" → ");
-  return [item.state==="closed" ? "Closed" : "Active",dates].filter(Boolean).join(" · ");
-}
-async function milestones(id) {
-  const catalog=projectApi+"/milestones";
-  const editor=byId("milestone-edit");
-  const item=id ? await json(catalog+"/"+encodeURIComponent(id)) : null;
-  const canEdit=(!item || !item.group_id) && await writableProject();
-  function open() {
-    for (const field of ["title","description","start_date","due_date"]) editor.elements[field].value=item && item[field] || "";
-    editor.hidden=false; editor.elements.title.focus();
-  }
-  byId("milestone-cancel").onclick=()=>{editor.hidden=true;};
-  editor.onsubmit=e=>{e.preventDefault();run(async()=>{
-    const changes=Object.fromEntries(new FormData(editor));
-    for (const field of ["start_date","due_date"]) if (!changes[field]) changes[field]=null;
-    if (item) for (const key of Object.keys(changes)) if (changes[key]===item[key]) delete changes[key];
-    const saved=await (await sendJson(catalog+(item?"/"+item.id:""),changes,item?"PUT":"POST")).json();
-    location.href=projectPath+"?milestone="+saved.id;
-  });};
-  if (!item) {
-    byId("milestones-view").hidden=false;
-    byId("milestone-new").hidden=!canEdit;
-    byId("milestone-new").onclick=open;
-    const filter=byId("milestone-search"), list=byId("milestone-list");
-    async function search() {
-      const q=new URLSearchParams(new FormData(filter));
-      if (!q.get("state")) q.delete("state");
-      await issuePages(catalog+"?"+q,list,byId("more-milestones"),(m,row)=>{
-        link(row,m.title,projectPath+"?milestone="+m.id); node("small",milestoneStatus(m),row);
-      });
-      if (!list.children.length) node("li","No milestones found.",list);
-    }
-    filter.onsubmit=e=>{e.preventDefault();run(search);};
-    await search(); return;
-  }
-  byId("milestone-view").hidden=false;
-  byId("milestone-title").textContent=item.title;
-  byId("milestone-status").textContent=milestoneStatus(item);
-  byId("milestone-description").textContent=item.description;
-  const endpoint=catalog+"/"+item.id;
-  const actions=byId("milestone-actions");
-  if (canEdit) {
-    action(actions,"Edit milestone",open);
-    action(actions,item.state==="active"?"Close milestone":"Reopen milestone",async()=>{
-      await sendJson(endpoint,{state_event:item.state==="active"?"close":"activate"},"PUT"); location.reload();
-    });
-    action(actions,"Delete milestone",async()=>{
-      if (!window.confirm("Delete milestone “"+item.title+"” from this project?")) return;
-      const response=await requestApi(endpoint,{method:"DELETE"});
-      if (!response.ok) throw new Error("HTTP "+response.status);
-      location.href=projectPath+"?view=milestones";
-    });
-  }
-  async function children(key,path,marker) {
-    const list=byId("milestone-"+key);
-    await issuePages(endpoint+"/"+path,list,byId("more-milestone-"+key),(record,row)=>{
-      link(row,marker+record.iid+" "+record.title,record.web_url);
-    });
-    if (!list.children.length) node("li",key==="issues"?"No issues yet.":"No merge requests yet.",list);
-  }
-  await Promise.all([children("issues","issues","#"),children("reviews","merge_requests","!")]);
-}
-
-async function labelList() {
-  byId("labels-view").hidden=false;
-  const canEdit=await writableProject();
-  const form=byId("label-edit"), search=byId("label-search"), list=byId("labels-list");
-  let editing=null;
-  function open(item) {
-    editing=item;
-    form.reset();
-    if (item) {
-      for (const field of ["name","color","description"]) form.elements[field].value=item[field];
-    }
-    form.hidden=false;
-    form.elements.name.focus();
-  }
-  byId("label-new").hidden=!canEdit;
-  byId("label-new").onclick=()=>open(null);
-  byId("label-cancel").onclick=()=>{form.hidden=true;};
-  async function refresh() {
-    const q=new URLSearchParams(new FormData(search));
-    q.set("with_counts","true");
-    await issuePages(projectApi+"/labels?"+q,list,byId("more-labels"),(item,row)=>{
-      const badge=link(row,item.name,projectPath+"/-/work_items?"+new URLSearchParams({"label_name[]":item.name}));
-      badge.className="issue-label";
-      badge.style.backgroundColor=item.color;
-      badge.style.color=item.text_color;
-      if (item.archived) node("small","Archived",row);
-      if (item.description) node("span",item.description,row);
-      node("small","Open issues · "+item.open_issues_count,row);
-      link(row,"Open merge requests · "+item.open_merge_requests_count,projectPath+"?"+new URLSearchParams({view:"reviews",labels:item.name,state:"opened"}));
-      if (canEdit && item.is_project_label) {
-        action(row,"Edit",()=>open(item));
-        action(row,"Remove",async()=>{
-          if (!window.confirm("Delete label “"+item.name+"” from this project, its issues and merge requests?")) return;
-          const response=await requestApi(projectApi+"/labels/"+item.id,{method:"DELETE"});
-          if (!response.ok) throw new Error("HTTP "+response.status);
-          if (editing && editing.id===item.id) form.hidden=true;
-          await refresh();
-        });
-      }
-    });
-    if (!list.children.length) node("li","No labels found.",list);
-  }
-  form.onsubmit=event=>{event.preventDefault();run(async()=>{
-    const data=Object.fromEntries(new FormData(form));
-    if (editing) {data.new_name=data.name;delete data.name;}
-    await sendJson(projectApi+"/labels"+(editing?"/"+editing.id:""),data,editing?"PUT":"POST");
-    form.hidden=true; await refresh();
-  });};
-  search.onsubmit=event=>{event.preventDefault();run(refresh);};
-  await refresh();
-}
-
 function subscriptionButton(parent, target, subscribed, translate) {
   const button = node("button","",parent);
   button.type = "button";
@@ -1744,47 +1395,17 @@ function todoButton(button, target) {
     button.disabled = true;
   });
 }
-const personalTitles = new Map([
-  ["assigned-merge-requests", "Merge requests assigned to me"],
-  ["todos", "My to-do list"]
-]);
 async function personal() {
-  const view = params.get("view");
-  const todos = view === "todos";
-  const complete = params.get("state") === "done";
-  const title = personalTitles.get(view);
+  const title = "Merge requests assigned to me";
   byId("personal").hidden = false;
   byId("personal-title").textContent = title;
   document.title = title+" · GitCrab";
-  byId("todo-tabs").hidden = !todos;
-  const url = todos ? "/api/v4/todos?state="+(complete?"done":"pending") : "/api/dashboard/"+view;
   const list = byId("personal-list");
-  await issuePages(url, list, byId("personal-more"), (item, row) => {
+  await issuePages("/api/dashboard/assigned-merge-requests", list, byId("personal-more"), (item, row) => {
     const target = item.target;
-    const path = todos ? item.project.path_with_namespace : item.project_path;
-    const issue = todos && item.target_type === "Issue";
-    link(row, path+(issue?" #":" !")+target.iid+" · "+target.title, item.target_url || target.web_url);
-    if (todos && ["mentioned","directly_addressed"].includes(item.action_name)) {
-      node("small","@"+item.author.username+" mentioned you",row);
-      if (item.body !== target.title) node("p",item.body,row);
-    }
-    if (todos && !complete) {
-      const done = node("button", "Mark as done", row);
-      done.onclick = () => run(async () => {
-        const response = await requestApi("/api/v4/todos/"+item.id+"/mark_as_done", {method:"POST"});
-        if (!response.ok) throw new Error("HTTP "+response.status);
-        await personal();
-      });
-    }
+    link(row, item.project_path+" !"+target.iid+" · "+target.title, target.web_url);
   });
-  const all = byId("todo-done-all");
-  all.hidden = !todos || complete || !list.children.length;
-  all.onclick = () => run(async () => {
-    const response = await requestApi("/api/v4/todos/mark_as_done",{method:"POST"});
-    if (!response.ok) throw new Error("HTTP "+response.status);
-    await personal();
-  });
-  if (!list.children.length) node("li", todos?"No to-do items yet.":"No assignments yet.", list);
+  if (!list.children.length) node("li", "No assignments yet.", list);
 }
 async function profile() {
   const id = params.get("profile");
@@ -1811,4 +1432,4 @@ async function profile() {
   mountProfileStatus(byId("profile-status"),status,emoji);
 }
 const repositorySettings = separator >= 2 && pathParts.slice(separator+1,separator+3).join("/") === "settings/repository";
-run(snippetRoute() || dashboardRoute() || (separator>=2 && pathParts[separator+1]==="boards" ? () => issueBoards(false) : repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("profile") ? profile : params.has("group") ? groupPage : personalTitles.has(params.get("view")) ? personal : params.get("view")==="keys" ? keys : index));
+run(snippetRoute() || dashboardRoute() || (repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("profile") ? profile : params.has("group") ? groupPage : params.get("view")==="assigned-merge-requests" ? personal : params.get("view")==="keys" ? keys : index));

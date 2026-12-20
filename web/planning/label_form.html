@@ -1,0 +1,61 @@
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+{heading}
+</h1>
+</div>
+</header>
+<form class="label-form js-quick-submit" id="{form_id}" action="{action}" accept-charset="UTF-8" method="post">{method}
+<div class="gl-form-group gl-row">
+<div class="gl-col-12">
+<label for="label_title">Title</label>
+<input class="gl-form-input form-control js-label-title" required="required" autofocus="autofocus" data-testid="label-title-field" type="text" value="{title}" name="label[title]" id="label_title">
+</div>
+</div>
+<div class="gl-form-group gl-row">
+<div class="gl-col-12">
+<label for="label_description">Description (optional)</label>
+<textarea class="gl-form-input form-control js-quick-submit" rows="4" data-testid="label-description-field" name="label[description]" id="label_description">{description}</textarea>
+</div>
+</div>
+<div class="gl-form-group gl-row">
+<div class="gl-col-12">
+<label for="label_color">Background color</label>
+<div class="input-group">
+<div class="input-group-prepend">
+<input class="label-color-preview gl-w-7 gl-h-full gl-border-1 gl-border-solid gl-border-gray-500 gl-border-r-0 gl-rounded-tr-none gl-rounded-br-none" placeholder="Select color" type="color">
+</div>
+<input class="gl-form-input form-control" data-testid="label-color-field" type="text" value="{color}" name="label[color]" id="label_color">
+</div>
+<div class="form-text gl-text-subtle">
+Select a color from the color picker or from the presets below.
+</div>
+<div class="suggest-colors"><a class="has-tooltip" style="background-color: #cc338b" data-color="#cc338b" title="Magenta-pink" href="#"></a>
+<a class="has-tooltip" style="background-color: #dc143c" data-color="#dc143c" title="Crimson" href="#"></a>
+<a class="has-tooltip" style="background-color: #c21e56" data-color="#c21e56" title="Rose red" href="#"></a>
+<a class="has-tooltip" style="background-color: #cd5b45" data-color="#cd5b45" title="Dark coral" href="#"></a>
+<a class="has-tooltip" style="background-color: #ed9121" data-color="#ed9121" title="Carrot orange" href="#"></a>
+<a class="has-tooltip" style="background-color: #eee600" data-color="#eee600" title="Titanium yellow" href="#"></a>
+<a class="has-tooltip" style="background-color: #009966" data-color="#009966" title="Green-cyan" href="#"></a>
+<a class="has-tooltip" style="background-color: #8fbc8f" data-color="#8fbc8f" title="Dark sea green" href="#"></a>
+<a class="has-tooltip" style="background-color: #6699cc" data-color="#6699cc" title="Blue-gray" href="#"></a>
+<a class="has-tooltip" style="background-color: #e6e6fa" data-color="#e6e6fa" title="Lavender" href="#"></a>
+<a class="has-tooltip" style="background-color: #9400d3" data-color="#9400d3" title="Dark violet" href="#"></a>
+<a class="has-tooltip" style="background-color: #330066" data-color="#330066" title="Deep violet" href="#"></a>
+<a class="has-tooltip" style="background-color: #36454f" data-color="#36454f" title="Charcoal grey" href="#"></a>
+<a class="has-tooltip" style="background-color: #808080" data-color="#808080" title="Gray" href="#"></a></div>
+</div>
+</div>
+<div class="gl-flex gl-justify-between">
+<div>
+<button class="gl-button btn btn-md btn-confirm js-save-button gl-mr-2" data-testid="label-create-button" type="submit"><span class="gl-button-text">
+{submit}
+</span>
+</button>
+<a class="gl-button btn btn-md btn-default " href="/{path}/-/labels"><span class="gl-button-text">
+Cancel
+</span>
+</a></div>
+{delete}
+</div>
+</form>

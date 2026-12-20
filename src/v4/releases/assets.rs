@@ -370,15 +370,28 @@ async fn create(
     Path((id, tag)): Path<(String, String)>,
     Json(fields): Json<Fields>,
 ) -> WebResult<(StatusCode, Json<Value>)> {
-    let (writer, release, mut tx) = writing(&app, &headers, &id, &tag).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(create_link(&app, &headers, &id, &tag, fields).await?),
+    ))
+}
+
+pub(in crate::v4) async fn create_link(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    tag: &str,
+    fields: Fields,
+) -> WebResult<Value> {
+    let (writer, release, mut tx) = writing(app, headers, id, tag).await?;
     fields.validate(true)?;
     let key = insert(&mut tx, release.id, &fields).await?;
     touch(&mut tx, release.id).await?;
     let data = lookup_link(&mut tx, release.id, key)
         .await?
-        .json(&app, &writer.project, &tag)?;
+        .json(app, &writer.project, tag)?;
     tx.commit().await.map_err(internal)?;
-    Ok((StatusCode::CREATED, Json(data)))
+    Ok(data)
 }
 async fn edit(
     State(app): State<App>,
@@ -399,7 +412,36 @@ async fn delete(
     headers: HeaderMap,
     Path((id, tag, key)): Path<(String, String, i64)>,
 ) -> WebResult<Json<Value>> {
-    let (writer, release, mut tx) = writing(&app, &headers, &id, &tag).await?;
+    Ok(Json(delete_link(&app, &headers, &id, &tag, key).await?))
+}
+
+pub(in crate::v4) async fn delete_link_by_id(
+    app: &App,
+    headers: &HeaderMap,
+    key: i64,
+) -> WebResult<()> {
+    let (project, tag): (i64, String) = sqlx::query_as(
+        "SELECT p.api_id, r.tag_name FROM release_links l
+         JOIN project_releases r ON r.id=l.release_id JOIN projects p ON p.id=r.project_id
+         WHERE l.id=$1",
+    )
+    .bind(key)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)?;
+    delete_link(app, headers, &project.to_string(), &tag, key).await?;
+    Ok(())
+}
+
+async fn delete_link(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    tag: &str,
+    key: i64,
+) -> WebResult<Value> {
+    let (writer, release, mut tx) = writing(app, headers, id, tag).await?;
     let deleted: Link = sqlx::query_as(&format!(
         "DELETE FROM release_links WHERE release_id=$1 AND id=$2 RETURNING {COLUMNS}"
     ))
@@ -411,7 +453,7 @@ async fn delete(
     .ok_or_else(missing)?;
     touch(&mut tx, release.id).await?;
     tx.commit().await.map_err(internal)?;
-    Ok(Json(deleted.json(&app, &writer.project, &tag)?))
+    deleted.json(app, &writer.project, tag)
 }
 async fn download(
     State(app): State<App>,

@@ -1,0 +1,30 @@
+<h1 class="gl-sr-only">Milestones</h1>
+<div class="top-area">
+<ul class="gl-border-b-0 gl-grow nav gl-tabs-nav" data-testid="milestones-filter" role="tablist"><li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{active}" href="/{path}/-/milestones?state=opened">Open
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge gl-hidden @sm/panel:gl-inline-flex"><span class="gl-badge-content">{opened}</span></span>
+</a></li><li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{closed_class}" href="/{path}/-/milestones?state=closed">Closed
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge gl-hidden @sm/panel:gl-inline-flex"><span class="gl-badge-content">{closed}</span></span>
+</a></li><li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{all_class}" href="/{path}/-/milestones?state=all">All
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge gl-hidden @sm/panel:gl-inline-flex"><span class="gl-badge-content">{total}</span></span>
+</a></li></ul>
+<div class="nav-controls">
+<form action="/{path}/-/milestones" accept-charset="UTF-8" method="get"><input type="search" name="search_title" id="search_title" value="{search}" placeholder="Filter by milestone name" class="form-control gl-form-input input-short" spellcheck="false">
+<input type="hidden" name="state" id="state" value="{state}" autocomplete="off">
+<input type="hidden" name="sort" id="sort" value="{sort}" autocomplete="off">
+</form>
+<div>
+<div class="gl-new-dropdown js-redirect-listbox gl-text-left" data-header-text="Sort by" data-items="{sort_options}" data-selected="{sort}"><button class="gl-button btn btn-md btn-default gl-new-dropdown-toggle" type="button"><span class="gl-button-text">
+<span class="gl-new-dropdown-button-text">{sort_label}</span><svg class="s16 gl-button-icon gl-new-dropdown-chevron gl-icon" data-testid="chevron-down-icon"><use href="{icons}#chevron-down"></use></svg>
+</span>
+</button></div>
+</div>
+{create}</div>
+</div>
+<div class="milestones">
+<div id="js-delete-milestone-modal"></div>
+<div id="promote-milestone-modal"></div>
+<ul class="content-list">
+{rows}
+</ul>
+{pagination}
+</div>

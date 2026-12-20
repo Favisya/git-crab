@@ -267,14 +267,20 @@ fn form(lang: Language, csrf: &login_csrf::Form, issue: &str, status: StatusCode
     let body = include_str!("../../web/login/unlock-form.html")
         .replace("{{title}}", title)
         .replace("{{email}}", lang.text("Email", "Электронная почта"))
-        .replace("{{sign_in}}", lang.text("Sign in", "Войти"))
+        .replace(
+            "{{email-rule}}",
+            lang.text(
+                "Please provide a valid email address.",
+                "Укажите действительный адрес электронной почты.",
+            ),
+        )
+        .replace("{{sign-in-link}}", &view::sign_in_link(lang))
         .replace("{{csrf}}", &csrf.token());
-    let notice = if issue.is_empty() {
-        String::new()
-    } else {
-        format!(r#"<p role="alert">{}</p>"#, view::escape(issue))
-    };
-    let mut response = view::response(status, view::frame(lang, &body, title, &notice));
+    let notice = view::flash(issue, true);
+    let mut response = view::response(
+        status,
+        view::frame(view::Page::Unlock, lang, &body, title, &notice, ""),
+    );
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),

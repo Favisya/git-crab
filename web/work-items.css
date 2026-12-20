@@ -83,15 +83,6 @@
 .planning-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; margin-block:1rem; }
 .planning-toolbar label { display:grid; gap:.25rem; }
 .planning-toolbar input, .planning-toolbar select { min-width:9rem; }
-.planning-board-grid { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(16rem,22rem); gap:.75rem; overflow-x:auto; padding-bottom:1rem; align-items:start; }
-.planning-column { background:var(--panel,#f7f7fa); border:1px solid var(--border,#dcdcde); border-radius:.5rem; min-height:9rem; padding:.75rem; }
-.planning-column h3 { margin:.125rem 0 .75rem; display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
-.planning-column ul { display:grid; gap:.5rem; padding:0; margin:.25rem 0; list-style:none; }
-.planning-count { font-size:.875rem; font-weight:normal; }
-.planning-card { background:var(--paper,#fff); border:1px solid var(--border,#dcdcde); border-radius:.375rem; padding:.65rem; overflow-wrap:anywhere; }
-.planning-card select { margin-top:.5rem; max-width:100%; }
-.planning-card-meta { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin-top:.35rem; }
-.planning-label { border-radius:1rem; padding:.1rem .5rem; font-size:.75rem; }
 
 #snippet-form { display:grid; gap:.75rem; }
 #snippet-form[hidden] { display:none; }

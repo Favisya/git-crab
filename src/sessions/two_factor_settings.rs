@@ -25,11 +25,11 @@ use std::{fmt::Write as _, sync::LazyLock};
 const MANAGE: &str = "/-/profile/two_factor_auth";
 const CODES: &str = "/-/profile/two_factor_auth/codes";
 const REMOVE_OTP: &str = "/-/profile/two_factor_auth/destroy_otp";
-const TITLE: &str = "Password and authentication";
 const NOTICE_COOKIE: &str = "forge_two_factor_notice";
-const ASSETS: &str = r#"<script defer src="/assets/profile/two_factor_settings.js"></script>"#;
-const RECOVERY_CHUNK: &str = "/assets/webpack/11807.e4886ae6.chunk.js";
-const RECOVERY_STYLE: &str = "/assets/page_bundles/profile_two_factor_auth-d7d7262cd0eb3f4f6c4801654bfe4c9ec886a3e92295443b4c65d3022fd42e4a.css";
+pub(super) const ASSETS: &str = concat!(
+    r#"<link rel="stylesheet" href="/assets/page_bundles/profile_two_factor_auth-d7d7262cd0eb3f4f6c4801654bfe4c9ec886a3e92295443b4c65d3022fd42e4a.css">"#,
+    r#"<script defer src="/assets/webpack/11807.e4886ae6.chunk.js"></script>"#,
+);
 static CSRF_KEY: LazyLock<hmac::Key> =
     LazyLock::new(|| hmac::Key::new(hmac::HMAC_SHA256, &rand::random::<[u8; 32]>()));
 
@@ -38,15 +38,7 @@ pub(crate) fn routes() -> Router<App> {
         .route(MANAGE, get(show).post(register).delete(disable))
         .route(CODES, axum::routing::post(regenerate))
         .route(REMOVE_OTP, axum::routing::post(disable).delete(disable))
-        .route("/assets/profile/two_factor_settings.js", get(script))
         .layer(DefaultBodyLimit::max(4096))
-}
-
-async fn script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../web/settings/two_factor_settings.js"),
-    )
 }
 
 #[derive(Deserialize)]
@@ -218,32 +210,29 @@ async fn settings(
     .await
     .map_err(internal)?;
     let token = authenticity_token(digest);
-    let mut disable = String::new();
-    let mut recovery = "Register a one-time password authenticator first.".to_owned();
-    let mut status = "Inactive";
-    let authenticator = if let Some(email) = email {
-        match totp::begin(app, user, digest).await? {
-            Some(secret) => enrollment(app, &email, &secret, &token, error.is_some())?,
-            None => {
-                status = "Active";
-                disable = Action::Disable.form(&token);
-                recovery = format!(
-                    "<p>If you lose your recovery codes you can generate new ones, invalidating all previous codes.</p>{}",
-                    Action::Regenerate.form(&token),
-                );
-                format!(
-                    "<p>You've already registered an OTP authenticator. To register a new OTP authenticator, delete the current one.</p>{}",
-                    Action::RemoveOtp.form(&token),
-                )
-            }
+    let mut setup = String::new();
+    let mut pending = false;
+    let mut enabled = false;
+    let mut otp = String::new();
+    if let Some(email) = email {
+        if let Some(secret) = totp::begin(app, user, digest).await? {
+            pending = true;
+            setup = enrollment(app, &email, &secret, &token, error.is_some())?;
+            otp.push_str("We recommend using cloud-based authenticator applications that can restore access if you lose your hardware device.");
+        } else {
+            enabled = true;
+            otp = format!(
+                r#"<div class="gl-flex gl-items-center gl-justify-between gl-gap-8"><div>You've already registered an OTP authenticator. To register a new OTP authenticator, delete the current one.</div>{}</div>"#,
+                Action::RemoveOtp.form()
+            );
         }
     } else {
-        r#"<p><a href="/-/profile/emails">Verify your primary email</a> before enabling two-factor authentication.</p>"#.to_owned()
-    };
-    let requirement = if status == "Inactive" {
-        group_requirement(app, user, &token).await?
-    } else {
+        otp.push_str(r#"<a href="/-/profile/emails">Verify your primary email</a> before enabling two-factor authentication."#);
+    }
+    let requirement = if enabled {
         String::new()
+    } else {
+        group_requirement(app, user, &token).await?
     };
     let flash = cookie_values(headers, NOTICE_COOKIE).find_map(|value| match value {
         "disabled" => Some("Two-factor authentication has been disabled successfully!"),
@@ -255,32 +244,56 @@ async fn settings(
             r#"<p role="alert" class="gl-text-danger">{}</p>"#,
             escape(message)
         ),
-        None if completed && status == "Active" => {
+        None if completed && enabled => {
             r#"<p role="status" class="gl-text-success">2FA setup complete!</p>"#.to_owned()
         }
-        None if status == "Inactive" => flash.map_or_else(String::new, |message| {
+        None if !enabled => flash.map_or_else(String::new, |message| {
             format!(r#"<p role="status" class="gl-text-success">{message}</p>"#)
         }),
         None => String::new(),
     };
     let passkeys = passkeys::management_content(app, user).await?;
-    let stock = stock_settings::enabled(app, stock_settings::TWO_FACTOR_AUTH);
     let body = format!(
         include_str!("../../web/settings/two_factor_settings.html"),
-        heading = if stock {
-            "Manage authentication"
-        } else {
-            TITLE
-        },
-        notice = notice,
         requirement = requirement,
         passkeys = passkeys,
-        disable = disable,
-        status = status,
-        authenticator = authenticator,
-        recovery = recovery,
+        disable = if enabled {
+            Action::Disable.form()
+        } else {
+            String::new()
+        },
+        status = if enabled { "Active" } else { "Inactive" },
+        count = u8::from(enabled),
+        sprite = stock_settings::SPRITE,
+        register = if pending {
+            r#"<button class="gl-button btn btn-sm btn-default js-toggle-button js-toggle-content" data-testid="register-otp-authenticator-button" type="button"><span class="gl-button-text">Register authenticator</span></button>"#
+        } else {
+            ""
+        },
+        setup = setup,
+        otp = otp,
+        recovery = if enabled {
+            format!(
+                include_str!("../../web/settings/two_factor_recovery.html"),
+                action = Action::Regenerate.form()
+            )
+        } else {
+            String::new()
+        },
     );
-    let mut response = render(app, headers, user, &body).await?;
+    let mut response = stock_settings::render(
+        app,
+        headers,
+        user,
+        stock_settings::TWO_FACTOR_AUTH,
+        stock_settings::Body {
+            assets: ASSETS,
+            notice: &notice,
+            csrf_token: Some(&token),
+            ..stock_settings::Body::html(&body)
+        },
+    )
+    .await?;
     if flash.is_some() {
         response
             .headers_mut()
@@ -320,42 +333,32 @@ enum Action {
 }
 
 impl Action {
-    fn form(self, token: &str) -> String {
-        let (id, method, path, title, description, variant) = match self {
+    fn form(self) -> String {
+        let (path, title, description, attrs) = match self {
             Self::Disable => (
-                "disable-two-factor",
-                "delete",
                 MANAGE,
                 "Disable 2FA",
                 "This will delete all 2FA methods from your account. We recommend keeping 2FA enabled to protect your account.",
-                "danger",
+                "",
             ),
             Self::RemoveOtp => (
-                "delete-otp",
-                "delete",
                 REMOVE_OTP,
                 "Delete one-time password authenticator",
                 "Are you sure you want to delete this one-time password authenticator?",
-                "danger",
+                r#"data-icon="remove""#,
             ),
             Self::Regenerate => (
-                "regenerate-codes",
-                "post",
                 CODES,
                 "Regenerate recovery codes",
                 "Are you sure you want to regenerate recovery codes?",
-                "confirm",
+                r#"data-method="post" data-variant="confirm" data-size="small""#,
             ),
         };
+        let messages = escape(
+            &serde_json::json!([description, "Enter your password to continue."]).to_string(),
+        );
         format!(
-            include_str!("../../web/settings/two_factor_action.html"),
-            id = id,
-            method = method,
-            path = path,
-            title = title,
-            description = description,
-            authenticity_token = token,
-            variant = variant,
+            r#"<div class="js-two-factor-action-confirm" data-path="{path}" data-button-text="{title}" data-messages="{messages}" data-password-required="true" {attrs}></div>"#
         )
     }
 }
@@ -399,7 +402,7 @@ fn enrollment(
         .join(" ");
     Ok(format!(
         include_str!("../../web/settings/two_factor_enroll.html"),
-        open = if opened { " open" } else { "" },
+        hidden = if opened { "" } else { "gl-hidden" },
         qr = qr,
         account = escape(&account),
         key = escape(&key),
@@ -422,62 +425,21 @@ async fn recovery_codes(
     } else {
         (stock_settings::TWO_FACTOR_CODES, MANAGE)
     };
-    if stock_settings::enabled(app, page)
-        && app.stock_ce_assets.as_ref().is_some_and(|assets| {
-            assets.contains(RECOVERY_CHUNK) && assets.contains(RECOVERY_STYLE)
-        })
-    {
-        let payload = escape(&serde_json::to_string(&codes).map_err(internal)?);
-        let body = format!(
-            r#"<div class="js-2fa-recovery-codes" data-codes="{payload}" data-redirect-path="{proceed}"></div>"#,
-        );
-        let assets = format!(
-            r#"<link rel="stylesheet" href="{RECOVERY_STYLE}"><script defer src="{RECOVERY_CHUNK}"></script>"#,
-        );
-        return stock_settings::render(
-            app,
-            headers,
-            user,
-            page,
-            stock_settings::Body {
-                assets: &assets,
-                ..stock_settings::Body::html(&body)
-            },
-        )
-        .await;
-    }
-    let codes = codes
-        .iter()
-        .map(|code| {
-            format!(
-                r#"<li><code data-testid="code-content">{}</code></li>"#,
-                escape(code)
-            )
-        })
-        .collect::<String>();
+    let payload = escape(&serde_json::to_string(&codes).map_err(internal)?);
     let body = format!(
-        include_str!("../../web/settings/two_factor_recovery.html"),
-        codes = codes,
-        proceed = proceed,
+        r#"<div class="js-2fa-recovery-codes" data-codes="{payload}" data-redirect-path="{proceed}"></div>"#,
     );
-    render(app, headers, user, &body).await
-}
-
-async fn render(app: &App, headers: &HeaderMap, user: &str, body: &str) -> WebResult<Response> {
-    if stock_settings::enabled(app, stock_settings::TWO_FACTOR_AUTH) {
-        return stock_settings::render(
-            app,
-            headers,
-            user,
-            stock_settings::TWO_FACTOR_AUTH,
-            stock_settings::Body {
-                assets: ASSETS,
-                ..stock_settings::Body::html(body)
-            },
-        )
-        .await;
-    }
-    Ok(passkeys::settings_page(headers, body, TITLE, ASSETS))
+    stock_settings::render(
+        app,
+        headers,
+        user,
+        page,
+        stock_settings::Body {
+            assets: ASSETS,
+            ..stock_settings::Body::html(&body)
+        },
+    )
+    .await
 }
 
 #[cfg(test)]

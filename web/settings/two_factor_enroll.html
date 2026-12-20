@@ -1,26 +1,30 @@
-<p>Use a one-time password authenticator on your mobile device or computer to enable two-factor authentication (2FA).</p>
-<details{open}>
-  <summary class="btn btn-default btn-sm gl-button" data-testid="register-otp-authenticator-button">Register authenticator</summary>
-  <div class="gl-mt-4">{qr}</div>
-  <div class="gl-border gl-rounded-base gl-p-4 gl-my-5">
-    <h4>Can't scan the code?</h4>
-    <p>To add the entry manually, provide the following details to the application on your phone.</p>
-    <p>Account: {account}</p>
-    <p data-testid="otp-secret-content">Key: <code class="two-factor-secret">{key}</code></p>
-    <p>Time based: Yes</p>
+<div class="gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3 {hidden} js-toggle-content" data-testid="crud-form">
+  <div class="gl-inline-block gl-p-3 gl-pb-2 gl-mb-5" style="background: #fff">{qr}</div>
+  <div class="gl-mb-5">
+    <div class="gl-card">
+      <div class="gl-card-body">
+        <h3 class="gl-mt-0 gl-mb-3 gl-font-bold gl-leading-reset gl-text-base gl-text-default">Can't scan the code?</h3>
+        <p class="gl-mt-0 gl-mb-3">To add the entry manually, provide the following details to the application on your phone.</p>
+        <p class="gl-my-0">Account: {account}</p>
+        <p class="gl-my-0" data-testid="otp-secret-content">Key: <code class="two-factor-secret">{key}</code></p>
+        <p class="gl-mb-0 two-factor-new-manual-content">Time based: Yes</p>
+      </div>
+    </div>
   </div>
   <form action="/-/profile/two_factor_auth" method="post">
     <input type="hidden" name="authenticity_token" value="{authenticity_token}">
-    <div class="form-group group">
+    <div class="form-group">
       <label class="label-bold" for="current_password">Current password</label>
       <input class="form-control gl-form-input" id="current_password" name="current_password" type="password" autocomplete="current-password" data-testid="current-password-field" required>
       <p class="form-text gl-text-subtle">Your current password is required to register a two-factor authenticator app.</p>
     </div>
-    <div class="form-group group">
+    <div class="form-group">
       <label class="label-bold" for="pin_code">Enter verification code</label>
       <input class="form-control gl-form-input" id="pin_code" name="pin_code" inputmode="numeric" autocomplete="off" data-testid="pin-code-field" required>
     </div>
-    <button class="btn btn-confirm btn-md gl-button primary" type="submit" data-testid="register-2fa-app-button">Register with two-factor app</button>
-    <button class="btn btn-default btn-md gl-button" type="reset" data-cancel-enrollment>Cancel</button>
+    <div class="gl-mt-3">
+      <button class="gl-button btn btn-md btn-confirm" type="submit" data-testid="register-2fa-app-button"><span class="gl-button-text">Register with two-factor app</span></button>
+      <button class="gl-button btn btn-md btn-default gl-ml-2 js-toggle-button" type="reset"><span class="gl-button-text">Cancel</span></button>
+    </div>
   </form>
-</details>
+</div>

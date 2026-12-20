@@ -181,11 +181,11 @@ pub(super) async fn page(
             )
             .await;
         }
-        if matches!(
-            section,
-            "issues" | "work_items" | "labels" | "milestones" | "merge_requests"
-        ) || section.starts_with("milestones/")
-        {
+        if matches!(section.split('/').next(), Some("labels" | "milestones")) {
+            return super::super::planning_pages::group_page(app, headers, &uri, group, section)
+                .await;
+        }
+        if matches!(section, "issues" | "work_items" | "merge_requests") {
             let mut conn = app.db.acquire().await.map_err(internal)?;
             super::super::groups::planning(&mut conn, &actor, group).await?;
             return Ok(web::render_page(

@@ -55,6 +55,7 @@ pub(super) enum ProjectSort {
 }
 
 pub(super) enum UserScope {
+    Group(i64),
     Starred,
     Contributed { include_personal: bool },
 }
@@ -353,6 +354,9 @@ impl Query {
         // Filter before counting, cursor pagination and the optional language scan.
         let mut filters = include_str!("project_filters.sql").to_owned();
         match self.scope {
+            Some(UserScope::Group(id)) => {
+                filters.push_str(&format!(" AND forge_project_in_group(p.id,{id})"))
+            }
             Some(UserScope::Starred) => filters.push_str(
                 " AND EXISTS(SELECT FROM project_stars WHERE project_id=p.id AND username=$1)",
             ),

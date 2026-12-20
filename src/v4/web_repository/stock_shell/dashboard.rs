@@ -226,6 +226,9 @@ pub(crate) async fn application(
             Some(key) => key,
             None => "project_overview",
         };
+        if view.as_deref() == Some("settings") {
+            crate::v4::forks::settings(app, &project, &actor, &mut content).await?;
+        }
         return render(
             app,
             &project,
@@ -274,6 +277,19 @@ pub(crate) async fn application(
         destination
             .query_pairs_mut()
             .append_pair("assignee_username[]", &actor);
+        return Ok(axum::response::IntoResponse::into_response(
+            axum::response::Redirect::temporary(destination.as_str()),
+        ));
+    }
+    if path == "/"
+        && query
+            .clone()
+            .any(|(key, value)| key == "view" && value == "todos")
+    {
+        let mut destination = app.origin.join("dashboard/todos").map_err(internal)?;
+        destination
+            .query_pairs_mut()
+            .extend_pairs(query.clone().filter(|(key, _)| key != "view"));
         return Ok(axum::response::IntoResponse::into_response(
             axum::response::Redirect::temporary(destination.as_str()),
         ));
@@ -372,7 +388,10 @@ pub(crate) async fn application(
                 key,
                 name,
                 &format!("{url}/-/{key}"),
-                path.split("/-/").nth(1).unwrap_or(""),
+                path.split("/-/")
+                    .nth(1)
+                    .and_then(|tail| tail.split('/').next())
+                    .unwrap_or(""),
             ));
         }
         menu.push(super::group(
@@ -422,11 +441,69 @@ pub(crate) async fn application(
     }
     let mut entries = vec!["super_sidebar", "main"];
     let mut id = String::from("dashboard");
-    if path == "/dashboard/work_items" {
+    if panel == "group"
+        && let Some((_, section)) = path.rsplit_once("/-/")
+        && (section == "boards" || section.starts_with("boards/"))
+    {
+        entries.push("pages.groups.boards");
+        id = (if section == "boards" {
+            "groups:boards:index"
+        } else {
+            "groups:boards:show"
+        })
+        .to_owned();
+        breadcrumbs
+            .push(json!({"text":text("Issue Boards","Доски задач"),"href":path,"avatarPath":null}));
+    }
+    if panel == "group"
+        && let Some((_, section)) = path.rsplit_once("/-/")
+    {
+        let parts = section.split('/').collect::<Vec<_>>();
+        let planning = match parts.as_slice() {
+            ["labels"] => Some(("labels:index", "pages.groups.labels.index")),
+            ["labels", "new"] => Some(("labels:new", "pages.groups.labels.new")),
+            ["labels", _, "edit"] => Some(("labels:edit", "pages.groups.labels.edit")),
+            ["milestones"] => Some(("milestones:index", "pages.groups.milestones.index")),
+            ["milestones", "new"] => Some(("milestones:new", "pages.groups.milestones.new")),
+            ["milestones", _] => Some(("milestones:show", "pages.groups.milestones.show")),
+            ["milestones", _, "edit"] => Some(("milestones:edit", "pages.groups.milestones.edit")),
+            _ => None,
+        };
+        if let Some((page, entry)) = planning {
+            entries.push(entry);
+            id = format!("groups:{page}");
+            breadcrumbs.push(json!({"text": &content.title,"href":path,"avatarPath":null}));
+        }
+    }
+    if path == "/dashboard/home" {
+        entries.push("pages.dashboard.home");
+        id = "dashboard:home".into();
+        content.assets = r#"<link rel="stylesheet" href="/assets/page_bundles/personal_homepage-da4ba269444310d2d8cf0b316f40e353acf96c8cc12e136352cafa8b09c81154.css">"#.into();
+        let dismissed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM user_callout_dismissals
+             WHERE username=$1 AND feature_name='use_gitlab_locally_homepage_widget')",
+        )
+        .bind(&actor)
+        .fetch_one(&app.db)
+        .await
+        .map_err(internal)?;
+        content.body = include_str!("../../../../web/dashboard/home.html")
+            .replace("@LOCAL_SETUP@", if dismissed { "false" } else { "true" });
+    } else if path == "/dashboard/activity" {
+        entries.push("pages.dashboard.activity");
+        id = "dashboard:activity".into();
+        content.assets.clear();
+        content.body = crate::v4::dashboard::activity::page(headers, uri, lang);
+    } else if path == "/dashboard/work_items" {
         entries.push("pages.dashboard.work_items");
         id = "dashboard:work_items".into();
         content.assets.clear();
         content.body = include_str!("../../../../web/dashboard/work_items.html").to_owned();
+    } else if path == "/dashboard/todos" {
+        entries.push("pages.dashboard.todos.index");
+        id = "dashboard:todos:index".into();
+        content.assets = r#"<link rel="stylesheet" href="/assets/page_bundles/todos-36852e3b5cfc6d9691cfa92bb55e99828f7bed654a6df6ad5cb83ee35bff0b61.css">"#.to_owned();
+        content.body = personal::todos_page(app, &actor, lang).await?;
     } else if matches!(path, "/projects/new" | "/groups/new") {
         let project = path == "/projects/new";
         let parent_key = if project { "namespace_id" } else { "parent_id" };
@@ -559,7 +636,7 @@ pub(crate) async fn application(
             .unwrap_or(heading)
             .to_owned();
     }
-    let shell = navigation(sidebar, json!({}), breadcrumbs, "", user);
+    let shell = navigation(&id, sidebar, json!({}), breadcrumbs, "", user);
     document(
         app,
         None,

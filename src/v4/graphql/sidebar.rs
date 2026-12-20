@@ -60,6 +60,27 @@ pub(super) async fn project(ctx: &Context<'_>, full_path: &str) -> Result<Option
 
 #[Object]
 impl Namespace {
+    async fn projects(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+    ) -> Result<super::projects::ProjectConnection> {
+        let path = match self {
+            Self::Group(group) | Self::Personal(group) => &group.full_path,
+            Self::Project(_) => {
+                return Err(Error::new(
+                    "This field requires a group or personal namespace",
+                ));
+            }
+        };
+        super::projects::Query {
+            namespace_path: Some(ID(path.clone())),
+            ..Default::default()
+        }
+        .load(ctx, None, None, first, None)
+        .await
+    }
+
     async fn visibility(&self) -> &str {
         match self {
             Self::Project(p) => &p.visibility,
@@ -216,6 +237,9 @@ impl Namespace {
         ctx: &Context<'_>,
     ) -> Result<work_items::NamespacePermissions> {
         let request = ctx.data::<ApiRequest>()?;
+        if let Self::Group(group) = self {
+            return Ok(work_items::NamespacePermissions::group(group));
+        }
         work_items::NamespacePermissions::project(
             &request.app.db,
             self.project_ref()?,

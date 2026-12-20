@@ -2,7 +2,13 @@ pub(super) mod granular;
 
 use super::{
     ApiRequest, DENIED, ScheduleOwner, Time, UserCallout, UserCalloutConnection,
-    UserCalloutFeatureNameEnum, graphql_error, pipeline_header, projects, work_items,
+    UserCalloutFeatureNameEnum, graphql_error,
+    mr_list::todos::TodoState,
+    pipeline_header, projects,
+    todo_dashboard::{
+        self, Filters as TodoFilters, TodoActionEnum, TodoConnection, TodoSort, TodoTargetEnum,
+    },
+    work_items,
 };
 use crate::{
     access::internal,
@@ -264,6 +270,51 @@ enum GroupPermissionScope {
 
 #[ComplexObject]
 impl ScheduleOwner {
+    async fn recently_viewed_items(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Vec<super::home::RecentlyViewedItem>> {
+        super::home::recent(ctx, &self.username).await
+    }
+
+    async fn authored_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        sort: Option<super::mr_list::Sort>,
+        state: Option<super::blob_merge_requests::State>,
+        include_assigned: Option<bool>,
+    ) -> Result<super::mr_list::MergeRequestConnection> {
+        super::home::reviews(
+            ctx,
+            &self.username,
+            first,
+            sort,
+            state,
+            super::home::Reviews::Authored(include_assigned.unwrap_or_default()),
+        )
+        .await
+    }
+
+    async fn review_requested_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        sort: Option<super::mr_list::Sort>,
+        state: Option<super::blob_merge_requests::State>,
+        review_states: Option<Vec<super::mr_list::MergeRequestReviewState>>,
+    ) -> Result<super::mr_list::MergeRequestConnection> {
+        super::home::reviews(
+            ctx,
+            &self.username,
+            first,
+            sort,
+            state,
+            super::home::Reviews::Requested(review_states),
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn contributed_projects(
         &self,
@@ -375,16 +426,20 @@ impl ScheduleOwner {
             return Ok(Some(status.clone()));
         }
         let request = ctx.data::<ApiRequest>()?;
-        let row: Option<(String, Option<String>, String)> = sqlx::query_as(
-            "SELECT emoji,message,availability::text FROM user_statuses WHERE username=$1
+        type StatusRow = (String, Option<String>, String, Option<DateTime<Utc>>);
+        let row: Option<StatusRow> = sqlx::query_as(
+            "SELECT emoji,message,availability::text,clear_status_at FROM user_statuses WHERE username=$1
              AND (clear_status_at IS NULL OR clear_status_at>now())",
         )
         .bind(&self.username)
         .fetch_optional(&request.app.db)
         .await
         .map_err(|error| graphql_error(internal(error)))?;
-        Ok(row.map(|(emoji, message, availability)| {
-            pipeline_header::UserStatus::from_storage(emoji, message, &availability)
+        Ok(row.map(|(emoji, message, availability, expires)| {
+            let mut status =
+                pipeline_header::UserStatus::from_storage(emoji, message, &availability);
+            status.clear_status_at = expires.map(Time::millis);
+            status
         }))
     }
 
@@ -428,6 +483,43 @@ impl ScheduleOwner {
             return Ok(None);
         }
         super::sidebar::project(ctx, &self.username).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn todos(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+        state: Option<Vec<TodoState>>,
+        is_snoozed: Option<bool>,
+        project_id: Option<Vec<ID>>,
+        group_id: Option<Vec<ID>>,
+        author_id: Option<Vec<ID>>,
+        action: Option<Vec<TodoActionEnum>>,
+        #[graphql(name = "type")] kind: Option<Vec<TodoTargetEnum>>,
+        sort: Option<TodoSort>,
+    ) -> Result<Option<TodoConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        let filters = TodoFilters {
+            state,
+            is_snoozed,
+            project_id,
+            group_id,
+            author_id,
+            action,
+            kind,
+            sort,
+        };
+        todo_dashboard::list(ctx, filters, first, last, before, after)
+            .await
+            .map(Some)
     }
 
     async fn groups(

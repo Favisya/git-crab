@@ -428,7 +428,13 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     for path in [prefix, &tag_page, &tag_page.replace("%2F", "/")] {
         let (status, html) = request(&base, path, &reader_session);
         assert_eq!(status, 200);
-        assert!(html.contains("id=\"release-view\""));
+        let mount = if path == prefix {
+            "js-releases-page"
+        } else {
+            "js-show-release-page"
+        };
+        assert!(html.contains(&format!("id=\"{mount}\"")));
+        assert!(!html.contains("data-new-release-path="));
         assert_redirect(path, "/users/sign_in", &[]);
     }
     assert_redirect(&latest_page, "/users/sign_in", &[]);
@@ -660,7 +666,7 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     );
     let (status, html) = request(&base, &format!("{public_page}/v1"), &[]);
     assert_eq!(status, 200);
-    assert!(html.contains("id=\"release-view\"") && html.contains("guest=true"));
+    assert!(html.contains("id=\"js-show-release-page\"") && html.contains("user-logged-out"));
     assert_redirect(
         &format!("{public_page}/permalink/latest"),
         &format!("{base}{public_page}/v1"),

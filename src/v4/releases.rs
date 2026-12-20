@@ -14,7 +14,7 @@ use crate::{
     repository::Repo,
     reviews,
 };
-pub(super) use assets::{Fields as AssetFields, NewAssets};
+pub(super) use assets::{Fields as AssetFields, NewAssets, create_link, delete_link_by_id};
 use axum::{
     Json, Router,
     extract::{OriginalUri, Path, Query, State},
@@ -282,44 +282,112 @@ async fn list(
         Some("asc") => "ASC",
         _ => return Err(bad_request("Use asc or desc")),
     };
-    let (project, repo) = readable_release_repository(&app, &headers, &id).await?;
+    let (total, _, rows) = read_page(
+        &app,
+        &headers,
+        &id,
+        &ReleaseFilter {
+            order: &format!("{field} {dir}"),
+            updated_before: q.updated_before,
+            updated_after: q.updated_after,
+            ..Default::default()
+        },
+        |_| {
+            let start = page.offset() as i64;
+            (start, start + i64::from(page.size))
+        },
+    )
+    .await?;
+    page.response(
+        &app.origin,
+        &uri,
+        rows.into_iter().map(|r| r.data).collect::<Vec<_>>(),
+        total as u64,
+    )
+}
+
+#[derive(Default)]
+pub(super) struct ReleaseFilter<'a> {
+    pub(super) tag: Option<String>,
+    pub(super) order: &'a str,
+    pub(super) updated_before: Option<DateTime<Utc>>,
+    pub(super) updated_after: Option<DateTime<Utc>>,
+    pub(super) edit_links: bool,
+}
+
+pub(super) struct PublishedRelease {
+    pub(super) id: Uuid,
+    pub(super) data: Value,
+    pub(super) editable: bool,
+}
+
+// REST uses offsets and CE uses cursors. Both must count and read the same snapshot.
+pub(super) async fn read_page(
+    app: &App,
+    headers: &HeaderMap,
+    path: &str,
+    filter: &ReleaseFilter<'_>,
+    window: impl FnOnce(i64) -> (i64, i64),
+) -> WebResult<(i64, i64, Vec<PublishedRelease>)> {
+    let (project, repo) = readable_release_repository(app, headers, path).await?;
+    let policy = if filter.edit_links && repo.permission >= Permission::Write {
+        let mut db = app.db.acquire().await.map_err(internal)?;
+        if super::lifecycle::is_writable(&mut db, project.id).await? {
+            Some(Policy::load(&repo.path).map_err(internal)?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut tx = issues::snapshot(&app.db).await?;
-    let filter = "WHERE r.project_id=$1 AND ($2::timestamptz IS NULL OR r.updated_at<=$2) AND ($3::timestamptz IS NULL OR r.updated_at>=$3)";
+    const WHERE: &str = "WHERE r.project_id=$1 AND ($2::text IS NULL OR r.tag_name=$2)
+        AND ($3::timestamptz IS NULL OR r.updated_at<=$3)
+        AND ($4::timestamptz IS NULL OR r.updated_at>=$4)";
     let total: i64 =
-        sqlx::query_scalar(&format!("SELECT count(*) FROM project_releases r {filter}"))
+        sqlx::query_scalar(&format!("SELECT count(*) FROM project_releases r {WHERE}"))
             .bind(project.id)
-            .bind(q.updated_before)
-            .bind(q.updated_after)
+            .bind(&filter.tag)
+            .bind(filter.updated_before)
+            .bind(filter.updated_after)
             .fetch_one(&mut *tx)
             .await
             .map_err(internal)?;
+    let (start, end) = window(total);
     let releases: Vec<Release> = sqlx::query_as(&format!(
-        "SELECT {FIELDS} {FROM} {filter} ORDER BY {field} {dir},r.tag_name LIMIT $4 OFFSET $5"
+        "SELECT {FIELDS} {FROM} {WHERE} ORDER BY {},r.tag_name LIMIT $5 OFFSET $6",
+        filter.order
     ))
     .bind(project.id)
-    .bind(q.updated_before)
-    .bind(q.updated_after)
-    .bind(i64::from(page.size))
-    .bind(page.offset() as i64)
+    .bind(&filter.tag)
+    .bind(filter.updated_before)
+    .bind(filter.updated_after)
+    .bind(end - start)
+    .bind(start)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
-    let mut related = assets::related(&app, &project, &mut tx, &releases).await?;
+    let mut related = assets::related(app, &project, &mut tx, &releases).await?;
     tx.commit().await.map_err(internal)?;
     let ids: Vec<_> = releases.iter().map(|r| r.commit_sha.clone()).collect();
     let commits = refs::commits(&repo, &ids).await?;
-    let rows = releases
-        .iter()
-        .map(|r| {
-            r.view(
-                &app,
-                &project,
-                &commits,
-                related.remove(&r.id).unwrap_or_default(),
-            )
-        })
-        .collect::<WebResult<Vec<_>>>()?;
-    page.response(&app.origin, &uri, rows, total as u64)
+    let mut rows = Vec::with_capacity(releases.len());
+    for r in releases {
+        let view = r.view(
+            app,
+            &project,
+            &commits,
+            related.remove(&r.id).unwrap_or_default(),
+        )?;
+        rows.push(PublishedRelease {
+            id: r.id,
+            data: serde_json::to_value(view).map_err(internal)?,
+            editable: policy
+                .as_ref()
+                .is_some_and(|p| p.can_create(r.tag_name.as_bytes(), repo.permission.level())),
+        });
+    }
+    Ok((total, start, rows))
 }
 
 struct Writer {
@@ -440,7 +508,7 @@ pub(super) async fn create_for_graphql(
     headers: &HeaderMap,
     path: &str,
     input: NewRelease,
-) -> Result<(Uuid, String), WriteFailure> {
+) -> Result<(Project, PublishedRelease), WriteFailure> {
     let writer = Writer::load(app, headers, path)
         .await
         .map_err(WriteFailure::Access)?;
@@ -448,9 +516,15 @@ pub(super) async fn create_for_graphql(
         .await
         .map_err(WriteFailure::Access)?;
     input.validate()?;
-    let url = web_assets::release_url(app, &writer.project, Some(&input.tag_name))?;
-    let (id, _) = create_release(app, &writer, input).await?;
-    Ok((id, url.to_string()))
+    let (id, data) = create_release(app, &writer, input).await?;
+    Ok((
+        writer.project,
+        PublishedRelease {
+            id,
+            data,
+            editable: true,
+        },
+    ))
 }
 
 async fn create_release(
@@ -719,15 +793,24 @@ async fn remove(
     headers: HeaderMap,
     Path((id, tag)): Path<(String, String)>,
 ) -> WebResult<Json<Value>> {
-    let writer = Writer::load(&app, &headers, &id).await?;
+    Ok(Json(remove_release(&app, &headers, &id, &tag).await?))
+}
+
+pub(super) async fn remove_release(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    tag: &str,
+) -> WebResult<Value> {
+    let writer = Writer::load(app, headers, id).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     writer
-        .check(&mut tx, &tag)
+        .check(&mut tx, tag)
         .await
         .map_err(WriteFailure::http)?;
-    let release = lookup(&mut tx, writer.repo.id, &tag, true).await?;
+    let release = lookup(&mut tx, writer.repo.id, tag, true).await?;
     let response = release
-        .detail(&app, &writer.project, &writer.repo, &mut tx)
+        .detail(app, &writer.project, &writer.repo, &mut tx)
         .await?;
     sqlx::query("INSERT INTO release_pin_journal(release_id,project_id) VALUES($1,$2)")
         .bind(release.id)
@@ -741,7 +824,7 @@ async fn remove(
         .await
         .map_err(internal)?;
     webhook::emit(
-        &app,
+        app,
         &mut tx,
         &writer.repo,
         &release,
@@ -750,8 +833,8 @@ async fn remove(
     )
     .await?;
     tx.commit().await.map_err(internal)?;
-    retire_pending(&app, &writer.repo, release.id).await;
-    Ok(Json(response))
+    retire_pending(app, &writer.repo, release.id).await;
+    Ok(response)
 }
 
 // The caller holds the exclusive repository lock and has recorded the tag

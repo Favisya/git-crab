@@ -2,7 +2,7 @@ use super::{authenticate_browser, lock_browser_account, redirect_to_login, same_
 use crate::{
     App,
     access::{WebError, WebResult, internal},
-    web::{accepts_html, auxiliary_page, escape, stock_settings},
+    web::{accepts_html, escape, stock_settings},
 };
 use axum::{
     Form, Router,
@@ -17,11 +17,6 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 const INDEX: &str = "/-/user_settings/active_sessions";
-const ASSETS: &str = concat!(
-    r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-    r#"<script type="module" src="/assets/gitlab-ui/ssh-keys.js"></script>"#,
-);
-
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route(INDEX, get(index))
@@ -70,90 +65,67 @@ async fn index(
     .fetch_all(&app.db)
     .await
     .map_err(internal)?;
-    let stock = stock_settings::enabled(&app, stock_settings::ACTIVE_SESSIONS);
-    let rows = sessions
-        .into_iter()
-        .map(|session| row(session, stock))
-        .collect::<String>();
+    let rows = sessions.into_iter().map(row).collect::<String>();
     let body = format!(
         include_str!("../../web/settings/active_sessions.html"),
         rows = rows
     );
-    if stock {
-        return stock_settings::render(
-            &app,
-            &headers,
-            &user,
-            stock_settings::ACTIVE_SESSIONS,
-            stock_settings::Body::html(&body),
-        )
-        .await;
-    }
-    Ok(auxiliary_page(
+    stock_settings::render(
+        &app,
         &headers,
-        "Active sessions",
-        &body,
-        false,
-        ASSETS,
-    ))
+        &user,
+        stock_settings::ACTIVE_SESSIONS,
+        stock_settings::Body::html(&body),
+    )
+    .await
 }
 
-fn row(session: Session, stock: bool) -> String {
-    let current = if session.is_current {
-        "This is your current session"
-    } else {
-        "Active session"
-    };
+fn row(session: Session) -> String {
     let (label, time) = session
         .created_at
         .map_or(("Expires", session.expires_at), |time| ("Signed in", time));
     let revoke = if session.is_current {
         String::new()
-    } else if stock {
-        format!(
-            r#"<a class="btn btn-danger btn-md gl-button" href="{INDEX}/{}" data-method="delete" rel="nofollow" data-confirm="Are you sure? The device will be signed out of GitCrab and all remember me tokens revoked." data-confirm-btn-variant="danger">Revoke</a>"#,
-            session.public_id,
-        )
     } else {
-        let modal = serde_json::json!({
-            "title": "Are you sure?",
-            "message": "The device will be signed out of GitCrab and all remember me tokens revoked.",
-            "data-testid": "revoke-session-modal",
-            "okVariant": "danger",
-            "okTitle": "Revoke",
-        });
         format!(
-            r#"<button type="button" class="btn btn-danger btn-md gl-button js-confirm-modal-button" data-path="{INDEX}/{}" data-method="delete" data-modal-attributes="{}">Revoke</button>"#,
+            r#"<div class="gl-float-right"><a class="gl-button btn btn-md btn-danger gl-ml-3" aria-label="Revoke" href="{INDEX}/{}" data-method="delete" rel="nofollow" data-confirm="Are you sure? The device will be signed out of GitCrab and all remember me tokens revoked." data-confirm-btn-variant="danger"><span class="gl-button-text">Revoke</span></a></div>"#,
             session.public_id,
-            escape(&modal.to_string()),
         )
     };
     let address = session
         .ip_address
         .as_deref()
         .map(escape)
-        .map_or_else(String::new, |value| format!("<div>{value}</div>"));
-    let device = session
-        .user_agent
-        .as_deref()
-        .map(device_name)
-        .map_or_else(String::new, |value| format!("<div>{value}</div>"));
-    let last_seen = session
-        .last_seen_at
-        .filter(|_| !session.is_current)
-        .map_or_else(String::new, |value| {
-            format!(
-                "<div>Last accessed on <time datetime=\"{}\">{}</time></div>",
-                value.to_rfc3339(),
-                value.format("%d %b %Y %H:%M UTC"),
-            )
-        });
+        .unwrap_or_default();
+    let agent = session.user_agent.as_deref().unwrap_or_default();
+    let (device, icon) =
+        if agent.contains("iPad") || (agent.contains("Android") && !agent.contains("Mobile")) {
+            ("Tablet", "tablet")
+        } else if agent.contains("Mobile") || agent.contains("iPhone") {
+            ("Smartphone", "mobile")
+        } else {
+            ("Desktop", "monitor-o")
+        };
+    let activity = if session.is_current {
+        "This is your current session".to_owned()
+    } else if let Some(last_seen) = session.last_seen_at {
+        format!("Last accessed on {}", last_seen.format("%d %b %H:%M"))
+    } else {
+        String::new()
+    };
     format!(
-        r#"<li class="list-group-item gl-flex gl-items-center gl-justify-between gl-gap-3 gl-py-3">
-          <div><strong>{current}</strong>{address}{device}{last_seen}<div>{label} on <time datetime="{}">{}</time></div></div>{revoke}
-        </li>"#,
+        r#"<li class="list-group-item">
+<div class="gl-mr-3 !gl-float-left" data-toggle="tooltip" title="{device}"><svg class="s16 gl-mt-2" data-testid="{icon}-icon"><use href="{}#{icon}"></use></svg></div>
+<div class="description !gl-float-left">
+<div><strong>{address}</strong></div><div>{activity}</div>
+<div>{}</div>
+<div><strong>{label}</strong> on <time datetime="{}">{}</time></div>
+</div>{revoke}
+</li>"#,
+        stock_settings::SPRITE,
+        device_name(agent),
         time.to_rfc3339(),
-        time.format("%d %b %Y %H:%M UTC"),
+        time.format("%d %b %H:%M"),
     )
 }
 
@@ -164,6 +136,7 @@ fn device_name(agent: &str) -> String {
         ("Firefox/", "Firefox"),
         ("FxiOS/", "Firefox"),
         ("CriOS/", "Chrome"),
+        ("HeadlessChrome/", "Headless Chrome"),
         ("Chrome/", "Chrome"),
         ("Safari/", "Safari"),
     ]
@@ -176,12 +149,12 @@ fn device_name(agent: &str) -> String {
         ("iPad", "iOS"),
         ("Windows", "Windows"),
         ("Mac OS", "macOS"),
-        ("Linux", "Linux"),
+        ("Linux", "GNU/Linux"),
     ]
     .into_iter()
     .find(|(marker, _)| agent.contains(marker))
     .map_or("Unknown OS", |(_, name)| name);
-    format!("{browser} on {system}")
+    format!("<strong>{browser}</strong> on <strong>{system}</strong>")
 }
 
 #[derive(Deserialize)]
@@ -254,38 +227,32 @@ mod tests {
     fn active_session_rows_hide_the_current_identifier_and_show_known_times() {
         let public_id = Uuid::from_u128(42);
         let time = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
-        let current = row(
-            Session {
-                public_id,
-                created_at: Some(time),
-                expires_at: time,
-                is_current: true,
-                ip_address: Some("192.0.2.1".into()),
-                user_agent: Some("Linux Chrome/123.0.0.0".into()),
-                last_seen_at: Some(time),
-            },
-            false,
-        );
+        let current = row(Session {
+            public_id,
+            created_at: Some(time),
+            expires_at: time,
+            is_current: true,
+            ip_address: Some("192.0.2.1".into()),
+            user_agent: Some("Linux Chrome/123.0.0.0".into()),
+            last_seen_at: Some(time),
+        });
         assert!(current.contains("This is your current session"));
-        assert!(current.contains("Signed in on"));
-        assert!(current.contains("Chrome on Linux"));
+        assert!(current.contains("Signed in</strong> on"));
+        assert!(current.contains("Chrome</strong> on <strong>GNU/Linux"));
         assert!(current.contains("192.0.2.1"));
         assert!(!current.contains("Revoke"));
         assert!(!current.contains(&public_id.to_string()));
 
-        let legacy = row(
-            Session {
-                public_id,
-                created_at: None,
-                expires_at: time,
-                is_current: false,
-                ip_address: None,
-                user_agent: None,
-                last_seen_at: None,
-            },
-            false,
-        );
-        assert!(legacy.contains("Expires on"));
-        assert!(legacy.contains(&format!("data-path=\"{INDEX}/{public_id}\"")));
+        let legacy = row(Session {
+            public_id,
+            created_at: None,
+            expires_at: time,
+            is_current: false,
+            ip_address: None,
+            user_agent: None,
+            last_seen_at: None,
+        });
+        assert!(legacy.contains("Expires</strong> on"));
+        assert!(legacy.contains(&format!("href=\"{INDEX}/{public_id}\"")));
     }
 }

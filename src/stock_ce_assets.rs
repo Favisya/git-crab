@@ -140,6 +140,10 @@ const ARCHIVE: &[u8] = include_bytes!("../web/ce.zip");
 // Keep the original Rspack dependency order, including shared chunks. Only emit
 // each script once when Rails would have included multiple entry points.
 pub(crate) fn scripts(entries: &[&str]) -> String {
+    scripts_excluding(entries, "")
+}
+
+pub(crate) fn scripts_excluding(entries: &[&str], base: &str) -> String {
     #[derive(Deserialize)]
     struct Entry {
         assets: Vec<String>,
@@ -162,7 +166,7 @@ pub(crate) fn scripts(entries: &[&str]) -> String {
     entries
         .iter()
         .flat_map(|name| &MANIFEST.entrypoints[*name].assets)
-        .filter(|file| seen.insert(file.as_str()))
+        .filter(|file| seen.insert(file.as_str()) && !base.contains(file.as_str()))
         .map(|file| format!(r#"<script defer src="/assets/webpack/{file}"></script>"#))
         .collect()
 }
@@ -401,6 +405,20 @@ mod tests {
             "pages.sessions",
             "pages.sessions.new",
             "pages.dashboard.projects",
+            "pages.dashboard.activity",
+            "pages.dashboard.home",
+            "pages.dashboard.todos.index",
+            "pages.dashboard.work_items",
+            "pages.projects.releases.index",
+            "pages.projects.releases.show",
+            "pages.projects.releases.new",
+            "pages.projects.releases.edit",
+            "pages.projects.forks.new",
+            "pages.projects.boards",
+            "pages.groups.boards",
+            "pages.registrations.new",
+            "pages.passwords.new",
+            "pages.profiles.passkeys.new",
             "pages.dashboard.groups.index",
             "pages.explore.projects",
             "pages.explore.groups",

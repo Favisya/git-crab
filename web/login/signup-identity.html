@@ -1,5 +1,10 @@
-  <div class="names">
-    <div class="form-group"><label for="new_user_first_name">{{first-name}}</label><input class="form-control gl-form-input" id="new_user_first_name" name="new_user[first_name]" autocomplete="given-name" data-testid="new-user-first-name-field" value="{{first-value}}" maxlength="128" autofocus required></div>
-    <div class="form-group"><label for="new_user_last_name">{{last-name}}</label><input class="form-control gl-form-input" id="new_user_last_name" name="new_user[last_name]" autocomplete="family-name" data-testid="new-user-last-name-field" value="{{last-value}}" maxlength="128" required></div>
-  </div>
-  <div class="form-group"><label for="new_user_email">Email</label><input class="form-control gl-form-input" id="new_user_email" type="email" name="new_user[email]" autocomplete="email" data-testid="new-user-email-field" value="{{email-value}}" maxlength="254" required><small>{{email-hint}}</small></div>
+<div class="name form-row">
+<div class="col form-group">
+<label for="new_user_first_name">{{first-name}}</label>
+<input class="form-control gl-form-input js-block-emoji js-validate-length js-track-error" data-max-length="128" data-max-length-message="{{first-length}}" data-testid="new-user-first-name-field" required title="{{required}}" type="text" name="new_user[first_name]" id="new_user_first_name" value="{{first-value}}">
+</div>
+<div class="col form-group">
+<label for="new_user_last_name">{{last-name}}</label>
+<input class="form-control gl-form-input js-block-emoji js-validate-length js-track-error" data-max-length="128" data-max-length-message="{{last-length}}" data-testid="new-user-last-name-field" required title="{{required}}" type="text" name="new_user[last_name]" id="new_user_last_name" value="{{last-value}}">
+</div>
+</div>

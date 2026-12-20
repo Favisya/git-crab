@@ -1,6 +1,7 @@
+pub(super) mod activity;
 mod groups;
-mod home_reviews;
-mod recent;
+pub(super) mod home_reviews;
+pub(super) mod recent;
 mod search;
 use crate::{
     App,
@@ -67,7 +68,12 @@ const PAGES: &[&str] = &[
 ];
 
 pub fn is_page(path: &str) -> bool {
-    PAGES.contains(&path) || path.starts_with("/groups/")
+    PAGES.contains(&path)
+        || path.starts_with("/groups/")
+        || path
+            .strip_prefix("/users/")
+            .and_then(|rest| rest.strip_suffix("/activity"))
+            .is_some_and(|username| !username.is_empty() && !username.contains('/'))
 }
 
 pub fn routes() -> Router<App> {
@@ -101,13 +107,19 @@ pub fn routes() -> Router<App> {
             }),
         )
         .route("/assets/dashboard.js", get(script))
-        .route("/assets/dashboard/{asset}", get(illustration))
-        .route("/api/dashboard/activity", get(activity))
+        .route("/api/dashboard/activity", get(activity::list))
+        .route("/users/{username}/activity", get(activity::personal))
         .route("/dashboard/groups.json", get(groups::browser_list))
         .route("/explore/groups.json", get(groups::browser_list))
         .route("/api/dashboard/groups", get(groups::list))
         .route("/{group}", get(groups::namespace))
-        .route("/groups/{*path}", get(groups::page))
+        .route(
+            "/groups/{*path}",
+            get(groups::page)
+                .post(super::planning_pages::group_write)
+                .put(super::planning_pages::group_write)
+                .delete(super::planning_pages::group_write),
+        )
         .route(
             "/api/dashboard/home-merge-requests",
             get(home_reviews::list),
@@ -154,6 +166,21 @@ async fn dashboard_page(
         )
             .into_response());
     }
+    if uri.path() == "/dashboard/activity"
+        && headers
+            .get("x-requested-with")
+            .is_some_and(|v| v == "XMLHttpRequest")
+    {
+        return activity::feed(
+            &app,
+            &headers,
+            axum::extract::Query::try_from_uri(&uri)
+                .map_err(|_| super::bad_request("Invalid activity query"))?
+                .0,
+        )
+        .await
+        .map(IntoResponse::into_response);
+    }
     if uri.path() == "/dashboard/issues" {
         let path = uri
             .query()
@@ -162,23 +189,6 @@ async fn dashboard_page(
         return Ok(axum::response::Redirect::temporary(&path).into_response());
     }
     web::home(State(app), headers).await
-}
-
-async fn illustration(
-    axum::extract::Path(name): axum::extract::Path<String>,
-) -> WebResult<impl IntoResponse> {
-    let body = match name.as_str() {
-        "status-success-sm.svg" => include_str!("../../web/dashboard/status-success-sm.svg"),
-        "search-sm.svg" => include_str!("../../web/dashboard/search-sm.svg"),
-        _ => return Err(crate::access::missing()),
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/svg+xml"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        body,
-    ))
 }
 
 async fn css() -> impl IntoResponse {
@@ -320,35 +330,4 @@ async fn projects(
         }
     }
     Ok(Json(response))
-}
-
-#[derive(Deserialize)]
-struct Activity {
-    filter: Option<String>,
-    page: Option<u32>,
-}
-
-async fn activity(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Query(q): Query<Activity>,
-) -> WebResult<Json<Value>> {
-    let actor = identify_v4(&app.db, &headers).await?;
-    let filter = q.filter.as_deref().unwrap_or("your_activity");
-    let page = q.page.unwrap_or(1);
-    if !matches!(
-        filter,
-        "your_activity" | "your_projects" | "starred" | "followed"
-    ) || page == 0
-    {
-        return Err(WebError(StatusCode::BAD_REQUEST, "Invalid activity query"));
-    }
-    let events = sqlx::query_scalar(include_str!("dashboard/activity.sql"))
-        .bind(actor)
-        .bind(filter)
-        .bind(i64::from(page - 1) * 20)
-        .fetch_one(&app.db)
-        .await
-        .map_err(internal)?;
-    Ok(Json(events))
 }

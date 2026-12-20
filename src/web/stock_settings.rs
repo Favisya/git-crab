@@ -87,11 +87,15 @@ pub(crate) const TWO_FACTOR_AUTH: Page = Page {
     title: "Password and authentication",
     path: "/-/profile/two_factor_auth",
     id: "profiles:two_factor_auths:show",
-    entry: None,
+    entry: Some("pages.profiles.two_factor_auths.c45e5633.chunk.js"),
+};
+pub(crate) const PASSKEY: Page = Page {
+    id: "profiles:passkeys:new",
+    entry: Some("pages.profiles.passkeys.new.274981d2.chunk.js"),
+    ..TWO_FACTOR_AUTH
 };
 pub(crate) const TWO_FACTOR_CODES: Page = Page {
     id: "profiles:two_factor_auths:codes",
-    entry: Some("pages.profiles.two_factor_auths.c45e5633.chunk.js"),
     ..TWO_FACTOR_AUTH
 };
 pub(crate) const TWO_FACTOR_REGISTERED: Page = Page {
@@ -104,6 +108,8 @@ pub(crate) struct Body<'a> {
     pub(crate) notice: &'a str,
     pub(crate) assets: &'a str,
     pub(crate) breadcrumb: Option<(&'a str, &'a str)>,
+    pub(crate) webauthn: Option<serde_json::Value>,
+    pub(crate) csrf_token: Option<&'a str>,
 }
 
 impl<'a> Body<'a> {
@@ -113,6 +119,8 @@ impl<'a> Body<'a> {
             notice: "",
             assets: "",
             breadcrumb: None,
+            webauthn: None,
+            csrf_token: None,
         }
     }
 }
@@ -146,7 +154,7 @@ pub(crate) async fn render(
     let lang = page_locale(headers);
     let nonce = uuid::Uuid::new_v4().simple();
     let avatar_url = format!("/api/v4/users/{id}/avatar");
-    let bootstrap = json!({
+    let mut bootstrap = json!({
         "revision":"1d622aeef06", "version":"19.6.2", "api_version":"v4",
         "relative_url_root":"", "asset_host":null, "webpack_public_path":ASSET_PREFIX,
         "features":{}, "locale":lang, "user_color_mode":"light", "user_color_scheme":"white",
@@ -154,7 +162,11 @@ pub(crate) async fn render(
         "current_user_id":id, "current_username":actor, "current_user_fullname":name,
         "current_user_avatar_url":avatar_url, "sprite_icons":SPRITE, "pat_prefix":"glpat-",
         "first_day_of_week":1, "time_display_relative":true,
-    }).to_string().replace('<', "\\u003c");
+    });
+    if let Some(options) = body.webauthn {
+        bootstrap["webauthn"] = json!({"options":options});
+    }
+    let bootstrap = bootstrap.to_string().replace('<', "\\u003c");
     let access = [
         TWO_FACTOR_AUTH.path,
         SSH_KEYS.path,
@@ -225,6 +237,7 @@ pub(crate) async fn render(
         title = title,
         page_id = page.id,
         nonce = nonce,
+        csrf_token = body.csrf_token.map_or_else(|| nonce.to_string(), escape),
         bootstrap = bootstrap,
         locale_tag = locale_tag,
         entry = entry,

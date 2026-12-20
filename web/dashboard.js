@@ -2,27 +2,19 @@
 
 function dashboardRoute() {
   const path = location.pathname;
-  const personalViews = {
-    "/dashboard/todos": "todos", "/dashboard/merge_requests": "assigned-merge-requests"
-  };
-  if (personalViews[path]) {
-    params.set("view", personalViews[path]);
+  if (path === "/dashboard/merge_requests") {
     return personal;
   }
-  if (path === "/dashboard/home") return dashboard.home;
   if (path.startsWith("/groups/")) {
-    const route = path.match(/^\/groups\/(.+?)\/-\/(boards|issues|work_items|labels|milestones|merge_requests)(?:\/(\d+))?$/);
+    const route = path.match(/^\/groups\/(.+?)\/-\/(issues|work_items|merge_requests)$/);
     if (route) {
       const group = route[1].split("/").map(decodeURIComponent).join("/");
-      if (route[2]==="boards") return () => issueBoards(true);
       if (route[2]==="issues" || route[2]==="work_items") return () => groupWorkItems(group);
-      if (route[2]==="merge_requests") return () => groupReviews(group);
-      return () => groupPlanningMetadata(group,route[2],route[3]);
+      return () => groupReviews(group);
     }
     params.set("group", path.slice("/groups/".length).split("/").map(decodeURIComponent).join("/"));
     return dashboard.groupDetail;
   }
-  if (path === "/dashboard/activity") return dashboard.activity;
   return null;
 }
 
@@ -69,188 +61,6 @@ const dashboard = (() => {
     testId(element("h1", row, title), "page-heading");
     return testId(element("div", row, "", "dash-actions"), "page-heading-actions");
   }
-  function replaceQuery(changes) {
-    const url = new URL(location.href);
-    for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === "") url.searchParams.delete(key); else url.searchParams.set(key, value);
-    }
-    return url.pathname + url.search;
-  }
-  function ago(value) {
-    const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
-    for (const [unit, threshold] of [["year",31536000],["month",2592000],["day",86400],["hour",3600],["minute",60]]) {
-      if (seconds >= threshold) {
-        const n = Math.floor(seconds / threshold);
-        return n + " " + unit + (n === 1 ? "" : "s") + " ago";
-      }
-    }
-    return "just now";
-  }
-  function readStored(key, fallback) {
-    try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); }
-    catch { return fallback; }
-  }
-  function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ } }
-  function widget(parent, title, id) {
-    const w = testId(element("section",parent,"","dash-widget"),id);
-    element("h2",w,title);
-    return w;
-  }
-  function widgetTabs(parent, options, onSelect, selectedKey = options[0][0]) {
-    const bar = element("div",parent,"","dash-tabs dash-widget-tabs");
-    bar.setAttribute("role","tablist");
-    const panel = element("div",parent,"","dash-tab-content");
-    panel.setAttribute("role","tabpanel");
-    function select(key) {
-      for (const b of bar.children) {
-        b.setAttribute("aria-selected",String(b.dataset.key === key)); b.tabIndex=b.dataset.key===key?0:-1;
-      }
-      panel.replaceChildren();
-      run(() => onSelect(key,panel));
-    }
-    for (const [key,title,count] of options) {
-      const b = button(bar,title,()=>select(key),"dash-tab");
-      b.dataset.key=key; b.setAttribute("role","tab");
-      b.onkeydown = event => {
-        if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
-        event.preventDefault();
-        const index = options.findIndex(([value])=>value===key);
-        const next = event.key==="Home"?0:event.key==="End"?options.length-1:
-          (index+(event.key==="ArrowLeft"?-1:1)+options.length)%options.length;
-        bar.children[next].focus(); select(options[next][0]);
-      };
-      if (count !== undefined) testId(element("span",b,String(count),"dash-count"),"tab-count");
-    }
-    select(selectedKey);
-    return panel;
-  }
-  function emptyLine(parent, message, asset, prefix) {
-    const box = element("div",parent,"", "dash-empty-line");
-    if (asset) {
-      const img=element("img",box);img.src="/assets/dashboard/"+asset+".svg";img.alt="";img.width=64;img.height=64;
-    }
-    const p=element("p",box);
-    if (prefix) {element("strong",p,prefix);p.append(" ");}
-    p.append(message);
-  }
-  async function todos(parent) {
-    const w=widget(parent,"Items that need your attention","homepage-todos-widget");
-    const options=[["","All"],["review_requested","Review requested"],["assigned","Assigned"],["build_failed","Build failed"],["unmergeable","Unmergeable"],["review_submitted","Review submitted"]];
-    async function refreshCounts() {
-      const counts=await json("/api/dashboard/todo-counts");
-      for (const [key] of options.slice(1)) {
-        const tab=w.querySelector(`[role="tab"][data-key="${key}"]`);
-        const value=key==="review_submitted" ? ["review_submitted","review_approved","review_changes_requested"]
-          .reduce((sum,action)=>sum+(counts[action]||0),0) : counts[key]||0;
-        const badge=tab.querySelector(".dash-count") || testId(element("span",tab,"","dash-count"),"tab-count");
-        badge.textContent=value>5?"5+":String(value);
-        badge.setAttribute("aria-label",value>5?"More than 5 to-do items":`${value} to-do item${value===1?"":"s"}`);
-      }
-    }
-    widgetTabs(w,options,async (key,panel)=>{
-      const active = Symbol(); panel.dashboardRequest = active;
-      const list = await json("/api/v4/todos?state=pending&per_page=5"+(key?"&action="+key:""));
-      if (panel.dashboardRequest !== active) return;
-      if (!list.length) {
-        if (key) emptyLine(panel,"Sorry, your filter produced no results","search-sm");
-        else emptyLine(panel,"All your to-do items are done.","status-success-sm","Good job!");
-        return;
-      }
-      for (const item of list) {
-        const line = element("div",panel,"","dash-todo-row");
-        anchor(line,item.target.title,item.target.web_url);
-        element("small",line,item.project.path_with_namespace);
-        button(line,"Mark as done",()=>run(async ()=>{
-          await sendJson("/api/v4/todos/"+item.id+"/mark_as_done",undefined);
-          w.querySelector('[aria-selected="true"]').click();
-          await refreshCounts();
-        }));
-      }
-    });
-    anchor(w,"All to-do items","/dashboard/todos","dash-footer-link");
-    await refreshCounts();
-  }
-  const activityFilters = {your_activity:"Your activity",your_projects:"Your projects",starred:"Starred projects",followed:"Followed users"};
-  function activityList(parent, rows) {
-    if (!rows.length) {
-      testId(element("p",parent,"Start creating merge requests, pushing code, commenting in issues, and doing other work to view a feed of your activity here.","dash-empty-message"),"empty-state");
-      return;
-    }
-    const list = element("ul",parent,"","dash-list dash-feed");
-    for (const item of rows) {
-      const li=element("li",list);
-      element("strong",li,item.actor); li.append(" "+item.action+" ");
-      const project="/"+item.path.split("/").map(encodeURIComponent).join("/");
-      anchor(li,item.title,project+(item.item_path||"")); li.append(" in "); anchor(li,item.path,project);
-      element("small",li,ago(item.created_at));
-    }
-  }
-  async function feed(parent, full) {
-    const w = full ? parent : widget(parent,"Follow the latest updates","homepage-activity-widget");
-    const top = element("div",w,"","dash-feed-controls");
-    const select = element("select",top); select.setAttribute("aria-label","Activity filter");
-    const initial = params.get("filter") || "your_activity";
-    for (const [key,title] of Object.entries(activityFilters)) {
-      const option = element("option",select,title);option.value=key;option.selected=key===initial;
-    }
-    const body=element("div",w); let request=0;
-    async function load() {
-      const id=++request;
-      const page=full?Math.max(1,Number(params.get("page")||1)):1;
-      const rows=await json("/api/dashboard/activity?"+new URLSearchParams({filter:select.value,page}));
-      if (request!==id) return;
-      body.replaceChildren(); activityList(body,full?rows:rows.slice(0,5));
-      if (full) {
-        const bar=element("div",body,"","dash-pagination");
-        if (page>1) anchor(bar,"Previous",replaceQuery({page:page-1}));
-        if (rows.length===20) anchor(bar,"Next",replaceQuery({page:page+1}));
-      }
-    }
-    select.onchange=()=>{ if (full) location.href=replaceQuery({filter:select.value,page:null}); else run(load); };
-    if (!full) anchor(w,"All activity","/dashboard/activity","dash-footer-link");
-    await load();
-  }
-  async function activity() { const root=start("Activity","activity");heading(root,"Activity");await feed(root,true); }
-  function locally(parent,user) {
-    const key="forge:homepage:hide-local:"+user.id;
-    if (readStored(key,false)) return;
-    const w=widget(parent,"Use GitCrab locally","homepage-use-gitlab-locally-widget");
-    const close=button(w,"",()=>{save(key,true);w.remove();},"dash-remove");
-    close.setAttribute("aria-label","Remove Use GitCrab locally widget");icon(close,"close");
-    for (const [name,description,links] of [
-      ["Install a GitLab extension in your IDE","See GitLab’s setup instructions for supported editors.",[["VS Code","https://docs.gitlab.com/editor_extensions/visual_studio_code/setup/"],["JetBrains","https://docs.gitlab.com/editor_extensions/jetbrains_ide/setup/"]]],
-      ["Install the GitLab CLI","See GitLab’s command line reference.",[["GitLab CLI","https://gitlab.com/gitlab-org/cli#installation"]]]
-    ]) {
-      const d=element("details",w,"","dash-local-option");element("summary",d,name);
-      element("p",d,description);
-      for (const [title,url] of links) anchor(d,title,url);
-    }
-  }
-  async function myReviews(parent) {
-    const w=widget(parent,"Merge requests","homepage-merge-requests-widget");
-    const sections=await json("/api/dashboard/home-merge-requests");
-    widgetTabs(w,[["assigned","Assigned to you",sections.assigned?.count||0],["review","Review requested",sections.review?.count||0]],(key,panel)=>{
-      const rows=sections[key]?.items||[];
-      if (!rows.length) {
-        testId(element("p",panel,key==="review"?"No merge requests to review.":"No merge requests assigned to you.","dash-empty-message"),"empty-state");
-        return;
-      }
-      function show(expanded) {
-        panel.replaceChildren();
-        const list=testId(element("ul",panel,"","dash-list dash-home-reviews"),key==="review"?"review-requested-list":"assigned-list");
-        for (const item of rows.slice(0,expanded?8:4)) {
-          const row=element("li",list);
-          element("small",row,item.project+(key==="review"?" · "+item.author:""));
-          anchor(row,item.title,"/"+item.path.split("/").map(encodeURIComponent).join("/"));
-          const at=element("time",row,"Updated "+new Date(item.updated_at).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}));
-          at.dateTime=item.updated_at;
-        }
-        if (rows.length>4) testId(button(panel,expanded?"Show less":"Show more",()=>show(!expanded),"dash-more-reviews"),"toggle-button");
-      }
-      show(false);
-    });
-    anchor(w,"All merge requests","/dashboard/merge_requests","dash-footer-link");
-  }
   function recordView(kind,projectId,targetNumber) {
     // Browsing remains usable for signed-out visitors and if recent history is unavailable.
     const guest = document.body.dataset.repositoryGuest === "true" ||
@@ -259,32 +69,6 @@ const dashboard = (() => {
       requestApi("/api/dashboard/recent", {method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({kind,project_id:projectId,target_number:targetNumber})}).catch(()=>{});
     }
-  }
-  async function quickAccess(parent,user) {
-    const w=widget(parent,"Quick access","homepage-quick-access-widget");
-    const key="forge:homepage:quick-access:"+user.id;
-    const pref=readStored(key,"recent");
-    const panel=widgetTabs(w,[["recent","Recently viewed"],["projects","Projects"]],async (mode,body)=>{
-      save(key,mode);
-      if (mode==="recent") {
-        const items=await json("/api/dashboard/recent");
-        if (readStored(key,"recent")!==mode) return;
-        if (!items.length) element("p",body,"Work items, merge requests, and wiki pages you visit will appear here.","dash-empty-message");
-        for (const item of items) {
-          const path="/"+item.project_path.split("/").map(encodeURIComponent).join("/")+
-            item.suffix.split("/").map(encodeURIComponent).join("/");
-          const row=anchor(element("div",body,"","dash-quick-project"),"",path);
-          icon(row,{issue:"work-item-issue",review:"merge-request",wiki:"book"}[item.kind]);
-          row.append(" "+item.title);
-        }
-      } else {
-        const result=await json("/api/dashboard/projects?tab=member&sort=latest_activity_desc");
-        if (readStored(key,"recent")!==mode) return;
-        if (!result.items.length) element("p",body,"No projects match your selected display options.","dash-empty-message");
-        for (const item of result.items.slice(0,5)) anchor(element("div",body,"","dash-quick-project"),item.namespace+" / "+item.name,"/"+item.path);
-      }
-    },pref==="projects"?"projects":"recent");
-    panel.previousElementSibling.classList.add("dash-segmented");
   }
   let emojiCatalog;
   async function statusJson(path, options) {
@@ -300,17 +84,6 @@ const dashboard = (() => {
     if (name === "speech_balloon") return "💬";
     const all = await loadEmoji();
     return all.find(emoji => emoji.n === name.replace(/^:|:$/g,""))?.e || "💬";
-  }
-  async function applyStatus(button, status) {
-    button.querySelector(".dash-status-badge")?.remove();
-    const label=status.message || (status.availability==="busy"?"Busy":"Set status");
-    button.title=label;
-    button.setAttribute("aria-label",label);
-    if (status.emoji) {
-      const emoji=await statusEmoji(status.emoji);
-      const badge=testId(element("span",button,"","dash-status-badge"),"status-emoji-badge");
-      badge.textContent=emoji;
-    }
   }
   async function statusFields(form, status, reportError, inline = false) {
     form.classList.add("dash-status-controls");
@@ -433,23 +206,6 @@ const dashboard = (() => {
     modal.addEventListener("close",()=>{modal.remove();opener?.focus();},{once:true});
     modal.showModal();input.focus();
   }
-  async function home() {
-    const user=await json("/api/v4/user");
-    const root=start("Home","home");
-    const greet=testId(element("div",root,"","dash-greeting"),"homepage-greeting-header");
-    const profile=testId(button(greet,"",()=>run(statusDialog),"dash-status-trigger"),"status-modal-trigger");
-    const img=element("img",profile);img.src=user.avatar_url;img.alt="avatar for "+user.name;img.width=72;img.height=72;
-    document.addEventListener("forge:status-changed",event=>run(()=>applyStatus(profile,event.detail)));
-    run(async()=>applyStatus(profile,await json("/api/v4/user/status")));
-    const title=element("div",greet);
-    testId(element("h2",title,user.name),"greeting-name");
-    const hour = new Date().getHours();
-    testId(element("p",title,hour<5 || hour>=18?"Good evening":hour<12?"Good morning":"Good afternoon"),"greeting-message");
-    const grid=element("div",root,"","dash-home-grid");
-    const left=element("div",grid,"","dash-stack");const right=element("aside",grid,"","dash-stack");
-    locally(right,user);
-    await Promise.all([todos(left),feed(left,false),myReviews(right),quickAccess(right,user)]);
-  }
   const groupUrl=path=>"/groups/"+path.split("/").map(encodeURIComponent).join("/");
   async function groupDetail() {
     const group=await json("/api/v4/groups/"+encodeURIComponent(params.get("group")));
@@ -472,5 +228,5 @@ const dashboard = (() => {
   document.addEventListener("forge:set-status",()=>statusDialog().catch(error=>{
     document.dispatchEvent(new CustomEvent("forge:status-error",{detail:error.message}));
   }));
-  return {home,groupDetail,activity,recordView,statusEmoji};
+  return {groupDetail,recordView,statusEmoji};
 })();

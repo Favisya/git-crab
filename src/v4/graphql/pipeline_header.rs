@@ -107,6 +107,7 @@ pub(super) struct UserStatus {
     message: Option<String>,
     emoji: String,
     availability: Availability,
+    pub(super) clear_status_at: Option<super::Time>,
 }
 
 impl UserStatus {
@@ -114,6 +115,7 @@ impl UserStatus {
         Self {
             emoji,
             message,
+            clear_status_at: None,
             availability: if availability == "busy" {
                 Availability::Busy
             } else {

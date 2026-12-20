@@ -9,7 +9,7 @@ pub(in crate::v4::graphql) mod cards;
 
 const GLOBAL_PREFIX: &str = "gid://gitlab/List/";
 
-pub(super) struct ListId(i64);
+pub(in crate::v4::graphql) struct ListId(pub(super) i64);
 
 #[Scalar(name = "ListID")]
 impl ScalarType for ListId {
@@ -72,7 +72,7 @@ impl LabelObject {
 
 #[derive(SimpleObject)]
 #[graphql(name = "BoardList", complex)]
-pub(super) struct ListObject {
+pub(in crate::v4::graphql) struct ListObject {
     #[graphql(skip)]
     board_id: i64,
     #[graphql(skip)]
@@ -88,16 +88,21 @@ pub(super) struct ListObject {
 }
 
 impl ListObject {
-    fn new(board: &BoardObject, row: BoardList, filters: Option<cards::CardFilters>) -> Self {
+    pub(super) fn new(
+        board_id: i64,
+        row: BoardList,
+        filters: Option<cards::CardFilters>,
+        collapsed: bool,
+    ) -> Self {
         Self {
-            board_id: board.board_id,
+            board_id,
             list_id: row.id,
             issue_filters: filters,
             id: ID(format!("{GLOBAL_PREFIX}{}", row.id)),
             title: row.name.clone(),
             position: row.position,
             list_type: row.kind,
-            collapsed: Some(false),
+            collapsed: Some(collapsed),
             label: row.label_id.map(|id| {
                 LabelObject::new(
                     id,
@@ -150,10 +155,17 @@ pub(super) async fn read(
                 LIMIT $3 OFFSET $4"
             )).bind(board.board_id).bind(id).bind(end-start).bind(start)
                 .fetch_all(&mut *tx).await.map_err(|error|graphql_error(internal(error)))?;
+            let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+            let collapsed: std::collections::HashSet<i64> = sqlx::query_scalar(
+                "SELECT list_id FROM collapsed_board_lists WHERE username=$1 AND list_id=ANY($2)")
+                .bind(&request.actor).bind(&ids)
+                .fetch_all(&mut *tx).await.map_err(|error|graphql_error(internal(error)))?
+                .into_iter().collect();
             tx.commit().await.map_err(|error|graphql_error(internal(error)))?;
             let mut page = Connection::new(start>0,end<total);
             page.edges.extend(rows.into_iter().enumerate().map(|(index,row)| {
-                Edge::new(OpaqueCursor(start+index as i64+1),ListObject::new(board,row,filters.clone()))
+                let hidden=collapsed.contains(&row.id);
+                Edge::new(OpaqueCursor(start+index as i64+1),ListObject::new(board.board_id,row,filters.clone(),hidden))
             }));
             Ok::<_,async_graphql::Error>(page)
         }

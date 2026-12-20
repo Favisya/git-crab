@@ -1,7 +1,0 @@
-.login-page .brand { width: auto; }
-.login-page .register { text-align: center; margin-top: .5rem; }
-.login-page [role=alert] { padding: .75rem 1rem; border-radius: .5rem; background: var(--gl-background-color-danger-subtle); }
-.login-page .names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.login-page .secret { position: relative; }
-.login-page .secret input { padding-inline-end: 2.5rem; }
-.login-page .secret button { position: absolute; inset-block-start: 0; inset-inline-end: 0; }

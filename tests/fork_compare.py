@@ -6,7 +6,7 @@ import tempfile
 from urllib.parse import urlencode
 
 import gitlab
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import smoke
 from work_item_session import password, sign_in
 
@@ -69,21 +69,27 @@ def exercise(root):
                 page=browser.new_page()
                 sign_in(page,base,"reader",password(env,"reader"))
                 page.goto(parent.web_url+"/-/forks")
-                page.locator("#forks-list a",has_text=child.path_with_namespace).click()
+                page.locator('a[href="/reader/code"] .project-name').click()
                 page.wait_for_url(child.web_url)
-                page.locator("#repo-actions-menu summary").click()
-                page.locator("#compare-parent").click()
-                page.locator("#compare-files details").first.wait_for()
-                assert page.locator("#compare-form [name=from_project_id]").input_value()==str(parent.id)
+                page.goto(child.web_url+"/-/compare?from=main&to=main")
+                target=page.get_by_test_id("targetRevisionCard")
+                target.get_by_role("button",name="reader / code").click()
+                page.get_by_role("option",name="owner / code",exact=True).click()
+                expect(target.locator("[name=from_project_id]")).to_have_value(str(parent.id))
+                page.get_by_test_id("compare-button").click()
+                expect(page.get_by_test_id("rd-diff-file")).to_have_count(1)
+                expect(target.locator("[name=from_project_id]")).to_have_value(str(parent.id))
                 page.goto(result["web_url"])
-                page.locator("#compare-files details").first.wait_for()
-                assert page.locator("#compare-form [name=from_project_id]").input_value()==str(parent.id)
-                assert page.locator("#compare-files details").count()==1
-                page.goto(child.web_url+"/-/forks")
-                page.locator("#unlink-fork summary").click()
+                expect(target.locator("[name=from_project_id]")).to_have_value(str(parent.id))
+                expect(page.get_by_test_id("rd-diff-file")).to_have_count(1)
+                page.goto(child.web_url+"?view=settings")
+                page.get_by_role("button",name="Remove fork relationship",exact=True).click()
+                expect(page.get_by_test_id("confirm-danger-modal-button")).to_be_disabled()
+                page.get_by_test_id("confirm-danger-field").fill(child.path)
                 with page.expect_navigation():
-                    page.locator("#unlink-confirm").click()
-                page.locator("#forks-empty").wait_for()
+                    page.get_by_test_id("confirm-danger-modal-button").click()
+                page.goto(child.web_url+"/-/forks")
+                page.locator(".gl-empty-state").wait_for()
                 browser.close()
             # Neither the other side's SHA nor cross-project alternates are installed in live storage.
             for owner,name,foreign in [("owner","code",downstream),("reader","code",upstream)]:

@@ -1,5 +1,5 @@
 WITH active AS (
-    SELECT c.id,c.assigned,c.requested AND c.id<>ALL($3) AS requested,r.updated_at,
+    SELECT c.id,r.api_id,c.assigned AND ($4 OR r.author=$1) AS assigned,c.requested AND c.id<>ALL($3) AS requested,r.updated_at,
         jsonb_build_object('title',r.title,'path',p.owner||'/'||p.name||'/-/merge_requests/'||r.iid,
             'project',n.name||' / '||p.display_name,'author',coalesce(a.display_name,a.username),
             'updated_at',r.updated_at) AS item
@@ -10,11 +10,11 @@ WITH active AS (
     WHERE c.id<>ALL($2) AND NOT coalesce(src.detached,false)
       AND forge_merge_requests_available(r.project_id,$1)
 ), ranked AS (
-    SELECT tab,item,row_number() OVER (PARTITION BY tab ORDER BY updated_at DESC,id DESC) AS pos
+    SELECT tab,api_id,item,row_number() OVER (PARTITION BY tab ORDER BY updated_at DESC,id DESC) AS pos
     FROM active CROSS JOIN (VALUES ('assigned'),('review')) t(tab)
     WHERE (tab='assigned' AND assigned) OR (tab='review' AND requested)
-), sections AS (
-    SELECT tab,jsonb_build_object('count',count(*),'items',jsonb_agg(item ORDER BY pos) FILTER(WHERE pos<=8)) AS value
-    FROM ranked GROUP BY tab
 )
-SELECT coalesce(jsonb_object_agg(tab,value),'{}'::jsonb) FROM sections
+SELECT tab,count(*) AS total,
+    coalesce(array_agg(api_id ORDER BY pos) FILTER(WHERE pos <= $5),'{}') AS ids,
+    coalesce(jsonb_agg(item ORDER BY pos) FILTER(WHERE pos <= $5),'[]'::jsonb) AS items
+FROM ranked GROUP BY tab

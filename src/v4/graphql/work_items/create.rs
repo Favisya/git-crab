@@ -75,7 +75,7 @@ pub(in crate::v4::graphql) struct WorkItemCreatePayload {
     client_mutation_id: Option<String>,
 }
 
-fn global_id(id: &ID, models: &[&str]) -> Result<i64> {
+pub(in crate::v4::graphql) fn global_id(id: &ID, models: &[&str]) -> Result<i64> {
     id.strip_prefix("gid://gitlab/")
         .and_then(|value| value.split_once('/'))
         .filter(|(model, _)| models.contains(model))
@@ -300,7 +300,7 @@ pub(in crate::v4::graphql) enum MilestoneSort {
 
 #[derive(SimpleObject)]
 pub(in crate::v4::graphql) struct MilestoneConnection {
-    nodes: Vec<CardMilestone>,
+    pub(in crate::v4::graphql) nodes: Vec<CardMilestone>,
 }
 
 pub(in crate::v4::graphql) async fn milestones(

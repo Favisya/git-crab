@@ -35,6 +35,21 @@ def check(root, env, dsn, browser_check):
         def visit(user, kind, number, want=204):
             call(recent,user,'POST',{'kind':kind,'project_id':p['id'],'target_number':number},want=want)
         def titles(user):return [r['title'] for r in call(recent,user)]
+        def homepage_titles(user):
+            result=call('/api/graphql',user,'POST',{'query':"""
+                query RecentlyViewedItems {
+                  currentUser {
+                    recentlyViewedItems {
+                      item {
+                        ... on WorkItem { title }
+                        ... on WikiPage { title }
+                      }
+                    }
+                  }
+                }"""})
+            assert not result.get('errors'),result.get('errors')
+            return [r['item']['title'] for r in result['data']['currentUser']['recentlyViewedItems']]
+
         visit('reader','issue',issue['iid'],want=404)
         call(recent,None,want=401)
         member='/api/projects/owner/recent/members/reader'
@@ -44,14 +59,14 @@ def check(root, env, dsn, browser_check):
         assert titles('reader')==['Initial issue']
         call(issue_path,method='PUT',data={'title':'Renamed issue'})
         visit('reader','wiki',wiki['wiki_page_meta_id'])
-        assert titles('reader')==['First Page','Renamed issue']
+        assert titles('reader')==homepage_titles('reader')==['First Page','Renamed issue']
         updated=call(project+'/wikis/First-Page',method='PUT',data={'title':'Second Page'})
         assert updated['wiki_page_meta_id']==wiki['wiki_page_meta_id']
         assert call(recent,'reader')[0]['suffix']=='/-/wikis/Second-Page'
         call(project,method='PUT',data={'wiki_access_level':'disabled'})
         assert titles('reader')==['Renamed issue']
         call(member,method='DELETE',want=204)
-        assert titles('reader')==[]
+        assert titles('reader')==homepage_titles('reader')==[]
         call(member,method='PUT',data={'role':'reader'},want=204)
         assert titles('reader')==['Renamed issue']
         call(project,method='PUT',data={'wiki_access_level':'enabled'})

@@ -60,6 +60,7 @@ pub(crate) use merge_requests::draft_event;
 pub(crate) mod metadata;
 pub(crate) mod milestones;
 mod notes;
+pub(crate) mod planning_pages;
 pub(crate) use notes::webhook::review_created as enqueue_review_note;
 pub(crate) mod notification_settings;
 pub(crate) mod notifications;

@@ -6,6 +6,7 @@ use async_graphql::{
     connection::{self, Connection, Edge, OpaqueCursor},
 };
 
+pub(super) mod actions;
 pub(super) mod label_lists;
 pub(super) use label_lists::cards::{MoveInput, MovePayload, move_card};
 
@@ -154,6 +155,27 @@ pub(super) async fn list(
     ).await
 }
 
+pub(super) async fn recent(
+    ctx: &Context<'_>,
+    scope: Scope,
+) -> Result<Connection<OpaqueCursor<i64>, BoardObject>> {
+    let request = ctx.data::<ApiRequest>()?;
+    let boards:Vec<storage::Board>=sqlx::query_as(
+        "SELECT b.id,b.name,b.hide_backlog_list,b.hide_closed_list FROM project_boards b
+         JOIN board_visits v ON v.board_id=b.id
+         WHERE v.username=$1 AND (b.project_id=$2 OR b.group_id=$3) ORDER BY v.visited_at DESC LIMIT 10"
+    ).bind(&request.actor).bind(scope.project()).bind(scope.group())
+        .fetch_all(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
+    let mut page = Connection::new(false, false);
+    page.edges.extend(
+        boards
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| Edge::new(OpaqueCursor(index as i64 + 1), BoardObject::new(row))),
+    );
+    Ok(page)
+}
+
 pub(super) struct GroupObject(pub(super) groups::Namespace);
 
 #[derive(SimpleObject)]
@@ -261,6 +283,112 @@ impl GroupObject {
     ) -> Option<Connection<OpaqueCursor<i64>, CustomEmoji>> {
         // GitCrab does not store group custom emoji. The ordinary picker can use the built-in catalog.
         None
+    }
+
+    async fn recent_issue_boards(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Connection<OpaqueCursor<i64>, BoardObject>> {
+        recent(ctx, Scope::Group(self.0.id)).await
+    }
+
+    async fn projects(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        include_subgroups: Option<bool>,
+        with_issues_enabled: Option<bool>,
+    ) -> Result<super::projects::ProjectConnection> {
+        let mut query = super::projects::Query {
+            search,
+            with_issues_enabled,
+            ..Default::default()
+        };
+        if include_subgroups.unwrap_or_default() {
+            query.scope = Some(super::projects::UserScope::Group(self.0.id));
+        } else {
+            query.namespace_path = Some(ID(self.0.full_path.clone()));
+        }
+        query.load(ctx, after, None, first, None).await
+    }
+
+    async fn labels(
+        &self,
+        ctx: &Context<'_>,
+        search_term: Option<String>,
+        include_ancestor_groups: Option<bool>,
+        #[graphql(name = "onlyGroupLabels")] _only_group_labels: Option<bool>,
+    ) -> Result<super::mr_list::item::LabelConnection> {
+        let req = ctx.data::<ApiRequest>()?;
+        let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(
+            "SELECT l.id,l.group_id,l.name,l.color,l.description FROM project_labels l
+             JOIN namespaces n ON n.id=$1
+             WHERE (l.group_id=n.id OR ($2 AND n.traversal_ids @> ARRAY[l.group_id]))
+             AND NOT l.archived AND strpos(lower(l.name),lower($3))>0
+             ORDER BY lower(l.name),l.id LIMIT 100",
+        )
+        .bind(self.0.id)
+        .bind(include_ancestor_groups.unwrap_or_default())
+        .bind(search_term.unwrap_or_default())
+        .fetch_all(&req.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        Ok(super::mr_list::item::LabelConnection::new(
+            rows.into_iter()
+                .map(|(id, group, name, color, description)| {
+                    label_lists::LabelObject::new(id, Some(group), name, color, description, false)
+                })
+                .collect(),
+        ))
+    }
+
+    async fn milestones(
+        &self,
+        ctx: &Context<'_>,
+        search_title: Option<String>,
+        include_ancestors: Option<bool>,
+        include_descendants: Option<bool>,
+        #[graphql(name = "sort")] _sort: Option<super::work_items::create::MilestoneSort>,
+        state: Option<super::work_items::create::MilestoneStateEnum>,
+    ) -> Result<super::work_items::create::MilestoneConnection> {
+        use super::work_items::create::{MilestoneConnection, MilestoneStateEnum};
+        let req = ctx.data::<ApiRequest>()?;
+        let state = match state {
+            Some(MilestoneStateEnum::Active) => Some("active"),
+            Some(MilestoneStateEnum::Closed) => Some("closed"),
+            _ => None,
+        };
+        let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT m.data FROM milestone_details m
+             JOIN namespaces n ON n.id=$1 JOIN namespaces g ON g.id=m.group_id
+             WHERE (g.id=n.id OR ($2 AND n.traversal_ids @> ARRAY[g.id])
+              OR ($3 AND g.traversal_ids @> ARRAY[n.id] AND
+                   (g.visibility='public' OR (g.visibility='internal' AND forge_can_read_internal($6))
+                    OR EXISTS(SELECT FROM namespace_membership a WHERE a.namespace_id=g.id AND a.actor=$6))))
+             AND ($4::text IS NULL OR m.state=$4) AND strpos(lower(m.title),lower($5))>0
+             ORDER BY (m.data->>'expired')::boolean, m.due_date,m.id LIMIT 100",
+        )
+        .bind(self.0.id)
+        .bind(include_ancestors.unwrap_or_default())
+        .bind(include_descendants.unwrap_or_default())
+        .bind(state)
+        .bind(search_title.unwrap_or_default())
+        .bind(&req.actor)
+        .fetch_all(&req.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        Ok(MilestoneConnection {
+            nodes: rows
+                .iter()
+                .filter_map(|row| {
+                    label_lists::cards::CardMilestone::from_data(&self.0.full_path, row)
+                })
+                .collect(),
+        })
     }
 
     async fn board(&self, ctx: &Context<'_>, id: BoardId) -> Result<Option<BoardObject>> {

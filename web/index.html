@@ -12,34 +12,8 @@
     <div id="global-work-message" aria-live="polite"></div><ul id="global-work-list"></ul>
     <div id="global-work-pages"><button id="global-prev" type="button" data-work-en="Previous" hidden>Назад</button><button id="global-next" type="button" data-work-en="Next" hidden>Вперёд</button></div>
   </section>
-  <section id="planning-boards" class="work-items" hidden>
-    <div class="work-heading"><h1 data-work-en="Issue boards">Доски задач</h1><select id="planning-board-picker" aria-label="Issue board" hidden></select></div>
-    <form id="planning-board-create" class="planning-toolbar" hidden>
-      <label><span data-work-en="Board name">Название доски</span><input name="name" required maxlength="255"></label>
-      <button data-work-en="Create board">Создать доску</button>
-    </form>
-    <form id="planning-board-filter" class="planning-toolbar" hidden>
-      <label><span data-work-en="Search">Поиск</span><input name="search" type="search"></label>
-      <label><span data-work-en="Labels">Метки</span><input name="label" list="planning-board-labels"></label>
-      <label><span data-work-en="Milestone">Этап</span><input name="milestone" list="planning-board-milestones"></label>
-      <button data-work-en="Apply">Применить</button>
-    </form>
-    <datalist id="planning-board-labels"></datalist><datalist id="planning-board-milestones"></datalist>
-    <form id="planning-board-list-form" class="planning-toolbar" hidden>
-      <label><span data-work-en="List label">Метка списка</span><select name="label" required><option value="" data-work-en="Select a label">Выберите метку</option></select></label>
-      <button data-work-en="Add list">Добавить список</button>
-    </form>
-    <p id="planning-board-empty" data-work-en="No issue boards." hidden>Досок пока нет.</p>
-    <div id="planning-board-grid" class="planning-board-grid" aria-live="polite"></div>
-  </section>
   <section id="planning-collection" class="work-items" hidden>
     <h1 id="planning-collection-title"></h1>
-    <p id="planning-collection-detail" hidden></p>
-    <form id="planning-collection-create" class="planning-toolbar" hidden>
-      <label><span></span><input name="title" maxlength="255" required></label>
-      <label><span data-work-en="Color">Цвет</span><input name="color" type="color" value="#6699cc"></label>
-      <button data-work-en="Create">Создать</button>
-    </form>
     <form id="planning-collection-form" class="planning-toolbar">
       <label><span data-work-en="Search">Поиск</span><input name="search" type="search"></label>
       <label><span data-work-en="State">Состояние</span><select name="state"><option value="" data-work-en="All">Все</option><option value="active" data-work-en="Active">Активные</option><option value="closed" data-work-en="Closed">Закрытые</option></select></label>
@@ -82,7 +56,6 @@
   </section>
   <section id="personal" hidden>
     <div class="heading"><h1 id="personal-title"></h1></div>
-    <div id="todo-tabs" class="toolbar" hidden><a href="/dashboard/todos">Pending</a><a href="/dashboard/todos?state=done">Done</a><button type="button" id="todo-done-all" hidden>Mark all as done</button></div>
     <ul class="panel" id="personal-list"></ul><button id="personal-more" hidden>Show more</button>
   </section>
   <section id="keys" hidden>
@@ -145,24 +118,7 @@
       <button id="project-overview-more" type="button" hidden>Show more</button>
     </section>
     <p id="project-state" role="status" hidden></p>
-    <form id="fork-form" hidden>
-      <label>Namespace <input name="namespace" placeholder="My namespace" autocomplete="off"></label>
-      <label>New project path <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
-      <label>Branch <input name="branch" placeholder="All branches and tags" autocomplete="off"></label>
-      <button type="submit">Create private fork</button>
-    </form>
     <p id="fork-parent" hidden></p>
-    <section id="forks-view" hidden>
-      <h2>Project forks</h2>
-      <ul id="forks-list"></ul>
-      <p id="forks-empty" hidden>No forks available.</p>
-      <button type="button" id="more-forks" hidden>Show more</button>
-      <details id="unlink-fork" hidden>
-        <summary>Unlink fork</summary>
-        <p>This removes links to the parent project and direct forks. All repositories and their history are preserved.</p>
-        <button type="button" id="unlink-confirm">Unlink fork</button>
-      </details>
-    </section>
     <section id="wiki-view" data-testid="wiki-app" hidden>
       <h2 id="wiki-heading" data-testid="page-heading">Wiki</h2>
       <div id="wiki-actions">
@@ -278,82 +234,9 @@
       <details id="compare-history" hidden><summary>Commits</summary><ol class="panel" id="compare-commits"></ol></details>
       <div id="compare-files"></div>
     </section>
-    <section id="releases-view" hidden>
-      <h2 id="release-list-heading">Releases</h2>
-      <a id="release-new-link" hidden>Create release</a>
-      <ul id="release-list" class="panel"></ul><p id="releases-empty" hidden>No releases yet.</p>
-      <button type="button" id="more-releases" hidden>More releases</button>
-      <details id="release-create" hidden><summary>Create release</summary>
-        <form id="release-create-form" class="issue-form">
-          <label>Release tag <input name="tag_name" required maxlength="1024"></label>
-          <label>Branch, tag or SHA for the new tag <input name="ref" maxlength="1024"></label>
-          <label>Release title <input name="name" maxlength="255"></label>
-          <label>Release notes <textarea name="description" maxlength="65536"></textarea></label>
-          <label>Release milestones <select multiple name="milestone_ids"></select></label>
-          <button type="button" name="more_milestones" hidden>More milestones</button>
-          <button>Create release</button><a id="release-create-cancel" hidden>Cancel</a>
-        </form>
-      </details>
-    </section>
-    <section id="release-view" hidden>
-      <h2 id="release-title"></h2><p id="release-meta"></p><p id="release-commit"></p>
-      <div id="release-downloads" class="toolbar"></div><div id="release-description" class="issue-text"></div>
-      <ul class="panel" id="release-milestones" hidden></ul>
-      <ul class="panel" id="release-assets" hidden></ul>
-      <details id="release-asset-editor" hidden><summary>Asset links</summary>
-        <form class="issue-form" id="asset-form">
-          <label>Link name <input name="name" required maxlength="255"></label>
-          <label>File URL <input name="url" type="url" required maxlength="2048"></label>
-          <label>Direct asset path <input name="direct_asset_path" placeholder="/bin/app" maxlength="128"></label>
-          <label>Link type <select name="link_type"><option value="other">Other</option><option value="package">Package</option><option value="image">Image</option><option value="runbook">Runbook</option></select></label>
-          <button name="submit_asset">Add link</button><button name="cancel_asset" type="button" hidden>Cancel</button>
-        </form>
-      </details>
-      <a id="release-edit-link" hidden>Edit release</a>
-      <details id="release-edit" hidden><summary>Edit release</summary>
-        <form id="release-edit-form" class="issue-form">
-          <label>Release title <input name="name" maxlength="255" required></label>
-          <label>Release notes <textarea name="description" maxlength="65536"></textarea></label>
-          <label>Release milestones <select multiple name="milestone_ids"></select></label>
-          <button type="button" name="more_milestones" hidden>More milestones</button>
-          <button>Save release</button><a id="release-edit-cancel" hidden>Cancel</a>
-        </form>
-      </details>
-      <details id="release-delete" hidden><summary>Delete release</summary>
-        <p>The tag will remain in the repository.</p><button id="delete-release-confirm" type="button">Confirm release deletion</button>
-      </details>
-    </section>
-    <section id="milestones-view" hidden>
-      <div class="heading"><h2>Project milestones</h2><button id="milestone-new" hidden>New milestone</button></div>
-      <form id="milestone-search" class="toolbar"><label>Milestone state <select name="state" aria-label="Milestone state"><option value="">All</option><option value="active">Active</option><option value="closed">Closed</option></select></label><label>Search milestones <input name="search" type="search"></label><button>Find milestones</button></form>
-      <ul class="panel" id="milestone-list"></ul><button id="more-milestones" hidden>More milestones</button>
-    </section>
-    <section id="milestone-view" hidden>
-      <p><a href="?view=milestones">All milestones</a></p>
-      <div class="heading"><h2 id="milestone-title"></h2><div class="toolbar" id="milestone-actions"></div></div>
-      <p id="milestone-status"></p><p class="issue-text" id="milestone-description"></p>
-      <h3>Milestone issues</h3><ul class="panel" id="milestone-issues"></ul><button id="more-milestone-issues" hidden>More issues in this milestone</button>
-      <h3>Milestone merge requests</h3><ul class="panel" id="milestone-reviews"></ul><button id="more-milestone-reviews" hidden>More merge requests in this milestone</button>
-    </section>
-    <form id="milestone-edit" class="issue-form" hidden>
-      <label>Milestone title <input name="title" required maxlength="255"></label>
-      <label>Milestone description <textarea name="description" maxlength="65536"></textarea></label>
-      <label>Start date <input name="start_date" type="date"></label><label>Due date <input name="due_date" type="date"></label>
-      <button>Save milestone</button><button id="milestone-cancel" type="button">Cancel</button>
-    </form>
-    <section id="labels-view" hidden>
-      <div class="heading"><h2>Project labels</h2><button id="label-new" hidden>New label</button></div>
-      <form id="label-edit" class="issue-form" hidden>
-        <label>Label name <input name="name" required maxlength="255"></label>
-        <label>Label color <input name="color" type="color" value="#6699cc" required></label>
-        <label>Label description <textarea name="description" maxlength="4096"></textarea></label>
-        <button>Save label</button><button id="label-cancel" type="button">Cancel</button>
-      </form>
-      <form id="label-search" class="toolbar"><label>Search labels <input name="search" type="search"></label><button>Find labels</button></form>
-      <ul id="labels-list" class="panel"></ul><button id="more-labels" hidden>More labels</button>
-    </section>
     <section id="settings-view" hidden>
       <div id="project-state-actions" class="toolbar" hidden></div>
+      <!-- projects/remove_fork -->
       <form id="project-identity" hidden>
         <label>Project name <input name="title" maxlength="255" required></label>
         <label>Project path <input name="path" maxlength="64" required></label>

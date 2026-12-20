@@ -391,6 +391,10 @@ impl MergeRequestObject {
 
 #[Object(name = "MergeRequest")]
 impl MergeRequestObject {
+    pub(in crate::v4::graphql) async fn name(&self) -> &str {
+        &self.row.title
+    }
+
     async fn time_estimate(&self, ctx: &Context<'_>) -> Result<i32> {
         Ok(self.tracking.stats(ctx).await?.time_estimate)
     }
