@@ -21,6 +21,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write as _};
 
+pub(crate) mod bulk;
+
 const FORM_STYLE: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/merge_request-60be75ba6329411b74e4ee35e780114ea7bf56a0ed04d8194322aa1628644d5f.css">"#;
 const CREATE_STYLE: &str = include_str!("../../../../web/merge_requests/assets.html");
 
@@ -487,6 +489,29 @@ fn number(text: &str) -> WebResult<i64> {
         .ok_or_else(|| bad_request("Invalid merge request reference"))
 }
 
+fn check_origin(app: &App, headers: &HeaderMap) -> WebResult<()> {
+    if has_session_cookie(headers) && !same_origin(app, headers) {
+        return Err(WebError(
+            StatusCode::FORBIDDEN,
+            "A same-origin form is required",
+        ));
+    }
+    Ok(())
+}
+
+async fn label_names(app: &App, project: uuid::Uuid, ids: &[i64]) -> WebResult<Vec<String>> {
+    if ids.len() > 100 {
+        return Err(bad_request("At most 100 labels are allowed"));
+    }
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM project_labels WHERE id=ANY($1) AND forge_planning_scope($2,project_id,group_id)",
+    ).bind(ids).bind(project).fetch_all(&app.db).await.map_err(internal)?;
+    if names.len() != ids.len() {
+        return Err(bad_request("Invalid merge request labels"));
+    }
+    Ok(names)
+}
+
 async fn attributes(
     app: &App,
     headers: &HeaderMap,
@@ -494,12 +519,7 @@ async fn attributes(
     fields: &Params,
     edit: Option<i64>,
 ) -> WebResult<Value> {
-    if has_session_cookie(headers) && !same_origin(app, headers) {
-        return Err(WebError(
-            StatusCode::FORBIDDEN,
-            "A same-origin form is required",
-        ));
-    }
+    check_origin(app, headers)?;
     let (project, repo) = v4::repository(app, headers, path).await?;
     let field = |key: &str| value(fields, &format!("merge_request[{key}]"));
     let selection = |key: &str| value(fields, &format!("merge_request[{key}][]"));
@@ -588,13 +608,7 @@ async fn attributes(
         if ids.is_empty() {
             continue;
         }
-        let names: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM project_labels WHERE id=ANY($1) AND forge_planning_scope($2,project_id,group_id)",
-        ).bind(&ids).bind(target_project).fetch_all(&app.db).await.map_err(internal)?;
-        if names.len() != ids.len() {
-            return Err(bad_request("Invalid merge request labels"));
-        }
-        input[key] = json!(names);
+        input[key] = json!(label_names(app, target_project, &ids).await?);
     }
     Ok(input)
 }

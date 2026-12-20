@@ -1079,6 +1079,7 @@ pub(crate) async fn route(
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/-/autocomplete/users.json", get(form::users))
+        .route("/{owner}/{project}/-/labels.json", get(form::bulk::labels))
         .route(
             "/{owner}/{project}/noteable/merge_request/{id}/notes",
             get(note_updates),

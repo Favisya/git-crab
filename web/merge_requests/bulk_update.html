@@ -1,0 +1,71 @@
+<aside aria-label="Bulk update" aria-live="polite" class="issues-bulk-update js-right-sidebar right-sidebar" data-signed-in="">
+<div class="issuable-sidebar hidden">
+<form class="bulk-update" action="/{full_path}/-/merge_requests/bulk_update" accept-charset="UTF-8" method="post"><div class="block issuable-sidebar-header">
+<div class="filter-item gl-inline-block update-issues-btn !gl-float-left">
+<button type="submit" disabled="disabled" class="gl-button btn btn-md btn-confirm js-update-selected-issues"><span class="gl-button-text">
+Update selected
+</span>
+</button></div>
+<button class="gl-button btn btn-md btn-default js-bulk-update-menu-hide gl-float-right" type="button"><span class="gl-button-text">
+Cancel
+</span>
+</button></div>
+<div class="block js-status-dropdown-container">
+<div class="title">
+State
+</div>
+<div class="js-status-dropdown"></div>
+</div>
+<div class="block">
+<div class="title">
+Assignee
+</div>
+<div class="filter-item">
+<input class="js-assignee-ids-input" name="update[assignee_ids][]" type="hidden">
+<div class="js-assignee-dropdown" data-full-path="{full_path}"></div>
+</div>
+</div>
+<div class="block">
+<div class="title">
+Labels
+</div>
+<div class="filter-item labels-filter">
+<div class="dropdown">
+<button class="dropdown-menu-toggle js-label-select js-multiselect js-filter-bulk-update" data-default-label="Labels" data-field-name="update[label_ids][]" data-labels="/{full_path}/-/labels.json?include_ancestor_groups=true" data-namespace-path="{owner}" data-persist-when-hide="true" data-project-id="{project_id}" data-project-path="{project}" data-testid="issuable-label-dropdown" data-toggle="dropdown" data-use-id="" type="button">
+<span class="dropdown-toggle-text">
+Select labels
+</span>
+<svg class="s16 dropdown-menu-toggle-icon" data-testid="chevron-down-icon"><use href="{icons}#chevron-down"></use></svg>
+</button>
+<div class="dropdown-menu dropdown-select dropdown-menu-paging dropdown-menu-labels dropdown-menu-selectable dropdown-extended-height">
+<div class="dropdown-page-one">
+<div class="dropdown-title gl-flex"><span class="gl-ml-auto">Apply a label</span><button class="dropdown-title-button dropdown-menu-close gl-ml-auto" aria-label="Close" type="button"><svg class="s16 dropdown-menu-close-icon" data-testid="close-icon"><use href="{icons}#close"></use></svg></button></div>
+<div class="dropdown-input"><input type="search" data-testid="dropdown-input-field" class="dropdown-input-field" placeholder="Search" autocomplete="off"><svg class="s16 dropdown-input-search" data-testid="search-icon"><use href="{icons}#search"></use></svg><svg class="s16 dropdown-input-clear js-dropdown-input-clear" data-testid="close-icon"><use href="{icons}#close"></use></svg></div>
+<div class="dropdown-content"></div>
+<div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div>
+</div>
+<div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="block">
+<div class="title">
+Milestone
+</div>
+<div class="filter-item">
+<div class="js-milestone-dropdown-root" data-full-path="{full_path}" data-workspace-type="project"></div>
+</div>
+</div>
+<div class="block">
+<div class="title">
+Subscriptions
+</div>
+<div class="js-subscriptions-dropdown"></div>
+</div>
+<input type="hidden" name="update[issuable_ids]" id="update_issuable_ids" value="" autocomplete="off">
+<input type="hidden" name="state_event" id="state_event" autocomplete="off">
+</form></div>
+</aside>

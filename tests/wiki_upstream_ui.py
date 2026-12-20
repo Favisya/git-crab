@@ -159,7 +159,8 @@ def exercise(root, env):
             expect(title).to_be_visible()
             expect(title).to_have_value("")
             title.fill("Quick start")
-            write_markdown(page, "Getting started", "textarea#wiki_content:visible")
+            wiki_form = page.locator(".wiki-form")
+            write_markdown(wiki_form, "Getting started", "textarea#wiki_content:visible")
             page.get_by_test_id("wiki-submit-button").click()
             page.get_by_test_id("wiki-message-textbox").fill("Publish getting started")
             page.get_by_test_id("wiki-confirm-message").click()
@@ -168,7 +169,7 @@ def exercise(root, env):
             assert status == 200 and "Getting started" in json.loads(content)["content"]
             page.goto(wiki + "/Quick-start/edit")
             expect(title).to_have_value("Quick start")
-            write_markdown(page, "Updated instructions", "textarea#wiki_content:visible")
+            write_markdown(wiki_form, "Updated instructions", "textarea#wiki_content:visible")
             page.get_by_test_id("wiki-submit-button").click()
             page.get_by_test_id("wiki-confirm-message").click()
             expect(page.get_by_test_id("wiki-page-content")).to_have_text("Updated instructions")

@@ -701,7 +701,7 @@ async fn package_page(
 
 pub(crate) async fn revision_post(
     State(app): State<App>,
-    Path((_, _, kind, _)): Path<(String, String, String, String)>,
+    Path((_, _, kind, reference)): Path<(String, String, String, String)>,
     request: axum::extract::Request,
 ) -> Response {
     use axum::handler::Handler;
@@ -724,6 +724,11 @@ pub(crate) async fn revision_post(
         }
         "preview" => {
             crate::v4::web_repository::stock_editor::preview
+                .call(request, app)
+                .await
+        }
+        "merge_requests" if reference == "bulk_update" => {
+            crate::v4::web_repository::stock_merge_request::form::bulk::update
                 .call(request, app)
                 .await
         }

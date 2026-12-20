@@ -104,7 +104,7 @@ pub(super) async fn subscribed(
         .map_err(internal)
 }
 
-async fn change(
+pub(super) async fn change(
     State(app): State<App>,
     headers: HeaderMap,
     Path((id, iid)): Path<(String, i64)>,
