@@ -35,22 +35,25 @@ for key in retry schedule; do
         . as $rows | range(0;length;2) as $i |
         {job:($rows[$i]|fromjson),due:($rows[$i+1]|tonumber)}' "$queues/$key.raw" > "$queues/$key"
 done
+# The Developer opened the Git project's pipeline form. Bind the read cache
+# to the direct grant and branch in this same frozen CE export.
+src=${E8_OUTPUT:?}/ce
+project=$(jq -er '.projects.git | tonumber' "${E8_MANIFEST:?}")
+developer=$(jq -er '.developer.id | tonumber' "${E7_CE_CREDS:?}")
+[[ $project =~ ^[1-9][0-9]*$ && $developer =~ ^[1-9][0-9]*$ ]]
+path=$(awk -v id="$project" '$1==id {print $2}' "$src/repositories")
+[[ $path =~ ^@hashed/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}$ ]]
+head=$(git -C "$E8_OUTPUT/git-data/repositories/$path.git" rev-parse --verify refs/heads/main)
+git_preview=$(jq -sec --argjson project "$project" --argjson user "$developer" --arg sha "$head" '
+    map(select(.source_id==$project and .source_type=="Project" and .user_id==$user)) |
+    select(length==1 and .[0].access_level==30 and .[0].state==0 and .[0].expires_at==null) |
+    {project_id:$project,user_id:$user,sha:$sha}' "$src/members")
 # Keep the original payloads and schedule for recovery. No mapped job is dispatched.
 # E8 disables outbound email. Mail retries stay held with their original JIDs.
-jq -ne --slurpfile ready "$queues/ready" --slurpfile retry "$queues/retry" \
+jq -ne -L tools/e8 --argjson git "$git_preview" --slurpfile ready "$queues/ready" --slurpfile retry "$queues/retry" \
     --slurpfile schedule "$queues/schedule" --slurpfile counts "$checkpoint/queue" \
     --slurpfile ci "$queues/../pipelines" '
-    # These are expiring read caches. Only accept keys for the exact project,
-    # actor, ref and commit in the verified pipeline export. Forge reads Git.
-    def ci_preview($job):
-        ($ci | length) == 22 and $job.queue == "default" and
-        all($ci[];
-            .ref=="main" and (.sha | test("^[0-9a-f]{40}$")) and
-            (.project_id>0 and .user_id>0) and
-            ($job.args == ["Ci::PipelineCreation::FindPipelineInputsService",
-                "\(.project_id)|\(.user_id)|web|main",.sha] or
-             $job.args == ["Ci::ListConfigVariablesService",
-                "\(.project_id)-\(.user_id)",.sha,"main"]));
+    include "ci-preview";
     # These three CE cron workers have no arguments. Their eligible sets
     # are empty only after the instance-wide SQL check in forward-ci.sh.
     def idle_build_cleanup:
@@ -62,7 +65,7 @@ jq -ne --slurpfile ready "$queues/ready" --slurpfile retry "$queues/retry" \
             all(.jobs[]; .status=="success" and .retried==false and .when=="on_success"));
     def disposition($job):
         if .class == "Ci::ArchiveTraceWorker" then "archive_trace"
-        elif .class == "ReactiveCaching::LowUrgencyWorker" and ci_preview($job) then "ci_preview_cache"
+        elif preview_job($ci; $git) then "ci_preview_cache"
         elif .class == "AuthorizedProjectUpdate::UserRefreshFromReplicaWorker" or
              .class == "UpdateHighestRoleWorker" then "check_grants"
         elif .class == "Ci::DailyBuildGroupReportResultsWorker" or

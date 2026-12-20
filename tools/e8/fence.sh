@@ -75,6 +75,9 @@ drain() {
         if [[ -z $workers ]]; then idle=0; sleep 1; continue; fi
         for worker in $workers; do
             busy=$(gitlab-redis-cli --raw hget "$worker" busy)
+            # A Sidekiq restart can expire a heartbeat between SMEMBERS and
+            # HGET. Require a fresh, complete sample before declaring idle.
+            if [[ -z $busy ]]; then pending=$((pending+1)); continue; fi
             [[ $busy =~ ^[0-9]+$ ]]
             if [[ $busy == 1 ]] && gitlab-redis-cli --raw hvals "$worker:work" |
                 /opt/gitlab/embedded/bin/ruby -e "$poller"; then
@@ -86,7 +89,7 @@ drain() {
         if ((idle >= 2)); then break; fi
         sleep 1
     done
-    ((idle >= 2))
+    ((idle >= 2)) || { echo 'No two complete idle Sidekiq samples before the drain deadline' >&2; return 1; }
     stop_service sidekiq
 }
 state=$(gitlab-ctl status sidekiq || true)

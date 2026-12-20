@@ -32,7 +32,7 @@ as_user() {
             '.[$r] | "Authorization: Basic " + ((.username + ":" + .token) | @base64)' "$E7_CREDS")
         export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0
     else
-        printf -v GIT_SSH_COMMAND '%q ' ssh -F /dev/null -i "$state/$role" -o BatchMode=yes \
+        printf -v GIT_SSH_COMMAND '%q ' ssh -F /dev/null -i "${3:-$state/$role}" -o BatchMode=yes \
             -o IdentitiesOnly=yes -o HostKeyAlias=e7 -o StrictHostKeyChecking=yes \
             -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=$state/known_hosts" -o ConnectTimeout=10
         export GIT_SSH_COMMAND
@@ -73,6 +73,10 @@ keys() {
         key=$(jq -nc --arg key "$(<"$state/$role.pub")" --arg title "$name-$role$suffix" '{$key,$title}')
         api "$role" POST /user/keys --json "$key" | jq -er .id > "$state/$role.id"
     done
+    known_host
+}
+
+known_host() {
     if [[ $E7_SIDE == ce ]]; then
         docker exec "$E7_CE_CONTAINER" cat /etc/gitlab/ssh_host_ed25519_key.pub
     else
@@ -187,5 +191,6 @@ cleanup() {
 
 case "$1" in
     prepare|inherit|keys|run|verify|cleanup) "$1" ;;
+    revoke|revoked-read|revoked-durable) source tools/e8/revoke.sh ;;
     *) exit 2 ;;
 esac

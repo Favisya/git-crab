@@ -43,6 +43,16 @@ e8_api 404 owner GET "$group/members/$uid"
 e8_api 200 owner GET "$group/members/all/$uid"
 member_level 30
 
+# Capture this separately while the private subgroup still exists.
+if ! bash tools/e8/project-share.sh "$child"; then
+    echo "Project sharing check failed on $E7_SIDE" >&2
+    : > "$E7_ROOT/share.json"
+fi
+if ! bash tools/e8/project-transfer.sh "$child"; then
+    echo "Project transfer check failed on $E7_SIDE" >&2
+    : > "$E7_ROOT/move.json"
+fi
+
 e8_api 200 owner PUT "$parent/members/$uid" --json '{"access_level":20}'
 member_level 20
 e8_api 200 outsider GET "$group"

@@ -11,6 +11,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 
 source_sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
+source "$(dirname "${BASH_SOURCE[0]}")/schema.sh"
 target_sql() {
     docker exec -i "$CE_REVERSE_CONTAINER" gitlab-psql -XqAt -v ON_ERROR_STOP=1 -d gitlabhq_production "$@"
 }

@@ -280,6 +280,87 @@ fn round(input: &Value, failures: &mut Vec<String>) -> (Value, Value) {
 }
 
 // tools/e8/project.sh runs after timing. A semantic probe cannot certify the full feature.
+fn page_chunks(page: &str) -> Value {
+    let catalog: Value =
+        serde_json::from_str(include_str!("../src/stock_ce_assets/ce-19.6.2.json")).unwrap();
+    let chunks = &catalog["page_entries"][page];
+    assert!(chunks.as_array().is_some_and(|v| !v.is_empty()));
+    chunks.clone()
+}
+
+fn delivery_observations(round: &str) -> Value {
+    let tag = if round == "A" { "v1" } else { "v2" };
+    json!({
+        "release_notes": {
+            "tag": tag, "descriptions": [format!("E8 notes {round}"), "First"], "deniedUnchanged": true
+        },
+        "release_links": {
+            "tag": tag, "types": ["other", "package"], "deniedUnchanged": true, "deleted": true
+        },
+        "release_download": {
+            "tag": tag, "directUrlMatches": true, "deleted": true,
+            // SHA-256 of the first 8 KiB of the SHAKE256 stream in tools/e7/git.sh.
+            "fileSha256": "d7bbf18f2b563e14d15c20a2f8c2729800ff3acea5c3323e75bfbc8f12b6023a"
+        },
+        "environment_lifecycle": {
+            "name": if round == "A" { "e8-check-a" } else { "e8-check-b" },
+            "states": ["available", "stopped"], "deniedUnchanged": true,
+            "stopRetryUnchanged": true, "deleted": true
+        }
+    })
+}
+
+fn pages_observations(round: &str) -> Value {
+    json!({
+        "pages_policy": {
+            "round": round, "levels": ["private", "disabled", "private"], "deniedUnchanged": true
+        },
+        "pages_settings": {
+            "round": round, "unique": [true, false, true], "urlRestored": true,
+            "deployments": 0, "deniedUnchanged": true
+        }
+    })
+}
+
+fn issue_observations(kind: &str, round: &str) -> Value {
+    match kind {
+        "issue_notes" => json!({"body":format!("Check {round} edited"), "remaining":0}),
+        "issue_discussions" => {
+            json!({"bodies":[format!("Check {round}"),format!("Check {round} reply")], "remaining":0})
+        }
+        "issue_reactions" => json!({"name":"rocket", "remaining":0}),
+        "issue_labels" => json!({"name":format!("e8-{round}-edited"), "remaining":0}),
+        "issue_todos" => json!({"done":2, "remaining":0}),
+        "graphql_notes" => json!({"clients":["mcp","work_item"], "remaining":0}),
+        "graphql_reactions" => json!({"toggled":[true,false], "remaining":0}),
+        "graphql_saved_views" => json!({
+            "denials":["workItemSavedViewCreate", "workItemSavedViewUpdate",
+                "workItemSavedViewUnsubscribe", "workItemSavedViewSubscribe", "workItemSavedViewDelete"],
+            "subscriptions":[true,false,true], "remaining":0
+        }),
+        _ => panic!("unregistered temporary issue scenario {kind}"),
+    }
+}
+
+fn schedule_observations(round: &str) -> Value {
+    json!({
+        "ref": if round == "A" { "refs/heads/feature-06" } else { "refs/heads/feature-07" },
+        "variableTypes": ["env_var", "file"],
+        "pipelineCounts": [0, 0],
+        "deniedMutations": [
+            "pipelineScheduleCreate", "pipelineScheduleUpdate",
+            "pipelineScheduleTakeOwnership", "pipelineScheduleDelete"
+        ]
+    })
+}
+
+fn personal_snippets(round: &str) -> Value {
+    json!({
+        "round": round, "clients": ["REST", "GraphQL"],
+        "privateBytesUnchanged": true, "deleted": 2
+    })
+}
+
 fn supplemental(rounds: &Value, checks: &Value, failures: &mut Vec<String>) -> Value {
     let mut result = json!({"client":"tools/e8/project.sh","contracts":checks});
     for key in ["A", "B"] {
@@ -297,6 +378,18 @@ fn supplemental(rounds: &Value, checks: &Value, failures: &mut Vec<String>) -> V
         let mut record = |name: &str, valid: bool| {
             result[key][name] = json!(if absent {
                 "skipped"
+            } else if name == "pages_settings"
+                && [a, b].iter().all(|side| {
+                    let check = &side[name];
+                    check["passed"] == false
+                        && check["unavailable"] == "owner_get_404"
+                        && check["statuses"] == json!([200, 404])
+                })
+            {
+                failures.push(format!(
+                    "{key}: Pages API unavailable to both project owners"
+                ));
+                "skipped"
             } else if valid {
                 "covered"
             } else {
@@ -312,21 +405,100 @@ fn supplemental(rounds: &Value, checks: &Value, failures: &mut Vec<String>) -> V
                 && capture["height"] == 940
                 && digest(&capture["pixels_sha256"], 64),
         );
+        let delivery = delivery_observations(key);
+        let pages = pages_observations(key);
         for (name, contract) in checks.as_object().unwrap() {
             let evidence = &a[name];
             let valid = evidence["statuses"] == contract["http"]
                 && match name.as_str() {
-                    "standalone_profile" => {
-                        evidence["bioUpdatedAndRestored"] == true
-                            && evidence["chunks"].as_array().is_some_and(|chunks| {
-                                !chunks.is_empty()
-                                    && chunks.iter().all(|v| {
-                                        v.as_str().is_some_and(|path| {
-                                            path.starts_with("/assets/webpack/")
-                                                && path.ends_with(".chunk.js")
-                                        })
+                    name if contract["disposable"] == true => {
+                        evidence["kind"] == name
+                            && evidence["round"] == key
+                            && evidence["observed"] == issue_observations(name, key)
+                            && evidence["iid"].as_u64().is_some_and(|iid| {
+                                iid > 0
+                                    && SIDES.iter().all(|&s| {
+                                        let deleted = if key == "A" {
+                                            &state[s]["marker"]["deleted"]
+                                        } else {
+                                            &state[s]["new_deleted_iid"]
+                                        };
+                                        deleted.as_u64() == Some(iid)
                                     })
                             })
+                    }
+                    "credential_revocation" => {
+                        [
+                            "sshReadDenied",
+                            "sshWriteDenied",
+                            "keysRestored",
+                            "refsUnchanged",
+                        ]
+                        .iter()
+                        .all(|&field| evidence[field] == true)
+                            && digest(&evidence["refs"], 64)
+                            && SIDES
+                                .iter()
+                                .all(|&s| evidence["refs"] == state[s]["git"]["refs"])
+                    }
+                    "standalone_profile" => {
+                        evidence["bioUpdatedAndRestored"] == true
+                            && evidence["chunks"]
+                                == page_chunks("pages.user_settings.profiles.show")
+                    }
+                    "standalone_push" => {
+                        let (branch, iid) = if key == "A" {
+                            ("e8-proof-a", 2)
+                        } else {
+                            ("e8-proof-b", 24)
+                        };
+                        evidence["source"] == "push"
+                            && evidence["branch"] == branch
+                            && evidence["iid"] == iid
+                            && evidence["deliveries"] == 1
+                            && digest(&evidence["sha"], 40)
+                            && SIDES
+                                .iter()
+                                .all(|&s| evidence["sha"] == state[s]["ci"]["sha"])
+                    }
+                    "project_transfer" => {
+                        evidence["round"] == key
+                            && evidence["deniedUnchanged"] == true
+                            && evidence["history"] == json!(["personal", "group", "deleted"])
+                    }
+                    "group_labels" | "project_milestones" | "group_milestones" => {
+                        evidence["kind"] == name.as_str()
+                            && evidence["edited"] == format!("E8-planning-{key}-edited")
+                            && evidence["deniedUnchanged"] == true
+                            && evidence["remaining"] == 0
+                    }
+                    "project_share" => {
+                        evidence["round"] == key
+                            && evidence["groupLevel"] == 30
+                            && evidence["cap"] == 20
+                            && evidence["canPush"] == false
+                            && evidence["duplicateRejected"] == true
+                            && evidence["deniedUnchanged"] == true
+                            && evidence["revoked"] == true
+                    }
+                    "ci_group_variables" | "ci_project_variables" | "ci_project_triggers" => {
+                        evidence["kind"] == name.as_str()
+                            && evidence["round"] == key
+                            && evidence["deniedUnchanged"] == true
+                            && evidence["updated"] == true
+                            && evidence["deleted"] == true
+                            && (name != "ci_project_triggers" || evidence["tokenUnchanged"] == true)
+                    }
+                    "standalone_readme" => {
+                        evidence["sourceAndRendered"] == true
+                            && evidence["treeHintRetryUnchanged"] == true
+                            && evidence["chunks"] == page_chunks("pages.projects.blob.show")
+                    }
+                    "ci_schedules" => evidence["observed"] == schedule_observations(key),
+                    "personal_snippets" => evidence["observed"] == personal_snippets(key),
+                    _ if delivery.get(name).is_some() => evidence["observed"] == delivery[name],
+                    _ if pages.get(name).is_some() => {
+                        evidence["unavailable"].is_null() && evidence["observed"] == pages[name]
                     }
                     "standalone_access" => {
                         evidence["privateProjectHidden"] == true
@@ -397,7 +569,7 @@ const STORES: [&str; 12] = [
     "credentials",
     "relations",
 ];
-const READS: [&str; 14] = [
+const READS: [&str; 16] = [
     "delivery",
     "projects",
     "issues",
@@ -409,7 +581,9 @@ const READS: [&str; 14] = [
     "membership",
     "protected_ref",
     "environment",
+    "ci_schedules",
     "lfs",
+    "ci_settings",
     "notifications",
     "integration",
 ];
@@ -538,6 +712,46 @@ fn paired_manifest(state: &Value) -> bool {
         && SIDES.iter().all(|&s| manifest(&state[s]))
 }
 
+fn browser_case(id: &str, spec: &Value) -> (Value, Value) {
+    let role = if spec.is_string() {
+        spec
+    } else {
+        &spec["role"]
+    };
+    let mut expected = json!({"role":role, "status":200, "matched":true, "hidden":true});
+    if id == "errors/denied" {
+        expected["status"] = json!(404);
+    }
+    let roles = if role == "anonymous" {
+        expected["session"] = json!(401);
+        json!([role])
+    } else if role == "self" || role == "member" {
+        expected["anonymous"] = json!(if id == "personal/help" { 200 } else { 302 });
+        json!([role, "anonymous"])
+    } else {
+        expected["outsider"] = json!(404);
+        json!([role, "outsider"])
+    };
+    if let Some(renderer) = spec.get("renderer") {
+        expected["renderer"] = renderer.clone();
+    }
+    (roles, expected)
+}
+
+// A stock operation can select a project or a group. Require every applicable
+// branch before counting the document once in the inventory.
+type PlanningDocuments =
+    std::collections::BTreeMap<&'static str, (&'static str, &'static str, Vec<&'static str>)>;
+
+fn planning_documents() -> PlanningDocuments {
+    serde_json::from_str(include_str!("../tools/e8/planning-queries.json")).unwrap()
+}
+
+fn planning_result(hash: &str) -> Value {
+    json!({"document_sha256":hash,"role":"owner","status":200,"outsider":200,
+        "matched":true,"outsider_matched":true})
+}
+
 // Each status needs an executable case with both a measured request and verified state.
 // A successful subset never stands in for the remaining CE contracts.
 fn coverage(rounds: &Value, failures: &mut Vec<String>) -> Value {
@@ -594,19 +808,20 @@ fn coverage(rounds: &Value, failures: &mut Vec<String>) -> Value {
                 .as_array_mut()
                 .unwrap()
                 .push(json!([operation, route]));
-            if operation == probe::PROJECT_QUERY {
+            let (root, expected) = probe::graphql_contract(operation);
+            if let Some(root) = root {
                 mappings["graphql_roots"]
                     .as_array_mut()
                     .unwrap()
-                    .push(json!(["Query.project", route]));
+                    .push(json!([root, route]));
             }
-            "verified project data for member and explicit null project for outsider"
+            expected
         } else {
             mappings["rest"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!([route, route]));
-            "verified HTTP 200 response and outsider HTTP 404"
+            probe::rest_contract(route)
         };
         cases[route] =
             json!({"client":"examples/e8/probe","roles":[role,"outsider"],"expected":expected});
@@ -631,30 +846,70 @@ fn coverage(rounds: &Value, failures: &mut Vec<String>) -> Value {
         }
     }
 
-    for (page, role) in definitions["browser"].take().as_object().unwrap() {
-        let name = format!("Web {page}");
-        definitions["mappings"]["web"]
+    for (name, (_, hash, scopes)) in planning_documents() {
+        let case = format!("GraphQL {name}");
+        definitions["mappings"]["graphql_operations"]
             .as_array_mut()
             .unwrap()
-            .push(json!([page, name]));
-        let expected =
-            json!({"role":role,"status":200,"matched":true,"outsider":404,"hidden":true});
-        cases[&name] = json!({"client":"tools/e8/browser.cjs","roles":[role,"outsider"],
-            "expected": expected});
+            .push(json!([name, case]));
+        cases[&case] = json!({"client":"tools/e8/planning-queries.cjs","roles":["owner","outsider"],
+            "expected":"Match the edited REST record and hide the private scope from outsiders",
+            "scopes":scopes});
+        let expected = planning_result(hash);
         for key in ["A", "B"] {
-            let state = &rounds[key]["state"];
-            let verdict = if rounds[key].is_null() {
+            let passed = !scopes.is_empty()
+                && scopes.iter().all(|&scope| {
+                    extra[key][scope] == "covered"
+                        && SIDES.iter().all(|&s| {
+                            rounds[key]["state"][s]["supplemental"][scope]["queries"][name]
+                                == expected
+                        })
+                });
+            cases[&case][key] = json!(if rounds[key].is_null()
+                || scopes.iter().all(|&scope| extra[key][scope] == "skipped")
+            {
                 "skipped"
-            } else if SIDES.iter().all(|&s| state[s]["browser"][page].is_null()) {
-                failures.push(format!("{key}: skipped {name}"));
-                "skipped"
-            } else if SIDES.iter().all(|&s| state[s]["browser"][page] == expected) {
+            } else if passed {
                 "covered"
             } else {
-                failures.push(format!("{key}: failed {name}"));
+                failures.push(format!("{key}: failed {case}"));
                 "failed"
+            });
+        }
+    }
+
+    for (client, family, prefix) in [("browser", "web", "Web"), ("qa", "qa", "QA")] {
+        for (id, spec) in definitions[client].take().as_object().unwrap() {
+            let name = format!("{prefix} {id}");
+            definitions["mappings"][family]
+                .as_array_mut()
+                .unwrap()
+                .push(json!([id, name]));
+            let expected = if client == "qa" {
+                cases[&name] = spec.clone();
+                cases[&name]["client"] = json!("tools/e8/qa.sh");
+                json!({"id":id,"started":true,"status":"passed","mode":"upstream_qa"})
+            } else {
+                let (roles, expected) = browser_case(id, spec);
+                cases[&name] =
+                    json!({"client":"tools/e8/browser.cjs","roles":roles,"expected":expected});
+                expected
             };
-            cases[&name][key] = json!(verdict);
+            for key in ["A", "B"] {
+                let state = &rounds[key]["state"];
+                let verdict = if rounds[key].is_null() {
+                    "skipped"
+                } else if SIDES.iter().all(|&s| state[s][client][id].is_null()) {
+                    failures.push(format!("{key}: skipped {name}"));
+                    "skipped"
+                } else if SIDES.iter().all(|&s| state[s][client][id] == expected) {
+                    "covered"
+                } else {
+                    failures.push(format!("{key}: failed {name}"));
+                    "failed"
+                };
+                cases[&name][key] = json!(verdict);
+            }
         }
     }
 
@@ -717,6 +972,9 @@ fn evaluate(input: &Value) -> Value {
         || meta["ce"]["image"]
             != "sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831"
         || meta["clients"]["runner"] != "19.6.0"
+        || meta["clients"]["qa"]["revision"] != meta["ce"]["revision"]
+        || meta["clients"]["qa"]["mode"] != "upstream_qa"
+        || meta["clients"]["qa"]["seed"] != 20261
         || meta["clients"]["registry"] != "v4.43.0-gitlab"
         || meta["forge"]["require_ce_assets"] != true
         || !digest(&meta["forge"]["revision"], 40)
@@ -728,6 +986,9 @@ fn evaluate(input: &Value) -> Value {
         "/clients/git",
         "/clients/node",
         "/clients/chromium",
+        "/clients/qa/ruby",
+        "/clients/qa/bundler",
+        "/clients/qa/chromedriver",
         "/limits/cpu_max",
         "/limits/memory_max",
         "/limits/cpus",
@@ -922,9 +1183,12 @@ mod tests {
             for (route, role) in probe::catalog().as_object().unwrap() {
                 r["state"][side]["reads"][route] = probe::fixture(route, role);
             }
-            for (page, role) in definitions["browser"].as_object().unwrap() {
-                r["state"][side]["browser"][page] =
-                    json!({"role":role,"status":200,"matched":true,"outsider":404,"hidden":true});
+            for (page, spec) in definitions["browser"].as_object().unwrap() {
+                r["state"][side]["browser"][page] = browser_case(page, spec).1;
+            }
+            for id in definitions["qa"].as_object().unwrap().keys() {
+                r["state"][side]["qa"][id] =
+                    json!({"id":id,"started":true,"status":"passed","mode":"upstream_qa"});
             }
             for (name, check) in definitions["supplemental"].as_object().unwrap() {
                 r["state"][side]["supplemental"][name] =
@@ -951,7 +1215,9 @@ mod tests {
             "environment":{
                 "ce":{"version":"19.6.2","revision":"1d622aeef067af01274e9569ac3760c8c15c7e1d","image":"sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831"},
                 "forge":{"revision":revision,"sha256":build,"require_ce_assets":true},
-                "clients":{"git":"test","chromium":"test","registry":"v4.43.0-gitlab","node":"test","runner":"19.6.0"},
+                "clients":{"git":"test","chromium":"test","registry":"v4.43.0-gitlab","node":"test","runner":"19.6.0",
+                    "qa":{"mode":"upstream_qa","revision":"1d622aeef067af01274e9569ac3760c8c15c7e1d","seed":20261,
+                        "ruby":"test","bundler":"test","chromedriver":"test"}},
                 "profile":{"warmups":2,"repetitions":20,"concurrency":1,"cache":"disabled"},
                 "limits":{"memory_max":1,"cpu_max":1,"cpus":1}}});
         input["exchange"]["round_b"] = json!("completed");
@@ -977,10 +1243,93 @@ mod tests {
             for (key, side) in [("A", src), ("B", dst)] {
                 let state = &mut input["rounds"][key]["state"][side];
                 let tag = state["registry"]["tag"].clone();
+                let refs = state["git"]["refs"].clone();
+                let sha = state["ci"]["sha"].clone();
+                let deleted = if key == "A" {
+                    state["marker"]["deleted"].clone()
+                } else {
+                    state["new_deleted_iid"].clone()
+                };
                 let extras = &mut state["supplemental"];
+                for (name, spec) in definitions["supplemental"].as_object().unwrap() {
+                    if spec["disposable"] == true {
+                        let item = &mut extras[name];
+                        item["kind"] = json!(name);
+                        item["round"] = json!(key);
+                        item["iid"] = deleted.clone();
+                        item["observed"] = issue_observations(name, key);
+                    }
+                }
+                let push = &mut extras["standalone_push"];
+                push["source"] = json!("push");
+                push["branch"] = json!(if key == "A" {
+                    "e8-proof-a"
+                } else {
+                    "e8-proof-b"
+                });
+                push["iid"] = json!(if key == "A" { 2 } else { 24 });
+                push["sha"] = sha;
+                push["deliveries"] = json!(1);
+                let revoked = &mut extras["credential_revocation"];
+                for field in [
+                    "sshReadDenied",
+                    "sshWriteDenied",
+                    "keysRestored",
+                    "refsUnchanged",
+                ] {
+                    revoked[field] = json!(true);
+                }
+                revoked["refs"] = refs;
                 extras["standalone_profile"]["bioUpdatedAndRestored"] = json!(true);
                 extras["standalone_profile"]["chunks"] =
-                    json!(["/assets/webpack/profile.chunk.js"]);
+                    page_chunks("pages.user_settings.profiles.show");
+                for name in [
+                    "ci_group_variables",
+                    "ci_project_variables",
+                    "ci_project_triggers",
+                ] {
+                    let result = &mut extras[name];
+                    result["kind"] = json!(name);
+                    result["round"] = json!(key);
+                    for field in ["deniedUnchanged", "updated", "deleted"] {
+                        result[field] = json!(true);
+                    }
+                }
+                extras["ci_project_triggers"]["tokenUnchanged"] = json!(true);
+                let moved = &mut extras["project_transfer"];
+                moved["round"] = json!(key);
+                moved["history"] = json!(["personal", "group", "deleted"]);
+                moved["deniedUnchanged"] = json!(true);
+                let share = &mut extras["project_share"];
+                share["round"] = json!(key);
+                share["groupLevel"] = json!(30);
+                share["cap"] = json!(20);
+                share["canPush"] = json!(false);
+                for field in ["duplicateRejected", "deniedUnchanged", "revoked"] {
+                    share[field] = json!(true);
+                }
+                extras["standalone_readme"]["sourceAndRendered"] = json!(true);
+                extras["standalone_readme"]["treeHintRetryUnchanged"] = json!(true);
+                extras["standalone_readme"]["chunks"] = page_chunks("pages.projects.blob.show");
+                extras["ci_schedules"]["observed"] = schedule_observations(key);
+                extras["personal_snippets"]["observed"] = personal_snippets(key);
+                for (name, (_, hash, scopes)) in planning_documents() {
+                    for scope in scopes {
+                        extras[scope]["queries"][name] = planning_result(hash);
+                    }
+                }
+                for name in ["group_labels", "project_milestones", "group_milestones"] {
+                    extras[name]["kind"] = json!(name);
+                    extras[name]["edited"] = json!(format!("E8-planning-{key}-edited"));
+                    extras[name]["deniedUnchanged"] = json!(true);
+                    extras[name]["remaining"] = json!(0);
+                }
+                for (name, observation) in pages_observations(key).as_object().unwrap() {
+                    extras[name]["observed"] = observation.clone();
+                }
+                for (name, observation) in delivery_observations(key).as_object().unwrap() {
+                    extras[name]["observed"] = observation.clone();
+                }
                 extras["standalone_access"]["privateProjectHidden"] = json!(true);
                 extras["standalone_access"]["manifestRequiresAuth"] = json!(true);
                 extras["standalone_access"]["manifestTag"] = tag;
@@ -1081,6 +1430,10 @@ mod tests {
             "/ce_to_forge/converted/source_sha256",
             "/ce_to_forge/direct/origins",
             "/forge_to_ce/proof/client_verified",
+            "/forge_to_ce/proof/reads/ci_settings",
+            "/ce_to_forge/proof/reads/ci_settings",
+            "/ce_to_forge/proof/reads/ci_schedules",
+            "/forge_to_ce/proof/reads/ci_schedules",
             "/forge_to_ce/proof/reads/notifications",
             "/forge_to_ce/proof/original_isolated",
         ] {
@@ -1241,7 +1594,13 @@ mod tests {
             json!(["required capabilities lack measured cases"])
         );
         assert_eq!(result["passed"], false);
-        assert_eq!(result["coverage"]["inventory"]["web"]["A"]["missing"], 114);
+        let web = &result["coverage"]["inventory"]["web"];
+        let routes = include_str!("../tests/fixtures/ce-19.6.2/ce-web-routes.tsv")
+            .lines()
+            .skip(1)
+            .count();
+        assert_eq!(web["total"], routes);
+        assert_eq!(web["A"]["missing"], routes - 55);
         let rest = &result["coverage"]["inventory"]["rest"];
         assert_eq!(
             rest["A"]["covered"],
@@ -1261,17 +1620,185 @@ mod tests {
     }
 
     #[test]
+    fn a_successful_api_pipeline_or_duplicate_event_cannot_prove_a_push() {
+        for (field, invalid) in [
+            ("deliveries", json!(2)),
+            ("iid", json!(2)),
+            ("branch", json!("e8-proof-a")),
+            ("source", json!("api")),
+            ("sha", json!("0".repeat(40))),
+        ] {
+            let mut input = fixture();
+            for side in SIDES {
+                input["rounds"]["B"]["state"][side]["supplemental"]["standalone_push"][field] =
+                    invalid.clone();
+            }
+            assert_eq!(
+                evaluate(&input)["coverage"]["supplemental"]["B"]["standalone_push"],
+                "failed",
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn identical_unexpected_schedule_runs_cannot_pass_as_inactive() {
+        let mut input = fixture();
+        for side in SIDES {
+            let checks = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            checks["ci_schedules"]["observed"]["pipelineCounts"] = json!([0, 1]);
+        }
+        let report = evaluate(&input);
+        let inventory = &report["coverage"]["inventory"];
+        for (family, id) in [
+            ("rest", "POST /projects/:id/pipeline_schedules"),
+            ("graphql_operations", "takeOwnership"),
+            ("graphql_roots", "Mutation.pipelineScheduleDelete"),
+        ] {
+            assert_eq!(inventory[family]["contracts"][id]["A"], "covered");
+            assert_eq!(inventory[family]["contracts"][id]["B"], "failed");
+        }
+    }
+
+    #[test]
+    fn a_new_dismissal_timestamp_on_retry_fails_the_graphql_mutation() {
+        let mut input = fixture();
+        for side in SIDES {
+            input["rounds"]["B"]["state"][side]["supplemental"]["standalone_readme"]["treeHintRetryUnchanged"] =
+                json!(false);
+        }
+        let report = evaluate(&input);
+        let inventory = &report["coverage"]["inventory"];
+        for (family, id) in [
+            ("graphql_operations", "dismissUserCallout"),
+            ("graphql_roots", "Mutation.userCalloutCreate"),
+        ] {
+            assert_eq!(inventory[family]["contracts"][id]["A"], "covered");
+            assert_eq!(inventory[family]["contracts"][id]["B"], "failed");
+        }
+    }
+
+    #[test]
     fn matching_statuses_do_not_prove_a_restored_profile_or_a_private_release() {
         let mut input = fixture();
         for side in SIDES {
             let checks = &mut input["rounds"]["B"]["state"][side]["supplemental"];
             checks["standalone_profile"]["bioUpdatedAndRestored"] = json!(false);
+            checks["standalone_readme"]["chunks"] =
+                page_chunks("pages.user_settings.profiles.show");
             checks["standalone_access"]["manifestTag"] = json!("1.0.100");
         }
         let report = evaluate(&input);
-        for name in ["standalone_profile", "standalone_access"] {
+        for name in [
+            "standalone_profile",
+            "standalone_access",
+            "standalone_readme",
+        ] {
             assert_eq!(report["coverage"]["supplemental"]["B"][name], "failed");
         }
+    }
+
+    #[test]
+    fn qa_examples_must_come_from_the_benchmarked_ce_revision() {
+        let mut input = fixture();
+        input["environment"]["clients"]["qa"]["revision"] = json!("f".repeat(40));
+        let report = evaluate(&input);
+        assert!(
+            report["failures"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("missing run ID or invalid build identity"))
+        );
+    }
+
+    #[test]
+    fn qa_credit_requires_the_pinned_example_to_run_on_both_stacks() {
+        let input = fixture();
+        let id = "./qa/specs/features/api/9_tenant_scale/users_spec.rb[1:1:2]";
+        for (field, invalid) in [
+            ("id", json!("other")),
+            ("started", json!(false)),
+            ("mode", json!("upstream_qa_with_preload")),
+            ("status", json!("pending")),
+            ("status", json!("failed")),
+        ] {
+            let mut broken = input.clone();
+            broken["rounds"]["B"]["state"]["ce"]["qa"][id][field] = invalid;
+            let result = evaluate(&broken);
+            let contract = &result["coverage"]["inventory"]["qa"]["contracts"][id];
+            assert_eq!(contract["A"], "covered");
+            assert_eq!(contract["B"], "failed");
+            assert!(
+                result["failures"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(format!("B: failed QA {id}")))
+            );
+        }
+        let mut missing = input;
+        for side in SIDES {
+            missing["rounds"]["A"]["state"][side]["qa"][id] = Value::Null;
+        }
+        assert_eq!(
+            evaluate(&missing)["coverage"]["inventory"]["qa"]["A"]["skipped"],
+            1
+        );
+    }
+
+    #[test]
+    fn revoked_credentials_cannot_mutate_refs_even_when_http_statuses_match() {
+        for (field, invalid) in [
+            ("sshReadDenied", json!(false)),
+            ("sshWriteDenied", json!(false)),
+            ("keysRestored", json!(false)),
+            ("refsUnchanged", json!(false)),
+            ("refs", json!("0".repeat(64))),
+        ] {
+            let mut input = fixture();
+            for side in SIDES {
+                input["rounds"]["B"]["state"][side]["supplemental"]["credential_revocation"]
+                    [field] = invalid.clone();
+            }
+            let result = evaluate(&input);
+            let checks = &result["coverage"]["supplemental"];
+            assert_eq!(checks["A"]["credential_revocation"], "covered");
+            assert_eq!(checks["B"]["credential_revocation"], "failed");
+        }
+    }
+
+    #[test]
+    fn public_pages_require_a_signed_out_session_and_admin_rejects_members() {
+        let mut input = fixture();
+        let pages = &mut input["rounds"]["A"]["state"]["forge"]["browser"];
+        pages["recovery/request"]["session"] = json!(200);
+        pages["explore/projects"]["hidden"] = json!(false);
+        pages["personal/help"]["anonymous"] = json!(302);
+        pages["errors/denied"]["status"] = json!(200);
+        let report = evaluate(&input);
+        assert_eq!(report["coverage"]["inventory"]["web"]["A"]["failed"], 4);
+        assert_eq!(report["coverage"]["inventory"]["web"]["B"]["failed"], 0);
+    }
+
+    #[test]
+    fn browser_cases_match_the_published_routes_and_renderers() {
+        let cases: Value = serde_json::from_str(include_str!("../tools/e8/coverage.json")).unwrap();
+        let mut cases = cases["browser"].as_object().unwrap().clone();
+        for row in include_str!("../tests/fixtures/ce-19.6.2/ce-web-routes.tsv")
+            .lines()
+            .skip(1)
+        {
+            let fields: Vec<_> = row.split('\t').collect();
+            let id = format!("{}/{}", fields[0], fields[1]);
+            if let Some(case) = cases.remove(&id) {
+                let role = fields[4];
+                let expected = match fields[10] {
+                    "upstream" => json!(role),
+                    renderer => json!({"role":role, "renderer":renderer}),
+                };
+                assert_eq!(case, expected, "{id}");
+            }
+        }
+        assert!(cases.is_empty(), "Unknown browser cases: {cases:?}");
     }
 
     #[test]
@@ -1328,6 +1855,208 @@ mod tests {
         }
         let report = evaluate(&input);
         assert_eq!(report["coverage"]["scenarios"][route]["B"], "skipped");
+    }
+
+    #[test]
+    fn matching_delivery_statuses_require_correct_results_in_each_round() {
+        let mut input = fixture();
+        for side in SIDES {
+            let checks = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            checks["release_notes"]["observed"]["tag"] = json!("v1");
+            checks["release_links"]["observed"]["deniedUnchanged"] = json!(false);
+            checks["release_download"]["observed"]["directUrlMatches"] = json!(false);
+            checks["environment_lifecycle"]["observed"]["stopRetryUnchanged"] = json!(false);
+        }
+        let report = evaluate(&input);
+        let extra = &report["coverage"]["supplemental"];
+        for name in delivery_observations("B").as_object().unwrap().keys() {
+            assert_eq!(extra["A"][name], "covered");
+            assert_eq!(extra["B"][name], "failed");
+        }
+    }
+
+    #[test]
+    fn unavailable_pages_never_earn_settings_credit_or_mask_a_policy_check() {
+        let mut input = fixture();
+        for side in SIDES {
+            let a = &mut input["rounds"]["A"]["state"][side]["supplemental"];
+            a["pages_settings"] = json!({
+                "passed": false, "unavailable": "owner_get_404", "statuses": [200, 404]
+            });
+            let b = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            b["pages_policy"]["observed"]["levels"][2] = json!("disabled");
+            b["pages_settings"]["observed"]["urlRestored"] = json!(false);
+        }
+        let report = evaluate(&input);
+        let extra = &report["coverage"]["supplemental"];
+        assert_eq!(extra["A"]["pages_settings"], "skipped");
+        assert_eq!(extra["A"]["pages_policy"], "covered");
+        assert_eq!(extra["B"]["pages_settings"], "failed");
+        assert_eq!(extra["B"]["pages_policy"], "failed");
+        assert!(
+            report["failures"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("A: Pages API unavailable to both project owners"))
+        );
+        input["rounds"]["A"]["state"]["forge"]["supplemental"]["pages_settings"]["statuses"] =
+            json!([200, 500]);
+        assert_eq!(
+            evaluate(&input)["coverage"]["supplemental"]["A"]["pages_settings"],
+            "failed"
+        );
+    }
+
+    #[test]
+    fn planning_documents_require_both_branches_and_exact_role_evidence() {
+        let mut input = fixture();
+        for side in SIDES {
+            let evidence = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            evidence["group_labels"]["queries"]["BoardLabels"] = Value::Null;
+            evidence["project_milestones"]["queries"]["mcpListMilestones"]["outsider_matched"] =
+                json!(false);
+            evidence["group_milestones"]["queries"]["groupMilestones"]["document_sha256"] =
+                json!("0".repeat(64));
+        }
+        let report = evaluate(&input);
+        let docs = &report["coverage"]["inventory"]["graphql_operations"]["contracts"];
+        for name in ["BoardLabels", "mcpListMilestones", "groupMilestones"] {
+            assert_eq!(docs[name]["A"], "covered");
+            assert_eq!(docs[name]["B"], "failed");
+        }
+        assert_eq!(docs["projectLabels"]["B"], "covered");
+        assert_eq!(docs["projectMilestones"]["B"], "covered");
+    }
+
+    #[test]
+    fn planning_checks_require_the_correct_scope_round_and_empty_final_list() {
+        let mut input = fixture();
+        for side in SIDES {
+            let evidence = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            evidence["group_labels"]["edited"] = json!("E8-planning-A-edited");
+            evidence["project_milestones"]["kind"] = json!("group_milestones");
+            evidence["group_milestones"]["remaining"] = json!(1);
+        }
+        let report = evaluate(&input);
+        for name in ["group_labels", "project_milestones", "group_milestones"] {
+            let checks = &report["coverage"]["supplemental"];
+            assert_eq!(checks["A"][name], "covered");
+            assert_eq!(checks["B"][name], "failed");
+        }
+    }
+
+    #[test]
+    fn matching_unauthorized_snippet_edits_fail_both_clients() {
+        let mut input = fixture();
+        for side in SIDES {
+            let observed = &mut input["rounds"]["B"]["state"][side]["supplemental"]["personal_snippets"]
+                ["observed"];
+            observed["privateBytesUnchanged"] = json!(false);
+        }
+        let report = evaluate(&input);
+        for (family, key) in [
+            ("rest", "PUT /snippets/:id"),
+            ("graphql_roots", "Mutation.updateSnippet"),
+            ("graphql_operations", "UpdateSnippet"),
+        ] {
+            let row = &report["coverage"]["inventory"][family]["contracts"][key];
+            assert_eq!(row["A"], "covered");
+            assert_eq!(row["B"], "failed");
+        }
+    }
+
+    #[test]
+    fn a_move_that_survives_deletion_cannot_count_as_a_transfer() {
+        let mut input = fixture();
+        for side in SIDES {
+            input["rounds"]["A"]["state"][side]["supplemental"]["project_transfer"]["history"] =
+                json!(["personal", "group"]);
+        }
+        let report = evaluate(&input);
+        let contract =
+            &report["coverage"]["inventory"]["rest"]["contracts"]["PUT /projects/:id/transfer"];
+        assert_eq!(contract["A"], "failed");
+        assert_eq!(contract["B"], "covered");
+    }
+
+    #[test]
+    fn shared_project_requires_capped_access_and_revocation() {
+        for (field, value) in [
+            ("cap", json!(30)),
+            ("canPush", json!(true)),
+            ("revoked", json!(false)),
+        ] {
+            let mut input = fixture();
+            input["rounds"]["B"]["state"]["forge"]["supplemental"]["project_share"][field] = value;
+            let report = evaluate(&input);
+            assert_eq!(
+                report["coverage"]["supplemental"]["B"]["project_share"],
+                "failed"
+            );
+        }
+    }
+
+    #[test]
+    fn matching_statuses_alone_cannot_prove_ci_settings_changes() {
+        let mut input = fixture();
+        for side in SIDES {
+            let checks = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            checks["ci_project_triggers"]["tokenUnchanged"] = json!(false);
+            checks["ci_project_variables"]["deniedUnchanged"] = json!(false);
+            checks["ci_group_variables"]["round"] = json!("A");
+        }
+        let result = evaluate(&input);
+        let extra = &result["coverage"]["supplemental"];
+        for name in [
+            "ci_project_triggers",
+            "ci_project_variables",
+            "ci_group_variables",
+        ] {
+            assert_eq!(extra["A"][name], "covered");
+            assert_eq!(extra["B"][name], "failed");
+        }
+    }
+
+    #[test]
+    fn disposable_issue_evidence_requires_the_right_target_and_cleanup() {
+        let mut input = fixture();
+        for side in SIDES {
+            let checks = &mut input["rounds"]["B"]["state"][side]["supplemental"];
+            checks["issue_notes"]["iid"] = json!(3);
+            checks["issue_labels"]["observed"]["remaining"] = json!(1);
+            checks["issue_todos"]["observed"]["done"] = json!(1);
+            checks["issue_discussions"]["observed"]["bodies"] = json!(["Check B reply", "Check B"]);
+            checks["issue_reactions"]["statuses"][5] = json!(200);
+            checks["graphql_notes"]["round"] = json!("A");
+            checks["graphql_reactions"]["observed"]["toggled"] = json!([true, true]);
+            checks["graphql_saved_views"]["observed"]["subscriptions"][1] = json!(true);
+        }
+        let result = evaluate(&input);
+        let extra = &result["coverage"]["supplemental"];
+        for name in [
+            "issue_notes",
+            "issue_discussions",
+            "issue_reactions",
+            "issue_labels",
+            "issue_todos",
+            "graphql_notes",
+            "graphql_reactions",
+            "graphql_saved_views",
+        ] {
+            assert_eq!(extra["A"][name], "covered");
+            assert_eq!(extra["B"][name], "failed");
+        }
+        let inventory = &result["coverage"]["inventory"];
+        for (family, id) in [
+            ("rest", "POST /projects/:id/issues/:noteable_id/notes"),
+            ("graphql_operations", "updateWorkItemNote"),
+            ("graphql_roots", "Mutation.awardEmojiToggle"),
+            ("graphql_operations", "getNamespaceSavedView"),
+            ("graphql_roots", "Mutation.workItemSavedViewSubscribe"),
+        ] {
+            assert_eq!(inventory[family]["contracts"][id]["A"], "covered");
+            assert_eq!(inventory[family]["contracts"][id]["B"], "failed");
+        }
     }
 
     #[test]

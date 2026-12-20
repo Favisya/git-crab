@@ -33,6 +33,10 @@ prepare() {
     cd "$dir/repo"
     openssl dgst -shake256 -xoflen 65536 -binary <<<forge-e7 > payload.bin
     git add .gitlab-ci.yml payload.bin
+    if [[ ${E8_PAIRED:-} == 1 ]]; then
+        printf '# Interface parity\n' > README.md
+        git add README.md
+    fi
     export GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
     git -c user.name="CI Benchmark" -c user.email=ci@example.invalid commit -qm "Verify artifact across two stages"
     git rev-parse HEAD > "$dir/head"
@@ -52,7 +56,15 @@ inherit() {
         GIT_CONFIG_VALUE_0="Authorization: Basic $(jq -er '.owner | [.username,.token] | join(":") | @base64' "$E7_CREDS")" \
         timeout 90 git clone -q --bare --no-tags "$E7_BASE/$path.git" "$dir/history"
     [[ $(git -C "$dir/history" rev-parse refs/heads/main) == "$head" ]]
-    git -C "$dir/history" show "$head:.gitlab-ci.yml" | cmp - tools/e7/ci.yml
+    git -C "$dir/history" show "$head:.gitlab-ci.yml" > "$dir/inherited.yml"
+    if jq -e '.supplemental | has("standalone_push")' "$source" >/dev/null; then
+        cmp "$dir/inherited.yml" tools/e7/ci.yml
+        printf '# Interface parity\n' | cmp - <(git -C "$dir/history" show "$head:README.md")
+        [[ $(git -C "$dir/history" rev-parse refs/heads/e8-proof-a) == "$head" ]]
+    else
+        # Older frozen runs only contain the API workflow.
+        sed '/e8-proof-/d' tools/e7/ci.yml | cmp - "$dir/inherited.yml"
+    fi
     git -C "$dir/history" show "$head:payload.bin" > "$dir/repo/payload.bin"
     openssl dgst -shake256 -xoflen 65536 -binary <<<forge-e7 | cmp - "$dir/repo/payload.bin"
     echo "$head" > "$dir/head"
@@ -152,7 +164,15 @@ run() {
     for ((i=0; i<E7_N; i++)); do
         started=${EPOCHREALTIME/./}
         running
-        row=$(api POST "$project/pipeline" --json '{"ref":"main"}')
+        # Keep all 20 timed submissions on the API. Only the second E8 warm-up uses Git.
+        local push=false
+        if [[ $i == 1 && ${E7_WARMUP:-0} == 1 ]] && { [[ ${E8_PAIRED:-0} == 1 ]] ||
+            { [[ ${E8_REPLAY:-0} == 1 ]] && jq -e '.supplemental.standalone_push.passed' "$E7_ROOT/source.json" >/dev/null; }; }; then
+            push=true
+            row=$(bash tools/e8/push.sh "$id" "$head" "$path")
+        else
+            row=$(api POST "$project/pipeline" --json '{"ref":"main"}')
+        fi
         submitted=${EPOCHREALTIME/./}
         pipeline=$(jq -er --arg sha "$head" 'select(.sha == $sha) | .id' <<<"$row")
         [[ $pipeline =~ ^[1-9][0-9]*$ && $pipeline -gt $previous ]]
@@ -170,6 +190,7 @@ run() {
         done
         finished=${EPOCHREALTIME/./}
         check_pipeline
+        if $push; then echo "$pipeline" > "$dir/verified-push"; fi
         if [[ ! -s $dir/first ]]; then echo "$pipeline" > "$dir/first"; fi
         echo "$pipeline" > "$dir/last"
         jq -c --argjson us "$((finished-started))" --argjson submit "$((submitted-started))" \

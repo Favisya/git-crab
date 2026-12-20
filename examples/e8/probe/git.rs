@@ -1,7 +1,79 @@
-use super::Probe;
+use super::{Probe, empty};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::io::Read;
+
+const CI_YAML: &str = include_str!("../../../tools/e7/ci.yml");
+
+// tools/e7/ci.sh fixes the tree, author, timestamps and message. A replay of
+// the original API-only checkpoint has a different commit and no push rule.
+pub(super) fn config(state: &Value) -> String {
+    if state["ci"]["sha"] == "ddc39b8cd0bb586479cfcbc4f061f32d89c7780f"
+        && state["supplemental"].get("standalone_push").is_none()
+    {
+        CI_YAML
+            .split_inclusive('\n')
+            .filter(|line| !line.contains("e8-proof-"))
+            .collect()
+    } else {
+        CI_YAML.to_owned()
+    }
+}
+
+// Inspect the path-filtered archive in memory. An unfiltered archive, even one
+// containing a matching file, must not pass the comparison.
+pub(super) fn archived_config(body: &[u8]) -> Option<Value> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(body).take(16_384));
+    let mut result = None;
+    for entry in archive.entries().ok()? {
+        let mut entry = entry.ok()?;
+        let kind = entry.header().entry_type();
+        if kind.is_dir() || kind.is_pax_global_extensions() {
+            continue;
+        }
+        if result.is_some()
+            || !kind.is_file()
+            || !entry.path().ok()?.ends_with(".gitlab-ci.yml")
+            || entry.size() > CI_YAML.len() as u64
+        {
+            return None;
+        }
+        let mut yaml = String::new();
+        entry.read_to_string(&mut yaml).ok()?;
+        result = Some(Value::String(yaml));
+    }
+    result
+}
+
+#[test]
+fn archive_contains_just_the_selected_file() {
+    use flate2::{Compression, write::GzEncoder};
+    use tar::{Builder, EntryType, Header};
+    let archive = |extra: bool| {
+        let mut tar = Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        let mut append = |name, kind, contents: &str| {
+            let mut header = Header::new_gnu();
+            header.set_entry_type(kind);
+            header.set_size(contents.len() as u64);
+            tar.append_data(&mut header, name, contents.as_bytes())
+                .unwrap();
+        };
+        append(
+            "pax_global_header",
+            EntryType::XGlobalHeader,
+            "11 key=val\n",
+        );
+        append("repo/.gitlab-ci.yml", EntryType::Regular, CI_YAML);
+        if extra {
+            append("repo/payload.bin", EntryType::Regular, "unexpected");
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    };
+    assert_eq!(archived_config(&archive(false)).unwrap(), CI_YAML);
+    assert!(archived_config(&archive(true)).is_none());
+    assert!(archived_config(CI_YAML.as_bytes()).is_none());
+}
 
 fn object_id(value: &Value) -> &str {
     value
@@ -91,6 +163,18 @@ pub(super) fn run(p: &mut Probe) {
         |v| v["count"] == 64,
     );
     p.check(
+        "/projects/:id/repository/commits/:sha/comments",
+        "reporter",
+        &format!("{tip}/comments"),
+        empty,
+    );
+    p.check(
+        "/projects/:id/repository/commits/:sha/statuses",
+        "reporter",
+        &format!("{tip}/statuses"),
+        empty,
+    );
+    p.check(
         "/projects/:id/repository/commits/:sha/refs",
         "reporter",
         &format!("{tip}/refs?type=branch"),
@@ -155,7 +239,14 @@ pub(super) fn run(p: &mut Probe) {
     let ci = format!("/projects/{}/repository", p.id("ci"));
     let sha = p.state["ci"]["sha"].clone();
     let file = format!("{ci}/files/.gitlab-ci.yml");
-    let yaml = include_str!("../../../tools/e7/ci.yml");
+    let yaml = config(&p.state);
+    let yaml = yaml.as_str();
+    p.check(
+        "/projects/:id/repository/archive",
+        "owner",
+        &format!("{ci}/archive?sha=main&path=.gitlab-ci.yml"),
+        |v| v == yaml,
+    );
     let content = |v: &Value| {
         v["encoding"] == "base64"
             && v["size"] == yaml.len()
@@ -178,11 +269,29 @@ pub(super) fn run(p: &mut Probe) {
         &format!("{file}/raw?ref=main"),
         |v| v.as_str() == Some(yaml),
     );
+    p.check(
+        "/projects/:id/repository/files/:file_path/blame",
+        "owner",
+        &format!("{file}/blame?ref=main"),
+        |v| {
+            v.as_array().is_some_and(|hunks| hunks.len() == 1)
+                && v[0]["commit"]["id"] == sha
+                && v[0]["lines"]
+                    .as_array()
+                    .is_some_and(|lines| lines.iter().map(Value::as_str).eq(yaml.lines().map(Some)))
+        },
+    );
     let blob = object_id(&meta["blob_id"]);
     p.check(
         "/projects/:id/repository/blobs/:sha",
         "owner",
         &format!("{ci}/blobs/{blob}"),
         |v| v["sha"] == blob && content(v),
+    );
+    p.check(
+        "/projects/:id/repository/blobs/:sha/raw",
+        "owner",
+        &format!("{ci}/blobs/{blob}/raw"),
+        |v| blob != "0" && v == yaml,
     );
 }

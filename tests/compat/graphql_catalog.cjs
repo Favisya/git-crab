@@ -117,8 +117,7 @@ function documents(gql, upstream, paths, pinned = false) {
 
 // Replay the operations actually observed in Chromium, including imported fragments.
 // Read the pinned git objects so a sparse checkout also works.
-function browserOperations(gql, upstream) {
-  const { browser } = require('../fixtures/ce-19.6.2/ce-graphql-19.6.2.json');
+function operationLoader(gql, upstream) {
   const sources = new Map();
   function load(path) {
     if (sources.has(path)) return;
@@ -126,10 +125,10 @@ function browserOperations(gql, upstream) {
     sources.set(path, file);
     file.imports.forEach((item) => load(item.path));
   }
-  return browser.observed_operations.map(({ name, source, kind }) => {
-    if (kind !== 'query') throw new Error('Expected a read-only operation: ' + name);
+  return ({ name, source, kind }) => {
     load(source);
     const related = dependencies(gql, source, sources);
+    if (related.unresolved.length || related.ambiguous.size) throw new Error('Missing or ambiguous imports: ' + name);
     const definitions = [source, ...related.files].flatMap((file) => sources.get(file).ast.definitions);
     const server = gql.visit({ kind: gql.Kind.DOCUMENT, definitions }, {
       enter(node) {
@@ -149,7 +148,56 @@ function browserOperations(gql, upstream) {
     const variables = Object.fromEntries(op.variableDefinitions.map((v) =>
       [v.variable.name.value, gql.print(v.type)]));
     return { name, source, variables, query: gql.print(document) };
+  };
+}
+
+function browserOperations(gql, upstream) {
+  const { browser } = require('../fixtures/ce-19.6.2/ce-graphql-19.6.2.json');
+  const read = operationLoader(gql, upstream);
+  return browser.observed_operations.map((row) => {
+    if (row.kind !== 'query') throw new Error('Expected a read-only operation: ' + row.name);
+    return read(row);
   });
+}
+
+// Validate the server documents only. This never executes a mutation or
+// awards workload credit. Keep failures of the CE control in a separate set.
+function validateOperations(gql, args) {
+  const control = require('../fixtures/ce-19.6.2/ce-graphql-19.6.2.json');
+  const bytes = readFileSync(args['validate-operations']);
+  const ce = loadSchema(gql, args['ce-introspection']);
+  const forge = loadSchema(gql, args['forge-introspection']);
+  if (digest(bytes) !== control.catalog_sha256 || ce.sha256 !== control.ce_schema_sha256) {
+    throw new Error('Expected the original CE 19.6.2 catalog and introspection');
+  }
+  const read = operationLoader(gql, resolve(args.upstream));
+  const missing = [];
+  for (const [kind, type] of Object.entries(roots(ce.schema))) {
+    const available = roots(forge.schema)[kind]?.getFields() || {};
+    for (const field of Object.keys(type.getFields())) {
+      if (!Object.hasOwn(available, field)) missing.push(type.name + '.' + field);
+    }
+  }
+  const operations = JSON.parse(bytes).operations.map((row) => {
+    const { name, source, kind } = row;
+    if (row.unresolved_imports.length || row.unresolved_fragments.length) {
+      return { name, kind, source, status: 'unresolved' };
+    }
+    if (row.fields.length && row.fields.every((f) => f.source === 'client_only')) {
+      return { name, kind, source, status: 'client_only' };
+    }
+    const document = gql.parse(read(row).query);
+    const reference = gql.validate(ce.schema, document);
+    // No field validation is possible if the operation type itself is missing.
+    const target = roots(forge.schema)[kind] ? gql.validate(forge.schema, document)
+      : [new Error('Missing ' + kind + ' root')];
+    const status = reference.length ? 'ce_invalid' : target.length ? 'forge_invalid' : 'valid';
+    const errors = reference.length ? reference : target;
+    return { name, kind, source, status, errors: errors.map((e) => e.message) };
+  });
+  const totals = {};
+  for (const { status } of operations) totals[status] = (totals[status] || 0) + 1;
+  return { ce_sha256: ce.sha256, forge_sha256: forge.sha256, missing, totals, operations };
 }
 
 function directConsumers(upstream, paths, sources) {
@@ -488,9 +536,13 @@ function inventory(gql, ts, upstream, target, ceIntrospection, browserCapture) {
   };
 }
 
+module.exports = { operationLoader };
+if (require.main !== module) return;
+
 const args = parseArgs({ options: {
   upstream: { type: 'string' },
   'browser-operations': { type: 'boolean' },
+  'validate-operations': { type: 'string' },
   'graphql-module': { type: 'string' },
   'typescript-module': { type: 'string' },
   'ce-introspection': { type: 'string' },
@@ -503,6 +555,12 @@ if (!args.upstream || !args.output || !args['graphql-module']) {
 }
 const gql = require(resolve(args['graphql-module']));
 if (gql.version !== '16.11.0') throw new Error('Use graphql 16.11.0 from the pinned GitLab lockfile');
+if (args['validate-operations']) {
+  const result = validateOperations(gql, args);
+  writeFileSync(args.output, JSON.stringify(result) + '\n');
+  console.log(JSON.stringify({ missingRoots: result.missing.length, ...result.totals }));
+  process.exit(0);
+}
 if (args['browser-operations']) {
   writeFileSync(args.output, JSON.stringify(browserOperations(gql, resolve(args.upstream))) + '\n');
   process.exit(0);

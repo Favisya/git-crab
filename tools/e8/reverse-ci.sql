@@ -18,6 +18,7 @@ SELECT json_build_object(
         )
         OR EXISTS (SELECT FROM ci_pipeline_variables)
         OR EXISTS (SELECT FROM ci_pipeline_schedules)
+        OR EXISTS (SELECT FROM ci_pipeline_schedule_variables)
         OR EXISTS (SELECT FROM ci_project_runners)
         OR EXISTS (SELECT FROM ci_manual_job_variables)
         OR EXISTS (SELECT FROM ci_job_dotenv_reports)

@@ -57,6 +57,11 @@ snippet() {
     git ls-remote --refs "$url" refs/heads/main > snippet.refs
     [[ $(cut -f1 snippet.refs) == "$expected" ]]
     api owner GET "$endpoint/$sid/raw" |cmp snippet.file - >&2
+    source "$base/../snippet-sequence.sh"
+    restore_snippet_sequence source_sql target_sql "$FBASE/snippet-sequence.json"
+    source "$base/../project-sequence.sh"
+    restore_project_sequence source_sql forge target_sql ce "$FBASE/project-sequence"
+    restore_project_sequence source_sql forge target_sql ce "$FBASE/saved-view-sequence" saved-view
 }
 
 release() {

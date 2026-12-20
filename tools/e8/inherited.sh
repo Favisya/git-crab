@@ -15,8 +15,20 @@ marker=$(jq -er .marker.iid "$source_json")
 get() { e8_api 200 "$1" GET "$2"; }
 check() { jq -e "$@" "$response" >/dev/null; }
 
+verify_issue_cleanup() {
+    local state
+    get owner "$ui/labels"
+    check '.==[]'
+    for state in pending done; do
+        get owner "todos?project_id=$ui&type=Issue&state=$state"
+        check '.==[]'
+    done
+}
+
 verify_membership() {
     local id suffix
+    get owner "$git"
+    check '.shared_with_groups==[] and .visibility=="private" and .pages_access_level=="private"'
     for id in "$git" "$registry"; do
         get owner "$id/members"
         check --slurpfile c "$E7_CREDS" '
@@ -29,7 +41,45 @@ verify_membership() {
     for suffix in "$@"; do
         e8_api 404 owner GET "$git/repository/branches/$E7_LABEL-granted$suffix"
         e8_api 404 owner GET "$git/repository/branches/$E7_LABEL-denied$suffix"
+        local home
+        for home in "$(jq -er .owner.username "$E7_CREDS")" "$E7_LABEL-team$suffix/grants"; do
+            e8_api 404 owner GET "$(jq -nr --arg p "$home/$E7_LABEL-move$suffix" '$p|@uri')"
+        done
     done
+}
+
+verify_ci_settings() {
+    local resource round
+    for resource in variables triggers; do
+        get owner "$git/$resource"
+        check '.==[]'
+        e8_api 404 outsider GET "$git/$resource"
+    done
+    for round in "$@"; do
+        e8_api 404 owner GET "$git/variables/E8_CHECK_$round"
+    done
+}
+
+verify_release() {
+    local tag=$1 round=$2
+    get reporter "$git/releases/$tag"
+    check --arg tag "$tag" --slurpfile a "$source_json" '
+        .tag_name==$tag and .description=="First" and .commit.id==$a[0].git.main and .assets.links==[]'
+    get owner "$git/releases/$tag/assets/links"
+    check '.==[]'
+    e8_api 404 owner GET "$git/releases/$tag/downloads/bin/check-$round.bin"
+}
+
+verify_environments() {
+    get reporter "$git/environments"
+    check --argjson names "$1" 'map(.name) | sort == $names'
+    check 'all(.[]; .state=="available")'
+}
+
+verify_no_schedules() {
+    get owner "$git/pipeline_schedules"
+    check '.==[]'
+    e8_api 404 outsider GET "$git/pipeline_schedules"
 }
 
 verify_pending_group() {
@@ -76,6 +126,7 @@ case "$1" in
             e8_api 404 outsider GET "$id"
         done ;;
     issues)
+        verify_issue_cleanup
         get owner "$ui/issues"
         check --slurpfile a "$source_json" 'length==2 and
             any(.[]; .iid==$a[0].work_item and .title==$a[0].ui.title and .description==$a[0].ui.description and .state==$a[0].ui.state)
@@ -100,23 +151,24 @@ case "$1" in
                        | select(length==1) | .[0].iid' "$response")
         get developer "$git/merge_requests/$iid/notes"
         check 'map(select(.body=="Please review" and .system==false)) | length==1' ;;
-    release)
-        get reporter "$git/releases/v1"
-        check --slurpfile a "$source_json" '.description=="First" and .commit.id==$a[0].git.main' ;;
+    release) verify_release v1 A ;;
     membership)
+        bash tools/e7/git.sh revoked-read
         verify_membership ""
         verify_pending_group "" ;;
     protected_ref)
         get developer "$git/repository/branches/feature-02"
         check '.protected and .can_push==false' ;;
-    environment)
-        get reporter "$git/environments"
-        check 'any(.[]; .name=="staging" and .state=="available")' ;;
+    environment) verify_environments '["staging"]' ;;
+    ci_schedules)
+        jq -e '.supplemental.ci_schedules.passed==true' "$source_json" >/dev/null
+        verify_no_schedules ;;
     lfs)
         get reporter "$registry/repository/branches/main"
         check --slurpfile a "$source_json" '.commit.id==$a[0].supplemental.lfs.commit'
         get reporter "$registry/repository/files/payload.bin/raw?ref=main&lfs=true"
         [[ $(sha256sum < "$response" | cut -d' ' -f1) == "$(jq -er .supplemental.lfs.content_sha256 "$source_json")" ]] ;;
+    ci_settings) verify_ci_settings A ;;
     notifications)
         get owner "$ui/issues/$issue"
         check '.subscribed==false' ;;
@@ -142,14 +194,17 @@ case "$1" in
         e8_api 404 outsider PUT "$ui/issues/$next" --json '{"title":"Denied"}'
         get owner "$ui/issues"
         check --argjson iid "$next" 'length==3 and ([.[] | select(.iid==$iid and .title=="Round B retry")]|length)==1'
-        e8_api 204 owner DELETE "$ui/issues/$next"
-        e8_api 404 owner GET "$ui/issues/$next"
-        get owner "$ui/issues"
-        check --argjson iid "$next" 'length==2 and all(.[]; .iid!=$iid)'
-        printf '%s\n' "$next" > "$E7_ROOT/new-deletion" ;;
+        printf '%s\n' "$next" > "$E7_ROOT/disposable" ;;
     post_restart)
+        verify_release v1 A
+        verify_release v2 B
+        verify_environments '["staging","staging-b"]'
+        verify_issue_cleanup
+        verify_no_schedules
+        bash tools/e7/git.sh revoked-durable
         verify_membership "" -b
         verify_pending_group ""
+        verify_ci_settings A B
         verify_pending_group -b
         e8_api 404 owner GET "$ui/issues/$(<"$E7_ROOT/new-deletion")"
         e8_api 404 owner GET "$ui/issues/$(jq -er .marker.deleted "$source_json")"

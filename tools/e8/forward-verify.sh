@@ -16,6 +16,11 @@ trap 'if (($?)); then failed; fi' EXIT
 [[ $(<"$work/initial-server") != "$(<"$work/server.pid")" ]]
 [[ $(<"$work/initial-registry") != "$(<"$work/registries/forge/registry.pid")" ]]
 [[ $(target_db -c 'SHOW data_directory') == "$work/db" ]]
+source tools/e8/snippet-sequence.sh
+snippet_sequence target_db | cmp "$work/snippet-sequence.json" -
+source tools/e8/project-sequence.sh
+project_sequence target_db forge | cmp "$work/project-sequence" -
+project_sequence target_db forge saved-view | cmp "$work/saved-view-sequence" -
 server=$(<"$work/server.pid")
 [[ $(readlink "/proc/$server/exe") == "$(realpath "$FORGE_BIN")" ]]
 if find "$work/repos" \( -name alternates -o -type l \) -print -quit | grep .; then
@@ -23,19 +28,34 @@ if find "$work/repos" \( -name alternates -o -type l \) -print -quit | grep .; t
     exit 1
 fi
 
+# Pending groups deny variable reads, so verify actual absence in storage.
+failure=ci_settings
+[[ $(target_db -c 'SELECT NOT EXISTS (SELECT FROM ci_group_variables)
+    AND NOT EXISTS (SELECT FROM ci_project_variables)
+    AND NOT EXISTS (SELECT FROM ci_pipeline_triggers)') == t ]]
+
+failure=release_links
+[[ $(target_db -c 'SELECT NOT EXISTS (SELECT FROM release_links)') == t ]]
+
 failure=visits
 [[ $(target_db -v visits="$(<"$work/ce/visits")" <<'SQL'
 WITH expected AS (
     SELECT username, project, visited_at
     FROM json_to_recordset(:'visits'::json) v(username text, project bigint, visited_at timestamptz)
 ), actual AS (
-    SELECT username, p.api_id, visited_at FROM navigation_project_visits v JOIN projects p ON v.project_id=p.id
+    SELECT username, p.api_id, visited_at FROM navigation_namespace_visits v LEFT JOIN projects p ON v.project_id=p.id
 )
 SELECT NOT EXISTS ((TABLE expected EXCEPT ALL TABLE actual) UNION ALL (TABLE actual EXCEPT ALL TABLE expected));
 SQL
 ) == t ]]
 
 failure=credentials
+source tools/e8/callouts.sh
+callout_rows forge target_db | cmp "$source/callouts" -
+if [[ -s $source/revoked-pat ]]; then
+    source tools/e8/revoke-record.sh
+    revoked_record forge target_db ce | cmp "$source/revoked-pat" -
+fi
 for role in owner developer reporter outsider; do
     api "$role" user 200
     jq -e --slurpfile c "$work/credentials.json" --arg role "$role" \
@@ -103,6 +123,7 @@ jq -e --slurpfile delivery "$source/event" 'length==1 and .[0].id==$delivery[0].
     "$work/response" >/dev/null
 
 failure=issues
+target_db -v label="$E7_LABEL" -v edit="$(<"$source/edit")" -v write=false <tools/e8/forward-edit.sql
 deleted=$(jq -er .marker.deleted "$manifest")
 api owner "projects/$ui_id/issues/$deleted" 404
 for project in "$ui_id" "$git_id"; do

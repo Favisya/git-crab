@@ -3,7 +3,7 @@
 // Reuse the standalone cutover checks on the E8 projects, including the inherited B state.
 const assert = require('node:assert/strict');
 const { readFileSync, writeFileSync } = require('node:fs');
-const { checkProfile } = require('../../tests/visual/ce_assets.cjs');
+const { checkProfile, checkReadme } = require('../../tests/visual/ce_assets.cjs');
 const { base, credentials, launch, login, logout } = require('./browser.cjs');
 
 const { E7_ROOT: root, E7_LABEL: label } = process.env;
@@ -17,6 +17,20 @@ async function get(path, expected, headers) {
     return response;
 }
 
+async function asOwner(check) {
+    const browser = await launch();
+    try {
+        const page = await login(browser, credentials.owner);
+        try {
+            return await check(page);
+        } finally {
+            await logout(page);
+        }
+    } finally {
+        await browser.close();
+    }
+}
+
 async function profile() {
     const redirect = await get('/-/user_settings/profile', 302, { Accept: 'text/html' });
     const target = new URL(redirect.headers.get('location'), base);
@@ -24,17 +38,45 @@ async function profile() {
     assert.equal(target.pathname, '/users/sign_in');
     await get('/api/v4/user', 401);
 
-    const browser = await launch();
-    try {
-        const page = await login(browser, credentials.owner);
-        try {
-            return await checkProfile(page, status => statuses.push(status));
-        } finally {
-            await logout(page);
-        }
-    } finally {
-        await browser.close();
-    }
+    return asOwner(page => checkProfile(page, status => statuses.push(status)));
+}
+
+async function dismissTreeHint() {
+    // Use CE's dismiss_user_callout mutation before opening the file tree.
+    // Otherwise a client-side timer can dismiss the hint during navigation.
+    const response = await fetch(base + '/api/graphql', {
+        method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(30000),
+        headers: { 'Content-Type': 'application/json', 'PRIVATE-TOKEN': credentials.owner.token },
+        body: JSON.stringify({
+            operationName: 'dismissUserCallout',
+            query: `mutation dismissUserCallout($input: UserCalloutCreateInput!) {
+                userCalloutCreate(input: $input) { errors userCallout { dismissedAt featureName } }
+            }`,
+            variables: { input: { featureName: 'file_tree_browser_popover' } },
+        }),
+    });
+    statuses.push(response.status);
+    assert.equal(response.status, 200);
+    const reply = await response.json();
+    assert.ok(!reply.errors?.length);
+    const { errors, userCallout } = reply.data.userCalloutCreate;
+    assert.deepEqual(errors, []);
+    assert.equal(userCallout.featureName, 'FILE_TREE_BROWSER_POPOVER');
+    assert.ok(Number.isFinite(Date.parse(userCallout.dismissedAt)));
+    return userCallout.dismissedAt;
+}
+
+async function readme() {
+    const id = readFileSync(root + '/ci/project', 'utf8').trim();
+    assert.match(id, /^\d+$/);
+    const file = '/api/v4/projects/' + id + '/repository/files/README.md/raw?ref=main';
+    await get(file, 404, { 'PRIVATE-TOKEN': credentials.outsider.token });
+    const raw = await get(file, 200, { 'PRIVATE-TOKEN': credentials.owner.token });
+    assert.equal(await raw.text(), '# Interface parity\n');
+    const dismissedAt = await dismissTreeHint();
+    assert.equal(await dismissTreeHint(), dismissedAt);
+    const viewer = await asOwner(page => checkReadme(page, '/' + credentials.owner.username + '/' + label + '-ci'));
+    return { ...viewer, treeHintRetryUnchanged: true };
 }
 
 async function access() {
@@ -62,9 +104,10 @@ async function access() {
 async function run() {
     assert.match(label, /^e7[a-f0-9]{8}$/);
     const scenario = process.argv[2];
-    assert.ok(['standalone_profile', 'standalone_access'].includes(scenario));
+    const checks = { standalone_profile: profile, standalone_access: access, standalone_readme: readme };
+    assert.ok(Object.hasOwn(checks, scenario));
     try {
-        const detail = scenario === 'standalone_profile' ? await profile() : await access();
+        const detail = await checks[scenario]();
         writeFileSync(root + '/detail.json', JSON.stringify(detail));
     } finally {
         writeFileSync(root + '/statuses', statuses.join('\n') + '\n');

@@ -15,10 +15,20 @@ require($out.source_schema=="20261112221109" and
         $out.grants==8 and $db.grants==8 and $out.ssh_keys==3 and
         $out.protected_branches==4 and $out.events==44 and $db.transitions==44;
         "incomplete identities, grants or history") |
-require((if .rounds.A.state.forge.supplemental | has("revocation") then
+.rounds.A.state as $state |
+($state.forge.supplemental | has("standalone_push")) as $ci_push |
+require(([$state.ce,$state.forge] | all(
+    (.supplemental | has("standalone_push"))==$ci_push and
+    (if $ci_push then .supplemental.standalone_push.passed==true and
+        .supplemental.standalone_push.branch=="e8-proof-a" and
+        .supplemental.standalone_push.source=="push" and .supplemental.standalone_push.iid==2 and
+        .supplemental.standalone_push.deliveries==1 and .supplemental.standalone_push.sha==.ci.sha and
+        .ci.sha==$state.forge.ci.sha and (.ci.sha | test("^[0-9a-f]{40}$"))
+     else true end))); "missing or inconsistent CI push") |
+require((if $state.forge.supplemental | has("revocation") then
             .rounds.A.state.forge.supplemental.revocation.passed==true and
-            $db.pushes==81 and $db.queues.measured==3
-         else $db.pushes==79 and ($db.queues.measured==2 or $db.queues.measured==3) end);
+            $db.pushes==(if $ci_push then 82 else 81 end) and $db.queues.measured==3
+         else ($ci_push | not) and $db.pushes==79 and ($db.queues.measured==2 or $db.queues.measured==3) end);
         "incomplete push history or repository measurements") |
 require($out.ci.single_checkpoint and $out.ci.supplemented==0 and
         $out.ci.verified_via_api and $out.ci.indexes_preserved==22 and

@@ -3,8 +3,12 @@ source "$(dirname "$0")/env.sh"
 base=$(cd "$(dirname "$0")" && pwd)
 cd "$FBASE"
 pushes=$(source_sql -c 'SELECT json_agg(e ORDER BY id) FROM push_events e')
-visit=$(source_sql -c 'SELECT json_agg(v ORDER BY username, project_id, visited_at) FROM navigation_project_visits v')
-target_sql -v project_map="$(<"$MAP")" -v pushes="$pushes" -v visit="$visit" < "$base/activity.sql" |
+visits=$(visit_table "$(source_sql -c 'SELECT max(version) FROM _sqlx_migrations WHERE success')")
+visit=$(source_sql -c "SELECT json_agg(v ORDER BY username, project_id, visited_at) FROM $visits v")
+ci=$(source_sql -c "SELECT id FROM projects WHERE name='$E7_LABEL-ci'")
+git_id=$(source_sql -c "SELECT id FROM projects WHERE name='$E7_LABEL-git'")
+target_sql -v project_map="$(<"$MAP")" -v pushes="$pushes" -v visit="$visit" \
+    -v ci="$(project_id "$ci")" -v git_id="$(project_id "$git_id")" -v owner="$(<owner.id)" < "$base/activity.sql" |
     jq -ce --argjson count "$(jq length <<<"$pushes")" 'select(length==$count and
       (unique_by(.source)|length)==$count and (unique_by(.target)|length)==$count)' >push.map
 review=$(jq -er .project_id review-map)

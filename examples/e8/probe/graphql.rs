@@ -5,7 +5,40 @@ use super::{PROJECT_QUERY, Probe};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+mod pinned;
 mod review_details;
+mod roots;
+
+pub(crate) fn contract(operation: &str) -> (Option<&'static str>, &'static str) {
+    if pinned::digest(operation).is_some() {
+        let expected = match operation {
+            "getDeployKeys" => {
+                "private project ID and null project for outsider, deploy keys are client-only"
+            }
+            "getWorkItemsRest" => {
+                "private namespace identity and null namespace for outsider, work item list is client-only"
+            }
+            "getUserWorkItemsPreferences" => {
+                "own user defaults and permission errors for both outsider namespace preference fields"
+            }
+            _ => "pinned CE document, private fixture fields and exact outsider response",
+        };
+        return (None, expected);
+    }
+    let expected = "verified project data for member and explicit null project for outsider";
+    roots::contract(operation).unwrap_or((
+        (operation == PROJECT_QUERY).then_some("Query.project"),
+        expected,
+    ))
+}
+
+fn outsider_check(operation: &str) -> &'static str {
+    if pinned::digest(operation).is_some() || roots::contract(operation).is_some() {
+        "outsider_matched"
+    } else {
+        "outsider_null"
+    }
+}
 
 const PROJECTS: [&str; 4] = ["git", "registry", "ci", "ui"];
 // app/assets/javascripts/ci/constants.js and the two CE pipeline forms.
@@ -23,9 +56,11 @@ pub(super) fn verified(operation: &str, result: &Value, role: &Value) -> bool {
             && v["status"] == 200
             && v["matched"] == true
             && v["outsider"] == 200
-            && v["outsider_null"] == true
+            && v[outsider_check(operation)] == true
     };
-    if operation == PROJECT_QUERY {
+    if let Some(digest) = pinned::digest(operation) {
+        pair(result) && result["document_sha256"] == digest
+    } else if operation == PROJECT_QUERY {
         PROJECTS.iter().all(|&name| pair(&result["projects"][name]))
     } else if ci_form(operation) {
         pair(result) && matches!(result["attempts"].as_u64(), Some(1..=MAX_ATTEMPTS))
@@ -36,8 +71,10 @@ pub(super) fn verified(operation: &str, result: &Value, role: &Value) -> bool {
 
 #[cfg(test)]
 pub(super) fn fixture(operation: &str, role: &Value) -> Value {
-    let mut pair =
-        json!({"role":role,"status":200,"matched":true,"outsider":200,"outsider_null":true});
+    let mut pair = json!({"role":role,"status":200,"matched":true,"outsider":200,(outsider_check(operation)):true});
+    if let Some(digest) = pinned::digest(operation) {
+        pair["document_sha256"] = json!(digest);
+    }
     if ci_form(operation) {
         pair["attempts"] = json!(1);
     }
@@ -100,6 +137,7 @@ struct Project {
     key: &'static str,
     id: u64,
     path: String,
+    url: String,
 }
 
 impl Project {
@@ -119,7 +157,10 @@ impl Project {
             p.results[key] = json!(role);
             return;
         }
-        let field = if query.contains("namespace: project(") {
+        let field = if query
+            .split_once("namespace:")
+            .is_some_and(|(_, field)| field.trim_start().starts_with("project("))
+        {
             "namespace"
         } else {
             "project"
@@ -157,7 +198,8 @@ pub(super) fn run(p: &mut Probe) {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let project = Project { key, id, path };
+        let url = info["web_url"].as_str().unwrap_or_default().to_owned();
+        let project = Project { key, id, path, url };
         project.check(
             p,
             "owner",
@@ -198,6 +240,8 @@ pub(super) fn run(p: &mut Probe) {
     reviews(p, &git);
     environments(p, &git);
     planning(p, &ui);
+    roots::run(p, &git, &ci, &ui);
+    pinned::run(p);
 }
 
 fn branches(p: &mut Probe, git: &Project, ci: &Project, registry: &Project) {
@@ -280,7 +324,7 @@ fn branches(p: &mut Probe, git: &Project, ci: &Project, registry: &Project) {
 }
 
 fn pipeline(p: &mut Probe, ci: &Project) {
-    let yaml = include_str!("../../../tools/e7/ci.yml");
+    let yaml = super::git::config(&p.state);
     let file = ".gitlab-ci.yml";
     let meta = p.lookup(
         "owner",
@@ -455,6 +499,7 @@ fn reviews(p: &mut Probe, git: &Project) {
         }",
         by_path,json!({"mergeRequest":{"id":id,"userPermissions":{"canMerge":false}}}));
     review_details::run(p, git, &id);
+    roots::reviews(p, git, &id);
 }
 
 fn environments(p: &mut Probe, git: &Project) {

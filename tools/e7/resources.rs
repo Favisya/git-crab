@@ -238,6 +238,7 @@ fn snapshot(
     roots: &resources_linux::Roots,
     observers: &mut [Observer],
     edge: u32,
+    zombies: &mut resources_linux::Zombies,
 ) -> Result<Snapshot> {
     for observer in observers.iter_mut() {
         writeln!(observer.child.stdin.as_mut().unwrap())?;
@@ -250,7 +251,7 @@ fn snapshot(
     let mut data = String::new();
     UnixStream::connect("network.sock")?.read_to_string(&mut data)?;
     let tcp = network(&data)?;
-    let mut sample = resources_linux::sample(roots, None)?;
+    let mut sample = resources_linux::sample(roots, None, zombies)?;
     let deadline = Instant::now() + Duration::from_secs(3);
     while fs::metadata("network.tsv")?.ino() == inode {
         if Instant::now() > deadline {
@@ -343,6 +344,27 @@ fn pid(name: &str) -> Result<u32> {
     Ok(pid)
 }
 
+fn barrier(ready: &str, stamp_file: &str) -> Result<()> {
+    let path = std::path::PathBuf::from(env::var("E7_RUN")?).join(stamp_file);
+    fs::write(ready, "ready\n")?;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let stamp = loop {
+        if let Ok(value) = fs::read_to_string(&path)
+            && let Ok(ms) = value.trim().parse::<u64>()
+        {
+            break ms;
+        }
+        if Instant::now() > deadline {
+            return Err(format!("{stamp_file} barrier timed out").into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    thread::sleep(
+        (SystemTime::UNIX_EPOCH + Duration::from_millis(stamp)).duration_since(SystemTime::now())?,
+    );
+    Ok(())
+}
+
 fn measure(forge: bool, seconds: u64) -> Result<()> {
     if unsafe { signal(10, stop) } == usize::MAX {
         return Err(io::Error::last_os_error().into());
@@ -376,30 +398,20 @@ fn measure(forge: bool, seconds: u64) -> Result<()> {
             }
         }
     }
-    snapshot(&roots, &mut observers, edge)?;
-    let path = std::path::PathBuf::from(env::var("E7_RUN")?).join("resources.start");
-    fs::write("resources.ready", "ready\n")?;
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let stamp = loop {
-        if let Ok(value) = fs::read_to_string(&path)
-            && let Ok(ms) = value.trim().parse::<u64>()
-        {
-            break ms;
-        }
-        if Instant::now() > deadline {
-            return Err("start barrier timed out".into());
-        }
-        thread::sleep(Duration::from_millis(5));
-    };
-    thread::sleep(
-        (SystemTime::UNIX_EPOCH + Duration::from_millis(stamp)).duration_since(SystemTime::now())?,
-    );
+    let mut zombies = resources_linux::Zombies::new();
+    snapshot(&roots, &mut observers, edge, &mut zombies)?;
+    barrier("resources.ready", "resources.start")?;
     let start = Instant::now();
     let mut samples = vec![];
     let elapsed = loop {
+        let done = STOP.load(Relaxed) || (seconds != 0 && start.elapsed().as_secs() >= seconds);
+        if done {
+            // One observer can still be collecting a sample when the other
+            // sees SIGUSR1. Rendezvous before requesting the last snapshot.
+            barrier("resources.ending", "resources.stop")?;
+        }
         let now = start.elapsed();
-        let done = STOP.load(Relaxed) || (seconds != 0 && now.as_secs() >= seconds);
-        samples.push(snapshot(&roots, &mut observers, edge)?);
+        samples.push(snapshot(&roots, &mut observers, edge, &mut zombies)?);
         if done {
             break now.as_millis() as u64;
         }
@@ -429,6 +441,32 @@ fn measure(forge: bool, seconds: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proc_scan_forgets_reaped_children_and_resamples_reused_pids() -> Result<()> {
+        let pid = std::process::id();
+        let roots = resources_linux::Roots::from([(pid, "self".to_owned())]);
+        let ino = fs::metadata("/proc/self")?.ino();
+        let mut zombies = resources_linux::Zombies::from([(pid, ino + 1)]);
+        let mut child = Command::new("true").spawn()?;
+        let id = child.id();
+        let start = Instant::now();
+        while !fs::read_to_string(format!("/proc/{id}/stat"))?.contains(") Z ")
+            && start.elapsed() < Duration::from_secs(5)
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let first = resources_linux::sample(&roots, None, &mut zombies);
+        child.wait()?;
+        assert!(first?["self"].pss > 0);
+        assert!(zombies.iter().any(|&(p, _)| p == id));
+        assert!(!zombies.contains(&(pid, ino + 1)));
+        let second = resources_linux::sample(&roots, None, &mut zombies)?;
+        assert!(second["self"].pss > 0);
+        assert!(!zombies.iter().any(|&(p, _)| p == id));
+        Ok(())
+    }
+
     #[test]
     fn short_lived_tcp_stream_includes_response_after_client_half_close() {
         let backend = TcpListener::bind((LOOPBACK, 0)).unwrap();

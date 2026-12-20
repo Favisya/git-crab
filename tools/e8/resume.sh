@@ -82,7 +82,7 @@ read_target() {
         origin=$(<"$E7_ROOT/inherited")
     fi
     : > "$E7_ROOT/reads"
-    for key in delivery projects issues wiki snippets boards merge_request release membership protected_ref environment lfs notifications integration; do
+    for key in delivery projects issues wiki snippets boards merge_request release membership protected_ref environment ci_schedules lfs ci_settings notifications integration; do
         ok=false
         if bash tools/e8/inherited.sh "$key"; then ok=true; else echo "Failed read $dst/$key" >&2; fi
         jq -nc --arg key "$key" --argjson ok "$ok" '{($key):$ok}' >> "$E7_ROOT/reads"
@@ -129,12 +129,12 @@ paired warm
 sleep 5
 step=idle
 measure idle 60
-finish_window
+finish_window idle
 step=load
 measure load 0
 paired load
 kill -USR1 "${monitors[@]}"
-finish_window
+finish_window load
 step=verification
 target ce
 verify ce

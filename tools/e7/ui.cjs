@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { createHash, X509Certificate } = require("node:crypto");
 const { chromium } = require("playwright");
+const { checkValidation, navigate, sample, waitForIssueButton } = require("./ui-sample.cjs");
+const exchange = process.env.E8_PAIRED === "1" || process.env.E8_REPLAY === "1";
 
 const { E7_BASE: base, E7_ROOT: root, E7_LABEL: label, E7_CREDS: credentials, E7_N } = process.env;
 assert.match(base, /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -37,17 +39,6 @@ async function login(browser, actor) {
     return page;
 }
 
-async function sample(op, action) {
-    const start = performance.now();
-    let ok = false;
-    try {
-        await action();
-        ok = true;
-    } finally {
-        console.log(JSON.stringify({ op, ms: performance.now() - start, ok }));
-    }
-}
-
 async function toggle(page, button, next) {
     const [response] = await Promise.all([
         page.waitForResponse(r => r.url() === base + "/api/graphql" && r.request().method() === "POST"
@@ -56,16 +47,17 @@ async function toggle(page, button, next) {
     ]);
     assert.equal(response.status(), 200);
     const { data, errors } = await response.json();
+    checkValidation({ data, errors });
     assert.ok(!errors?.length, "workItemUpdate returned GraphQL errors");
     assert.deepEqual(data.workItemUpdate.errors, []);
     assert.equal(data.workItemUpdate.workItem.title, title);
     await next.waitFor();
 }
 
-async function stateEvents(api, cycles) {
-    assert.ok(cycles > 0);
+async function stateEvents(api, expected) {
+    assert.ok(Number.isSafeInteger(expected) && expected >= 0);
     const times = [];
-    for (let page = 1; times.length <= 2 * cycles; ++page) {
+    for (let page = 1; times.length <= expected; ++page) {
         const events = await rest("GET", api + "/resource_state_events?per_page=100&page=" + page);
         for (const event of events) {
             assert.equal(event.user.username, owner.username);
@@ -74,11 +66,11 @@ async function stateEvents(api, cycles) {
         }
         if (events.length < 100) break;
     }
-    assert.equal(times.length, 2 * cycles);
+    assert.equal(times.length, expected);
     return times;
 }
 
-async function run(issueURL, api, capture) {
+async function run(issueURL, api, capture, cycles) {
     const cert = new X509Certificate(readFileSync(process.env.E7_CA));
     const key = cert.publicKey.export({ type: "spki", format: "der" });
     const pin = createHash("sha256").update(key).digest("base64");
@@ -94,13 +86,27 @@ async function run(issueURL, api, capture) {
         if (process.env.E7_WARMUP === "1") page.setDefaultTimeout(90000);
         const close = page.getByRole("button", { name: "Close issue", exact: true });
         const reopen = page.getByRole("button", { name: "Reopen issue", exact: true });
-        async function openIssue() {
-            const response = await page.goto(issueURL, { waitUntil: "domcontentloaded" });
-            assert.equal(response.status(), 200);
-            await close.waitFor();
+        async function openIssue(button = close) {
+            let query;
+            function observe(response) {
+                if (response.url() === base + "/api/graphql"
+                    && response.request().method() === "POST"
+                    && response.request().postDataJSON()?.operationName === "namespaceWorkItem") query = response;
+            }
+            page.on("response", observe);
+            try {
+                const response = await navigate(page, issueURL);
+                assert.equal(response.status(), 200);
+                await waitForIssueButton(button, () => query);
+            } finally {
+                page.off("response", observe);
+            }
             assert.equal((await page.getByTestId("work-item-title").innerText()).trim(), title);
             await page.getByTestId("work-item-description-wrapper").locator("strong")
                 .filter({ hasText: /^release$/ }).waitFor();
+            // Include the initial activity and sidebar requests in the timed
+            // navigation before starting a mutation against the same page.
+            if (exchange && !capture) await page.waitForLoadState("networkidle");
         }
         if (capture) {
             const openedAt = Date.now();
@@ -112,17 +118,27 @@ async function run(issueURL, api, capture) {
             return;
         }
         for (let i = 0; i < Number(E7_N); ++i) {
+            const recover = (closed, reload) => exchange ? async action => {
+                const issue = await rest("GET", api);
+                assert.equal(issue.title, title);
+                assert.equal(issue.description, description);
+                assert.equal(issue.state, closed ? "closed" : "opened");
+                await stateEvents(api, 2 * (cycles + i) + Number(closed));
+                await rest("GET", api, undefined, 404, outsider);
+                if (reload) await openIssue(closed ? reopen : close);
+                await action();
+            } : undefined;
             await sample("ui.issue.denied", async () => {
-                const response = await denied.goto(issueURL, { waitUntil: "domcontentloaded" });
+                const response = await navigate(denied, issueURL);
                 assert.equal(response.status(), 404);
                 assert.ok(!(await denied.locator("body").innerText()).includes(title));
-            });
-            await sample("ui.issue.open", openIssue);
-            await sample("ui.issue.close", () => toggle(page, close, reopen));
+            }, recover(false, false));
+            await sample("ui.issue.open", openIssue, recover(false, false));
+            await sample("ui.issue.close", () => toggle(page, close, reopen), recover(false, true));
             const closed = await rest("GET", api);
             assert.equal(closed.state, "closed");
             assert.ok(closed.closed_at && closed.closed_by.username === owner.username);
-            await sample("ui.issue.reopen", () => toggle(page, reopen, close));
+            await sample("ui.issue.reopen", () => toggle(page, reopen, close), recover(true, true));
             const reopened = await rest("GET", api);
             assert.equal(reopened.state, "opened");
             assert.equal(reopened.closed_at, null);
@@ -152,12 +168,12 @@ async function main(mode) {
         if (process.env.E8_REPLAY !== "1") await rest("DELETE", project, undefined, 202);
     } else if (mode === "capture") {
         const issue = await rest("GET", api);
-        const events = await stateEvents(api, cycles);
+        const events = await stateEvents(api, 2 * cycles);
         await run(base + "/" + path + "/-/work_items/" + iid, api,
             { name, id, created: issue.created_at, events });
     } else if (mode === "run") {
         assert.match(E7_N, /^[1-9]\d*$/);
-        await run(base + "/" + path + "/-/work_items/" + iid, api);
+        await run(base + "/" + path + "/-/work_items/" + iid, api, null, cycles);
         writeFileSync(file, JSON.stringify({ id, iid, cycles: cycles + Number(E7_N) }));
     } else if (mode === "verify") {
         await rest("GET", api, undefined, 404, outsider);
@@ -165,7 +181,8 @@ async function main(mode) {
         assert.equal(issue.title, title);
         assert.equal(issue.description, description);
         assert.equal(issue.state, "opened");
-        await stateEvents(api, cycles);
+        assert.ok(cycles > 0);
+        await stateEvents(api, 2 * cycles);
         console.log(JSON.stringify({ title, description, state: issue.state, outsider: 404 }));
     } else {
         throw Error("unknown mode");
