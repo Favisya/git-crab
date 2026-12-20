@@ -8,6 +8,8 @@ We test against [GitLab FOSS CE 19.6.2](docs/upstream.md). **Keep production dat
 
 ## Try GitCrab
 
+**Release candidate [0.1.0-alpha.1](CHANGELOG.md).** Check [GitHub Releases](https://github.com/git-rust/git-crab/releases) for availability before using the [Linux archives](docs/linux.md) or [signed images](docs/releasing.md#verify-a-download). The Docker Hub `latest` tag can point to an older build.
+
 ### Run from Docker Hub
 
 Use [Docker Compose](deploy/dockerhub.md) to start GitCrab and PostgreSQL with persistent volumes on Linux amd64 or arm64. The [published tags](https://hub.docker.com/r/ruthercode/gitcrab/tags) identify each release by its full commit ID.
