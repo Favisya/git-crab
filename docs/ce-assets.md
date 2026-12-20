@@ -4,11 +4,13 @@ The default binary and container serve GitLab FOSS CE 19.6.2 from [web/ce.zip](.
 
 English is the default even when the browser requests a different language. Users can select Russian in the sign-in footer. GitCrab saves that preference in the `preferred_language` cookie.
 
+In **Preferences**, users can select Auto, Light or Dark, choose one of six interface themes and switch between fixed and fluid layouts. Auto uses the [CE color mode script](../web/settings/application_color_mode.js) from `app/views/layouts/_application_color_mode_js.html.haml`. The [browser test](../tests/preferences_browser.py) changes the OS theme while the page is open.
+
 The [frontend guide](../frontend/README.md) traces the original CE page sources to GitCrab templates, routes and tests. The browser uses CE’s Rspack entry points. GitCrab serves the HTML and handles the REST and GraphQL requests.
 
 The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.
 
-The project, group and dashboard work item lists, details and creation dialog use the original CE bundles. GitCrab provides the GraphQL data and uses the same visibility rules, template files and write transactions as its REST API. A project can provide Markdown templates in `.gitlab/issue_templates` on its default branch. The current backend rejects CRM contacts and start dates on creation. Some advanced filters still need work.
+The project, group and dashboard work item lists, details and creation dialog use the original CE bundles. GitCrab provides the GraphQL data and uses the same visibility rules, template files and write transactions as its REST API. A project can provide Markdown templates in `.gitlab/issue_templates` on its default branch. Start and due dates can be set together, updated independently or cleared. Creating work items with CRM contacts is unsupported. Some advanced filters still need work.
 
 Track individual pages in the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). Only full CE pages qualify as upstream. A custom page that embeds a CE component still needs migration. The target is the original CE layout and behavior with GitCrab branding, served by Rust without Ruby or Rails.
 
@@ -95,7 +97,7 @@ For the role, renderer and known limitations of each page, see the [browser rout
 
 ### Live updates
 
-The CE reviewer sidebar uses Action Cable on `/cable`. Forward WebSocket upgrades to the same GitCrab origin. The [Caddy configuration](../deploy/Caddyfile) already does this. A change made through the reviewer picker notifies other tabs connected to the same server process after the transaction commits. GitCrab rechecks the session and project permissions before returning reviewer data. Other subscription types, changes from the REST API and notifications between server processes still require a refresh.
+The CE reviewer sidebar uses Action Cable on `/cable`. Forward WebSocket upgrades to the same GitCrab origin. The [Caddy configuration](../deploy/Caddyfile) already does this. PostgreSQL notifies connected GitCrab processes after a reviewer assignment or approval commits, including changes made through the REST API. Only the merge request ID crosses the notification channel. GitCrab rechecks the session and project permissions before returning reviewer data. Other subscription types still require a refresh.
 
 ## Branding
 

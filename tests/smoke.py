@@ -355,7 +355,12 @@ def browser_flow(base, owner, public_key, env):
             page.get_by_test_id("work-item-title-input").fill("Updated browser issue")
             page.get_by_role("button",name="Save changes").click()
             page.get_by_role("heading",name="Updated browser issue",exact=False).wait_for()
-            page.get_by_test_id("markdown-editor-form-field").fill("Checked in browser")
+            comment = page.get_by_test_id("markdown-editor-form-field")
+            switch = page.get_by_role("button", name="Switch to plain text editing")
+            comment.or_(switch).first.wait_for()
+            if not comment.is_visible():
+                switch.click()
+            comment.fill("Checked in browser")
             page.get_by_role("button",name="Comment",exact=True).click()
             page.get_by_text("Checked in browser",exact=True).wait_for()
             page.get_by_role("button",name="Close issue").click()

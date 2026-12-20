@@ -689,22 +689,18 @@ impl Pagination {
 
 impl Page {
     fn pagination(&self, total: i64, query: &str) -> String {
-        let mut links = String::new();
-        let mut add = |number: u64, text: &str| {
-            let query = crate::web::escape(query);
-            links.push_str(&format!(r#"<li class="page-item"><a class="page-link" href="?page={number}&amp;per_page={}&amp;{query}">{text}</a></li>"#,self.size));
-        };
-        if self.number > 1 {
-            add(u64::from(self.number - 1), "Previous");
-        }
-        if self.offset() + u64::from(self.size) < total as u64 {
-            add(u64::from(self.number) + 1, "Next");
-        }
-        if links.is_empty() {
-            return links;
-        }
-        format!(
-            r#"<nav aria-label="Pagination"><ul class="gl-pagination pagination">{links}</ul></nav>"#
+        let pages = (total.max(0) as u64).div_ceil(u64::from(self.size));
+        crate::web::pagination::render(
+            self.number,
+            pages.try_into().unwrap_or(u32::MAX),
+            |number| {
+                let mut url = format!("?page={number}&per_page={}", self.size);
+                if !query.is_empty() {
+                    url.push('&');
+                    url.push_str(query);
+                }
+                url
+            },
         )
     }
 

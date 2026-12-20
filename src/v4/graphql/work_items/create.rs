@@ -10,7 +10,7 @@ use crate::v4::{
     input::WriteError,
     issues, members, open_repository,
 };
-use async_graphql::{Context, Error, ID, InputObject, Result, SimpleObject};
+use async_graphql::{Context, Error, ID, InputObject, MaybeUndefined, Result, SimpleObject};
 use axum::Json;
 
 #[derive(InputObject)]
@@ -34,9 +34,23 @@ struct WorkItemWidgetMilestoneInput {
 }
 
 #[derive(InputObject)]
-struct WorkItemWidgetStartAndDueDateInput {
-    start_date: Option<Date>,
-    due_date: Option<Date>,
+pub(super) struct WorkItemWidgetStartAndDueDateUpdateInput {
+    start_date: MaybeUndefined<Date>,
+    due_date: MaybeUndefined<Date>,
+}
+
+impl WorkItemWidgetStartAndDueDateUpdateInput {
+    pub(super) fn fields(self) -> [Option<Option<String>>; 2] {
+        // An omitted endpoint stays unchanged. An explicit null clears it.
+        [self.start_date, self.due_date]
+            .map(|date| date.map_value(|date| date.0.to_string()).into())
+    }
+}
+
+pub(super) fn date_error(body: &serde_json::Value) -> Option<String> {
+    body["message"]["due_date"][0]
+        .as_str()
+        .map(|message| format!("Due date {message}"))
 }
 
 #[derive(InputObject)]
@@ -57,7 +71,7 @@ pub(in crate::v4::graphql) struct WorkItemCreateInput {
     assignees_widget: Option<WorkItemWidgetAssigneesInput>,
     labels_widget: Option<WorkItemWidgetLabelsCreateInput>,
     milestone_widget: Option<WorkItemWidgetMilestoneInput>,
-    start_and_due_date_widget: Option<WorkItemWidgetStartAndDueDateInput>,
+    start_and_due_date_widget: Option<WorkItemWidgetStartAndDueDateUpdateInput>,
     crm_contacts_widget: Option<WorkItemWidgetCrmContactsCreateInput>,
     client_mutation_id: Option<String>,
 }
@@ -111,15 +125,6 @@ pub(in crate::v4::graphql) async fn create(
     {
         payload.errors.push("CRM contacts are unavailable".into());
     }
-    if input
-        .start_and_due_date_widget
-        .as_ref()
-        .is_some_and(|w| w.start_date.is_some())
-    {
-        payload
-            .errors
-            .push("Start dates are unavailable for this work item".into());
-    }
     if !payload.errors.is_empty() {
         return Ok(payload);
     }
@@ -135,10 +140,9 @@ pub(in crate::v4::graphql) async fn create(
         .and_then(|w| w.milestone_id)
         .map(|id| global_id(&id, &["Milestone"]))
         .transpose()?;
-    issue.due_date = input
-        .start_and_due_date_widget
-        .and_then(|w| w.due_date)
-        .map(|date| Some(date.0.to_string()));
+    if let Some(dates) = input.start_and_due_date_widget {
+        [issue.start_date, issue.due_date] = dates.fields();
+    }
     if let Some(labels) = input.labels_widget {
         issue.label_ids = labels
             .label_ids
@@ -152,13 +156,15 @@ pub(in crate::v4::graphql) async fn create(
             payload.work_item = detail::read(ctx, &project.project, &issue.iid.to_string()).await?;
         }
         Err(WriteError::Access(error)) => return Err(graphql_error(error)),
-        Err(WriteError::Validation(_, Json(body))) => payload.errors.push(
-            body["message"]
-                .as_str()
-                .or_else(|| body["error"].as_str())
-                .unwrap_or("Invalid work item")
-                .to_owned(),
-        ),
+        Err(WriteError::Validation(_, Json(body))) => {
+            payload.errors.push(date_error(&body).unwrap_or_else(|| {
+                body["message"]
+                    .as_str()
+                    .or_else(|| body["error"].as_str())
+                    .unwrap_or("Invalid work item")
+                    .to_owned()
+            }))
+        }
     }
     Ok(payload)
 }

@@ -16,13 +16,18 @@ def check(root, env):
         with smoke.application(root, env) as base, sync_playwright() as driver:
             browser = driver.chromium.launch(executable_path=env["CHROMIUM"])
             page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.emulate_media(color_scheme="dark")
             assert page.goto(base + "/-/this-route-is-absent/missing").status == 404
+            expect(page.locator("html.gl-system.gl-dark")).to_have_count(1)
             expect(page.locator(".error-container h1")).to_have_text("404: Page not found")
             expect(page.get_by_role("link", name="Sign In / Register")).to_be_visible()
             assert page.locator('img[alt="404"]').evaluate("image => image.naturalWidth > 0")
             api = page.request.get(base + "/api/v4/this-route-is-absent", headers={"Accept": "text/html"})
             assert api.status == 404 and b"error-container" not in api.body()
             page.goto(base + "/users/sign_in")
+            expect(page.locator("html.gl-system.gl-dark")).to_have_count(1)
+            page.emulate_media(color_scheme="light")
+            expect(page.locator("html.gl-dark")).to_have_count(0)
             expect(page.get_by_role("link", name="Explore", exact=True)).to_have_attribute("href", "/explore")
             page.get_by_role("link", name="Help", exact=True).click()
             expect(page.locator("body")).to_have_attribute("data-page", "help:index")

@@ -1,5 +1,5 @@
-//! GitLab FOSS profiles/preferences/show, editing and localization sections.
-use super::{form_fields, load};
+//! GitLab FOSS profiles/preferences/show, appearance, editing and localization sections.
+use super::{Appearance, form_fields, load};
 use crate::{
     App,
     access::{WebError, WebResult, internal},
@@ -30,9 +30,15 @@ pub(super) async fn show(app: &App, headers: &HeaderMap, actor: &str) -> WebResu
         _ => page_locale(headers),
     };
     let editor = details.text_editor.as_deref().unwrap_or("rich_text_editor");
+    let appearance = details.appearance.unwrap_or_default();
+    let modes = Appearance::modes();
     let checked = |value| if value { "checked" } else { "" };
     let html = format!(
         include_str!("../../web/settings/preferences.html"),
+        appearance = appearance.controls(&modes),
+        classes = Appearance::theme_classes(),
+        modes = modes,
+        themes = Appearance::themes(),
         language = language,
         enabled = checked(editor != "not_set"),
         rich = checked(editor == "rich_text_editor"),
@@ -81,27 +87,46 @@ pub(super) async fn update(
     }
     let language = fields.get("user[preferred_language]").map(String::as_str);
     let editor = fields.get("user[text_editor]").map(String::as_str);
-    if language.is_none() && editor.is_none()
+    let invalid = || WebError(StatusCode::UNPROCESSABLE_ENTITY, "Invalid preferences");
+    let id = |key| {
+        fields
+            .get(key)
+            .map(|value| value.parse::<u8>())
+            .transpose()
+            .map_err(|_| invalid())
+    };
+    let appearance = Appearance {
+        color_mode_id: id("user[color_mode_id]")?,
+        theme_id: id("user[theme_id]")?,
+        layout: fields.get("user[layout]").cloned(),
+    };
+    let has_appearance = appearance.color_mode_id.is_some()
+        || appearance.theme_id.is_some()
+        || appearance.layout.is_some();
+    if language.is_none() && editor.is_none() && !has_appearance
+        || !appearance.valid()
         || !matches!(language, None | Some("en" | "ru"))
         || !matches!(
             editor,
             None | Some("not_set" | "rich_text_editor" | "plain_text_editor")
         )
     {
-        return Err(WebError(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Invalid preferences",
-        ));
+        return Err(invalid());
     }
 
     let mut tx = app.db.begin().await.map_err(internal)?;
     lock_browser_account(&mut tx, &actor, &digest).await?;
     sqlx::query(
         "UPDATE accounts SET profile_details=coalesce(profile_details,'{}'::jsonb) ||
-                 jsonb_strip_nulls($2::jsonb) WHERE username=$1",
+                 jsonb_strip_nulls($2::jsonb) ||
+                 CASE WHEN $3::jsonb IS NULL THEN '{}'::jsonb
+                      ELSE jsonb_build_object('appearance',coalesce(profile_details->'appearance','{}'::jsonb)
+                           || jsonb_strip_nulls($3::jsonb)) END
+          WHERE username=$1",
     )
     .bind(&actor)
     .bind(json!({"preferred_language":language, "text_editor":editor}))
+    .bind(has_appearance.then_some(sqlx::types::Json(appearance)))
     .execute(&mut *tx)
     .await
     .map_err(internal)?;

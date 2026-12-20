@@ -27,6 +27,13 @@ if [[ ${1:-} != restore ]]; then cmp source.sha.new source.sha >&2; fi
 schema=$(source_sql -c 'SELECT max(version) FROM _sqlx_migrations WHERE success')
 [[ $(source_sql -c 'SELECT count(*) FROM _sqlx_migrations WHERE NOT success') == 0 ]]
 check_schema "$base/../../../migrations" "$schema"
+if (( schema >= 300 )); then
+    # The synthetic exchange does not replay issue start dates.
+    [[ $(source_sql -c 'SELECT count(*) FROM issues WHERE start_date IS NOT NULL') == 0 ]] || {
+        echo 'Issue start dates cannot be restored by this exchange' >&2
+        exit 1
+    }
+fi
 if (( schema >= 285 )); then
     # Inherited LFS must remain enabled for all four repositories.
     [[ $(source_sql -c 'SELECT count(*) FROM projects p JOIN namespaces n ON n.id=p.namespace_id

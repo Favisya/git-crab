@@ -1,6 +1,7 @@
 use super::{
     Postgres, checked,
     deploy_keys::{api, auth_for},
+    integration_commands::login,
     request, serve, wait_for,
 };
 use base64::{
@@ -14,6 +15,38 @@ use std::{fs, io::Write, os::unix::fs::PermissionsExt, process::Command};
 use tempfile::NamedTempFile;
 
 const MAIL_ROOM: &str = "/api/v4/internal/mail_room/incoming_email";
+
+fn unsubscribe_path<'a>(mail: &'a str, base: &str) -> &'a str {
+    mail.lines()
+        .find_map(|s| s.strip_prefix("List-Unsubscribe: <"))
+        .unwrap()
+        .strip_prefix(base)
+        .unwrap()
+        .trim_end_matches('>')
+}
+
+fn confirmation(base: &str, path: &str, cookie: Option<&str>, expected: u16) -> String {
+    let mut options = vec!["-i", "-H", "Accept: text/html"];
+    if let Some(jar) = cookie {
+        options.extend(["--cookie", jar]);
+    }
+    let (status, page) = request(base, path, &options);
+    assert_eq!(status, expected);
+    let (headers, page) = page.split_once("\r\n\r\n").unwrap();
+    let headers = headers.to_ascii_lowercase();
+    assert!(headers.contains("referrer-policy: no-referrer"));
+    assert!(headers.contains("cache-control: no-store"));
+    let token = path.split('/').nth(3).unwrap();
+    assert!(!page.contains(token));
+    if status == 200 {
+        assert!(page.contains(r#"data-page="sent_notifications:unsubscribe""#));
+        assert!(page.contains(r#"<meta name="referrer" content="no-referrer">"#));
+        assert!(page.contains(r#"<form method="post">"#));
+        assert!(page.contains(">Unsubscribe</span>"));
+        assert!(page.contains(">Cancel</span>"));
+    }
+    page.to_owned()
+}
 
 fn incoming(base: &str, to: &str, from: &str, id: &str, key: &[u8], iat: i64) -> u16 {
     let mut headers = NamedTempFile::new().unwrap();
@@ -198,13 +231,7 @@ mv "$FORGE_TEST_MAIL/$$.tmp" "$FORGE_TEST_MAIL/$$.eml"
         .lines()
         .find_map(|s| s.strip_prefix("Reply-To: "))
         .unwrap();
-    let unsubscribe = first
-        .lines()
-        .find_map(|s| s.strip_prefix("List-Unsubscribe: <"))
-        .unwrap()
-        .strip_prefix(&base)
-        .unwrap()
-        .trim_end_matches('>');
+    let unsubscribe = unsubscribe_path(first, &base);
     let todos = format!("/api/v4/todos?project_id={}", project["id"]);
     let list = |user| api(&base, &todos, user, "GET", None, 200);
     assert_eq!(list(&outsider), json!([]));
@@ -242,7 +269,32 @@ mv "$FORGE_TEST_MAIL/$$.tmp" "$FORGE_TEST_MAIL/$$.eml"
         200,
     );
     assert_eq!(done[0]["state"], "done");
-    assert_eq!(request(&base, unsubscribe, &[]).0, 200);
+    let recipient = root.path().join("peer.jar");
+    let recipient = recipient.to_str().unwrap();
+    let stranger = root.path().join("outsider.jar");
+    let stranger = stranger.to_str().unwrap();
+    login(&db, &base, "peer", recipient);
+    login(&db, &base, "outsider", stranger);
+    for cookie in [None, Some(stranger)] {
+        let hidden = confirmation(&base, unsubscribe, cookie, 200);
+        assert!(hidden.contains("Unsubscribe from issue"));
+        assert!(hidden.contains(r#"<a href="/">#1</a>"#));
+        assert!(!hidden.contains("E6 private issue") && !hidden.contains("scope/notifications"));
+    }
+    let visible = confirmation(&base, unsubscribe, Some(recipient), 200);
+    assert!(
+        visible.contains(r#"href="/scope/notifications/-/issues/1">E6 private issue (#1)</a>"#)
+    );
+    let expired = "/-/sent_notifications/invalid-mail-token/unsubscribe";
+    assert!(confirmation(&base, expired, None, 404).contains("Expired link"));
+    // Chromium omits the referrer and sends a null Origin for this form.
+    // A cookie must never authorize the same action without the delivery token.
+    let post = ["--cookie", recipient, "-H", "Origin: null", "-X", "POST"];
+    assert_eq!(request(&base, expired, &post).0, 404);
+    assert_eq!(
+        request(&base, &format!("{target}/unsubscribe"), &post).0,
+        403
+    );
     assert_eq!(
         api(&base, &target, &peer, "GET", None, 200)["subscribed"],
         true
@@ -259,6 +311,11 @@ mv "$FORGE_TEST_MAIL/$$.tmp" "$FORGE_TEST_MAIL/$$.eml"
             assert_eq!(value["subscribed"], state)
         }
     }
+    assert_eq!(request(&base, unsubscribe, &post).0, 303);
+    assert_eq!(
+        api(&base, &target, &peer, "GET", None, 200)["subscribed"],
+        false
+    );
     assert_eq!(request(&base, unsubscribe, &["-X", "POST"]).0, 303);
     drop(app);
     let (_app, base) = start();
@@ -447,10 +504,17 @@ mv "$FORGE_TEST_MAIL/$$.tmp" "$FORGE_TEST_MAIL/$$.eml"
     );
     let mr = format!("{path}/merge_requests/1");
     let mail = idle(8);
-    let mr_to = mail
-        .iter()
-        .find(|m| m.contains("Review @peer"))
-        .unwrap()
+    let notification = mail.iter().find(|m| m.contains("Review @peer")).unwrap();
+    let mr_path = unsubscribe_path(notification, &base);
+    let hidden = confirmation(&base, mr_path, None, 200);
+    assert!(hidden.contains("Unsubscribe from merge request"));
+    assert!(!hidden.contains("Review request") && !hidden.contains("scope/notifications"));
+    let visible = confirmation(&base, mr_path, Some(recipient), 200);
+    assert!(
+        visible
+            .contains(r#"href="/scope/notifications/-/merge_requests/1">Review request (!1)</a>"#)
+    );
+    let mr_to = notification
         .lines()
         .find_map(|s| s.strip_prefix("Reply-To: "))
         .unwrap();

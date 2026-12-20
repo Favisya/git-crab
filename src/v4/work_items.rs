@@ -353,6 +353,7 @@ impl Order {
             "created_at" => ("created_at", "i.created_at", "timestamptz"),
             "updated_at" => ("updated_at", "i.updated_at", "timestamptz"),
             "closed_at" => ("closed_at", "i.closed_at", "timestamptz"),
+            "start_date" => ("start_date", "i.start_date", "date"),
             "due_date" => ("due_date", "i.due_date", "date"),
             "milestone_due" => ("milestone_due", "(i.milestone->>'due_date')::date", "date"),
             "title" => ("title", "lower(i.title)", "text"),
@@ -587,7 +588,7 @@ async fn list(
 }
 
 const FIELDS: &str = "i.id,i.iid,i.title,i.description,i.is_closed,i.confidential,i.created_at,i.updated_at,i.closed_at,
-    i.due_date,i.issue_type,i.upvotes,i.downvotes,i.project_path,i.project_number,i.project_name,
+    i.start_date,i.due_date,i.issue_type,i.upvotes,i.downvotes,i.project_path,i.project_number,i.project_name,
     (SELECT count(DISTINCT n.discussion_id) FROM issue_discussion_notes n WHERE n.issue_id=i.id
        AND (NOT n.internal OR forge_can_read_internal_issue_notes($1,i.project_id))) AS note_count,
     i.author_id,i.author,coalesce(author.display_name,author.username) AS author_name,
@@ -612,6 +613,7 @@ pub(super) struct Row {
     pub(super) created_at: DateTime<Utc>,
     pub(super) updated_at: DateTime<Utc>,
     pub(super) closed_at: Option<DateTime<Utc>>,
+    pub(super) start_date: Option<NaiveDate>,
     pub(super) due_date: Option<NaiveDate>,
     pub(super) note_count: i64,
     pub(super) issue_type: String,
@@ -731,7 +733,7 @@ impl Row {
             let mut values = json!({
                 "labels":{"labels":self.labels,"allows_scoped_labels":false},
                 "assignees":assignees,"milestone":milestone,
-                "start_and_due_date":{"start_date":null,"due_date":self.due_date},
+                "start_and_due_date":{"start_date":self.start_date,"due_date":self.due_date},
                 "award_emoji":{"upvotes":self.upvotes,"downvotes":self.downvotes},
                 "description":{"description":self.description},
             });

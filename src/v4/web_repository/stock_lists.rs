@@ -232,10 +232,28 @@ pub(crate) async fn merge_requests(
     } else {
         String::new()
     };
+    let can_bulk_update = if can_create {
+        let mut connection = app.db.acquire().await.map_err(internal)?;
+        crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+    } else {
+        false
+    };
+    let sidebar = if can_bulk_update {
+        format!(
+            include_str!("../../../web/merge_requests/bulk_update.html"),
+            full_path = escape(&full_path),
+            owner = escape(owner),
+            project = escape(name),
+            project_id = project.api_id,
+            icons = super::stock_shell::SPRITE_ICONS,
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<div class="js-merge-request-list-root" data-full-path="{}" data-namespace-id="{}"
  data-is-signed-in="{}" data-has-any-merge-requests="{any}" data-issuable-type="merge_request"
- data-releases-endpoint="{}"{new_path}></div>"#,
+ data-releases-endpoint="{}" data-can-bulk-update="{can_bulk_update}"{new_path}></div>{sidebar}"#,
         escape(&full_path),
         project.api_id,
         !actor.is_empty(),

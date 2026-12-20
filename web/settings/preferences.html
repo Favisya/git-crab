@@ -1,4 +1,5 @@
 <form class="edit_user" id="profile-preferences-form" action="/-/profile/preferences" accept-charset="UTF-8" data-remote="true" method="post"><input type="hidden" name="_method" value="put" autocomplete="off" />
+{appearance}
 <div id="editing">
 <section class="settings-section js-search-settings-section js-preferences-form" id="text-editor">
 <div class="settings-sticky-header">
@@ -57,6 +58,5 @@ Customize language and region related settings.
 </div>
 </section>
 </div>
-<input type="hidden" name="user[theme_id]" value="3">
-<div data-body-classes="ui-neutral" data-color-modes="[]" data-themes='[{{"id":3,"name":"Default","css_class":"ui-neutral"}}]' id="js-profile-preferences-app"></div>
+<div data-body-classes="{classes}" data-color-modes="{modes}" data-themes="{themes}" id="js-profile-preferences-app"></div>
 </form>

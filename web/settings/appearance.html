@@ -1,0 +1,69 @@
+<!-- GitLab CE profiles/preferences/tabs/_appearance.html.haml -->
+<div id="appearance">
+<section class="settings-section js-search-settings-section js-preferences-form" id="color-mode">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Color mode
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Choose a color mode.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div data-color-modes="{modes}" data-initial-color-mode-id="{mode_id}" id="js-color-mode-selector"></div>
+
+</div>
+</section>
+<section class="settings-section js-search-settings-section js-preferences-form application-theme" id="application-theme">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Theme
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Select the accent color for the application interface.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div class="application-theme gl-grid gl-grid-cols-2 gl-gap-5 @sm/panel:gl-grid-cols-3 @lg/panel:gl-grid-cols-6">
+{theme_choices}
+</div>
+
+</div>
+</section>
+<section class="settings-section js-search-settings-section js-preferences-form" id="layout">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Layout
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Choose how much of the page width the content uses.
+<a target="_blank" rel="noopener noreferrer" class="gl-link-inline" href="/help/user/profile/preferences.md#change-the-layout-width-on-the-ui">Learn more</a>.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div class="form-group">
+<label class="label-bold" for="user_layout">Layout width
+</label><div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="fixed" {fixed} name="user[layout]" id="user_layout_fixed">
+<label class="custom-control-label" for="user_layout_fixed"><span>Fixed</span><p class="help-text" data-testid="pajamas-component-help-text">Content will be a maximum of 1280 pixels wide.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="fluid" {fluid} name="user[layout]" id="user_layout_fluid">
+<label class="custom-control-label" for="user_layout_fluid"><span>Fluid</span><p class="help-text" data-testid="pajamas-component-help-text">Content will span 100% of the page width.</p></label>
+</div>
+
+</div>
+
+</div>
+</section>
+</div>

@@ -53,6 +53,8 @@ pub(in crate::v4) async fn index(
         path = path,
         project_id = project.api_id,
         branch = escape(&project.default_branch),
+        branch_path =
+            escape(stock_shell::with_path(&app.origin, project.default_branch.split('/'))?.path()),
         has_ci = has_ci,
         can_create = can_create,
         id_type = if iid { "iid" } else { "id" },

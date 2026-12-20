@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/git-rust/git-crab/security/advisories/new
+    about: Use a private report for access bypasses, data exposure and other security issues.
+  - name: Get help with GitCrab
+    url: https://github.com/git-rust/git-crab/blob/main/SUPPORT.md
+    about: Find setup guides, ask a question or report an accessibility barrier.

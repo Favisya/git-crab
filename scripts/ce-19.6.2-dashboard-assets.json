@@ -947,6 +947,14 @@
     "bytes": 259,
     "sha256": "6371afe5bce5666588cb428ff3e622f233d474f8897c8f2eb9254e0847fdb585"
   },
+  "/assets/webpack/pages.projects.wikis.diff.31267e8e.chunk.js": {
+    "bytes": 23965,
+    "sha256": "b649f52f6df407af4ebeec34f8327190209c828ab55175a8b5f3d212093e42cf"
+  },
+  "/assets/webpack/pages.projects.wikis.history.ef74ad5e.chunk.js": {
+    "bytes": 519,
+    "sha256": "56b9c1f99dd0f376df6c6994ee2c4e96268ab86efe4aa665b9fab86d9e7459f4"
+  },
   "/assets/webpack/pages.projects.wikis.pages.5591cc27.chunk.js": {
     "bytes": 547,
     "sha256": "d8ae010d259c34542d3f103ed8285aa34a0b76118525cb6c0d24e569834703e7"

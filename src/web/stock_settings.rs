@@ -148,14 +148,17 @@ pub(crate) async fn render(
     page: Page,
     body: Body<'_>,
 ) -> WebResult<Response> {
-    let (id, name, admin): (i64, String, bool) = sqlx::query_as(
-        "SELECT api_id,coalesce(display_name,username),instance_admin FROM accounts WHERE username=$1",
+    let (id, name, admin, appearance): (i64, String, bool, Option<serde_json::Value>) = sqlx::query_as(
+        "SELECT api_id,coalesce(display_name,username),instance_admin,profile_details->'appearance'
+         FROM accounts WHERE username=$1",
     )
     .bind(actor)
     .fetch_optional(&app.db)
     .await
     .map_err(internal)?
     .ok_or_else(missing)?;
+    let appearance =
+        crate::profile_settings::Appearance::from_viewer(&appearance.unwrap_or_default());
     let status = user_status::sidebar(app, actor).await?;
     let lang = page_locale(headers);
     let nonce = uuid::Uuid::new_v4().simple();
@@ -163,12 +166,13 @@ pub(crate) async fn render(
     let mut bootstrap = json!({
         "revision":"1d622aeef06", "version":"19.6.2", "api_version":"v4",
         "relative_url_root":"", "asset_host":null, "webpack_public_path":ASSET_PREFIX,
-        "features":{}, "locale":lang, "user_color_mode":"light", "user_color_scheme":"white",
+        "features":{}, "locale":lang,
         "gitlab_url":app.origin.origin().ascii_serialization(), "secure":app.origin.scheme()=="https",
         "current_user_id":id, "current_username":actor, "current_user_fullname":name,
         "current_user_avatar_url":avatar_url, "sprite_icons":SPRITE, "pat_prefix":"glpat-",
         "first_day_of_week":1, "time_display_relative":true,
     });
+    appearance.bootstrap(&mut bootstrap);
     if let Some(options) = body.webauthn {
         bootstrap["webauthn"] = json!({"options":options});
     }
@@ -239,8 +243,18 @@ pub(crate) async fn render(
     let policy = HeaderValue::from_str(&format!(
         "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:{preview}; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )).map_err(internal)?;
+    let (light, dark) = appearance.media();
     let html = format!(
         include_str!("../../web/settings/profile_stock.html"),
+        color_mode_script = appearance.color_mode_script(),
+        appearance = appearance.classes(),
+        light = light,
+        dark = dark,
+        layout = if appearance.fluid() {
+            ""
+        } else {
+            " container-limited"
+        },
         lang = lang,
         title = title,
         page_id = page.id,

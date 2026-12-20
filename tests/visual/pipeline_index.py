@@ -77,11 +77,13 @@ def compare(args, root, configs):
         def capture(name, words):
             for side, contexts in browsers.items():
                 for size, ctx in contexts.items():
-                    result = capture_page(ctx, configs[side]['base'], (name, endpoint, words, 'main'),
+                    brand = 'GitLab' if side == 'ce' else 'GitCrab'
+                    expected = [word.format(brand=brand) for word in words]
+                    result = capture_page(ctx, configs[side]['base'], (name, endpoint, expected, 'main'),
                                           args.output / side, size, False)
                     captures[side].append(result)
 
-        capture('pipelines-onboarding', ['Get started with GitLab CI/CD', 'Try test template'])
+        capture('pipelines-onboarding', ['Get started with {brand} CI/CD', 'Try test template'])
         (root / '.gitlab-ci.yml').write_text(
             f'build:\n  stage: build\n  tags: [{project_name}]\n  script: echo hello\n'
         )

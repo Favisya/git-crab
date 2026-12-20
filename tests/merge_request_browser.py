@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
@@ -11,6 +12,86 @@ from playwright.sync_api import expect, sync_playwright
 
 import smoke
 import work_item_session
+
+
+def live_reviewers(editor, viewer, viewer_url, project_api, api, reader_id, reviewer_id):
+    """Both CE sidebars receive committed reviewer changes from different servers."""
+    updates = []
+    subscribed = False
+
+    def receive(payload):
+        nonlocal subscribed
+        frame = json.loads(payload)
+        if frame.get("type") == "confirm_subscription":
+            if json.loads(frame["identifier"]).get("operationName") == "mergeRequestReviewersUpdated":
+                subscribed = True
+        message = frame.get("message")
+        if isinstance(message, dict):
+            data = (message.get("result") or {}).get("data") or {}
+            updated = data.get("mergeRequestReviewersUpdated")
+            if updated:
+                updates.append([(u["username"], u["mergeRequestInteraction"]["reviewState"])
+                                for u in updated["reviewers"]["nodes"]])
+
+    def watch(socket):
+        if urlsplit(socket.url).path == "/cable":
+            socket.on("framereceived", receive)
+
+    viewer.on("websocket", watch)
+    with viewer.expect_websocket(lambda socket: urlsplit(socket.url).path == "/cable") as opened:
+        assert viewer.goto(viewer_url).ok
+    socket = opened.value
+    box = editor.get_by_test_id("reviewers-block-container")
+    reader = viewer.get_by_test_id("reviewers-block-container")
+    for sidebar in (box, reader):
+        sidebar.get_by_test_id("reviewer").get_by_text("reviewer", exact=True).wait_for()
+    if not subscribed:
+        socket.wait_for_event("framereceived", predicate=lambda _: subscribed, timeout=10000)
+    expect(reader.get_by_test_id("reviewers-edit-button")).to_have_count(0)
+
+    def select(assigned):
+        box.get_by_test_id("reviewers-edit-button").click()
+        with editor.expect_response(lambda r: urlsplit(r.url).path == "/api/graphql" and
+                                    "mergeRequestSetReviewers" in (r.request.post_data or "")) as updated:
+            if assigned:
+                editor.get_by_role("option").filter(has_text="@reviewer").click()
+            else:
+                editor.get_by_role("button", name="Unassign", exact=True).click()
+            editor.get_by_test_id("title-content").click()
+        assert updated.value.ok
+        expected = ["reviewer"] if assigned else []
+        assert [u["username"] for u in api(project_api + "/merge_requests/1")["reviewers"]] == expected
+        expect(box.get_by_test_id("reviewer")).to_have_count(len(expected), timeout=15000)
+
+    select(False)
+    expect(reader.get_by_test_id("reviewer")).to_have_count(0, timeout=15000)
+    select(True)
+    expect(reader.get_by_test_id("reviewer")).to_have_count(1, timeout=15000)
+    assigned = [("reviewer", "UNREVIEWED")]
+    assert updates == [[], assigned]
+
+    # REST and GraphQL mutations must drive the same two open sidebars.
+    path = project_api + "/merge_requests/1"
+    for ids in ([], [reviewer_id]):
+        api(path, "PUT", {"reviewer_ids": ids})
+        for sidebar in (box, reader):
+            expect(sidebar.get_by_test_id("reviewer")).to_have_count(len(ids), timeout=15000)
+    assert updates == [[], assigned, [], assigned]
+    for action, state in [("approve", "APPROVED"), ("unapprove", "UNAPPROVED")]:
+        with socket.expect_event("framereceived", predicate=lambda _: updates[-1] == [("reviewer", state)],
+                                 timeout=15000):
+            api(path + "/" + action, "POST", {}, 201, actor="reviewer")
+    assert updates[4:] == [[("reviewer", "APPROVED")], [("reviewer", "UNAPPROVED")]]
+    before = list(updates)
+
+    # Revoke while the page is open. Wait for a heartbeat after the next change
+    # so a stale subscription cannot pass the test before the server delivers it.
+    api(project_api + "/members/" + str(reader_id), "DELETE", status=204)
+    assert viewer.request.get(viewer_url).status == 404
+    select(False)
+    socket.wait_for_event("framereceived", predicate=lambda data: json.loads(data).get("type") == "ping", timeout=10000)
+    assert updates == before
+    viewer.close()
 
 
 def exercise(root):
@@ -25,8 +106,8 @@ def exercise(root):
                   for user in ("owner", "reviewer", "outsider")}
         auth = {u: smoke.auth(u, token) for u, token in tokens.items()}
         with smoke.application(root, env) as base:
-            def api(path, method="GET", data=None, status=200):
-                actual, raw = smoke.api(base, path, auth["owner"], method, data)
+            def api(path, method="GET", data=None, status=200, actor="owner"):
+                actual, raw = smoke.api(base, path, auth[actor], method, data)
                 assert actual == status, (path, actual, raw[:140])
                 return json.loads(raw) if raw else None
 
@@ -93,20 +174,16 @@ def exercise(root):
                 expect(page.get_by_test_id("description-content").locator("strong")).to_have_text("setup")
                 assert page.get_by_test_id("description-content").locator("strong").inner_text()=="setup"
                 expect(page.get_by_test_id("assignee-block-container")).to_contain_text("owner")
-                reviewer_box = page.get_by_test_id("reviewers-block-container")
-                reviewer_box.get_by_test_id("reviewer").get_by_text("reviewer",exact=True).wait_for()
-                reviewer_box.get_by_test_id("reviewers-edit-button").click()
-                with page.expect_response(lambda r:r.url.endswith("/api/graphql") and "mergeRequestSetReviewers" in (r.request.post_data or "")) as updated_reviewers:
-                    page.get_by_role("button",name="Unassign",exact=True).click()
-                    page.get_by_test_id("title-content").click()
-                result=updated_reviewers.value.json()
-                mutations=result if isinstance(result,list) else [result]
-                assert any((row.get("data") or {}).get("mergeRequestSetReviewers",{}).get("errors")==[] for row in mutations),mutations
-                assert not api(api_root+"/merge_requests/1")["reviewers"]
-                # Verify persisted sidebar state independently of CE's live subscription.
-                page.reload(wait_until="domcontentloaded")
-                reviewer_box.get_by_test_id("reviewers-edit-button").wait_for()
-                expect(reviewer_box.get_by_test_id("reviewer")).to_have_count(0)
+                viewer_id=api("/api/v4/users?username=outsider")[0]["id"]
+                api(api_root+"/members","POST",{"user_id":viewer_id,"access_level":20},201)
+                # Each process exclusively locks its repository root. The peer
+                # serves the same stable Git refs and shares the PostgreSQL DB.
+                peer = root / "peer"
+                shutil.copytree(root / "repos", peer / "repos")
+                with smoke.application(peer, env) as other:
+                    viewer = browser.new_page(locale="en-US", viewport=page.viewport_size)
+                    work_item_session.sign_in(viewer, other, "outsider", work_item_session.password(env, "outsider"))
+                    live_reviewers(page, viewer, other + review_path + "/1", api_root, api, viewer_id, reviewer["id"])
                 awards=page.locator(".js-noteable-awards")
                 awards.get_by_test_id("add-reaction-button").click()
                 page.get_by_label("Search for an emoji").fill("heart")

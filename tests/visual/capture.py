@@ -52,7 +52,7 @@ VISIBLE_LOADERS = '''() => Array.from(document.querySelectorAll(
 }).length'''
 
 
-def routes(fixture, suite="core", brand="GitLab"):
+def routes(fixture, suite="core", brand="GitLab", auto_devops=False):
     if 'empty_profile' in fixture:
         return [('home-empty', '/dashboard/home', ['Good job! All your to-do items are done.', 'No merge requests assigned to you.'], 'main'),
                 ('projects-empty', '/dashboard/projects', [f'Welcome to {brand}, ' + fixture['empty_profile'] + '!',
@@ -90,13 +90,16 @@ def routes(fixture, suite="core", brand="GitLab"):
             ('active-sessions', '/-/user_settings/active_sessions', ['Active sessions', 'This is your current session'], 'main'),
         ]
     if suite == 'project-tools':
+        # CE treats a repository with Auto DevOps as configured even without .gitlab-ci.yml.
+        pipelines = (['There are currently no pipelines.'] if auto_devops
+                     else [f'Get started with {brand} CI/CD', 'Try test template'])
         return [(name, project + suffix, words, 'main') for name, suffix, words in [
             ('branches', '/-/branches', ['docs-update', 'main']),
             ('tags', '/-/tags', ['Repository has no tags yet']),
             ('commits', '/-/commits/main', ['Add source files and README']),
             ('new-issue', '/-/issues/new', ['New issue', 'Title']),
             ('new-merge-request', '/-/merge_requests/new', ['Source branch', 'Target branch']),
-            ('pipelines', '/-/pipelines', ['There are currently no pipelines.']),
+            ('pipelines', '/-/pipelines', pipelines),
             ('new-pipeline', '/-/pipelines/new', ['Run new pipeline', 'Run for branch name or tag']),
             ('members', '/-/project_members', ['Project members', fixture['path'].split('/')[0]]),
             ('settings', '/edit', ['General Settings', 'Naming, description, topics']),
@@ -288,20 +291,25 @@ def main():
     cfg['base'] = cfg['base'].rstrip('/')
     fixture = json.loads(args.fixture.read_text())[args.side]
     trace_fixture = None
+    auto_devops = False
     if 'empty_profile' in fixture:
         if empty_profile(cfg) != fixture:
             raise RuntimeError('unexpected empty dashboard account')
     else:
         scope = '/projects/' + fixture['path'].replace('/', '%2F')
-        if args.suite == 'frontend-contracts' or args.stock_project or args.stock_shell:
-            trace_fixture = fixture['path'], cfg['username'], api(cfg, scope)['id']
+        trace = args.suite == 'frontend-contracts' or args.stock_project or args.stock_shell
+        if trace or args.suite == 'project-tools':
+            project = api(cfg, scope)
+            auto_devops = project.get('auto_devops_enabled', False)
+        if trace:
+            trace_fixture = fixture['path'], cfg['username'], project['id']
         for branch, key in [('main', 'head'), ('docs-update', 'source')]:
             if api(cfg, scope + '/repository/branches/' + branch)['commit']['id'] != fixture[key]:
                 raise RuntimeError('unexpected fixture commit on ' + branch)
     account = api(cfg, '/user')
     if 'empty_profile' in fixture and args.suite != 'core':
         parser.error('project tools need a seeded project')
-    available = routes(fixture, args.suite, 'GitLab' if args.side == 'ce' else 'GitCrab')
+    available = routes(fixture, args.suite, 'GitLab' if args.side == 'ce' else 'GitCrab', auto_devops)
     selected = [item for item in available if not args.pages or item[0] in args.pages]
     if args.pages and set(args.pages) != {item[0] for item in selected}:
         parser.error('unknown page name')

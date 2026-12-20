@@ -1,4 +1,4 @@
-"""Project-local description templates, including a real browser creation and the CE REST contract."""
+"""Project-local templates, CE issue date widgets, and the template REST contract."""
 import argparse
 import json
 import os
@@ -67,10 +67,29 @@ def browser_check(base, project, env):
         page.once("dialog", lambda dialog:dialog.accept())
         form.get_by_test_id("template-item").filter(has_text="Fix").click()
         expect(form.get_by_test_id("markdown-editor-form-field")).to_have_value("# Reproduction\nDescribe the problem.")
+        dates = page.get_by_test_id("work-item-due-dates")
+        dates.get_by_test_id("edit-button").click()
+        for field, value in [("start", "2031-02-01"), ("due", "2031-02-03")]:
+            picker = dates.locator(f"#{field}-date-input")
+            picker.fill(value)
+            picker.press("Tab")
+        dates.get_by_role("button", name="Apply").click()
         form.get_by_test_id("create-button").click()
         page.wait_for_url(scope + "/1")
         expect(page.locator("main h1").filter(has_text="Reproduction")).to_have_text("Reproduction")
         expect(page.locator("main")).to_contain_text("Describe the problem.")
+        expect(dates).to_contain_text("Start: Feb 1, 2031")
+        expect(dates).to_contain_text("Due: Feb 3, 2031")
+        dates.get_by_test_id("edit-button").click()
+        start = dates.locator("#start-date-input")
+        start.fill("2031-02-02")
+        start.press("Tab")
+        with page.expect_response(lambda response: response.url.endswith("/api/graphql")
+                                  and "startAndDueDateWidget" in (response.request.post_data or "")):
+            dates.get_by_role("button", name="Apply").click()
+        page.reload()
+        expect(dates).to_contain_text("Start: Feb 2, 2031")
+        expect(dates).to_contain_text("Due: Feb 3, 2031")
         browser.close()
 
 

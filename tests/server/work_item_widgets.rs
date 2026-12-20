@@ -438,14 +438,14 @@ impl Fixture<'_> {
             json!({
                 "title":"Private report","issue_type":"incident","confidential":true,
                 "assignee_id":issue["author"]["id"],"labels":"unauthorized",
-                "milestone_id":milestone["id"],"due_date":"2027-01-03","discussion_locked":true
+                "milestone_id":milestone["id"],"start_date":"2027-01-01","due_date":"2027-01-03","discussion_locked":true
             }),
         );
         assert_eq!(restricted["confidential"], true);
         assert_eq!(restricted["issue_type"], "issue");
         assert_eq!(restricted["labels"], json!([]));
         assert_eq!(restricted["assignees"], json!([]));
-        for key in ["milestone", "due_date", "discussion_locked"] {
+        for key in ["milestone", "start_date", "due_date", "discussion_locked"] {
             assert_eq!(restricted.get(key), Some(&Value::Null), "{key}");
         }
         let restricted_route = format!("{reports}/{}", restricted["iid"]);
@@ -618,6 +618,113 @@ impl Fixture<'_> {
         peer.call("POST", &reports, json!({"title":"Blocked"}), 404);
         peer.call("GET", &restricted, Value::Null, 404);
     }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL, Git and curl or a disposable CE with mail delivery disabled"]
+fn work_item_dates_validate_both_endpoints_and_follow_metadata_permissions() {
+    const CREATE: &str = r#"
+        mutation($input: WorkItemCreateInput!) {
+          workItemCreate(input: $input) {
+            workItem { id iid features { startAndDueDate { startDate dueDate } } }
+            errors
+          }
+        }
+    "#;
+    const UPDATE: &str = r#"
+        mutation($input: WorkItemUpdateInput!) {
+          workItemUpdate(input: $input) {
+            workItem { features { startAndDueDate { startDate dueDate } } }
+            errors
+          }
+        }
+    "#;
+    with_project(
+        json!({"visibility":"private"}),
+        |base, owner, peer, project| {
+            let owner = Client {
+                base,
+                auth: Some(owner),
+            };
+            let peer = Client {
+                base,
+                auth: Some(peer),
+            };
+            let scope = format!("/api/v4/projects/{}", project["id"]);
+            let create = |dates| {
+                let input = json!({
+                    "title":"Schedule", "namespacePath":project["path_with_namespace"],
+                    "workItemTypeId":"gid://gitlab/WorkItems::Type/1","startAndDueDateWidget":dates
+                });
+                owner.data(CREATE, json!({"input":input}))["workItemCreate"].clone()
+            };
+            let reversed = json!({
+                "workItem":null,
+                "errors":["Due date must be greater than or equal to start date"]
+            });
+            assert_eq!(
+                create(json!({"startDate":"2031-02-04","dueDate":"2031-02-03"})),
+                reversed
+            );
+            let same_day = json!({"startDate":"2031-02-03","dueDate":"2031-02-03"});
+            let created = create(same_day.clone());
+            assert_eq!(created["errors"], json!([]));
+            let item = &created["workItem"];
+            assert_eq!(item["features"]["startAndDueDate"], same_day);
+            let path = format!("{scope}/issues/{}", item["iid"].as_str().unwrap());
+            let before = owner.get(&path);
+            let invalid = json!({"input":{
+                "id":item["id"],"title":"Rejected",
+                "startAndDueDateWidget":{"startDate":"2031-02-04"}
+            }});
+            assert_eq!(
+                peer.graphql(UPDATE, invalid.clone())["errors"][0]["message"],
+                DENIED
+            );
+            assert_eq!(owner.data(UPDATE, invalid)["workItemUpdate"], reversed);
+            assert_eq!(owner.get(&path), before);
+            let update = |actor: Client<'_>, row: &Value, dates| {
+                let response = actor.data(
+                    UPDATE,
+                    json!({"input":{"id":gid(row),"startAndDueDateWidget":dates}}),
+                );
+                let change = &response["workItemUpdate"];
+                assert_eq!(change["errors"], json!([]));
+                change["workItem"]["features"]["startAndDueDate"].clone()
+            };
+            assert_eq!(
+                update(owner, &before, json!({"startDate":null})),
+                json!({"startDate":null,"dueDate":"2031-02-03"})
+            );
+            let saved = owner.get(&path);
+            assert!(saved["start_date"].is_null());
+            assert_eq!(saved["due_date"], "2031-02-03");
+            let user = peer.get("/api/v4/user");
+            owner.post(
+                &format!("{scope}/members"),
+                json!({"user_id":user["id"],"access_level":10}),
+            );
+            let report = peer.post(
+                &format!("{scope}/issues"),
+                json!({
+                    "title":"Guest report","start_date":"2031-02-01","due_date":"2031-02-03"
+                }),
+            );
+            assert_eq!(report["start_date"], "2031-02-01");
+            assert_eq!(
+                update(peer, &report, json!({"dueDate":null})),
+                json!({"startDate":"2031-02-01","dueDate":"2031-02-03"})
+            );
+            owner.put(
+                &format!("{scope}/members/{}", user["id"]),
+                json!({"access_level":15}),
+            );
+            assert_eq!(
+                update(peer, &report, json!({"dueDate":null})),
+                json!({"startDate":"2031-02-01","dueDate":null})
+            );
+        },
+    );
 }
 
 #[test]

@@ -485,6 +485,7 @@ struct StoredCard {
     author_has_avatar: bool,
     assignee_has_avatar: bool,
     closed_at: Option<DateTime<Utc>>,
+    start_date: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
     is_closed: bool,
     upvotes: i64,
@@ -536,7 +537,7 @@ impl StoredCard {
             downvotes: self.downvotes,
             user_notes_count: self.note_count,
             state: if self.is_closed { "closed" } else { "opened" },
-            start_date: None,
+            start_date: self.start_date.map(|date| date.to_string()),
             moved: false,
             merge_requests_count: self.merge_requests_count,
             time_estimate: i64::from(self.time_estimate),
@@ -583,7 +584,7 @@ const FIELDS: &str = "i.id,i.iid,i.title,i.confidential,i.author_id,i.author,coa
     (SELECT time_estimate FROM issues WHERE id=i.id) AS time_estimate,
     (SELECT count(*) FROM merge_closing_links l JOIN reviews r ON r.id=l.review_id
        WHERE l.issue_id=i.id AND forge_merge_requests_available(r.project_id,$1)) AS merge_requests_count,
-    i.closed_at,i.due_date,i.issue_type,p.owner || '/' || p.name AS project_path,i.milestone,
+    i.closed_at,i.start_date,i.due_date,i.issue_type,p.owner || '/' || p.name AS project_path,i.milestone,
     i.assignee_id,i.assignee_name,assigned.display_name AS assignee_display_name,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',l.id,'group_id',l.group_id,'name',l.name,
        'color',l.color,'description',l.description,'archived',l.archived) ORDER BY l.name,l.id),'[]'::jsonb)

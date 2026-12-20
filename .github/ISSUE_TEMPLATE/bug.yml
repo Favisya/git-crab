@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible problem with GitCrab.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove credentials, private paths and personal data.
+        [Report security issues privately](https://github.com/git-rust/git-crab/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Commit, version or image digest
+      description: Enter "unknown" if you cannot identify the build.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Installation method, operating system and architecture
+      placeholder: Docker Compose on Debian, linux/arm64
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use a disposable project. Include the account role and relevant settings.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include a short redacted error message or request ID if available.
+    validations:
+      required: true

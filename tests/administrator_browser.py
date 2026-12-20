@@ -24,10 +24,67 @@ def sign_in(browser, base, user, password):
     return page
 
 
-def users(page, base):
-    page.get_by_test_id("topbar-admin-link").click()
+def create_projects(base, credentials):
+    for user, path in (("operator", "research"), ("reader", "restricted")):
+        def create(endpoint, data):
+            code, result = smoke.api(base, "/api/v4/" + endpoint, credentials[user], "POST", data)
+            assert code == 201, (endpoint, code)
+            return json.loads(result)
+
+        group = create("groups", {"name": path.title(), "path": path, "visibility": "private"})
+        project = create("projects", {"name": "framework", "namespace_id": group["id"],
+                                      "initialize_with_readme": True, "visibility": "private"})
+        if user == "operator":
+            create(f"projects/{project['id']}/issues", {"title": "Count me"})
+
+
+def dashboard(page, base):
+    with page.expect_response(base + "/api/v4/application/statistics") as statistics:
+        page.get_by_test_id("topbar-admin-link").click()
+    assert statistics.value.status == 200
+    totals = statistics.value.json()
+    assert totals["groups"] == totals["projects"] == totals["users"] == "2"
+    assert totals["issues"] == "1"
     expect(page.locator("body")).to_have_attribute("data-page", "admin:dashboard:index")
-    expect(page.locator("main")).to_contain_text("operator")
+    overview = page.locator(".admin-dashboard")
+    expect(overview).to_contain_text("operator")
+    expect(overview).not_to_contain_text("Restricted")
+    expect(overview.locator("#admin-events")).to_have_count(0)
+    for section, label, href in (
+        ("projects", "Research / framework", "/research/framework"),
+        ("groups", "Research", "/groups/research"),
+        ("total-users", "operator", "/admin/users/operator"),
+    ):
+        card = overview.locator("#" + section)
+        expect(card.get_by_test_id("crud-count")).to_have_text("2")
+        expect(card.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
+        assert page.request.get(base + href).status == 200
+    stats = overview.locator(".js-stats")
+    expect(stats).to_have_count(8)
+    expect(stats.filter(has_text="Issues").locator("span")).to_have_text("1")
+    expect(stats.filter(has_text="Active Users").locator("span")).to_have_text("2")
+    expect(stats.filter(has_text="Merge requests").locator("span")).to_have_text("0")
+    expect(overview.locator("#features")).to_contain_text("Gravatar")
+    expect(overview.locator("#components")).to_contain_text("PostgreSQL")
+    expect(overview.get_by_role("link", name='Configure feature "Sign up"')).to_have_attribute(
+        "href", "/admin/application_settings/general#js-signup-settings"
+    )
+    grid = overview.locator(".gl-grid").first
+    columns = "el => getComputedStyle(el).gridTemplateColumns.split(' ').length"
+    page.set_viewport_size({"width": 1640, "height": 900})
+    assert grid.evaluate(columns) == 3
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert grid.evaluate(columns) == 1
+    page.set_viewport_size({"width": 1280, "height": 900})
+    overview.get_by_role("link", name="Users statistics").click()
+    expect(page).to_have_url(base + "/admin/dashboard/stats")
+    expect(page.get_by_role("heading", name="Users statistics")).to_be_visible()
+    for label, count in (("Owner", 2), ("Blocked users", 0), ("Total users", 2)):
+        row = page.get_by_role("row").filter(has=page.get_by_text(label, exact=True))
+        expect(row.locator("td").last).to_have_text(str(count))
+
+
+def users(page, base):
     with page.expect_response(lambda response: response.url.endswith("/api/graphql") and
                               "getUsersMembershipCountsQuery" in (response.request.post_data or "")) as response:
         page.goto(base + "/admin/users")
@@ -127,19 +184,25 @@ def exercise(root, env):
         origin = f"http://127.0.0.1:{server.server_port}"
         env = env | {"DATABASE_URL": dsn, "FORGE_WEBHOOK_LOCAL_ORIGINS": origin, "FORGE_SENDMAIL": "/bin/true"}
         password = secrets.token_urlsafe(27)
+        credentials = {}
         for user in ("operator", "reader"):
-            smoke.run(smoke.BINARY, "create-user", user, env=env)
+            token = smoke.run(smoke.BINARY, "create-user", user, env=env).stdout.decode().strip()
+            credentials[user] = smoke.auth(user, token)
             subprocess.run([smoke.BINARY, "set-password", user], input=password + "\n",
                            env=env, text=True, check=True, stdout=subprocess.DEVNULL)
         smoke.run(smoke.BINARY, "grant-instance-admin", "operator", env=env)
         with smoke.application(root, env) as base, sync_playwright() as driver:
+            create_projects(base, credentials)
             browser = driver.chromium.launch(executable_path=env.get("CHROMIUM"))
             guest = browser.new_page()
             guest.goto(base + "/admin")
             assert guest.url.startswith(base + "/users/sign_in")
             reader = sign_in(browser, base, "reader", password)
             expect(reader.get_by_test_id("topbar-admin-link")).to_have_count(0)
-            for path in ("/admin", "/admin/users", "/admin/hooks"):
+            for path in ("/api/v4/application/statistics", "/api/v4/audit_events"):
+                assert guest.request.get(base + path).status == 401
+                assert reader.request.get(base + path).status == 403
+            for path in ("/admin", "/admin/dashboard/stats", "/admin/users", "/admin/hooks"):
                 assert reader.request.get(base + path).status == 404
             query = 'query { users(usernames:["operator"]){ nodes { groupCount projectCount } } }'
             result = reader.request.post(base + "/api/graphql", data={"query": query})
@@ -147,8 +210,18 @@ def exercise(root, env):
             page = sign_in(browser, base, "operator", password)
             errors = []
             page.on("pageerror", lambda error: errors.append(error.message))
+            dashboard(page, base)
             users(page, base)
             settings(page, base)
+            audit = page.request.get(base + "/api/v4/audit_events")
+            assert audit.status == 200 and audit.headers["cache-control"] == "no-store"
+            history = audit.json()
+            assert [event["details"]["custom_message"] for event in history] == [
+                "settings", "unblocked_by", "blocked_by", "updated", "created"
+            ]
+            assert "default_projects_limit" in history[0]["details"]["fields"]
+            assert all(event["author_name"] == "operator" for event in history)
+            assert "new@example.invalid" not in audit.text() and "Updated user" not in audit.text()
             receiver = Thread(target=server.serve_forever, daemon=True)
             receiver.start()
             try:

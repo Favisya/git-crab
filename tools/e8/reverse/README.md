@@ -2,12 +2,16 @@
 
 Use this converter only for the synthetic [E8 exchange](../exchange.md).
 Version 1 accepts the round A shape in [shape.v1](shape.v1), SQLx migration
-284 through 299, the private E7 projects and the loopback integration. It requires the
+284 through 301, the private E7 projects and the loopback integration. It requires the
 Forge SQL dump and matching archive from the same fenced run. It reads no
 request log. Production data and other source shapes remain unsupported.
 
 Before replay, the converter compares each SQLx checksum with the corresponding
 file in this checkout. Matching version numbers alone cannot identify a schema.
+
+Only complete migration histories are supported. Upgrade snapshots missing
+296–299 before recording a new checkpoint. The converter rejects issue start
+dates introduced by migration 300. Migration 301 adds reviewer notifications.
 
 Migration 294 renamed the project visit table to `navigation_namespace_visits`.
 The checkpoint accepts project visits only. A group visit makes the row counts diverge.

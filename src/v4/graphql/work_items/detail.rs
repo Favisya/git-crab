@@ -263,7 +263,7 @@ impl WorkItem {
                 start_and_due_date: (row.issue_type != "incident").then(|| {
                     WorkItemWidgetStartAndDueDate {
                         kind: WidgetType::StartAndDueDate,
-                        start_date: None,
+                        start_date: row.start_date.map(|date| date.to_string()),
                         due_date: row.due_date.map(|date| date.to_string()),
                         roll_up: false,
                     }

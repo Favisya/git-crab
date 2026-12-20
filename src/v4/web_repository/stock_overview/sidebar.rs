@@ -112,7 +112,7 @@ async fn storage(app: &App, repo: &Repo, lang: &str) -> Option<String> {
     };
     let icon = sprite("disk", "gl-fill-icon-subtle gl-mr-3");
     Some(format!(
-        r#"<li class="nav-item gl-leading-1"><div class="stat-text gl-flex gl-items-center">{icon}<strong class="project-stat-value">{size}</strong>&nbsp;{label}</div></li>"#
+        r#"<li class="nav-item gl-leading-1"><div class="stat-text gl-flex gl-items-center !gl-px-0 !gl-pb-2 !gl-text-default">{icon}<strong class="project-stat-value">{size}</strong>&nbsp;{label}</div></li>"#
     ))
 }
 
