@@ -555,10 +555,7 @@ impl Query {
         .map_err(graphql_error)
     }
 
-    async fn current_user(
-        &self,
-        ctx: &Context<'_>,
-    ) -> Result<Option<pipeline_header::PipelineUser>> {
+    async fn current_user(&self, ctx: &Context<'_>) -> Result<Option<autocomplete::CurrentUser>> {
         let request = ctx.data::<ApiRequest>()?;
         let account: Option<(i64, String, bool)> = sqlx::query_as(
             "SELECT api_id,coalesce(display_name,username),
@@ -569,10 +566,12 @@ impl Query {
         .fetch_optional(&request.app.db)
         .await
         .map_err(|error| graphql_error(internal(error)))?;
-        Ok(account.map(|(id, name, has_avatar)| {
-            pipeline_header::PipelineUser::account(&request.app, id, request.actor.clone(), name)
-                .with_uploaded_avatar(has_avatar)
-        }))
+        Ok(
+            account.map(|(id, name, has_avatar)| autocomplete::CurrentUser {
+                user: ScheduleOwner::account(&request.app, id, request.actor.clone(), name)
+                    .with_uploaded_avatar(has_avatar),
+            }),
+        )
     }
 
     async fn user(

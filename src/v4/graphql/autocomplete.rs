@@ -33,7 +33,24 @@ use std::collections::{BTreeSet, HashMap};
 )]
 pub(super) enum User {
     Core(ScheduleOwner),
+    Current(CurrentUser),
     Autocomplete(AutocompletedUser),
+}
+
+// CE gives the signed-in viewer a distinct GraphQL type. Reuse the account
+// resolvers so dashboard, token and snippet permissions stay in one place.
+#[derive(async_graphql::SimpleObject)]
+pub(super) struct CurrentUser {
+    #[graphql(flatten)]
+    pub(super) user: ScheduleOwner,
+}
+
+impl std::ops::Deref for CurrentUser {
+    type Target = ScheduleOwner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.user
+    }
 }
 
 // Keep the autocomplete schema independent of the current user's dashboard.
