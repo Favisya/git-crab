@@ -43,6 +43,12 @@ pub(crate) const EMAILS: Page = Page {
     id: "profiles:emails:index",
     entry: Some("pages.profiles.e1df13f7.chunk.js"),
 };
+pub(crate) const PREFERENCES: Page = Page {
+    title: "Preferences",
+    path: "/-/profile/preferences",
+    id: "profiles:preferences:show",
+    entry: None,
+};
 pub(crate) const NOTIFICATIONS: Page = Page {
     title: "Notifications",
     path: "/-/profile/notifications",
@@ -77,6 +83,16 @@ pub(crate) const PAT_GRANULAR: Page = Page {
     entry: Some("pages.user_settings.personal_access_tokens.granular_new.e7ff7702.chunk.js"),
     ..PAT
 };
+pub(crate) const INTEGRATION_ACCOUNTS: Page = Page {
+    title: "Integration accounts",
+    path: "/-/user_settings/integration_accounts",
+    id: "profiles:chat_names:index",
+    entry: Some("pages.profiles.e1df13f7.chunk.js"),
+};
+pub(crate) const INTEGRATION_ACCOUNT_NEW: Page = Page {
+    id: "profiles:chat_names:new",
+    ..INTEGRATION_ACCOUNTS
+};
 pub(crate) const ACTIVE_SESSIONS: Page = Page {
     title: "Active sessions",
     path: "/-/user_settings/active_sessions",
@@ -87,11 +103,15 @@ pub(crate) const TWO_FACTOR_AUTH: Page = Page {
     title: "Password and authentication",
     path: "/-/profile/two_factor_auth",
     id: "profiles:two_factor_auths:show",
-    entry: None,
+    entry: Some("pages.profiles.two_factor_auths.c45e5633.chunk.js"),
+};
+pub(crate) const PASSKEY: Page = Page {
+    id: "profiles:passkeys:new",
+    entry: Some("pages.profiles.passkeys.new.274981d2.chunk.js"),
+    ..TWO_FACTOR_AUTH
 };
 pub(crate) const TWO_FACTOR_CODES: Page = Page {
     id: "profiles:two_factor_auths:codes",
-    entry: Some("pages.profiles.two_factor_auths.c45e5633.chunk.js"),
     ..TWO_FACTOR_AUTH
 };
 pub(crate) const TWO_FACTOR_REGISTERED: Page = Page {
@@ -104,6 +124,8 @@ pub(crate) struct Body<'a> {
     pub(crate) notice: &'a str,
     pub(crate) assets: &'a str,
     pub(crate) breadcrumb: Option<(&'a str, &'a str)>,
+    pub(crate) webauthn: Option<serde_json::Value>,
+    pub(crate) csrf_token: Option<&'a str>,
 }
 
 impl<'a> Body<'a> {
@@ -113,18 +135,10 @@ impl<'a> Body<'a> {
             notice: "",
             assets: "",
             breadcrumb: None,
+            webauthn: None,
+            csrf_token: None,
         }
     }
-}
-
-pub(crate) fn enabled(app: &App, page: Page) -> bool {
-    let profile = "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js";
-    app.stock_ce_assets.as_ref().is_some_and(|assets| {
-        assets.contains(profile)
-            && page
-                .entry
-                .is_none_or(|entry| assets.contains(&format!("{ASSET_PREFIX}{entry}")))
-    })
 }
 
 pub(crate) async fn render(
@@ -134,27 +148,35 @@ pub(crate) async fn render(
     page: Page,
     body: Body<'_>,
 ) -> WebResult<Response> {
-    let (id, name, admin): (i64, String, bool) = sqlx::query_as(
-        "SELECT api_id,coalesce(display_name,username),instance_admin FROM accounts WHERE username=$1",
+    let (id, name, admin, appearance): (i64, String, bool, Option<serde_json::Value>) = sqlx::query_as(
+        "SELECT api_id,coalesce(display_name,username),instance_admin,profile_details->'appearance'
+         FROM accounts WHERE username=$1",
     )
     .bind(actor)
     .fetch_optional(&app.db)
     .await
     .map_err(internal)?
     .ok_or_else(missing)?;
-    let status = user_status::read(app, actor).await?;
+    let appearance =
+        crate::profile_settings::Appearance::from_viewer(&appearance.unwrap_or_default());
+    let status = user_status::sidebar(app, actor).await?;
     let lang = page_locale(headers);
     let nonce = uuid::Uuid::new_v4().simple();
     let avatar_url = format!("/api/v4/users/{id}/avatar");
-    let bootstrap = json!({
+    let mut bootstrap = json!({
         "revision":"1d622aeef06", "version":"19.6.2", "api_version":"v4",
         "relative_url_root":"", "asset_host":null, "webpack_public_path":ASSET_PREFIX,
-        "features":{}, "locale":lang, "user_color_mode":"light", "user_color_scheme":"white",
+        "features":{}, "locale":lang,
         "gitlab_url":app.origin.origin().ascii_serialization(), "secure":app.origin.scheme()=="https",
         "current_user_id":id, "current_username":actor, "current_user_fullname":name,
         "current_user_avatar_url":avatar_url, "sprite_icons":SPRITE, "pat_prefix":"glpat-",
         "first_day_of_week":1, "time_display_relative":true,
-    }).to_string().replace('<', "\\u003c");
+    });
+    appearance.bootstrap(&mut bootstrap);
+    if let Some(options) = body.webauthn {
+        bootstrap["webauthn"] = json!({"options":options});
+    }
+    let bootstrap = bootstrap.to_string().replace('<', "\\u003c");
     let access = [
         TWO_FACTOR_AUTH.path,
         SSH_KEYS.path,
@@ -185,13 +207,15 @@ pub(crate) async fn render(
         "current_menu_items":[
             link("profile_menu", "Profile", PROFILE, "profile"),
             link("emails_menu", "Emails", EMAILS, "mail"),
+            link("preferences_menu", "Preferences", PREFERENCES, "preferences"),
             link("notifications_menu", "Notifications", NOTIFICATIONS, "notifications"),
             {"id":"access_menu","title":"Access","link":"/-/profile/two_factor_auth","icon":"key",
-             "is_active":access,"items":access_items}
+             "is_active":access,"items":access_items},
+            link("chat_menu","Integration accounts",INTEGRATION_ACCOUNTS,"connected")
         ],
         "is_logged_in":true, "name":name, "username":actor, "avatar_url":avatar_url,
         "admin_mode":{"user_is_admin":admin}, "create_new_menu_groups":[], "search":{"search_context":{}},
-        "status":{"can_update":false,"busy":status["availability"]=="busy","emoji":status["emoji"],"message":status["message"]},
+        "status":status,
         "user_counts":navigation_counts(app, actor).await?,
     }).to_string());
     let mut breadcrumbs = vec![
@@ -219,12 +243,23 @@ pub(crate) async fn render(
     let policy = HeaderValue::from_str(&format!(
         "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:{preview}; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )).map_err(internal)?;
+    let (light, dark) = appearance.media();
     let html = format!(
         include_str!("../../web/settings/profile_stock.html"),
+        color_mode_script = appearance.color_mode_script(),
+        appearance = appearance.classes(),
+        light = light,
+        dark = dark,
+        layout = if appearance.fluid() {
+            ""
+        } else {
+            " container-limited"
+        },
         lang = lang,
         title = title,
         page_id = page.id,
         nonce = nonce,
+        csrf_token = body.csrf_token.map_or_else(|| nonce.to_string(), escape),
         bootstrap = bootstrap,
         locale_tag = locale_tag,
         entry = entry,

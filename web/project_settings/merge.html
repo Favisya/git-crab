@@ -1,0 +1,96 @@
+<div class="gl-my-2">
+<div class="js-search-settings-app">
+<input aria-label="Search settings" class="gl-form-input form-control" disabled="" placeholder="Search settings" type="text">
+</div>
+</div>
+<section class="settings-section js-search-settings-section rspec-merge-request-settings merge-requests-feature" data-testid="merge-request-settings-content" id="js-merge-request-settings">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Merge requests
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Choose your merge method, merge options, and merge checks.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<form class="merge-request-settings-form js-mr-settings-form" id="edit_project_{id}" enctype="multipart/form-data" action="/{path}/-/settings/merge_requests" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><input name="update_section" type="hidden" value="js-merge-request-settings">
+<fieldset aria-describedby="merge_methods_description" class="form-group">
+<legend class="gl-m-0 gl-heading-5 gl-border-0">
+Merge method
+</legend>
+<p class="gl-text-subtle" id="merge_methods_description">
+Determine what happens to the commit history when you merge a merge request.
+<a target="_blank" rel="noopener noreferrer" href="/help/user/project/merge_requests/methods/_index.md">How do they differ?</a>
+</p>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="merge" name="project[merge_method]" id="project_merge_method_merge"{merge}>
+<label class="custom-control-label" for="project_merge_method_merge"><span>Merge commit</span><p class="help-text" data-testid="pajamas-component-help-text">Every merge creates a merge commit.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="rebase_merge" name="project[merge_method]" id="project_merge_method_rebase_merge"{rebase_merge}>
+<label class="custom-control-label" for="project_merge_method_rebase_merge"><span>Merge commit with semi-linear history</span><p class="help-text" data-testid="pajamas-component-help-text">Every merge creates a merge commit.<br>Merging is only allowed when the source branch is up-to-date with its target.<br>When semi-linear merge is not possible, the user is given the option to rebase.</p></label>
+</div>
+
+<div aria-live="polite" class="js-rebase-merge-container"></div>
+<div class="gl-form-radio custom-control custom-radio">
+<input data-testid="merge-ff-radio" class="custom-control-input" type="radio" value="ff" name="project[merge_method]" id="project_merge_method_ff"{ff}>
+<label class="custom-control-label" for="project_merge_method_ff"><span>Fast-forward merge</span><p class="help-text" data-testid="pajamas-component-help-text">No merge commits are created.<br>Fast-forward merges only.<br>When there is a merge conflict, the user is given the option to rebase.<br>If merge trains are enabled, merging is only possible if the branch can be rebased without conflicts. <a target="_blank" rel="noopener noreferrer" href="/help/ci/pipelines/merge_trains.md">What are merge trains?</a></p></label>
+</div>
+
+<div aria-live="polite" class="js-fast-forward-container"></div>
+</fieldset>
+
+<fieldset aria-describedby="merge_request_squash_options_description" class="form-group">
+<legend class="gl-m-0 gl-heading-5 gl-border-0">
+Squash commits when merging
+</legend>
+<p class="gl-text-subtle" id="merge_request_squash_options_description">
+Set the default behavior of this option in merge requests. Changes to this are also applied to existing merge requests.
+<a target="_blank" rel="noopener noreferrer" href="/help/user/project/merge_requests/squash_and_merge.md">What is squashing?</a>
+</p>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="never" name="project[project_setting_attributes][squash_option]" id="project_project_setting_attributes_squash_option_never"{never}>
+<label class="custom-control-label" for="project_project_setting_attributes_squash_option_never"><span>Do not allow</span><p class="help-text" data-testid="pajamas-component-help-text">Squashing is never performed and the checkbox is hidden.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="default_off" name="project[project_setting_attributes][squash_option]" id="project_project_setting_attributes_squash_option_default_off"{default_off}>
+<label class="custom-control-label" for="project_project_setting_attributes_squash_option_default_off"><span>Allow</span><p class="help-text" data-testid="pajamas-component-help-text">Checkbox is visible and unselected by default.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="default_on" name="project[project_setting_attributes][squash_option]" id="project_project_setting_attributes_squash_option_default_on"{default_on}>
+<label class="custom-control-label" for="project_project_setting_attributes_squash_option_default_on"><span>Encourage</span><p class="help-text" data-testid="pajamas-component-help-text">Checkbox is visible and selected by default.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="always" name="project[project_setting_attributes][squash_option]" id="project_project_setting_attributes_squash_option_always"{always}>
+<label class="custom-control-label" for="project_project_setting_attributes_squash_option_always"><span>Require</span><p class="help-text" data-testid="pajamas-component-help-text">Squashing is always performed. Checkbox is visible and selected, and users cannot change it.</p></label>
+</div>
+
+</fieldset>
+<fieldset aria-describedby="merge_request_merge_checks_settings_description" class="form-group">
+<legend class="gl-m-0 gl-heading-5 gl-border-0">
+Merge checks
+</legend>
+<p class="gl-text-subtle" id="merge_request_merge_checks_settings_description">
+These checks must pass before merge requests can be merged.
+</p>
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="project[only_allow_merge_if_all_discussions_are_resolved]" type="hidden" value="0" autocomplete="off"><input class="custom-control-input" type="checkbox" value="1" name="project[only_allow_merge_if_all_discussions_are_resolved]" id="project_only_allow_merge_if_all_discussions_are_resolved"{resolved}>
+<label class="custom-control-label" for="project_only_allow_merge_if_all_discussions_are_resolved"><span>All threads must be resolved</span></label>
+</div>
+
+</fieldset>
+<button class="gl-button btn btn-md btn-confirm rspec-save-merge-request-changes" data-testid="save-merge-request-changes-button" type="submit"><span class="gl-button-text">
+Save changes
+</span>
+
+</button>
+</form>
+</div>
+</section>

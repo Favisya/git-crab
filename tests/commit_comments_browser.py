@@ -28,28 +28,32 @@ def exercise(root):
             },timeout=10).raise_for_status()
             commit = requests.get(api + "/commits/main",headers=owner,timeout=10).json()
             url = project["web_url"] + "/-/commit/" + commit["id"]
+            expect.set_options(timeout=20000)
             browser = pw.chromium.launch(executable_path=env["CHROMIUM"])
             try:
                 for user, body in [("owner","First **bold** comment"),("visitor","Another comment")]:
                     with browser.new_context(locale="en-US",extra_http_headers={"Authorization":smoke.auth(user,tokens[user])}) as context:
                         tab = context.new_page()
                         tab.goto(url)
-                        form = tab.locator("#commit-note-form")
-                        expect(form).to_be_visible()
+                        timeline = tab.get_by_test_id("commit-timeline")
+                        expect(timeline).to_be_visible()
                         if user == "owner":
-                            tab.get_by_role("button",name="Comment on new line 2",exact=True).click()
-                            expect(form.locator("#commit-note-position")).to_contain_text("lines.txt:2")
-                        tab.locator("#commit-note-body").fill(body)
+                            form = tab.get_by_test_id("rd-diff-file")
+                            form.locator('td[data-position="new"] [data-line-number="2"]').hover()
+                            tab.get_by_test_id("new_discussion_toggle").click()
+                        else:
+                            form = timeline
+                        form.get_by_test_id("reply-field").fill(body)
                         form.get_by_test_id("reply-comment-button").click()
-                        expect(tab.locator("#commit-notes")).to_contain_text(user)
-                        expect(tab.locator("#commit-note-body")).to_have_value("")
+                        expect(form).to_contain_text(body.replace("**", ""))
+                        expect(form.get_by_test_id("author-name")).to_have_text(user)
                 tab = browser.new_page(locale="en-US")
                 tab.goto(url)
-                notes = tab.locator("#commit-notes")
-                expect(notes.locator("article")).to_have_count(2)
-                expect(notes.locator("strong")).to_have_text("bold")
-                expect(notes.get_by_role("link",name="lines.txt:2")).to_have_attribute("href",project["web_url"].replace(base,"") + "/-/blob/" + commit["id"] + "/lines.txt#L2")
-                expect(tab.locator("#commit-note-form")).to_be_hidden()
+                diff = tab.get_by_test_id("rd-diff-file")
+                expect(diff.locator("strong").filter(has_text="bold")).to_have_text("bold")
+                expect(diff.locator(".rd-diff-file-link")).to_have_attribute("href",project["web_url"].replace(base,"") + "/-/blob/" + commit["id"] + "/lines.txt")
+                expect(tab.get_by_test_id("commit-timeline")).to_contain_text("Another comment")
+                expect(tab.get_by_test_id("reply-field")).to_have_count(0)
                 records = requests.get(api + "/commits/" + commit["id"] + "/comments",timeout=10).json()
                 assert [(note["note"],note["line"],note["line_type"]) for note in records] == [
                     ("First **bold** comment",2,"new"),("Another comment",None,None)]

@@ -1,0 +1,17 @@
+<li class="gl-items-start !gl-flex group-row !gl-py-5 @sm/panel:gl-items-center">
+<a href="/groups/{path}">
+<div class="gl-avatar gl-avatar-identicon gl-avatar-s48 gl-avatar-identicon-bg{color} gl-mr-5">{initial}</div>
+</a>
+<div class="gl-min-w-0 gl-grow gl-flex gl-flex-col @sm/panel:gl-flex-row @sm/panel:gl-items-center">
+<div class="gl-min-w-0 gl-grow">
+<div class="title">
+<a class="group-name" href="/groups/{path}">{name}</a>
+</div>
+<div class="description !gl-whitespace-normal">{description}</div>
+</div>
+<div class="stats gl-text-subtle gl-shrink-0 gl-flex gl-items-center gl-mt-3 @sm/panel:gl-mt-0">
+<span class="has-tooltip @sm/panel:gl-ml-5" title="Projects"><svg class="s16 gl-align-text-bottom"><use href="{icons}#project"></use></svg> {projects}</span>
+<span class="gl-ml-5 has-tooltip" title="Users"><svg class="s16 gl-align-text-bottom"><use href="{icons}#users"></use></svg> {members}</span>
+</div>
+</div>
+</li>

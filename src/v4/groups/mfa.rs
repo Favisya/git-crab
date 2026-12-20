@@ -4,7 +4,7 @@ use crate::{
     access::{WebError, WebResult, internal, missing},
     sessions::{authenticate_browser, lock_browser_account, redirect_to_login, same_origin},
     v4::bad_request,
-    web::{accepts_html, auxiliary_page, escape},
+    web::accepts_html,
 };
 use axum::{
     Form, Router,
@@ -133,57 +133,8 @@ pub(crate) async fn settings_page(
     } else {
         true
     };
-    let checked = |value| if value { "checked" } else { "" };
-    let subgroups = if group.parent_id.is_none() {
-        format!(
-            r#"<input type="hidden" name="group[allow_mfa_for_subgroups]" value="0"><p><label><input type="checkbox" name="group[allow_mfa_for_subgroups]" value="1" {}> Allow more restrictive 2FA enforcement for subgroups</label></p>
-               <p class="gl-text-subtle">Turning off this setting disables two-factor authentication requirements set in subgroups.</p>"#,
-            checked(group.allow_mfa_for_subgroups)
-        )
-    } else {
-        String::new()
-    };
-    let fields = if can_set {
-        format!(
-            include_str!("../../../web/settings/group_mfa_form.html"),
-            path = escape(&group.full_path),
-            csrf = URL_SAFE_NO_PAD.encode(form_mac(&session, group.id).finalize().into_bytes()),
-            required = checked(group.require_two_factor_authentication),
-            grace = group.two_factor_grace_period,
-            subgroups = subgroups,
-        )
-    } else {
-        "<p>The top-level group controls two-factor authentication.</p>".to_owned()
-    };
-    Ok(auxiliary_page(
-        headers,
-        "General settings",
-        &format!(
-            include_str!("../../../web/settings/group_mfa.html"),
-            group_id = group.id,
-            group_name = escape(&group.name),
-            group_path = escape(&group.path),
-            description = escape(group.description.as_deref().unwrap_or_default()),
-            private = if group.visibility == "private" {
-                "selected"
-            } else {
-                ""
-            },
-            internal = if group.visibility == "internal" {
-                "selected"
-            } else {
-                ""
-            },
-            public = if group.visibility == "public" {
-                "selected"
-            } else {
-                ""
-            },
-            fields = fields
-        ),
-        false,
-        r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css"><script defer src="/assets/shell/group-settings.js"></script>"#,
-    ))
+    let csrf = URL_SAFE_NO_PAD.encode(form_mac(&session, group.id).finalize().into_bytes());
+    super::settings::page(app, &mut conn, headers, group, &csrf, can_set).await
 }
 
 async fn update_root(
@@ -243,19 +194,22 @@ async fn update(app: &App, path: &str, request: Request) -> WebResult<Response> 
     if !crate::namespaces::valid_path(path) {
         return Err(missing());
     }
-    let headers = request.headers();
-    if !same_origin(app, headers) {
+    let headers = request.headers().clone();
+    if !same_origin(app, &headers) {
         return Err(WebError(
             StatusCode::FORBIDDEN,
             "A same-origin form is required",
         ));
     }
-    let (actor, session) = authenticate_browser(&app.db, headers).await?;
+    let (actor, session) = authenticate_browser(&app.db, &headers).await?;
     let post = request.method() == axum::http::Method::POST;
     let fields = fields(app, request).await?;
     let field = |key| fields.get(key).map(String::as_str);
-    if post && !field("_method").is_some_and(|value| matches!(value, "patch" | "put")) {
-        return Err(WebError(StatusCode::METHOD_NOT_ALLOWED, "Expected PATCH"));
+    if post && !field("_method").is_some_and(|value| matches!(value, "patch" | "put" | "delete")) {
+        return Err(WebError(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Expected PATCH, PUT or DELETE",
+        ));
     }
     let mut tx = app.db.begin().await.map_err(internal)?;
     lock(&mut tx).await?;
@@ -272,18 +226,49 @@ async fn update(app: &App, path: &str, request: Request) -> WebResult<Response> 
             "Invalid form authenticity token",
         ));
     }
-    let hours = field("group[two_factor_grace_period]")
-        .and_then(|value| value.trim().parse::<i32>().ok())
-        .ok_or_else(|| bad_request("Delay 2FA enforcement must be an integer"))?;
-    validate_grace(Some(hours))?;
-    let required = field("group[require_two_factor_authentication]") == Some("1");
-    if required && let Some(parent) = group.parent_id {
-        validate_parent(&mut tx, parent).await?;
+    if field("_method") == Some("delete")
+        || field("group[name]").is_some()
+        || field("group[path]").is_some()
+        || field("restore").is_some()
+        || field("new_parent_group_id").is_some()
+    {
+        tx.commit().await.map_err(internal)?;
+        return super::settings::apply(app, headers, group, &fields).await;
     }
-    let allow = field("group[allow_mfa_for_subgroups]")
-        .filter(|_| group.parent_id.is_none())
-        .map(|value| value == "1");
-    change_policy(&mut tx, &group, required, hours, allow).await?;
+    let project_level = field("group[project_creation_level]");
+    let subgroup_level = field("group[subgroup_creation_level]");
+    if project_level.is_some() || subgroup_level.is_some() {
+        let project = match project_level {
+            Some("0") => "noone",
+            Some("1") => "maintainer",
+            Some("2") => "developer",
+            Some("4") => "owner",
+            _ => return Err(bad_request("Unsupported project creation level")),
+        };
+        let subgroup = match subgroup_level {
+            Some("0") => "owner",
+            Some("1") => "maintainer",
+            _ => return Err(bad_request("Unsupported subgroup creation level")),
+        };
+        sqlx::query("UPDATE namespaces SET project_creation_level=$2,subgroup_creation_level=$3,lfs_enabled=coalesce($4,lfs_enabled) WHERE id=$1")
+            .bind(group.id).bind(project).bind(subgroup).bind(field("group[lfs_enabled]").map(|v|v=="1")).execute(&mut *tx).await.map_err(internal)?;
+    }
+    // A parent may disable editing the two-factor controls in this subgroup.
+    // Saving creation permissions alone must preserve its existing MFA policy.
+    if project_level.is_none() || field("group[two_factor_grace_period]").is_some() {
+        let hours = field("group[two_factor_grace_period]")
+            .and_then(|value| value.trim().parse::<i32>().ok())
+            .ok_or_else(|| bad_request("Delay 2FA enforcement must be an integer"))?;
+        validate_grace(Some(hours))?;
+        let required = field("group[require_two_factor_authentication]") == Some("1");
+        if required && let Some(parent) = group.parent_id {
+            validate_parent(&mut tx, parent).await?;
+        }
+        let allow = field("group[allow_mfa_for_subgroups]")
+            .filter(|_| group.parent_id.is_none())
+            .map(|value| value == "1");
+        change_policy(&mut tx, &group, required, hours, allow).await?;
+    }
     tx.commit().await.map_err(internal)?;
     Ok((
         StatusCode::FOUND,

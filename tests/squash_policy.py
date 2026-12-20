@@ -83,18 +83,17 @@ exec {q(shutil.which("git"))} "$@"
                 chromium=playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=chromium.new_page()
                 sign_in(page,base,"owner",password(env,"owner"))
-                page.goto(project.web_url+"?view=settings")
-                settings=page.locator("#discussion-policy")
-                settings.get_by_label("Squash в этом проекте").select_option("always")
-                settings.get_by_role("button",name="Сохранить правило слияния").click()
-                page.get_by_text("Правило слияния сохранено.").wait_for()
+                page.goto(project.web_url+"/-/settings/merge_requests")
+                page.locator('label[for="project_project_setting_attributes_squash_option_always"]').click()
+                with page.expect_navigation():
+                    page.get_by_test_id("save-merge-request-changes-button").click()
                 assert project.mergerequests.get(automatic.iid).squash_on_merge and admin.projects.get(project.id).squash_option=="always"
                 page.goto(explicit.web_url)
                 page.locator("#strategy-box").wait_for()
-                assert page.get_by_label("Способ слияния").input_value()=="squash"
-                assert page.get_by_label("Способ слияния").is_disabled()
-                page.get_by_label("Сообщение squash-коммита").fill("Browser result")
-                page.get_by_role("button",name="Слить изменения").click()
+                assert page.get_by_label("Merge method").input_value()=="squash"
+                assert page.get_by_label("Merge method").is_disabled()
+                page.get_by_label("Squash commit message").fill("Browser result")
+                page.get_by_role("button",name="Merge").click()
                 page.locator(".mr-detail-summary .mr-state-merged").wait_for()
                 chromium.close()
             merged=retained(explicit)

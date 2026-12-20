@@ -1,7 +1,7 @@
 use super::super::time_tracking::Tracking;
 use super::{WidgetType, WorkItemType, data};
 pub(in crate::v4::graphql) mod awards;
-mod designs;
+pub(in crate::v4::graphql) mod designs;
 mod development;
 pub(in crate::v4::graphql) mod hierarchy;
 mod links;
@@ -262,7 +262,7 @@ impl WorkItem {
                 start_and_due_date: (row.issue_type != "incident").then(|| {
                     WorkItemWidgetStartAndDueDate {
                         kind: WidgetType::StartAndDueDate,
-                        start_date: None,
+                        start_date: row.start_date.map(|date| date.to_string()),
                         due_date: row.due_date.map(|date| date.to_string()),
                         roll_up: false,
                     }
@@ -330,6 +330,10 @@ impl WorkItem {
 
 #[ComplexObject]
 impl WorkItem {
+    pub(in crate::v4::graphql) async fn name(&self) -> &str {
+        &self.title
+    }
+
     async fn reference(&self, full: Option<bool>) -> String {
         let prefix = if full.unwrap_or_default() {
             self.full_path.as_str()

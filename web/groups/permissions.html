@@ -1,0 +1,42 @@
+<section class="settings no-animate" data-testid="permissions-settings" id="js-permissions-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Permissions and group features" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Permissions and group features
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Configure advanced permissions, Large File Storage, and two-factor authentication.
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<form class="gl-show-field-errors js-general-permissions-form" id="edit_group_{group_id}" enctype="multipart/form-data" action="/{path}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><input type="hidden" name="authenticity_token" value="{csrf}" autocomplete="off"><input name="update_section" type="hidden" value="js-permissions-settings">
+<fieldset>
+<h5>Large File Storage</h5>
+<p><a href="/help/topics/git/lfs/_index.md" target="_blank" rel="noopener noreferrer">What is Large File Storage?</a></p>
+<div class="form-group gl-mb-3">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="group[lfs_enabled]" type="hidden" value="0" autocomplete="off"><input data-testid="lfs-checkbox" class="custom-control-input" type="checkbox" value="1" {lfs} name="group[lfs_enabled]" id="group_lfs_enabled">
+<label class="custom-control-label" for="group_lfs_enabled"><span>Projects in this group can use Git LFS</span><p class="help-text" data-testid="pajamas-component-help-text">Possible to override in each project.</p></label>
+</div>
+</div>
+{creation}
+{mfa}
+</fieldset>
+<button class="gl-button btn btn-md btn-confirm gl-mt-3" data-testid="save-permissions-changes-button" type="submit"><span class="gl-button-text">
+Save changes
+</span>
+</button>
+</form>
+</div>
+</div>
+</section>

@@ -32,7 +32,7 @@ pub(super) fn body_at(app: &App, path: &str, mut data: Value) -> Value {
         if let Some(group) = group.as_ref().and_then(Value::as_str) {
             format!("{}groups/{group}/-/milestones/{}", app.origin, data["iid"])
         } else {
-            format!("{}{path}?milestone={}", app.origin, data["id"])
+            format!("{}{path}/-/milestones/{}", app.origin, data["iid"])
         }
     );
     data
@@ -161,13 +161,13 @@ pub(super) async fn get(
 #[derive(Deserialize)]
 pub(super) struct Fields {
     #[serde(default, deserialize_with = "super::present")]
-    title: Option<Option<String>>,
-    description: Option<String>,
-    state_event: Option<String>,
+    pub(super) title: Option<Option<String>>,
+    pub(super) description: Option<String>,
+    pub(super) state_event: Option<String>,
     #[serde(default, deserialize_with = "super::present")]
-    start_date: Option<Option<String>>,
+    pub(super) start_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
-    due_date: Option<Option<String>>,
+    pub(super) due_date: Option<Option<String>>,
 }
 pub(super) fn date(value: Option<Option<String>>) -> WebResult<Option<Option<NaiveDate>>> {
     value
@@ -295,7 +295,7 @@ async fn writer(
     Ok((ctx, tx))
 }
 
-async fn save(
+pub(super) async fn save(
     app: &App,
     headers: &HeaderMap,
     id: &str,

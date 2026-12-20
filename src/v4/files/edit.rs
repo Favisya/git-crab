@@ -189,15 +189,24 @@ pub(in crate::v4) async fn batch(
     Path(id): Path<String>,
     crate::v4::input::NestedInput(input): crate::v4::input::NestedInput<Batch>,
 ) -> WebResult<Response> {
-    if input.actions.is_empty() || input.actions.len() > 128 {
-        return Err(bad_request("Expected 1 to 128 file actions"));
-    }
-    let (repo, sha) = publish(&app, &headers, &id, input.commit, input.actions).await?;
+    let (repo, sha) = publish_batch(&app, &headers, &id, input).await?;
     let commit = crate::v4::refs::commits(&repo, std::slice::from_ref(&sha))
         .await?
         .remove(&sha)
         .ok_or_else(|| internal("missing new commit"))?;
     Ok((StatusCode::CREATED, Json(commit)).into_response())
+}
+
+pub(in crate::v4) async fn publish_batch(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    input: Batch,
+) -> WebResult<(Repo, String)> {
+    if input.actions.is_empty() || input.actions.len() > 128 {
+        return Err(bad_request("Expected 1 to 128 file actions"));
+    }
+    publish(app, headers, id, input.commit, input.actions).await
 }
 
 async fn publish(
@@ -418,4 +427,44 @@ async fn publish(
     )
     .await?;
     Ok((repo, new.to_owned()))
+}
+
+pub(in crate::v4) struct WebChange<'a> {
+    pub branch: &'a str,
+    pub start: &'a str,
+    pub path: String,
+    pub message: String,
+    pub content: Option<String>,
+    pub expected: Option<String>,
+}
+
+pub(in crate::v4) async fn web_change(
+    app: &App,
+    headers: &HeaderMap,
+    project: &str,
+    change: WebChange<'_>,
+) -> WebResult<()> {
+    let edit = CommitInput {
+        branch: change.branch.to_owned(),
+        start_branch: Some(change.start.to_owned()),
+        commit_message: change.message,
+        author_name: None,
+        author_email: None,
+    };
+    let action = Action {
+        action: if change.content.is_some() {
+            Operation::Create
+        } else {
+            Operation::Delete
+        },
+        file_path: change.path,
+        file: Content {
+            last_commit_id: change.expected,
+            content: change.content,
+            encoding: None,
+            execute_filemode: None,
+        },
+    };
+    publish(app, headers, project, edit, vec![action]).await?;
+    Ok(())
 }

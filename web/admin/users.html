@@ -1,0 +1,42 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5" data-event-tracking="view_admin_users_pageload" data-event-tracking-load="true">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+Users
+</h1>
+<div class="page-heading-actions gl-self-start gl-flex gl-flex-wrap gl-items-center gl-gap-3 gl-w-full gl-shrink-0 @sm/panel:gl-w-auto @md/panel:gl-mt-1 @lg/panel:gl-mt-2" data-testid="page-heading-actions">
+<a class="gl-button btn btn-md btn-confirm " href="/admin/users/new"><span class="gl-button-text">
+New user
+
+</span>
+
+</a>
+</div>
+</div>
+</header>
+<div class="gl-grid gl-gap-5 gl-mt-4 grid-flow-col auto-cols-max @lg/panel:gl-grid-cols-3 @md/panel:gl-grid-cols-3">
+{stats}
+</div>
+<ul class="gl-grow gl-border-0 nav gl-tabs-nav" data-testid="admin-users-tabs" role="tablist"><li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item active gl-tab-nav-item-active" href="/admin/users">Users</a></li>
+</ul>
+<div class="tab-content gl-border-t">
+<div class="tab-pane active">
+<div class="gl-flex gl-items-start gl-flex-wrap gl-gap-4 gl-py-4 gl-border-0 @md/panel:gl-flex-nowrap" data-testid="filtered-search-block">
+<div data-show-filter-tokens="false" id="js-admin-users-filter-app"></div>
+<div class="gl-shrink-0">
+<div data-placement="right" data-items="{sort_options}" data-selected="{sort}" class="gl-new-dropdown js-redirect-listbox"><button class="gl-button btn btn-md btn-default gl-new-dropdown-toggle" type="button"><span class="gl-button-text">
+<span class="gl-new-dropdown-button-text">{sort_label}</span><svg class="s16 gl-button-icon gl-new-dropdown-chevron gl-icon" data-testid="chevron-down-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#chevron-down"></use></svg>
+</span>
+
+</button></div>
+</div>
+</div>
+<div data-paths="{paths}" data-users="{users}" id="js-admin-users-app">
+<div class="gl-spinner-container gl-my-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-lg gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+{pagination}
+</div>
+</div>

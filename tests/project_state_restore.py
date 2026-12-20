@@ -45,16 +45,16 @@ def exercise(root):
                 page = chromium.new_page()
                 sign_in(page, base, "owner", password(env, "owner"))
                 page.goto(project["web_url"]+"/edit")
-                page.get_by_role("button", name="Архивировать проект").click()
-                page.get_by_text("Проект в архиве. Доступно только чтение.", exact=True).wait_for()
-                page.get_by_role("button", name="Вернуть из архива").wait_for()
+                page.get_by_role("button", name="Archive project").click()
+                page.get_by_text("This project is archived and is read-only.", exact=True).wait_for()
+                page.get_by_role("button", name="Unarchive project").wait_for()
                 assert smoke.git(ssh,"push","origin","HEAD:refs/heads/blocked",cwd=checkout,check=False).returncode
                 assert smoke.git(ssh,"ls-remote","origin","refs/heads/main",cwd=checkout).stdout
                 api(source+"/merge_requests","POST",{"target_project_id":project["id"], "title":"Frozen",
                     "source_branch":"main", "target_branch":"main"}, 403, "developer")
                 api(scope+"/issues", "POST", {"title":"hidden"}, 404, "outside")
-                page.get_by_role("button", name="Вернуть из архива").click()
-                page.get_by_role("button", name="Архивировать проект").wait_for()
+                page.get_by_role("button", name="Unarchive project").click()
+                page.get_by_role("button", name="Archive project").wait_for()
                 smoke.git(ssh,"push","origin","HEAD:refs/heads/writable",cwd=checkout)
                 with ThreadPoolExecutor(6) as pool:
                     results=list(pool.map(lambda _:smoke.api(base,"/api/v4"+scope,auth["owner"],"DELETE")[0],range(6)))

@@ -14,17 +14,13 @@ description = "GitCrab, a self-hosted Git server"
 repository = "https://github.com/git-rust/git-crab"
 license = "MIT"
 
-[build-dependencies]
-flate2 = "1"
-sha2 = "0.10"
-
 [dependencies]
 anyhow = "1"
 anstyle-parse = "1"
 argon2 = "0.6"
 async-graphql = { version = "7.2", default-features = false }
 async-stream = "0.3"
-axum = { version = "0.8", features = ["multipart"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 fancy-regex = { version = "0.20", default-features = false, features = ["std", "unicode", "perf"] }
@@ -44,6 +40,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
+tokio-stream = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 serde_json = "1"
 semver = "1"

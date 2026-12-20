@@ -4,7 +4,7 @@ use super::{
 use crate::{
     App,
     access::{Permission, WebResult, authenticated_v4, internal, lock_token, missing},
-    membership::{Expiry, expiry, validate_expiry},
+    membership::{Expiry, validate_expiry},
     projects::{MemberChange, Role, change_member},
     sessions,
 };
@@ -162,6 +162,20 @@ impl Addresses {
         }
         entries
     }
+}
+
+// CE's invitations API accepts DateTime. Its Vue date picker sends an ISO
+// timestamp, while REST clients commonly send a date without a time.
+fn expiry<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Expiry, D::Error> {
+    Option::<String>::deserialize(d)?
+        .map(|value| {
+            value
+                .parse::<NaiveDate>()
+                .or_else(|_| value.parse::<DateTime<Utc>>().map(|date| date.date_naive()))
+                .map_err(serde::de::Error::custom)
+        })
+        .transpose()
+        .map(Some)
 }
 
 #[derive(Deserialize)]
@@ -361,6 +375,40 @@ struct Edit {
     access_level: Option<i32>,
     #[serde(default, deserialize_with = "expiry")]
     expires_at: Expiry,
+}
+
+// The member UI identifies a pending invitation by row ID. Check the target
+// inside the same locked transaction as the role or expiration change.
+pub(super) async fn change_from_members(
+    conn: &mut PgConnection,
+    actor: &str,
+    id: i64,
+    project: bool,
+    invite: i64,
+    patch: Option<(Option<i32>, Expiry)>,
+) -> WebResult<()> {
+    let source = if project {
+        Source::Project
+    } else {
+        Source::Group
+    };
+    let target = target(conn, actor, &id.to_string(), source).await?;
+    let (group, project) = target.ids();
+    let result=if let Some((role,expiry))=patch {
+        if let Some(level)=role{target.check_level(level)?;}
+        validate_expiry(conn,expiry).await?;
+        sqlx::query(&format!("UPDATE membership_invitations SET access_level=coalesce($4,access_level),
+             expires_at=CASE WHEN $5 THEN $6 ELSE expires_at END WHERE {SCOPE} AND id=$3 AND forge_membership_active(expires_at)"))
+            .bind(group).bind(project).bind(invite).bind(role).bind(expiry.is_some()).bind(expiry.flatten())
+            .execute(conn).await
+    }else{
+        sqlx::query(&format!("DELETE FROM membership_invitations WHERE {SCOPE} AND id=$3"))
+            .bind(group).bind(project).bind(invite).execute(conn).await
+    }.map_err(internal)?;
+    if result.rows_affected() != 1 {
+        return Err(missing());
+    }
+    Ok(())
 }
 
 async fn update(

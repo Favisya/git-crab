@@ -120,16 +120,23 @@ pub(crate) async fn branch_proposal(
     crate::v4::json::response(&json!({"can_create_branch":can_create,"suggested_branch_name":name}))
 }
 
+pub(crate) enum WorkItemPage<'a> {
+    Index,
+    New,
+    Show(i64, &'a str),
+}
+
 pub(crate) async fn work_items(
     app: &App,
     headers: &HeaderMap,
     actor: &str,
     owner: &str,
     name: &str,
-    detail: Option<(i64, &str)>,
+    view: WorkItemPage<'_>,
     query: Option<&str>,
 ) -> WebResult<Option<Response>> {
-    if !available(app, WORK_ITEMS_ENTRY) || (detail.is_some() && !available(app, WORK_ITEM_EDITOR))
+    if !available(app, WORK_ITEMS_ENTRY)
+        || (!matches!(view, WorkItemPage::Index) && !available(app, WORK_ITEM_EDITOR))
     {
         return Ok(None);
     }
@@ -147,13 +154,18 @@ pub(crate) async fn work_items(
         escape(&project.default_branch),
         escape(router_path.path())
     );
-    let (page, type_id, title) = match detail {
-        Some((iid, title)) => (
+    let (page, type_id, title) = match view {
+        WorkItemPage::New => (
+            "projects:work_items:new",
+            String::new(),
+            "New issue".to_owned(),
+        ),
+        WorkItemPage::Show(iid, title) => (
             "projects:work_items:show",
             iid.to_string(),
             format!("{title} (#{iid})"),
         ),
-        None => (
+        WorkItemPage::Index => (
             "projects:work_items:index",
             String::new(),
             "Work items".to_owned(),
@@ -220,10 +232,28 @@ pub(crate) async fn merge_requests(
     } else {
         String::new()
     };
+    let can_bulk_update = if can_create {
+        let mut connection = app.db.acquire().await.map_err(internal)?;
+        crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+    } else {
+        false
+    };
+    let sidebar = if can_bulk_update {
+        format!(
+            include_str!("../../../web/merge_requests/bulk_update.html"),
+            full_path = escape(&full_path),
+            owner = escape(owner),
+            project = escape(name),
+            project_id = project.api_id,
+            icons = super::stock_shell::SPRITE_ICONS,
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<div class="js-merge-request-list-root" data-full-path="{}" data-namespace-id="{}"
  data-is-signed-in="{}" data-has-any-merge-requests="{any}" data-issuable-type="merge_request"
- data-releases-endpoint="{}"{new_path}></div>"#,
+ data-releases-endpoint="{}" data-can-bulk-update="{can_bulk_update}"{new_path}></div>{sidebar}"#,
         escape(&full_path),
         project.api_id,
         !actor.is_empty(),

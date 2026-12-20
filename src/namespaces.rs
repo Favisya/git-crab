@@ -44,6 +44,7 @@ fn nested_uri(req: &Request<Body>) -> Option<Uri> {
     if uri.path().starts_with("/admin/hooks/")
         || uri.path().starts_with("/admin/users/")
         || uri.path() == "/admin/application_settings/general"
+        || uri.path() == "/admin/dashboard/stats"
     {
         return None;
     }
@@ -53,17 +54,18 @@ fn nested_uri(req: &Request<Body>) -> Option<Uri> {
             "/users/password/new"
                 | "/users/password/edit"
                 | "/users/unlock/new"
+                | "/users/passkeys/sign_in"
                 | "/oauth/token/info"
                 | crate::v4::PROFILE_EMAIL_CONFIRMATION
         )
     {
         return None;
     }
-    if uri.path() == "/users/passkeys/sign_in" {
-        return None;
-    }
     let fields: Vec<_> = uri.path().strip_prefix('/')?.split('/').collect();
-    if fields.len() < 3 || matches!(fields[0], "api" | "assets" | "health" | "help" | "-") {
+    if fields.len() < 3
+        || matches!(fields[0], "api" | "assets" | "health" | "help" | "-")
+        || matches!(fields.as_slice(), ["users", _, "exists"])
+    {
         return None;
     }
     let index = if let Some(at) = fields.iter().position(|s| *s == "-") {
@@ -77,8 +79,15 @@ fn nested_uri(req: &Request<Body>) -> Option<Uri> {
         } else {
             at
         }
-    } else if matches!(fields.last(), Some(&"edit" | &"download_export"))
+    } else if let [.., "container_registry", id] = fields.as_slice()
+        && id.parse::<i64>().is_ok_and(|id| id > 0)
         && matches!(*req.method(), Method::GET | Method::HEAD)
+    {
+        fields.len().checked_sub(3)?
+    } else if matches!(
+        fields.last(),
+        Some(&"edit" | &"download_export" | &"container_registry")
+    ) && matches!(*req.method(), Method::GET | Method::HEAD)
     {
         fields.len() - 2
     } else if fields.ends_with(&["uploads"])
@@ -180,8 +189,10 @@ mod tests {
     }
 
     #[test]
-    fn password_recovery_routes_do_not_resolve_as_subgroups() {
+    fn account_routes_do_not_resolve_as_subgroups() {
         for url in [
+            "/users/alice/exists",
+            "/users/passkeys/sign_in",
             "/users/password/new",
             "/users/password/edit?reset_password_token=x",
         ] {

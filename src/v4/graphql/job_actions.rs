@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ci::job_inputs,
-    v4::{job_play, pipeline_retry, pipeline_variables},
+    v4::{job_play, pipeline_cancel, pipeline_retry, pipeline_variables},
 };
 use async_graphql::{
     Context, Error, InputObject, InputValueError, InputValueResult, Result, Scalar, ScalarType,
@@ -115,6 +115,7 @@ pub(super) struct JobUnschedulePayload {
 }
 
 enum Action {
+    Cancel,
     Play(Vec<pipeline_variables::Input>, job_inputs::Overrides),
     Retry(Vec<pipeline_variables::Input>, job_inputs::Overrides),
     Unschedule,
@@ -140,6 +141,16 @@ async fn perform(
     let (project_id, api_id, path, source) = origin.ok_or_else(|| Error::new(DENIED))?;
     let project = api_id.to_string();
     let result = match action {
+        Action::Cancel => pipeline_cancel::cancel(
+            &request.app,
+            &project,
+            &request.headers,
+            pipeline_cancel::Target::Job(id),
+            false,
+        )
+        .await
+        .map(|project| (project, id))
+        .map_err(job_inputs::SetError::from),
         Action::Play(variables, inputs) => job_play::play_for(
             &request.app,
             &project,
@@ -251,4 +262,20 @@ pub(super) async fn unschedule(
         errors,
         client_mutation_id: input.client_mutation_id,
     })
+}
+
+#[derive(InputObject)]
+pub(super) struct JobCancelInput {
+    id: BuildId,
+}
+#[derive(SimpleObject)]
+pub(super) struct JobCancelPayload {
+    job: Option<pipeline_needs::CiJob>,
+    errors: Vec<String>,
+}
+
+pub(super) async fn cancel(ctx: &Context<'_>, input: JobCancelInput) -> Result<JobCancelPayload> {
+    let (job, errors) =
+        perform(ctx.data::<ApiRequest>()?, input.id.0, false, Action::Cancel).await?;
+    Ok(JobCancelPayload { job, errors })
 }

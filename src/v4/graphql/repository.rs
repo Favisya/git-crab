@@ -230,7 +230,7 @@ fn blob_file_type(path: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn blob_language(path: &str) -> Option<&'static str> {
+pub(in crate::v4) fn blob_language(path: &str) -> Option<&'static str> {
     if markdown::supports_path(path) {
         return Some("markdown");
     }
@@ -515,6 +515,7 @@ impl RepositoryObject {
         let viewer_requested = selections.field("simpleViewer").exists();
         let actions_requested = selections.field("archived").exists()
             || selections.field("canModifyBlob").exists()
+            || selections.field("canModifyBlobWithWebIde").exists()
             || selections.field("canCurrentUserPushToBranch").exists();
         let (archived, can_edit, can_push) = if actions_requested {
             let request = ctx.data::<ApiRequest>()?;
@@ -556,7 +557,8 @@ impl RepositoryObject {
         let storage_requested = selections.field("rawSize").exists()
             || selections.field("storedExternally").exists()
             || selections.field("externalStorage").exists()
-            || selections.field("canModifyBlob").exists();
+            || selections.field("canModifyBlob").exists()
+            || selections.field("canModifyBlobWithWebIde").exists();
         let rich_refs = if selections.field("richViewer").exists()
             && paths.iter().any(|path| markdown::supports_path(path))
         {
@@ -684,7 +686,9 @@ impl RepositoryObject {
                 replace_path: None,
                 pipeline_editor_path: None,
                 can_modify_blob: Some(can_edit && lfs_size.is_none()),
-                can_modify_blob_with_web_ide: false,
+                // CE checks both authorization flags before showing the delete
+                // dialog. The mount separately controls availability of Web IDE.
+                can_modify_blob_with_web_ide: can_edit && lfs_size.is_none(),
                 can_current_user_push_to_branch: Some(can_push),
                 archived,
                 name: path.rsplit('/').next().map(str::to_owned),

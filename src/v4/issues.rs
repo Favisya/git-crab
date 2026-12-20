@@ -216,6 +216,7 @@ pub(super) struct Issue {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     is_closed: bool,
+    start_date: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
     closed_at: Option<DateTime<Utc>>,
     closed_by: Option<String>,
@@ -259,7 +260,7 @@ impl Issue {
             "discussion_locked":self.discussion_locked,
             "description":(!self.description_is_null).then_some(&self.description),"issue_type":self.issue_type,"confidential":self.confidential,"upvotes":self.upvotes,"downvotes":self.downvotes,"state":if self.is_closed {"closed"} else {"opened"},
             "author":super::profiles::basic(app,self.author_id,&self.author),"created_at":self.created_at,"updated_at":self.updated_at,
-            "due_date":self.due_date,"closed_at":self.closed_at,"closed_by":self.closer_id.zip(self.closed_by.as_ref()).map(|(id,name)|super::profiles::basic(app,id,name)),
+            "start_date":self.start_date,"due_date":self.due_date,"closed_at":self.closed_at,"closed_by":self.closer_id.zip(self.closed_by.as_ref()).map(|(id,name)|super::profiles::basic(app,id,name)),
             "web_url":url,"user_notes_count":self.note_count,"labels":self.labels,"milestone":self.milestone.clone().map(|m|super::milestones::body_at(app,path,m)),"assignee":assignee,"assignees":assignee.iter().collect::<Vec<_>>(),"references":{"short":reference,"full":format!("{path}{reference}")},
             "user_permissions":{"can_update":can_edit,"can_set_issue_metadata":can_set_metadata,"can_delete":can_delete}})
     }
@@ -443,16 +444,22 @@ pub(super) async fn detail(
 
 #[derive(Default, Deserialize)]
 pub(super) struct NewIssue {
-    issue_type: Option<String>,
+    #[serde(skip)]
+    pub(super) move_after_id: Option<i64>,
+    #[serde(skip)]
+    pub(super) label_ids: Vec<i64>,
+    pub(super) issue_type: Option<String>,
     #[serde(default)]
     confidential: bool,
     #[serde(flatten)]
     metadata: super::labels::Changes,
     #[serde(flatten)]
-    assignment: super::members::Assignment,
-    milestone_id: Option<i64>,
+    pub(super) assignment: super::members::Assignment,
+    pub(super) milestone_id: Option<i64>,
     #[serde(default, deserialize_with = "super::present")]
-    due_date: Option<Option<String>>,
+    pub(super) start_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::present")]
+    pub(super) due_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
     title: Option<Option<String>>,
     description: Option<String>,
@@ -522,7 +529,7 @@ pub(super) async fn create_locked(
     app: &App,
     tx: &mut Transaction<'_, Postgres>,
     ctx: &Context,
-    input: NewIssue,
+    mut input: NewIssue,
 ) -> super::input::WriteResult<Issue> {
     ctx.require_issue_write(tx, None).await?;
     let title = input
@@ -534,13 +541,30 @@ pub(super) async fn create_locked(
     validate_text(description, 65536, false)?;
     let commands = resources::Commands::extract(description.trim_end());
     let issue_type = issue_type(input.issue_type.as_deref())?.unwrap_or("issue");
-    let due_date = super::milestones::date(input.due_date)?;
+    let start_date = super::milestones::date(input.start_date)?.flatten();
+    let due_date = super::milestones::date(input.due_date)?.flatten();
+    validate_dates(start_date, due_date)?;
     if input.assignment.requested() || input.milestone_id.is_some() {
         ctx.require_writer()?;
     }
-    if input.metadata.requested() {
+    if input.metadata.requested() || !input.label_ids.is_empty() {
         ctx.require_writer()?;
         super::labels::lock(tx, ctx.project.id).await?;
+        if !input.label_ids.is_empty() {
+            let names: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM project_labels WHERE id=ANY($1) AND NOT archived
+                 AND forge_planning_scope($2,project_id,group_id) FOR SHARE",
+            )
+            .bind(&input.label_ids)
+            .bind(ctx.project.id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(internal)?;
+            if names.len() != input.label_ids.len() {
+                return Err(parameter_error("Invalid label selection").into());
+            }
+            input.metadata = super::labels::Changes::for_push(names, vec![]);
+        }
     }
     let milestone =
         super::milestones::resolve(tx, ctx.project.id, input.milestone_id.unwrap_or(0)).await?;
@@ -548,14 +572,15 @@ pub(super) async fn create_locked(
         ON CONFLICT(project_id) DO UPDATE SET last_iid=issue_counters.last_iid+1 RETURNING last_iid")
         .bind(ctx.project.id).fetch_one(&mut **tx).await.map_err(internal)?;
     sqlx::query(
-        "INSERT INTO issues(project_id,iid,title,description,author,milestone_id,due_date,confidential,issue_type,description_is_null) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        "INSERT INTO issues(project_id,iid,title,description,author,milestone_id,due_date,confidential,issue_type,description_is_null,start_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
     )
     .bind(ctx.project.id)
     .bind(iid)
     .bind(title)
     .bind(commands.body.as_ref())
-    .bind(&ctx.actor).bind(milestone).bind(due_date.flatten()).bind(input.confidential).bind(issue_type)
+    .bind(&ctx.actor).bind(milestone).bind(due_date).bind(input.confidential).bind(issue_type)
     .bind(input.description.is_none())
+    .bind(start_date)
     .execute(&mut **tx)
     .await
     .map_err(internal)?;
@@ -575,6 +600,11 @@ pub(super) async fn create_locked(
         )
         .await?;
     let issue = read_issue(tx, ctx.project.id, iid).await?;
+    if let Some(anchor) = input.move_after_id
+        && ctx.can_set_issue_metadata()
+    {
+        super::boards::position_new(tx, ctx, issue.id, anchor).await?;
+    }
     super::notifications::created(
         tx,
         ctx.project.id,
@@ -610,7 +640,9 @@ pub(super) struct Edit {
     assignment: super::members::Assignment,
     milestone_id: Option<i64>,
     #[serde(default, deserialize_with = "super::present")]
-    due_date: Option<Option<String>>,
+    pub(super) start_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::present")]
+    pub(super) due_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
     title: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
@@ -670,6 +702,20 @@ fn validate_title(value: &Option<String>) -> super::input::WriteResult<&str> {
         Json(json!({"message":{"title":[message]}})),
     )
         .into())
+}
+
+fn validate_dates(
+    start: Option<NaiveDate>,
+    due: Option<NaiveDate>,
+) -> super::input::WriteResult<()> {
+    if start.zip(due).is_some_and(|(start, due)| start > due) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"message":{"due_date":["must be greater than or equal to start date"]}})),
+        )
+            .into());
+    }
+    Ok(())
 }
 
 fn issue_type(value: Option<&str>) -> super::input::WriteResult<Option<&'static str>> {
@@ -742,6 +788,12 @@ pub(super) async fn edit_report(
     } else if ctx.permission == Permission::Plan {
         input.issue_type = None;
     }
+    // A Guest may schedule a new report but cannot reschedule a saved one.
+    if !ctx.can_set_issue_metadata() {
+        input.start_date = None;
+        input.due_date = None;
+        input.discussion_locked = None;
+    }
     let issue_type = issue_type(input.issue_type.as_deref())?;
     let title = input.title.as_ref().map(validate_title).transpose()?;
     if let Some(Some(description)) = &input.description {
@@ -753,6 +805,7 @@ pub(super) async fn edit_report(
     let updates_details = changes_metadata
         || input.description.is_some()
         || input.title.is_some()
+        || input.start_date.is_some()
         || input.due_date.is_some()
         || input.issue_type.is_some();
     let mut confidentiality_only =
@@ -763,6 +816,7 @@ pub(super) async fn edit_report(
         None => None,
         _ => return Err(parameter_error("state_event does not have a valid value").into()),
     };
+    let start_date = super::milestones::date(input.start_date)?;
     let due_date = super::milestones::date(input.due_date)?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     ctx.lock_issue_write(&mut tx).await?;
@@ -779,14 +833,26 @@ pub(super) async fn edit_report(
     let milestone =
         super::milestones::resolve(&mut tx, ctx.project.id, input.milestone_id.unwrap_or(0))
             .await?;
-    let (author, was_closed, old_type, old_title, old_description): (
-        String,
-        bool,
-        String,
-        String,
-        String,
-    ) = sqlx::query_as(
-        "SELECT author,is_closed,issue_type,title,description
+    #[derive(sqlx::FromRow)]
+    struct LockedIssue {
+        author: String,
+        is_closed: bool,
+        issue_type: String,
+        title: String,
+        description: String,
+        start_date: Option<NaiveDate>,
+        due_date: Option<NaiveDate>,
+    }
+    let LockedIssue {
+        author,
+        is_closed: was_closed,
+        issue_type: old_type,
+        title: old_title,
+        description: old_description,
+        start_date: old_start,
+        due_date: old_due,
+    } = sqlx::query_as(
+        "SELECT author,is_closed,issue_type,title,description,start_date,due_date
          FROM issues WHERE project_id=$1 AND iid=$2 FOR UPDATE",
     )
     .bind(ctx.project.id)
@@ -823,12 +889,10 @@ pub(super) async fn edit_report(
         input.confidential = None;
     }
 
-    if !ctx.can_set_issue_metadata() {
-        input.discussion_locked = None;
-    }
     if !ctx.may_update_kind(&old_type) || !(ctx.may_edit(&author) || confidentiality_only) {
         return Err(forbidden().into());
     }
+    validate_dates(start_date.unwrap_or(old_start), due_date.unwrap_or(old_due))?;
     if let Some(value) = input.confidential
         && let Some(message) = confidentiality_error(&mut tx, ctx.project.id, iid, value).await?
     {
@@ -892,10 +956,11 @@ pub(super) async fn edit_report(
         closed_at=CASE WHEN $5 AND NOT is_closed THEN now() WHEN NOT $5 THEN NULL ELSE closed_at END,
         closed_by=CASE WHEN $5 AND NOT is_closed THEN $6 WHEN NOT $5 THEN NULL ELSE closed_by END,
         milestone_id=CASE WHEN $8 THEN $9 ELSE milestone_id END,
+        start_date=CASE WHEN $16 THEN $17 ELSE start_date END,
         due_date=CASE WHEN $10 THEN $11 ELSE due_date END,
         updated_at=now() WHERE project_id=$1 AND iid=$2 AND (
         $7 OR confidential IS DISTINCT FROM coalesce($12,confidential) OR ($8 AND milestone_id IS DISTINCT FROM $9) OR title IS DISTINCT FROM coalesce($3,title) OR description IS DISTINCT FROM coalesce($4,description) OR
-        ($10 AND due_date IS DISTINCT FROM $11) OR ($5::boolean IS NOT NULL AND $5<>is_closed)
+        ($16 AND start_date IS DISTINCT FROM $17) OR ($10 AND due_date IS DISTINCT FROM $11) OR ($5::boolean IS NOT NULL AND $5<>is_closed)
         OR issue_type IS DISTINCT FROM coalesce($13,issue_type)
         OR discussion_locked IS DISTINCT FROM coalesce($14,discussion_locked)
         OR description_is_null IS DISTINCT FROM coalesce($15,description_is_null))",
@@ -915,6 +980,8 @@ pub(super) async fn edit_report(
     .bind(issue_type)
     .bind(input.discussion_locked)
     .bind(input.description.as_ref().map(Option::is_none))
+    .bind(start_date.is_some())
+    .bind(start_date.flatten())
     .execute(&mut *tx)
     .await
     .map_err(internal)?

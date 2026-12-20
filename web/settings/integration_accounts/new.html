@@ -1,0 +1,33 @@
+<!-- profiles/chat_names/new.html.haml — Pajamas::CardComponent -->
+<div class="gl-max-w-80 gl-mx-auto gl-mt-6">
+  <div class="gl-card">
+    <div class="gl-card-header">
+      <h4 class="gl-m-0">Authorize Mattermost slash commands ({name}) to use your account?</h4>
+    </div>
+    <div class="gl-card-body">
+      <p>The Mattermost account <strong>{name}</strong> on <strong>{team}</strong> is requesting access to your GitCrab account <strong>{actor}</strong> for <strong>{path}</strong>.</p>
+      <p>With your current project permissions, this application will be able to</p>
+      <ul>
+        <li>View, create, comment on and close issues.</li>
+        <li>Start manual deployments.</li>
+        <li>Run CI jobs. Job arguments are saved as pipeline variables.</li>
+      </ul>
+      <p class="gl-mb-0">Non-confidential issue and deployment details may appear in the channel. Authorize only if you requested this link in Mattermost and trust this integration. Revoke access in Integration accounts.</p>
+    </div>
+    <div class="gl-card-footer">
+      <div class="gl-flex">
+        <form method="post" action="{accounts}">
+          <input type="hidden" name="token" value="{token}">
+          <input type="hidden" name="authenticity_token" value="{csrf}">
+          <button type="submit" data-testid="authorize-button" class="gl-button btn btn-md btn-danger"><span class="gl-button-text">Authorize</span></button>
+        </form>
+        <form method="post" action="{accounts}/deny">
+          <input type="hidden" name="_method" value="delete">
+          <input type="hidden" name="token" value="{token}">
+          <input type="hidden" name="authenticity_token" value="{csrf}">
+          <button type="submit" class="gl-button btn btn-md btn-default gl-ml-3"><span class="gl-button-text">Deny</span></button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>

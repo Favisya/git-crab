@@ -101,6 +101,19 @@ pub async fn list(repo: &Repo) -> WebResult<Rules> {
 }
 
 pub async fn change(repo: &Repo, pattern: String, create_level: Option<u8>) -> WebResult<()> {
+    write_rule(repo, pattern, create_level, false).await
+}
+
+pub(crate) async fn change_level(repo: &Repo, pattern: String, level: u8) -> WebResult<()> {
+    write_rule(repo, pattern, Some(level), true).await
+}
+
+async fn write_rule(
+    repo: &Repo,
+    pattern: String,
+    create_level: Option<u8>,
+    edit: bool,
+) -> WebResult<()> {
     if repo.permission < Permission::Maintain {
         return Err(WebError(
             StatusCode::FORBIDDEN,
@@ -120,6 +133,9 @@ pub async fn change(repo: &Repo, pattern: String, create_level: Option<u8>) -> W
         dir.lock().map_err(internal)?;
         let mut rules = load_rules(&path).map_err(internal)?;
         match create_level {
+            Some(level) if edit => {
+                *rules.get_mut(&pattern).ok_or_else(missing)? = level;
+            }
             Some(level) => {
                 if rules.contains_key(&pattern) {
                     return Err(WebError(

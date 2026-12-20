@@ -1,5 +1,0 @@
-mutation retryPipelineMutation($id: CiPipelineID!) {
-  pipelineRetry(input: { id: $id }) {
-    errors
-  }
-}

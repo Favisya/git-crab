@@ -1,7 +1,8 @@
+mod sidebar;
 use super::{markdown, stock_shell::with_path};
 use crate::{
     App,
-    access::{WebResult, internal},
+    access::{Permission, WebResult, internal},
     repository::{LIST_LIMIT, Repo},
     v4::{Project, project_summary},
     web::escape,
@@ -17,33 +18,75 @@ pub(super) struct Overview {
     pub actions: String,
 }
 
+pub(super) enum View<'a> {
+    Files(&'a Repo, &'a str),
+    Empty(&'a Repo),
+    Activity(&'a axum::http::HeaderMap),
+}
+
 pub(super) async fn build(
     app: &App,
     project: &Project,
-    repo: &Repo,
+    actor: &str,
     lang: &str,
-    repository: &str,
+    view: View<'_>,
 ) -> WebResult<Overview> {
     let full_path = format!("{}/{}", project.owner, project.name);
     let root = with_path(&app.origin, full_path.split('/'))?;
-    let (meta, stats) = tokio::try_join!(
-        project_summary::full(app, &repo.actor, project),
-        statistics(repo, project),
-    )?;
+    let empty = matches!(view, View::Empty(_));
+    let can_read = project.code_visible();
+    let meta = project_summary::full(app, actor, project).await?;
+    let ci_enabled = meta["builds_access_level"] != "disabled";
+    let instructions;
+    let mut details = sidebar::Sidebar::default();
+    let (repository, stats) = match view {
+        View::Files(repo, body) => {
+            let (counts, info) = tokio::try_join!(
+                statistics(repo, project),
+                sidebar::build(app, project, repo, root.path(), lang, false, ci_enabled)
+            )?;
+            details = info;
+            (body, counts)
+        }
+        View::Empty(repo) => {
+            let writable = repo.permission >= Permission::Write && {
+                let mut connection = app.db.acquire().await.map_err(internal)?;
+                crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+            };
+            instructions = empty_repository(app, project, lang, writable)?;
+            details =
+                sidebar::build(app, project, repo, root.path(), lang, true, ci_enabled).await?;
+            (instructions.as_str(), [0; 3])
+        }
+        View::Activity(headers) => {
+            instructions = crate::v4::dashboard::activity::project_page(headers, lang, root.path());
+            (instructions.as_str(), [0; 3])
+        }
+    };
     let starred: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM project_stars WHERE project_id=$1 AND username=$2)",
     )
     .bind(project.id)
-    .bind(&repo.actor)
+    .bind(actor)
     .fetch_one(&app.db)
     .await
     .map_err(internal)?;
     let created: DateTime<Utc> =
         serde_json::from_value(meta["created_at"].clone()).map_err(internal)?;
-    let (information, created_label, read_more) = if lang == "ru" {
-        ("Информация о проекте", "Создан", "Читать далее")
+    let (information, created_label, read_more, expand) = if lang == "ru" {
+        (
+            "Информация о проекте",
+            "Создан",
+            "Читать далее",
+            "Развернуть информацию о проекте",
+        )
     } else {
-        ("Project information", "Created on", "Read more")
+        (
+            "Project information",
+            "Created on",
+            "Read more",
+            "Expand project information",
+        )
     };
     let date = formatted_date(created, lang);
     let mut description = String::new();
@@ -52,9 +95,11 @@ pub(super) async fn build(
         description = format!(
             r#"<div class="home-panel-description gl-break-words">
 <div class="home-panel-description-markdown read-more-container" itemprop="description" data-read-more-height="320">
-<div class="read-more-content read-more-content--has-scrim"><div class="md">{markdown}</div></div>
+<div class="read-more-content read-more-content--has-scrim">{markdown}</div>
 <div class="js-read-more-trigger gl-hidden gl-w-full gl-h-8 gl-absolute gl-bottom-0 gl-z-2 gl-bg-default">
-<button type="button" class="gl-button btn btn-link">{read_more}</button></div></div></div>"#
+<button aria-label="{expand}" type="button" class="gl-button btn btn-md btn-link"><span class="gl-button-text">
+<svg class="s14" data-testid="chevron-down-icon"><use href="{ICONS}#chevron-down"></use></svg>
+{read_more}</span></button></div></div></div>"#
         );
     }
     let mut topics = String::new();
@@ -111,11 +156,30 @@ pub(super) async fn build(
             entries,
             r#"<li class="nav-item gl-leading-1"><a class="nav-link stat-link !gl-px-0 !gl-pb-2" href="{}">{}<strong class="project-stat-value">{count}</strong> {}</a></li>"#,
             escape(path),
-            sprite(icon, "gl-mr-3"),
+            sprite(icon, "gl-fill-icon-subtle gl-mr-3"),
             words[form],
         )
         .expect("writing HTML to a String");
     }
+    let sidebar::Sidebar {
+        languages,
+        storage,
+        buttons,
+    } = details;
+    let statistics = if can_read && !empty {
+        format!(
+            r#"<div class="project-page-sidebar-block gl-py-4 gl-border-b gl-border-b-subtle">
+<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}{storage}</ul></nav></div>
+"#
+        )
+    } else {
+        String::new()
+    };
+    let content_class = if can_read {
+        "project-show-files"
+    } else {
+        "project-show-activity"
+    };
     let name = escape(&project.display_name);
     let initial = escape(
         &project
@@ -146,6 +210,7 @@ pub(super) async fn build(
     let visibility = sprite(visibility_icon, "gl-fill-icon-subtle");
     let visibility_label = escape(if lang == "ru" { ru } else { en });
     let project_id = project.api_id;
+    let avatar_color = project_id.rem_euclid(7) + 1;
     let identifier = if lang == "ru" {
         "ID проекта"
     } else {
@@ -157,7 +222,7 @@ pub(super) async fn build(
 <div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
 <h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
 <span class="gl-flex gl-items-center gl-gap-4 gl-pt-2 -gl-mb-5">
-<span class="gl-avatar gl-avatar-s48 gl-avatar-identicon gl-avatar-identicon-bg1 gl-font-normal gl-self-start gl-shrink-0" itemprop="image" aria-hidden="true">{initial}</span>
+<span class="gl-avatar gl-avatar-s48 gl-avatar-identicon gl-avatar-identicon-bg{avatar_color} gl-font-normal gl-self-start gl-shrink-0" itemprop="image" aria-hidden="true">{initial}</span>
 <span class="gl-flex gl-items-center gl-flex-wrap gl-gap-x-3 gl-gap-y-1 gl-break-anywhere">
 <span data-testid="project-name-content" itemprop="name">{name}</span>
 <button type="button" class="has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit visibility-icon gl-inline-flex"
@@ -171,18 +236,17 @@ pub(super) async fn build(
 <div class="project-page-sidebar-block home-panel-home-desc gl-py-4 gl-border-b gl-border-b-subtle">
 <h2 class="gl-text-base gl-font-bold gl-leading-reset gl-text-heading gl-m-0 gl-mb-1">{information}</h2>
 <span class="gl-sr-only" itemprop="identifier" data-testid="project-id-content">{identifier}: {project_id}</span>
-{description}{topics}</div>
-<div class="project-page-sidebar-block gl-py-4 gl-border-b gl-border-b-subtle">
-<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}</ul></nav></div>
+{description}{topics}{languages}</div>
+{statistics}{buttons}
 <div class="project-page-sidebar-block gl-pt-4">
 <p class="gl-font-bold gl-text-strong gl-m-0 gl-mb-1">{created_label}</p><span>{date}</span></div>
 </aside></div></div>
-<div class="gl-detail-layout-content" data-testid="detail-layout-content"><div class="project-show-files">{repository}</div></div>
+<div class="gl-detail-layout-content" data-testid="detail-layout-content"><div class="{content_class}">{repository}</div></div>
 </div></div></div>"#
     );
     let actions = format!(
         r#"<div class="js-show-on-project-root"><div id="js-home-panel"
- data-can-read-project="true" data-can-read-code="true" data-is-project-empty="false"
+ data-can-read-project="true" data-can-read-code="{can_read}" data-is-project-empty="{empty}"
  data-project-id="{project_id}" data-project-full-path="{full_path}"
  data-can-request-access="false" data-can-withdraw-access-request="false"
  data-request-access-path="" data-withdraw-access-request-path="" data-dashboard-path="/dashboard/projects"
@@ -192,11 +256,74 @@ pub(super) async fn build(
  data-starred="{starred}" data-star-count="{stars}" data-sign-in-path="/users/sign_in?redirect_to_referer=yes"></div></div>"#,
         full_path = escape(&full_path),
         root = escape(root.path()),
-        can_fork = crate::project_contribution::allowed(&repo.actor, project.code_visible()),
+        can_fork = crate::project_contribution::allowed(actor, can_read),
         stars = meta["star_count"].as_u64().unwrap_or_default(),
         forks = meta["forks_count"].as_u64().unwrap_or_default(),
     );
     Ok(Overview { body, actions })
+}
+
+// projects/empty.html.haml and _empty_git_instructions.html.haml, GitLab CE.
+fn empty_repository(app: &App, project: &Project, lang: &str, writable: bool) -> WebResult<String> {
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let path = format!("{}/{}", project.owner, project.name);
+    let clone_url = with_path(&app.origin, format!("{path}.git").split('/'))?;
+    let heading = text(
+        "The repository for this project is empty",
+        "Репозиторий этого проекта пуст",
+    );
+    let mut body = format!(
+        r#"<div id="js-project-show-empty-page" class="gl-card gl-mb-5"><div class="gl-card-body gl-p-5">
+<h2 class="gl-text-lg gl-my-0">{heading}</h2>"#
+    );
+    if writable {
+        let new_file = with_path(
+            &app.origin,
+            path.split('/')
+                .chain(["-", "new"])
+                .chain(project.default_branch.split('/')),
+        )?;
+        write!(
+            body,
+            r#"<p class="gl-m-0 gl-mt-2 gl-text-subtle">{}</p>
+<a class="gl-button btn btn-confirm gl-mt-4" href="{}">{}</a>"#,
+            text(
+                "To get started, clone the repository or upload some files.",
+                "Для начала клонируйте репозиторий или загрузите файлы."
+            ),
+            escape(new_file.path()),
+            text("New file", "Новый файл")
+        )
+        .unwrap();
+    }
+    body.push_str("</div></div>");
+    let quote = |value: &str| escape(&format!("'{}'", value.replace('\'', "'\\''")));
+    let clone = quote(clone_url.as_str());
+    let name = quote(&project.name);
+    let branch = quote(&project.default_branch);
+    write!(body,r#"<h2>{}</h2><pre class="code js-syntax-highlight">git clone <span class="js-clone">{clone}</span></pre>"#,
+        text("Command line instructions","Инструкции для командной строки")).unwrap();
+    if writable {
+        write!(
+            body,
+            r#"<h4>{}</h4><pre class="code js-syntax-highlight">cd {name}
+git switch --create {branch}
+touch README.md
+git add README.md
+git commit -m "add README"
+git push --set-upstream origin {branch}</pre>
+<h4>{}</h4><pre class="code js-syntax-highlight">cd existing_folder
+git init --initial-branch={branch}
+git remote add origin {clone}
+git add .
+git commit -m "Initial commit"
+git push --set-upstream origin {branch}</pre>"#,
+            text("Create a new repository", "Создать новый репозиторий"),
+            text("Push an existing folder", "Отправить существующую папку")
+        )
+        .unwrap();
+    }
+    Ok(body)
 }
 
 async fn statistics(repo: &Repo, project: &Project) -> WebResult<[usize; 3]> {
@@ -230,7 +357,7 @@ async fn statistics(repo: &Repo, project: &Project) -> WebResult<[usize; 3]> {
     Ok([commits, branches, tags])
 }
 
-fn sprite(icon: &str, classes: &str) -> String {
+pub(super) fn sprite(icon: &str, classes: &str) -> String {
     format!(
         r#"<svg class="gl-icon s16 {classes}" aria-hidden="true"><use href="{ICONS}#{icon}"></use></svg>"#
     )

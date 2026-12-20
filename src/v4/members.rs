@@ -1,3 +1,7 @@
+mod web;
+pub(crate) use web::browser_routes;
+pub(super) use web::group_page;
+
 use super::{
     PROJECT_MEMBERSHIP, Pagination, bad_request, find_from_connection,
     issues::{Context, snapshot},

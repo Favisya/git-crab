@@ -104,6 +104,7 @@ pub(in crate::v4::graphql) struct UserMergeRequestInteraction {
     can_update: bool,
     approved: bool,
     review_state: Option<MergeRequestReviewState>,
+    updated_at: Option<Time>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Enum)]
@@ -301,7 +302,11 @@ impl MergeRequestObject {
             .copied()
     }
 
-    async fn review_user(
+    pub(in crate::v4::graphql) fn project_id(&self) -> uuid::Uuid {
+        self.project.id
+    }
+
+    pub(in crate::v4::graphql) async fn review_user(
         &self,
         ctx: &Context<'_>,
         id: i64,
@@ -324,29 +329,39 @@ impl MergeRequestObject {
             .await?
             .iter()
             .any(|(user_id, _)| *user_id == id);
-        let review_state =
-            if self.row.reviewer_id == Some(id) {
-                let head = self
-                    .status(request)
-                    .await?
-                    .revisions
-                    .as_ref()
-                    .map(|refs| refs.head.as_str());
-                let unapproved: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT FROM review_reviewers WHERE project_id=$1 AND review_iid=$2
-                 AND username=$3 AND unapproved_sha=$4)",
-            ).bind(self.project.id).bind(self.row.iid).bind(username).bind(head)
-                .fetch_one(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
-                Some(if approved {
-                    MergeRequestReviewState::Approved
-                } else if unapproved {
-                    MergeRequestReviewState::Unapproved
-                } else {
-                    MergeRequestReviewState::Unreviewed
-                })
+        let (review_state, updated_at) = if self.row.reviewer_id == Some(id) {
+            let head = self
+                .status(request)
+                .await?
+                .revisions
+                .as_ref()
+                .map(|refs| refs.head.as_str());
+            let review: Option<(bool, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+                "SELECT coalesce(v.unapproved_sha=$4,false),greatest(v.created_at,a.approved_at)
+                     FROM review_reviewers v LEFT JOIN review_approvals a
+                        ON a.review_id=$5 AND a.username=v.username AND a.head_sha=$4
+                     WHERE v.project_id=$1 AND v.review_iid=$2 AND v.username=$3",
+            )
+            .bind(self.project.id)
+            .bind(self.row.iid)
+            .bind(username)
+            .bind(head)
+            .bind(self.row.id)
+            .fetch_optional(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)?;
+            let state = if approved {
+                MergeRequestReviewState::Approved
+            } else if review.is_some_and(|(unapproved, _)| unapproved) {
+                MergeRequestReviewState::Unapproved
             } else {
-                None
+                MergeRequestReviewState::Unreviewed
             };
+            (Some(state), review.map(|(_, time)| Time::millis(time)))
+        } else {
+            (None, None)
+        };
         let mut can_merge = false;
         let mut can_update = false;
         if !self.row.historical {
@@ -384,6 +399,7 @@ impl MergeRequestObject {
             can_update,
             approved,
             review_state,
+            updated_at,
         });
         Ok(user)
     }
@@ -391,6 +407,10 @@ impl MergeRequestObject {
 
 #[Object(name = "MergeRequest")]
 impl MergeRequestObject {
+    pub(in crate::v4::graphql) async fn name(&self) -> &str {
+        &self.row.title
+    }
+
     async fn time_estimate(&self, ctx: &Context<'_>) -> Result<i32> {
         Ok(self.tracking.stats(ctx).await?.time_estimate)
     }

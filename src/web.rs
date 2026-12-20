@@ -5,27 +5,35 @@ use crate::{
 use axum::{
     extract::{OriginalUri, Path, State},
     http::{HeaderMap, Method, StatusCode, Uri, header},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 
 pub(crate) mod brand;
+mod errors;
+pub(crate) mod pagination;
 mod pipeline_favicons;
 pub(crate) use pipeline_favicons::{asset as pipeline_favicon, path as pipeline_favicon_path};
 pub(crate) mod stock_settings;
 
-pub(crate) fn page(headers: &HeaderMap) -> Response {
-    render_page(headers, "")
+pub(crate) fn dashboard(headers: &HeaderMap) -> Response {
+    auxiliary_page(headers, "", "", false, "")
 }
 
-pub(crate) fn render_page(headers: &HeaderMap, repository_location: &str) -> Response {
-    let template = include_str!("../web/index.html").replace(
-        "<!-- repository-location -->",
-        &format!(
-            r#"<meta name="repository-location" content="{}">"#,
-            repository_location.replace('&', "&amp;")
-        ),
-    );
-    respond(headers, template)
+pub(crate) fn is_unsubscribe(path: &str) -> bool {
+    path.strip_prefix("/-/sent_notifications/")
+        .and_then(|rest| rest.strip_suffix("/unsubscribe"))
+        .is_some_and(|token| !token.is_empty() && !token.contains('/'))
+}
+
+// Hand page content to the common CE layout after the route has authorized it.
+// Keep the original status, cookies and other response headers.
+#[derive(Clone)]
+pub(crate) struct Content {
+    pub title: String,
+    pub body: String,
+    pub assets: String,
+    pub guest: bool,
+    pub lang: &'static str,
 }
 
 pub(crate) fn auxiliary_page(
@@ -35,34 +43,42 @@ pub(crate) fn auxiliary_page(
     guest: bool,
     assets: &str,
 ) -> Response {
-    // These pages render their content on the server and use the same navigation as the project UI.
-    const TEMPLATE: &str = include_str!("../web/index.html");
-    let (_, body) = TEMPLATE.split_once("<header ").expect("application header");
-    let (shell, _) = body
-        .split_once("<main id=\"content-body\" tabindex=\"-1\">")
-        .expect("application main");
-    let guest = if guest { "true" } else { "false" };
-    let page = format!(
-        r##"<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{title} · GitCrab</title>
-<link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/shell/shell.css">{assets}
-<script defer src="/assets/shell/shell.js"></script></head>
-<body class="application-shell" data-repository-guest="{guest}"><header {shell}<main id="content-body" tabindex="-1">{content}</main></div></body></html>"##
-    );
-    respond(headers, page)
+    axum::Extension(Content {
+        title: title.into(),
+        body: content.into(),
+        guest,
+        assets: assets.to_owned(),
+        lang: crate::sessions::page_locale(headers),
+    })
+    .into_response()
 }
 
-fn respond(headers: &HeaderMap, template: String) -> Response {
-    let html = if headers
-        .get(header::AUTHORIZATION)
-        .is_some_and(|v| v.as_bytes().starts_with(b"ForgeSession "))
-    {
-        template.replace("id=\"logout\" hidden", "id=\"logout\"")
-    } else {
-        template
+pub(crate) async fn layout(
+    State(app): State<App>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    mut response: Response,
+) -> Response {
+    if response.status() == StatusCode::NOT_FOUND && method == Method::GET {
+        errors::render_not_found(&headers, uri.path(), &mut response);
+        return response;
+    }
+    let Some(content) = response.extensions_mut().remove::<Content>() else {
+        return response;
     };
-    let html = brand::current().shell(html);
-    ([(header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"), (header::X_CONTENT_TYPE_OPTIONS,"nosniff")], Html(html)).into_response()
+    match crate::v4::web_repository::stock_shell::application(&app, &headers, &uri, content).await {
+        Ok(mut page) => {
+            if !page.status().is_redirection() {
+                *page.status_mut() = response.status();
+            }
+            response.headers_mut().remove(header::CONTENT_LENGTH);
+            page.headers_mut()
+                .extend(std::mem::take(response.headers_mut()));
+            page
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 pub(crate) fn accepts_html(headers: &HeaderMap) -> bool {
@@ -163,7 +179,7 @@ pub async fn home(State(app): State<App>, headers: HeaderMap) -> WebResult<Respo
         }
         return Err(err);
     }
-    Ok(page(&headers))
+    Ok(dashboard(&headers))
 }
 pub async fn project(
     State(app): State<App>,
@@ -172,14 +188,54 @@ pub async fn project(
     method: Method,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let plain_home = uri.query().is_none_or(str::is_empty);
-    let (current, metadata, manage_webhooks) = match crate::v4::web_repository::home_owner(
+    let plain_home =
+        !url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).any(|(key, _)| {
+            matches!(
+                key.as_ref(),
+                "view"
+                    | "path"
+                    | "ref"
+                    | "file"
+                    | "issue"
+                    | "review"
+                    | "wiki"
+                    | "pipeline"
+                    | "job"
+                    | "package"
+                    | "milestone"
+                    | "release"
+                    | "sha"
+            )
+        });
+    let (current, metadata) = match crate::v4::web_repository::home_owner(
         &app, &headers, &owner, &name, plain_home,
     )
     .await
     {
         Ok(project) => project,
-        Err(error) => return repository_login(&app, &headers, &method, &uri, error),
+        Err(error) => {
+            // CE uses /P/pages and /P/pages/new without the /-/ separator.
+            // A real project named pages or new takes precedence above.
+            if error.0 == StatusCode::NOT_FOUND
+                && app.pages.is_some()
+                && plain_home
+                && let Some((namespace, slug)) = match name.as_str() {
+                    "pages" => Some(owner.as_str()),
+                    "new" => owner.strip_suffix("/pages"),
+                    _ => None,
+                }
+                .and_then(|path| path.rsplit_once('/'))
+            {
+                return crate::v4::pages::show(
+                    State(app),
+                    Path((namespace.to_owned(), slug.to_owned())),
+                    OriginalUri(uri),
+                    headers,
+                )
+                .await;
+            }
+            return repository_login(&app, &headers, &method, &uri, error);
+        }
     };
     if current != owner {
         let mut url = format!("/{current}/{name}");
@@ -193,20 +249,136 @@ pub async fn project(
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
         return Ok(response);
     }
-    if plain_home
-        && !metadata
+    if let Some((key, value)) =
+        url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).find(|(k, v)| {
+            k == "wiki" || (k == "view" && matches!(v.as_ref(), "wiki" | "wiki-pages" | "wiki-new"))
+        })
+    {
+        let slug = match (key.as_ref(), value.as_ref()) {
+            ("wiki", s) => Some(s),
+            (_, "wiki-pages") => Some("pages"),
+            (_, "wiki-new") => Some("new"),
+            _ => None,
+        };
+        let url = crate::v4::wiki::web::path(&app, &owner, &name, slug)?;
+        return Ok(Redirect::temporary(&url).into_response());
+    }
+    // Older GitCrab bookmarks should use the same CE router as repository links.
+    let filters = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    if let Some((key, value)) = filters
+        .clone()
+        .find(|(k, _)| matches!(k.as_ref(), "job" | "pipeline" | "review" | "package"))
+    {
+        let section = match key.as_ref() {
+            "job" => "jobs",
+            "pipeline" => "pipelines",
+            "review" => "merge_requests",
+            _ => "packages",
+        };
+        let id = match (section, value.as_ref()) {
+            ("pipelines" | "merge_requests", "new") => String::from("new"),
+            _ => value
+                .parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(missing)?
+                .to_string(),
+        };
+        let mut destination = app
+            .origin
+            .join(&format!("{current}/{name}/-/{section}/{id}"))
+            .map_err(internal)?;
+        destination
+            .query_pairs_mut()
+            .extend_pairs(filters.filter(|(k, _)| k != "view" && k != &key));
+        return Ok(Redirect::temporary(destination.as_str().trim_end_matches('?')).into_response());
+    }
+    if let Some(section) = filters
+        .clone()
+        .find_map(|(k, v)| match (k.as_ref(), v.as_ref()) {
+            ("view", "pipelines") => Some("pipelines"),
+            ("view", "reviews") => Some("merge_requests"),
+            ("view", "compare") => Some("compare"),
+            ("view", "packages") => Some("packages"),
+            _ => None,
+        })
+    {
+        let mut destination = app
+            .origin
+            .join(&format!("{current}/{name}/-/{section}"))
+            .map_err(internal)?;
+        destination
+            .query_pairs_mut()
+            .extend_pairs(filters.filter(|(k, _)| k != "view"));
+        return Ok(Redirect::temporary(destination.as_str().trim_end_matches('?')).into_response());
+    }
+    if filters.clone().any(|(k, v)| k == "view" && v == "settings") {
+        if metadata {
+            return Err(missing());
+        }
+        return Ok(Redirect::temporary(&format!("/{current}/{name}/edit")).into_response());
+    }
+    if let Some((key, value)) = filters.clone().find(|(k, v)| {
+        k == "milestone" || (k == "view" && matches!(v.as_ref(), "forks" | "labels" | "milestones"))
+    }) {
+        if key == "milestone" || value == "milestones" {
+            let id = if key == "milestone" {
+                Some(value.parse().map_err(|_| missing())?)
+            } else {
+                None
+            };
+            return crate::v4::planning_pages::legacy(&app, &headers, &current, &name, id).await;
+        }
+        return Ok(Redirect::temporary(&format!("/{current}/{name}/-/{value}")).into_response());
+    }
+    if let Some((key, value)) = filters
+        .clone()
+        .find(|(k, v)| k == "release" || (k == "view" && v == "releases"))
+    {
+        let path = crate::v4::web_repository::stock_shell::with_path(
+            &app.origin,
+            current
+                .split('/')
+                .chain([name.as_str(), "-", "releases"])
+                .chain((key == "release").then_some(value.as_ref())),
+        )?;
+        return Ok(Redirect::temporary(path.path()).into_response());
+    }
+    if let Some((key, value)) = filters.clone().find(|(k, v)| {
+        k == "issue" || (k == "view" && matches!(v.as_ref(), "issues" | "issue-new"))
+    }) {
+        let suffix = if key == "issue" {
+            let iid = value
+                .parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(missing)?;
+            format!("/{iid}")
+        } else if value == "issue-new" {
+            "/new".to_owned()
+        } else {
+            String::new()
+        };
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in filters {
+            if !matches!(k.as_ref(), "view" | "issue") {
+                query.append_pair(if k == "labels" { "label_name[]" } else { &k }, &v);
+            }
+        }
+        return Ok(work_item_redirect(
+            &current,
+            &name,
+            &suffix,
+            Some(&query.finish()),
+        ));
+    }
+    if !plain_home
         && let Some(response) =
-            crate::v4::web_repository::stock_project_overview(&app, &headers, &owner, &name).await?
+            crate::v4::web_repository::legacy_blob(&app, &headers, &owner, &name, &uri).await?
     {
         return Ok(response);
     }
-    let location = match (metadata, manage_webhooks) {
-        (true, true) => "project-metadata=1&manage-webhooks=1",
-        (true, false) => "project-metadata=1",
-        (false, true) => "manage-webhooks=1",
-        (false, false) => crate::v4::web_repository::guest(&headers),
-    };
-    Ok(render_page(&headers, location))
+    crate::v4::web_repository::stock_project_overview(&app, &headers, &owner, &name).await
 }
 async fn project_owner_for(
     app: &App,
@@ -286,7 +458,7 @@ pub async fn issue_index(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let (current, actor, member) =
+    let (current, actor, _) =
         match crate::v4::browser_project_access(&app, &headers, &owner, &name, false).await {
             Ok(result) => result,
             Err(error) => {
@@ -325,20 +497,17 @@ pub async fn issue_index(
     if current != owner {
         return Ok(work_item_redirect(&current, &name, "", uri.query()));
     }
-    if let Some(page) = crate::v4::web_repository::stock_lists::work_items(
+    crate::v4::web_repository::stock_lists::work_items(
         &app,
         &headers,
         &actor,
         &owner,
         &name,
-        None,
+        crate::v4::web_repository::stock_lists::WorkItemPage::Index,
         uri.query(),
     )
     .await?
-    {
-        return Ok(page);
-    }
-    Ok(project_listing(&headers, member))
+    .ok_or_else(missing)
 }
 
 pub async fn board_index(
@@ -362,7 +531,7 @@ pub async fn review_index(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let (current, actor, member) =
+    let (current, actor, _) =
         match crate::v4::browser_project_access(&app, &headers, &owner, &name, true).await {
             Ok(result) => result,
             Err(error) => {
@@ -378,37 +547,14 @@ pub async fn review_index(
             }
         };
     if current != owner {
-        return Ok(review_page(&headers, &owner, &current, &name, "", &uri));
+        return Ok(review_redirect(&current, &name, "", &uri));
     }
-    if let Some(page) = crate::v4::web_repository::stock_lists::merge_requests(
-        &app, &headers, &actor, &owner, &name,
-    )
-    .await?
-    {
-        return Ok(page);
-    }
-    Ok(project_listing(&headers, member))
+    crate::v4::web_repository::stock_lists::merge_requests(&app, &headers, &actor, &owner, &name)
+        .await?
+        .ok_or_else(missing)
 }
 
-fn project_listing(headers: &HeaderMap, member: bool) -> Response {
-    match (member, crate::v4::web_repository::guest(headers).is_empty()) {
-        (true, _) => page(headers),
-        (false, true) => render_page(headers, "listing-readonly=1"),
-        (false, false) => render_page(headers, "guest=true&listing-readonly=1"),
-    }
-}
-
-fn review_page(
-    headers: &HeaderMap,
-    owner: &str,
-    current: &str,
-    name: &str,
-    suffix: &str,
-    uri: &axum::http::Uri,
-) -> Response {
-    if current == owner {
-        return page(headers);
-    }
+fn review_redirect(current: &str, name: &str, suffix: &str, uri: &Uri) -> Response {
     let mut url = format!("/{current}/{name}/-/merge_requests{suffix}");
     if let Some(query) = uri.query() {
         url.push('?');
@@ -434,11 +580,7 @@ async fn review_revision(
 
     let project_path = format!("{owner}/{name}");
     let guest = !crate::v4::web_repository::guest(headers).is_empty();
-    let stock_read = if stock::enabled(app) {
-        stock::read_action(reference).filter(|(_, action)| action.available(app, uri))
-    } else {
-        None
-    };
+    let stock_read = stock::read_action(reference);
     let (page, download) = reference
         .split_once('.')
         .map_or((reference, None), |(page, ext)| {
@@ -448,9 +590,16 @@ async fn review_revision(
                 (reference, None)
             }
         });
-    if page == "new" && download.is_none() {
+    if matches!(
+        page,
+        "new" | "new/diffs" | "new/branch_from" | "new/branch_to"
+    ) && download.is_none()
+    {
         return match project_owner_for(app, headers, owner, name, true).await {
-            Ok((current, _)) => Ok(review_page(headers, owner, &current, name, "/new", uri)),
+            Ok((current, _)) if current != owner => {
+                Ok(review_redirect(&current, name, &format!("/{page}"), uri))
+            }
+            Ok(_) => stock::form::new_page(app, headers, &project_path, page, uri).await,
             Err(error) => {
                 repository_route_login(app, headers, method, uri, &project_path, error).await
             }
@@ -462,10 +611,7 @@ async fn review_revision(
         .or_else(|| number.parse::<i64>().ok().filter(|id| *id > 0))
         .ok_or_else(missing)?;
     if stock_read.is_none()
-        && (!matches!(
-            tab,
-            "" | "diffs" | "commits" | "pipelines" | "reports" | "edit"
-        ) || (download.is_some() && !tab.is_empty()))
+        && !matches!((download, tab), (Some(_), "") | (None, "reports" | "edit"))
     {
         return Err(missing());
     }
@@ -479,7 +625,7 @@ async fn review_revision(
         };
     let suffix = format!("/{reference}");
     if current != owner {
-        return Ok(review_page(headers, owner, &current, name, &suffix, uri));
+        return Ok(review_redirect(&current, name, &suffix, uri));
     }
     if let Some(patch) = download {
         return if guest {
@@ -488,40 +634,43 @@ async fn review_revision(
             crate::v4::web_download(app, headers, &project_path, iid, patch).await
         };
     }
-    if let Some((_, action)) = stock_read {
-        return stock::route(app, headers, &project_path, iid, action, uri).await;
-    }
-    if !member {
-        if !tab.is_empty() {
-            if guest {
-                identify(&app.db, headers).await?;
-            }
-            return Err(missing());
-        }
-        let (_, detail) =
-            crate::v4::public_web_merge_request(app, headers, &project_path, iid).await?;
-        let field = |key: &str| escape(detail[key].as_str().unwrap_or_default());
-        let title = field("title");
-        let body = format!(
-            "<article><h1>{title}</h1><p>!{iid} · {} · <code>{}</code> → <code>{}</code></p><p>{}</p></article>",
-            field("state"),
-            field("source_branch"),
-            field("target_branch"),
-            field("description"),
-        );
-        return Ok(auxiliary_page(headers, &title, &body, guest, ""));
-    }
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM reviews r WHERE r.project_id=forge_project_for_route($1,$2) AND r.iid=$3
-          AND (NOT $4 OR EXISTS (SELECT FROM project_access a WHERE a.id=r.project_id AND a.actor=$5
-             AND forge_merge_requests_available(a.id,a.actor) AND greatest(a.direct_level,a.group_level) >=
-                 CASE WHEN r.author=a.actor THEN 20 ELSE 30 END)))",
-    ).bind(&current).bind(name).bind(iid).bind(tab == "edit").bind(actor)
-        .fetch_one(&app.db).await.map_err(internal)?;
-    if !exists {
+    if !stock::enabled(app) {
         return Err(missing());
     }
-    Ok(review_page(headers, owner, &current, name, &suffix, uri))
+    if let Some((_, action)) = stock_read {
+        if action.available(app, uri) {
+            // View::load also enforces public access for signed-out readers.
+            return stock::route(app, headers, &project_path, iid, action, uri).await;
+        }
+        // Older bookmarks may specify a diff mode unsupported by Rapid Diffs.
+        if matches!(action, stock::Read::Changes) && uri.query().is_some() {
+            return Ok(Redirect::temporary(&format!(
+                "/{project_path}/-/merge_requests/{iid}/diffs"
+            ))
+            .into_response());
+        }
+        return Err(missing());
+    }
+    if tab == "reports" {
+        return stock::route(app, headers, &project_path, iid, stock::Read::Overview, uri).await;
+    }
+    if !member {
+        if guest {
+            identify(&app.db, headers).await?;
+        }
+        return Err(missing());
+    }
+    let editable: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM reviews r JOIN project_access a ON a.id=r.project_id
+          WHERE r.project_id=forge_project_for_route($1,$2) AND r.iid=$3 AND a.actor=$4
+            AND forge_merge_requests_available(a.id,a.actor) AND greatest(a.direct_level,a.group_level) >=
+                CASE WHEN r.author=a.actor THEN 20 ELSE 30 END)",
+    ).bind(&current).bind(name).bind(iid).bind(actor)
+        .fetch_one(&app.db).await.map_err(internal)?;
+    if !editable {
+        return Err(missing());
+    }
+    stock::form::edit_page(app, headers, &project_path, iid).await
 }
 
 pub async fn package_index(
@@ -550,19 +699,53 @@ async fn package_page(
     project: &str,
     package_id: Option<i64>,
 ) -> WebResult<Response> {
-    let path = match crate::v4::package_web_path(app, headers, project, package_id).await {
-        Ok(path) => path,
-        // Projects::Packages::PackagesController hides a disabled registry on the web.
-        Err(WebError(StatusCode::FORBIDDEN, _)) => return Err(missing()),
-        Err(error) => {
-            return repository_route_login(app, headers, method, uri, project, error).await;
+    match crate::v4::package_web_page(app, headers, project, package_id).await {
+        Err(WebError(StatusCode::FORBIDDEN, _)) => Err(missing()),
+        Err(error) => repository_route_login(app, headers, method, uri, project, error).await,
+        page => page,
+    }
+}
+
+pub(crate) async fn revision_post(
+    State(app): State<App>,
+    Path((_, _, kind, reference)): Path<(String, String, String, String)>,
+    request: axum::extract::Request,
+) -> Response {
+    use axum::handler::Handler;
+    match kind.as_str() {
+        "wikis" => crate::v4::wiki::web::update.call(request, app).await,
+        "commit" => {
+            crate::v4::web_repository::post_commit_comment
+                .call(request, app)
+                .await
         }
-    };
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Redirect::temporary(&path),
-    )
-        .into_response())
+        "blob" => {
+            crate::v4::web_repository::stock_editor::remove
+                .call(request, app)
+                .await
+        }
+        "create" => {
+            crate::v4::web_repository::stock_editor::create
+                .call(request, app)
+                .await
+        }
+        "preview" => {
+            crate::v4::web_repository::stock_editor::preview
+                .call(request, app)
+                .await
+        }
+        "merge_requests" if reference == "bulk_update" => {
+            crate::v4::web_repository::stock_merge_request::form::bulk::update
+                .call(request, app)
+                .await
+        }
+        "merge_requests" => {
+            crate::v4::web_repository::stock_merge_request::form::update
+                .call(request, app)
+                .await
+        }
+        _ => missing().into_response(),
+    }
 }
 
 pub async fn revision(
@@ -718,6 +901,9 @@ pub async fn revision(
         )
         .await;
     }
+    if kind == "autocomplete_sources" && reference == "wikis" {
+        return crate::v4::wiki::web::autocomplete(&app, &headers, &owner, &name).await;
+    }
     if kind == "wikis" {
         return wiki_page(&app, &headers, &owner, &name, Some(&reference), &uri).await;
     }
@@ -751,8 +937,8 @@ pub async fn revision(
             .ok()
             .filter(|id| *id > 0)
             .ok_or_else(missing)?;
-        let row: Option<(String, bool, String)> = sqlx::query_as(
-            "SELECT p.owner, (p.direct_level IS NOT NULL OR p.group_level IS NOT NULL), i.title
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT p.owner, i.title
              FROM forge_visible_projects($1) p
              JOIN LATERAL forge_readable_issues($1,p.id) i ON i.iid=$4
              WHERE p.id=forge_project_for_route($2,$3)
@@ -766,7 +952,7 @@ pub async fn revision(
         .fetch_optional(&app.db)
         .await
         .map_err(internal)?;
-        let Some((current, member, title)) = row else {
+        let Some((current, title)) = row else {
             return repository_route_login(
                 &app,
                 &headers,
@@ -785,26 +971,17 @@ pub async fn revision(
                 uri.query(),
             ));
         }
-        if let Some(page) = crate::v4::web_repository::stock_lists::work_items(
+        return crate::v4::web_repository::stock_lists::work_items(
             &app,
             &headers,
             &actor,
             &owner,
             &name,
-            Some((iid, &title)),
+            crate::v4::web_repository::stock_lists::WorkItemPage::Show(iid, &title),
             None,
         )
         .await?
-        {
-            return Ok(page);
-        }
-        return Ok(if member {
-            page(&headers)
-        } else if actor.is_empty() {
-            render_page(&headers, "guest=true&work-item-readonly=1")
-        } else {
-            render_page(&headers, "work-item-readonly=1")
-        });
+        .ok_or_else(missing);
     }
     if kind == "merge_requests" {
         return review_revision(&app, &headers, &owner, &name, &reference, &uri, &method).await;
@@ -854,11 +1031,21 @@ pub async fn revision(
         };
     if matches!(kind.as_str(), "issues" | "work_items") {
         require_issue_access(&app, &current, &name, &actor).await?;
-        return Ok(if kind == "issues" || current != owner {
-            work_item_redirect(&current, &name, "/new", uri.query())
-        } else {
-            page(&headers)
-        });
+        if kind == "issues" || current != owner {
+            return Ok(work_item_redirect(&current, &name, "/new", uri.query()));
+        }
+        use crate::v4::web_repository::stock_lists::{self, WorkItemPage};
+        return stock_lists::work_items(
+            &app,
+            &headers,
+            &actor,
+            &owner,
+            &name,
+            WorkItemPage::New,
+            uri.query(),
+        )
+        .await?
+        .ok_or_else(missing);
     }
     Err(missing())
 }
@@ -873,29 +1060,6 @@ pub async fn history_root(
         Err(error) => repository_login(&app, &headers, &Method::GET, &uri, error),
         result => result,
     }
-}
-
-pub async fn css() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        concat!(
-            include_str!("../web/style.css"),
-            "\n",
-            include_str!("../web/repository.css")
-        ),
-    )
-}
-pub async fn script() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        concat!(
-            include_str!("../web/repository.js"),
-            "\n",
-            include_str!("../web/app.js")
-        ),
-    )
 }
 
 pub async fn wiki_index(
@@ -915,55 +1079,16 @@ async fn wiki_page(
     slug: Option<&str>,
     uri: &axum::http::Uri,
 ) -> WebResult<Response> {
-    let current = crate::v4::wiki::web_owner(app, headers, &format!("{owner}/{name}")).await?;
-    if current == owner {
-        return Ok(render_page(
-            headers,
-            crate::v4::web_repository::guest(headers),
-        ));
-    }
-    let mut url = app.origin.clone();
-    url.path_segments_mut()
-        .map_err(|_| internal("Invalid project URL"))?
-        .clear()
-        .extend(current.split('/'))
-        .extend([name, "-", "wikis"])
-        .extend(slug.into_iter().flat_map(|s| s.split('/')));
-    url.set_query(uri.query());
-    Ok(Redirect::temporary(url.as_str()).into_response())
-}
-pub async fn wiki_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../web/wiki.js"),
-    )
+    crate::v4::wiki::web::show(app, headers, owner, name, slug, uri).await
 }
 
 pub async fn shell_asset(Path(asset): Path<String>) -> Response {
     let (kind, body): (&str, &'static [u8]) = match asset.as_str() {
-        "group-settings.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../web/settings/group-settings.js"),
-        ),
         "brand.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../web/shell/brand.js"),
         ),
-        "shell.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../web/shell/shell.js"),
-        ),
-        "shell.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../web/shell/shell.css"),
-        ),
-        "GitLabSans.woff2" => (
-            "font/woff2",
-            include_bytes!("../web/shell/GitLabSans.woff2"),
-        ),
         "gitcrab.svg" => ("image/svg+xml", include_bytes!("../web/shell/gitcrab.svg")),
-        "logo.svg" => ("image/svg+xml", include_bytes!("../web/shell/logo.svg")),
-        "icons.svg" => ("image/svg+xml", include_bytes!("../web/shell/icons.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (
@@ -974,101 +1099,4 @@ pub async fn shell_asset(Path(asset): Path<String>) -> Response {
         body,
     )
         .into_response()
-}
-
-pub async fn work_item_css() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../web/work-items.css"),
-    )
-}
-pub async fn work_item_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        concat!(
-            include_str!("../web/work-items.js"),
-            "\n",
-            include_str!("../web/boards.js"),
-            "\n",
-            include_str!("../web/snippets.js")
-        ),
-    )
-}
-
-pub async fn review_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../web/reviews.js"),
-    )
-}
-
-pub async fn review_style() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../web/reviews.css"),
-    )
-}
-
-pub async fn review_illustration(Path(name): Path<String>) -> WebResult<Response> {
-    let body = match name.as_str() {
-        "empty-activity-md.svg" => include_str!("../web/review-assets/empty-activity-md.svg"),
-        "empty-merge-requests-md.svg" => {
-            include_str!("../web/review-assets/empty-merge-requests-md.svg")
-        }
-        _ => return Err(missing()),
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/svg+xml"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        body,
-    )
-        .into_response())
-}
-
-pub async fn review_emoji_catalog() -> impl IntoResponse {
-    (
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        include_str!("../web/review-assets/emoji.json"),
-    )
-}
-
-pub async fn work_item_empty() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "image/svg+xml")],
-        include_bytes!("../web/work-item-assets/empty-search-md.svg").as_slice(),
-    )
-}
-
-pub(crate) async fn repository_asset(Path(name): Path<String>) -> WebResult<Response> {
-    if name == "file-icons.svg" {
-        return Ok((
-            [
-                (header::CONTENT_TYPE, "image/svg+xml"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            include_str!("../web/repository_vendor/file-icons.svg"),
-        )
-            .into_response());
-    }
-    let body = match name.as_str() {
-        "file-icons.js" => include_str!("../web/repository_vendor/file-icons.js"),
-        "file-actions.js" => include_str!("../web/repository-file-actions.js"),
-        "marked.js" => include_str!("../web/repository_vendor/marked.js"),
-        "purify.js" => include_str!("../web/repository_vendor/purify.js"),
-        "highlight.js" => include_str!("../web/repository_vendor/highlight.js"),
-        _ => return Err(missing()),
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        body,
-    )
-        .into_response())
 }

@@ -15,7 +15,6 @@ const revision = '1d622aeef067af01274e9569ac3760c8c15c7e1d';
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const release = { name: 'Interface release', tag_name: 'interface-v1', description: 'Release notes for the interface fixture.' };
 const edit = '/-/user_settings/profile';
-const exists = (page, selector) => page.locator(selector).count();
 
 async function assertProjectNavigation(page) {
   const duplicate = page.locator('#project > .tabs, #project > .heading .clone-buttons');
@@ -76,14 +75,7 @@ async function checkEditor(page, account) {
   assert.ok(await field.isEditable());
 }
 
-async function checkUser(page, account, gap) {
-  if (await exists(page, '#profile')) {
-    await page.locator('#profile-username').getByText('@' + account.username, { exact: true }).waitFor();
-    assert.equal(await page.locator('#profile-name').innerText(), account.name);
-    assert.equal(await page.locator('#profile-id').innerText(), String(account.id));
-    gap('legacy-profile');
-    return;
-  }
+async function checkUser(page, account) {
   await requireEntry(page, 'users.show');
   const header = page.getByTestId('user-profile-header');
   await header.waitFor();
@@ -98,40 +90,28 @@ async function checkUser(page, account, gap) {
   assert.ok(await action.innerText());
 }
 
-async function checkReleases(page, state, gap, legacy = false) {
-  const local = await exists(page, '#releases-view');
+async function checkReleases(page, state) {
+  await requireEntry(page, 'projects.releases.index');
   if (state === 'empty') {
-    await page.locator(local ? '#releases-empty' : 'main .gl-empty-state').waitFor();
-    assert.equal(await page.locator('#release-list li, [data-testid="release-block"]').count(), 0);
+    await page.locator('main .gl-empty-state').waitFor();
+    assert.equal(await page.getByTestId('release-block').count(), 0);
   } else {
     await page.getByRole('link', { name: release.name, exact: true }).waitFor();
-    if (!local) await page.getByTestId('release-block').waitFor();
+    await page.getByTestId('release-block').waitFor();
   }
-  if (!legacy) {
-    await page.getByRole('link', { name: /.+/ }).and(page.locator('main a[href$="/releases/new"]')).waitFor();
-  }
-  if (local) gap(state === 'empty' ? 'legacy-empty-list' : 'legacy-release-list');
-  else await requireEntry(page, 'projects.releases.index');
+  await page.getByRole('link', { name: /.+/ }).and(page.locator('main a[href$="/releases/new"]')).waitFor();
 }
 
-async function checkDestination(page, state, gap) {
+async function checkDestination(page, state) {
   if (state === 'empty') {
-    if (await exists(page, '#release-create-form')) {
-      await page.locator('#release-create-form').waitFor();
-      assert.ok(await page.locator('#release-create-form input[name=tag_name]').isEditable());
-      gap('legacy-release-create');
-    } else {
-      await requireEntry(page, 'projects.releases.new');
-      await page.locator('input#release-title').waitFor();
-      await page.getByTestId('submit-button').waitFor();
-    }
+    await requireEntry(page, 'projects.releases.new');
+    await page.locator('input#release-title').waitFor();
+    await page.getByTestId('submit-button').waitFor();
   } else {
-    const local = await exists(page, '#release-view');
-    const notes = page.locator(local ? '#release-description' : '[data-testid="release-description"]');
+    await requireEntry(page, 'projects.releases.show');
+    const notes = page.getByTestId('release-description');
     await notes.waitFor();
     assert.equal((await notes.innerText()).trim(), release.description);
-    if (local) gap('legacy-release-detail');
-    else await requireEntry(page, 'projects.releases.show');
   }
 }
 
@@ -165,6 +145,9 @@ async function verifyFixture(ctx, config, fixture, state) {
 async function scenario(browser, options, report, size) {
   const { config, fixture, side, locale, state, output, inject } = options;
   const ctx = await openContext(browser, config, locale, size);
+  if (side === 'forge' && locale === 'ru-RU') {
+    await ctx.addCookies([{ name: 'preferred_language', value: 'ru', url: config.base }]);
+  }
   const page = await ctx.newPage();
   const project = '/' + fixture.path;
   const path = project + '/-/releases';
@@ -227,36 +210,31 @@ async function scenario(browser, options, report, size) {
       else await avatar.waitFor();
       await capture('edit-profile', edit);
 
-      // Chromium rejects navigation to Forge's empty HTTP 405 response.
-      const canonical = await page.request.get(user, { maxRedirects: 0 });
-      const missing = side === 'forge' && canonical.status() === 405;
-      if (missing) gap('profile-url-405');
-      else assert.equal(canonical.status(), 200);
-      const profile = missing ? '/?profile=me' : user;
-      await direct(profile);
-      await checkUser(page, account, gap);
+      await direct(user);
+      await checkUser(page, account);
       await capture('profile', user);
       await page.reload();
-      await checkUser(page, account, gap);
+      await checkUser(page, account);
       if (side === 'forge') {
         await direct('/?profile=me');
-        await checkUser(page, account, gap);
+        assert.equal(new URL(page.url()).pathname, user);
+        await checkUser(page, account);
       }
       await capture('profile-reload', user);
       if (state === 'profile') return;
     }
 
     await direct(path);
-    await checkReleases(page, state, gap);
+    await checkReleases(page, state);
     await capture('releases', path);
     if (state === 'empty') {
       await page.getByTestId('user-menu-toggle').click();
       await page.getByTestId('user-profile-link').click();
-      await page.waitForURL(url => url.pathname === user || url.searchParams.get('profile') === 'me');
-      await checkUser(page, account, gap);
+      await page.waitForURL(url => url.pathname === user);
+      await checkUser(page, account);
       await capture('profile-menu', user);
       await page.goBack();
-      await checkReleases(page, state, gap);
+      await checkReleases(page, state);
     }
 
     const action = state === 'empty' ? page.getByRole('link').and(page.locator('main a[href$="/releases/new"]'))
@@ -264,20 +242,20 @@ async function scenario(browser, options, report, size) {
     const target = path + '/' + (state === 'empty' ? 'new' : release.tag_name);
     await action.click();
     await page.waitForURL(url => url.pathname === target);
-    await checkDestination(page, state, gap);
+    await checkDestination(page, state);
     await capture(state === 'empty' ? 'release-new' : 'release-detail', target);
     await page.goBack();
-    await checkReleases(page, state, gap);
+    await checkReleases(page, state);
     await capture('releases-back', path);
     await page.goForward();
-    await checkDestination(page, state, gap);
+    await checkDestination(page, state);
     await capture('release-forward', target);
     await direct(path);
     await page.reload();
-    await checkReleases(page, state, gap);
+    await checkReleases(page, state);
     if (side === 'forge') {
       await direct(project + '?view=releases');
-      await checkReleases(page, state, gap, true);
+      await checkReleases(page, state);
     }
     await capture('releases-reload', path);
     ctx.assertClean();

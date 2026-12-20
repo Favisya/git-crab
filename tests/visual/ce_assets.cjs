@@ -20,6 +20,28 @@ async function checkPage(page, path, id) {
   return chunks;
 }
 
+async function checkDirectory(page, path, id, entry, project) {
+  const operation = id.includes('groups') ? '/groups.json' : '/api/graphql';
+  const [response, data] = await Promise.all([
+    page.goto(path),
+    page.waitForResponse(r => new URL(r.url()).pathname.endsWith(operation) &&
+      (operation !== '/api/graphql' || r.request().postData()?.includes(project ? 'getYourWorkProjects' : 'exploreProjects'))),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(data.status(), 200);
+  assert.equal((await data.json()).errors, undefined, 'directory query was rejected');
+  assert.equal(await page.locator('body').getAttribute('data-page'), id);
+  const resources = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(r => new URL(r.name).pathname));
+  assert.ok(resources.some(url => url.startsWith('/assets/webpack/' + entry + '.')));
+  for (const local of ['app.js', 'dashboard.js', 'shell/shell.js']) {
+    assert.ok(!resources.includes('/assets/' + local));
+  }
+  const main = page.locator('main');
+  if (project) await main.getByRole('link').filter({ hasText: project }).first().waitFor();
+  await main.getByTestId('filtered-search-term-input').first().waitFor();
+}
+
 async function checkProfile(page, observeStatus = () => {}) {
   const path = '/-/user_settings/profile';
   const chunks = await checkPage(page, path, 'user_settings:profiles:show');
@@ -59,14 +81,24 @@ async function run() {
     const origins = new Set();
     context.on('request', request => origins.add(new URL(request.url()).origin));
     const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('/users/sign_in');
+    await page.getByTestId('sign-in-button').waitFor();
+    assert.equal(await page.locator('script[src*="/webpack/pages.sessions.new."]').count(), 1);
     if (process.env.FORGE_BRAND_LOGO) {
-      await page.goto('/users/sign_in');
-      await page.getByTestId('sign-in-button').waitFor();
       const logo = page.locator('img.brand');
       assert.equal(await logo.getAttribute('src'), '/assets/brand/logo.png', 'sign-in replaced the operator logo');
       assert.ok(await logo.evaluate(img => img.complete && img.naturalWidth > 0));
     }
+    await checkDirectory(page, '/explore/projects', 'explore:projects:index', 'pages.explore.projects');
+    await checkDirectory(page, '/explore/groups', 'explore:groups:index', 'pages.explore.groups');
     await signIn(page, config);
+    await checkDirectory(page, '/dashboard/projects/member', 'dashboard:projects:index',
+      'pages.dashboard.projects', 'interface-parity');
+    await checkDirectory(page, '/dashboard/groups', 'dashboard:groups:index', 'pages.dashboard.groups.index');
+    assert.deepEqual(errors, [], 'Uncaught browser errors');
+
     const chunks = await checkPage(page, '/' + config.username + '/interface-parity/-/blob/main/README.md',
       'projects:blob:show');
     await page.getByTestId('simple-blob-viewer-button').click();

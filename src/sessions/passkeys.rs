@@ -6,6 +6,7 @@ use super::{
 use crate::{
     App,
     access::{WebError, WebResult, authenticated_token, internal, lock_token, missing},
+    web::stock_settings,
 };
 use argon2::{
     Argon2,
@@ -16,6 +17,10 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
+};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -101,31 +106,55 @@ fn relying_party(app: &App) -> Option<Webauthn> {
         .build()
         .ok()
 }
-fn html(headers: &HeaderMap, body: &str, title: &str) -> Response {
-    let lang = Language::preferred(headers);
-    let form = view::frame(lang, body, title, "").replace(
-        "</head>",
-        "<script defer src=\"/assets/login/passkeys.js\"></script></head>",
-    );
-    view::response(StatusCode::OK, form)
+// CE's authentication/webauthn/util.js uses atob on the challenge and credential IDs.
+// The Rust WebAuthn library serializes those binary fields as unpadded base64url.
+fn browser_options(options: impl serde::Serialize) -> WebResult<serde_json::Value> {
+    fn encode(value: &mut serde_json::Value) -> WebResult<()> {
+        let bytes = URL_SAFE_NO_PAD
+            .decode(value.as_str().ok_or_else(invalid)?)
+            .map_err(internal)?;
+        *value = json!(STANDARD.encode(bytes));
+        Ok(())
+    }
+    let mut options = serde_json::to_value(options).map_err(internal)?;
+    encode(&mut options["challenge"])?;
+    if let Some(user) = options.get_mut("user") {
+        encode(&mut user["id"])?;
+    }
+    for key in ["excludeCredentials", "allowCredentials"] {
+        if let Some(ids) = options
+            .get_mut(key)
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for credential in ids {
+                encode(&mut credential["id"])?;
+            }
+        }
+    }
+    Ok(options)
 }
-pub(super) fn settings_page(
-    headers: &HeaderMap,
-    body: &str,
-    title: &str,
-    assets: &str,
-) -> Response {
-    let content = format!(r#"<section class="passkey-settings">{body}</section>"#);
-    crate::web::auxiliary_page(
-        headers,
-        title,
-        &content,
-        false,
-        &format!(
-            r#"<link rel="stylesheet" href="/assets/login/settings.css"><script defer src="/assets/login/passkeys.js"></script>{assets}"#
-        ),
-    )
+
+// CE converts ArrayBuffers with btoa. Only normalize the encoding of binary
+// fields. webauthn-rs parses and verifies the unchanged credential bytes.
+fn credential<T: serde::de::DeserializeOwned>(input: &str) -> WebResult<T> {
+    let mut data: serde_json::Value = serde_json::from_str(input).map_err(|_| invalid())?;
+    for path in [
+        "/rawId",
+        "/response/clientDataJSON",
+        "/response/attestationObject",
+        "/response/authenticatorData",
+        "/response/signature",
+        "/response/userHandle",
+    ] {
+        if let Some(serde_json::Value::String(value)) = data.pointer_mut(path)
+            && let Ok(bytes) = STANDARD.decode(value.as_bytes())
+        {
+            *value = URL_SAFE_NO_PAD.encode(bytes);
+        }
+    }
+    serde_json::from_value(data).map_err(|_| invalid())
 }
+
 fn challenge_cookie(app: &App, mut response: Response, secret: &str) -> Response {
     let secure = if app.origin.scheme() == "https" {
         "; Secure"
@@ -140,11 +169,12 @@ fn challenge_cookie(app: &App, mut response: Response, secret: &str) -> Response
     );
     response
 }
-fn unavailable(h: &HeaderMap) -> Response {
-    html(
-        h,
-        "<h2>Sign in with passkey</h2><p role=\"alert\">Use the configured HTTPS domain or localhost to use passkeys.</p><a href=\"/users/sign_in\">Back to sign-in</a>",
-        "Sign in with passkey",
+fn unavailable(app: &App, h: &HeaderMap) -> Response {
+    view::login_notice(
+        Language::preferred(h),
+        &super::login_csrf::Form::new(app, h),
+        "Use the configured HTTPS domain or localhost to use passkeys.",
+        StatusCode::OK,
     )
 }
 pub async fn login_redirect() -> Redirect {
@@ -164,31 +194,36 @@ pub async fn authenticate(
 ) -> WebResult<Response> {
     origin_check(&app, &h)?;
     let Some(rp) = relying_party(&app) else {
-        return Ok(unavailable(&h));
+        return Ok(unavailable(&app, &h));
     };
     let remember = form.remember_me == "1";
     if form.device_response.is_empty() {
         let (options, state) = rp.start_discoverable_authentication().map_err(internal)?;
-        let spec = view::escape(&serde_json::to_string(&options.public_key).map_err(internal)?);
-        let flag = if remember { "1" } else { "0" };
+        let spec = view::escape(&browser_options(options.public_key)?.to_string());
+        let flag = u8::from(remember);
+        let head = format!(r#"<meta name="webauthn-options" content="{spec}">"#);
         let body = format!(
-            r#"<h2>Sign in with passkey</h2><p>Follow the instructions on your browser or password manager to continue. Insert your physical key, if you have any.</p>
-            <form action="/users/passkeys/sign_in" method="post" data-ceremony="authenticate" data-public-key="{spec}"><input type="hidden" name="device_response" data-response>
-            <input type="hidden" name="remember_me" value="{flag}"><p role="status" data-testid="passkey-authentication-status"></p>
-            <button type="submit" class="primary" data-testid="passkey-authentication-try-again" data-start>Try again</button></form><a class="secondary" data-testid="passkey-authentication-back" href="/users/sign_in">Back to sign-in</a>"#
+            r#"<div id="js-passkey-authentication" data-path="/users/passkeys/sign_in" data-remember-me="{flag}"></div>"#
+        );
+        let page = view::frame(
+            view::Page::Passkey,
+            Language::preferred(&h),
+            &body,
+            "Sign in with passkey",
+            "",
+            &head,
         );
         let secret = app.passkeys.insert(Ceremony::Login(state))?;
         return Ok(challenge_cookie(
             &app,
-            html(&h, &body, "Sign in with passkey"),
+            view::response(StatusCode::OK, page),
             &secret,
         ));
     }
     let Ceremony::Login(state) = app.passkeys.take(&h)? else {
         return Err(invalid());
     };
-    let credential: PublicKeyCredential =
-        serde_json::from_str(&form.device_response).map_err(|_| invalid())?;
+    let credential: PublicKeyCredential = credential(&form.device_response)?;
     let (handle, id) = rp
         .identify_discoverable_authentication(&credential)
         .map_err(|_| invalid())?;
@@ -222,33 +257,55 @@ pub async fn authenticate(
 pub async fn manage(State(app): State<App>, h: HeaderMap) -> WebResult<Response> {
     let (user, _) = authenticated_token(&app.db, &h).await?;
     let passkeys = management_content(&app, &user).await?;
-    Ok(settings_page(
+    stock_settings::render(
+        &app,
         &h,
-        &format!("<h1>Password and authentication</h1>{passkeys}"),
-        "Password and authentication",
-        "",
-    ))
+        &user,
+        stock_settings::TWO_FACTOR_AUTH,
+        stock_settings::Body {
+            assets: super::two_factor_settings::ASSETS,
+            ..stock_settings::Body::html(&passkeys)
+        },
+    )
+    .await
 }
 
 pub(super) async fn management_content(app: &App, user: &str) -> WebResult<String> {
     let rows:Vec<(i64,String,String,Option<String>)>=sqlx::query_as("SELECT id,name,created_at::date::text,last_used_at::date::text FROM account_passkeys WHERE username=$1 ORDER BY id").bind(user).fetch_all(&app.db).await.map_err(internal)?;
-    let mut body = String::from(
-        "<h2>Manage passkeys</h2><a href=\"/-/profile/passkeys/new\">Add passkey</a><table><thead><tr><th>Name</th><th>Added on</th><th>Last used</th><th>Actions</th></tr></thead><tbody>",
-    );
+    let mut content = String::new();
+    let count = rows.len();
+    let (modal, button) = if count > 1 {
+        ("Delete passkey", "Delete passkey")
+    } else {
+        (
+            "Delete passkey and disable passkey sign-in?",
+            "Disable passkey sign-in",
+        )
+    };
     if rows.is_empty() {
-        body.push_str("<tr><td colspan=\"4\">No passkeys added.</td></tr>")
+        content.push_str(r#"<tr><td colspan="4">No passkeys added.</td></tr>"#);
     }
     for (id, name, created, last) in rows {
-        body.push_str(&format!(r#"<tr><td>{}</td><td>{created}</td><td>{}</td><td><details><summary>Delete</summary><form action="/-/profile/passkeys/{id}" method="post"><label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label><button>Delete passkey</button></form></details></td></tr>"#,view::escape(&name),last.unwrap_or_default()));
+        content.push_str(&format!(r#"<tr>
+<td data-label="Name">{}</td><td data-label="Added on">{created}</td>
+<td data-label="Last used">{}</td><td data-label="Actions" class="!gl-py-3">
+<div class="js-two-factor-action-confirm" data-path="/-/profile/passkeys/{id}"
+data-modal-title="{modal}" data-button-text="{button}" data-icon="remove"
+data-password-required="true" data-messages='["Are you sure you want to delete this passkey?","Enter your password to continue."]'></div></td></tr>"#,view::escape(&name),last.unwrap_or_default()));
     }
-    body.push_str("</tbody></table>");
-    Ok(body)
+    Ok(format!(
+        include_str!("../../web/settings/passkeys.html"),
+        rows = content,
+        count = count,
+        status = if count > 0 { "Active" } else { "Inactive" },
+        sprite = stock_settings::SPRITE
+    ))
 }
 
 pub async fn enroll(State(app): State<App>, h: HeaderMap) -> WebResult<Response> {
     let (actor, session) = authenticated_token(&app.db, &h).await?;
     let Some(rp) = relying_party(&app) else {
-        return Ok(unavailable(&h));
+        return Ok(unavailable(&app, &h));
     };
     let (handle, name): (Uuid, String) = sqlx::query_as(
         "SELECT webauthn_handle,coalesce(display_name,username) FROM accounts WHERE username=$1",
@@ -266,27 +323,29 @@ pub async fn enroll(State(app): State<App>, h: HeaderMap) -> WebResult<Response>
     let (options, state) = rp
         .start_passkey_registration(handle, &actor, &name, Some(ids))
         .map_err(internal)?;
-    let mut options = serde_json::to_value(options.public_key).map_err(internal)?;
+    let mut options = browser_options(options.public_key)?;
     options["authenticatorSelection"]["residentKey"] = json!("required");
     options["authenticatorSelection"]["requireResidentKey"] = json!(true);
-    let spec = view::escape(&options.to_string());
-    let body = format!(
-        r#"<h2>Add passkey</h2><form action="/-/profile/passkeys" method="post" data-ceremony="register" data-public-key="{spec}">
-        <input type="hidden" name="device_registration[device_response]" data-response>
-        <div class="group"><label for="device_name">Name</label><input id="device_name" data-testid="device-name-input" name="device_registration[name]" required maxlength="255"></div>
-        <div class="group"><label for="current_password">Current password</label><input id="current_password" data-testid="current-password-input" name="current_password" type="password" autocomplete="current-password" required></div>
-        <p role="status"></p><button class="primary" type="submit" data-start>Add passkey</button> <a data-testid="cancel-btn" href="/-/profile/two_factor_auth">Cancel</a></form>"#
-    );
+    let html = include_str!("../../web/settings/new_passkey.html");
+    let page = stock_settings::render(
+        &app,
+        &h,
+        &actor,
+        stock_settings::PASSKEY,
+        stock_settings::Body {
+            webauthn: Some(options),
+            assets: super::two_factor_settings::ASSETS,
+            breadcrumb: Some(("Add passkey", "/-/profile/passkeys/new")),
+            ..stock_settings::Body::html(html)
+        },
+    )
+    .await?;
     let secret = app.passkeys.insert(Ceremony::Register {
         state,
         actor,
         session,
     })?;
-    Ok(challenge_cookie(
-        &app,
-        settings_page(&h, &body, "Add passkey", ""),
-        &secret,
-    ))
+    Ok(challenge_cookie(&app, page, &secret))
 }
 
 #[derive(Deserialize)]
@@ -374,8 +433,7 @@ pub async fn create(
         return Err(invalid());
     }
     let rp = relying_party(&app).ok_or_else(invalid)?;
-    let credential: RegisterPublicKeyCredential =
-        serde_json::from_str(&form.response).map_err(|_| invalid())?;
+    let credential: RegisterPublicKeyCredential = credential(&form.response)?;
     let key = rp
         .finish_passkey_registration(&credential, &state)
         .map_err(|_| invalid())?;

@@ -19,8 +19,9 @@ use uuid::Uuid;
 pub(super) mod graphql;
 mod site;
 mod web;
+pub(super) mod wizard;
 mod worker;
-pub(crate) use web::routes as web_routes;
+pub(crate) use web::{routes as web_routes, show};
 pub(super) use worker::enqueue;
 
 #[derive(clap::Args)]

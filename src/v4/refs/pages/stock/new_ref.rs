@@ -14,27 +14,12 @@ use axum::{
 };
 use serde::Deserialize;
 
-const REF_PICKER: &str = "/assets/webpack/14662.a5aa16c9.chunk.js";
-const BRANCH_ENTRY: &str = "/assets/webpack/pages.projects.branches.new.df1c72b7.chunk.js";
 const BRANCH_ASSETS: &str = r#"<script defer src="/assets/webpack/pages.projects.branches.new.df1c72b7.chunk.js"></script>"#;
-const TAG_ENTRY: &str = "/assets/webpack/pages.projects.tags.new.8db22008.chunk.js";
 const TAG_ASSETS: &str = concat!(
     r#"<script defer src="/assets/webpack/31639.7fb853a3.chunk.js"></script>"#,
     r#"<script defer src="/assets/webpack/43064.5f1df33e.chunk.js"></script>"#,
     r#"<script defer src="/assets/webpack/pages.projects.tags.new.8db22008.chunk.js"></script>"#,
 );
-
-pub(super) fn entries(kind: Kind) -> &'static [&'static str] {
-    match kind {
-        Kind::Branches => &[REF_PICKER, BRANCH_ENTRY],
-        Kind::Tags => &[
-            "/assets/webpack/31639.7fb853a3.chunk.js",
-            "/assets/webpack/43064.5f1df33e.chunk.js",
-            REF_PICKER,
-            TAG_ENTRY,
-        ],
-    }
-}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -156,9 +141,6 @@ pub(in crate::v4::refs::pages) async fn create(
     Path((owner, name)): Path<(String, String)>,
     Form(form): Form<RefForm>,
 ) -> WebResult<Response> {
-    if !super::enabled(&app, kind, "new") {
-        return Err(missing());
-    }
     let id = format!("{owner}/{name}");
     let (project, repo) = readable_repository(&app, &headers, &id).await?;
     if repo.permission < Permission::Write {

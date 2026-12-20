@@ -69,6 +69,18 @@ def exercise(root, env):
             status, project = post_form("projects", {"name":"forms", "namespace_id":outer["id"],
                 "initialize_with_readme":"true", "auto_devops_enabled":"false"})
             assert status == 201 and project["visibility"] == "private", (status, project)
+            children = "/groups/shared/-/children.json?active=true&sort=name_asc"
+            for user in (None, "bob"):
+                status, page = smoke.api(base, "/groups/shared", credentials.get(user))
+                assert status == 200 and b'js-groups-show-app' in page
+                status, rows = smoke.api(base, children, credentials.get(user))
+                assert status == 200 and [g["path"] for g in json.loads(rows)] == ["child"]
+                # Expanding an unrelated parent or searching cannot disclose private names.
+                for query in ("&parent_id=" + str(private["id"]), "&filter=hidden", "&filter=forms"):
+                    status, rows = smoke.api(base, children + query, credentials.get(user))
+                    assert status == 200 and not json.loads(rows)
+            status, rows = smoke.api(base, children, credentials["alice"])
+            assert status == 200 and [g["path"] for g in json.loads(rows)] == ["child", "hidden", "forms"]
             path = f"projects/{project['id']}/"
             status, issue = post_form(path+"issues", {"title":"Form issue", "description":"UTF-8 ✓"})
             assert status == 201 and issue["description"] == "UTF-8 ✓", (status, issue)

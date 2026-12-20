@@ -410,35 +410,54 @@ pub(super) async fn project_form(
         project: Some(project),
         group: None,
     };
-    let (defaults, events) = catalog::initial_settings(slug);
-    let mut form = events;
-    form["properties"] = defaults;
-    if let Some(row) = target.lookup(db, slug).await?.filter(|row| row.active) {
-        form = row
-            .render(target, Some(&app.ci_key))
-            .map_err(|_| missing())?;
-        let saved = row.decrypt(&app.ci_key)?;
-        for field in spec.required.iter().chain(&spec.text) {
-            if spec.masked(slug, field) {
-                form["properties"][field] = json!(
-                    !row.inherited_by(target)
-                        && saved[field].as_str().is_some_and(|s| !s.is_empty())
-                );
-            }
-        }
-        for field in &spec.booleans {
-            if let Some(value) = row.events.get(field) {
-                form[field] = value.clone();
-            } else if let Some(value) = saved[field].as_bool() {
-                form["properties"][field] = json!(value);
-            }
+    let mut form = if let Some(row) = target.lookup(db, slug).await?.filter(|row| row.active) {
+        project_form_values(app, target, spec, &row)?
+    } else {
+        let (defaults, mut events) = catalog::initial_settings(slug);
+        events["properties"] = defaults;
+        events
+    };
+    let parent: Option<Setting> = sqlx::query_as(
+        "SELECT * FROM integration_sources(NULL,(SELECT namespace_id FROM projects WHERE id=$1))
+         WHERE slug=$2 AND active",
+    )
+    .bind(project)
+    .bind(slug)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)?;
+    if let Some(parent) = parent {
+        form["parent"] = project_form_values(app, target, spec, &parent)?;
+    }
+    Ok(form)
+}
+
+// The CE override selector needs separate defaults and custom values. Apply
+// the same project projection to both, without copying stored credentials.
+fn project_form_values(
+    app: &App,
+    target: Target,
+    spec: &catalog::Spec,
+    row: &Setting,
+) -> WebResult<Value> {
+    let mut form = row
+        .render(target, Some(&app.ci_key))
+        .map_err(|_| missing())?;
+    let saved = row.decrypt(&app.ci_key)?;
+    for field in spec.required.iter().chain(&spec.text) {
+        if spec.masked(&row.slug, field) {
+            form["properties"][field] = json!(
+                !row.inherited_by(target) && saved[field].as_str().is_some_and(|s| !s.is_empty())
+            );
         }
     }
-    let parent: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM integration_sources(NULL,(SELECT namespace_id FROM projects WHERE id=$1))
-         WHERE slug=$2 AND active)"
-    ).bind(project).bind(slug).fetch_one(db).await.map_err(internal)?;
-    form["parent"] = json!(parent);
+    for field in &spec.booleans {
+        if let Some(value) = row.events.get(field) {
+            form[field] = value.clone();
+        } else if let Some(value) = saved[field].as_bool() {
+            form["properties"][field] = json!(value);
+        }
+    }
     Ok(form)
 }
 

@@ -1,12 +1,13 @@
-<!-- GitLab CE user_settings/active_sessions/index.html.haml. -->
-<div class="profile-settings gl-@container/panel">
-  <section class="settings-section js-search-settings-section">
-    <div class="settings-sticky-header"><h2 class="gl-mb-0">Active sessions</h2></div>
-    <div class="settings-sticky-header-description gl-mb-6">
-      <p class="gl-text-subtle gl-mb-0">This is a list of devices that have logged into your account. Revoke any sessions that you do not recognize.</p>
+<section class="settings-section js-search-settings-section">
+  <div class="settings-sticky-header"><h2 class="gl-mb-0 gl-heading-2">Active sessions</h2></div>
+  <div class="settings-sticky-header-description gl-mb-6">
+    <p class="gl-text-subtle gl-mb-0">This is a list of devices that have logged into your account. Revoke any sessions that you do not recognize.</p>
+  </div>
+  <div class="gl-mt-3" data-testid="settings-section-body">
+    <div class="gl-card gl-border-0">
+      <div class="gl-card-body gl-p-0">
+        <ul class="list-group list-group-flush">{rows}</ul>
+      </div>
     </div>
-    <div class="gl-mt-3 gl-p-0" data-testid="settings-section-body">
-      <ul class="content-list list-group list-group-flush">{rows}</ul>
-    </div>
-  </section>
-</div>
+  </div>
+</section>

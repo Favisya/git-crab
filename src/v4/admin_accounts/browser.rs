@@ -4,7 +4,7 @@ use crate::{
     access::{WebError, WebResult, internal, missing},
     sessions::{redirect_to_login, same_origin},
     v4::bad_request,
-    web::{auxiliary_page, escape},
+    web::{Content, escape},
 };
 use axum::{
     Form, Router,
@@ -14,20 +14,28 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
 use ring::hmac;
-use serde::Deserialize;
+use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::{collections::HashMap, fmt::Write as _, sync::LazyLock};
 
+mod dashboard;
+mod directory;
+mod settings;
+use directory::Search;
+pub(in crate::v4) use directory::{Memberships, membership_counts};
+
+const STATS: &str = "/admin/dashboard/stats";
 const USERS: &str = "/admin/users";
 const SETTINGS: &str = "/admin/application_settings/general";
-const NAV: &str = r#"<nav aria-label="Admin area"><a href="/admin">Admin</a> · <a href="/admin/users">Users</a> · <a href="/admin/application_settings/general">Settings</a></nav>"#;
 static CSRF_KEY: LazyLock<hmac::Key> =
     LazyLock::new(|| hmac::Key::new(hmac::HMAC_SHA256, &rand::random::<[u8; 32]>()));
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/admin", get(page))
+        .route(STATS, get(page))
         .route(USERS, get(page).post(submit))
         .route("/admin/users/new", get(page))
         .route(
@@ -38,13 +46,6 @@ pub(super) fn routes() -> Router<App> {
         .route("/admin/users/{username}/block", post(submit).put(submit))
         .route("/admin/users/{username}/unblock", post(submit).put(submit))
         .route(SETTINGS, get(page).post(submit).put(submit).patch(submit))
-}
-
-#[derive(Deserialize)]
-struct Search {
-    search: Option<String>,
-    filter: Option<String>,
-    page: Option<u32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -58,19 +59,23 @@ struct User {
     projects_limit: i32,
     external: Option<bool>,
     instance_admin: bool,
+    created_at: DateTime<Utc>,
+    last_activity_on: Option<DateTime<Utc>>,
 }
 
+const USER_SELECT: &str = "SELECT api_id,username,coalesce(display_name,username) AS name,primary_email AS email,
+    blocked,can_create_group,projects_limit,external,instance_admin,created_at,
+    greatest((SELECT max(created_at) FROM browser_sessions s WHERE s.username=u.username),
+             (SELECT max(viewed_at) FROM recently_viewed_items v WHERE v.username=u.username)) AS last_activity_on
+    FROM accounts u WHERE NOT resource_bot";
+
 async fn user(conn: &mut PgConnection, name: &str) -> WebResult<User> {
-    sqlx::query_as(
-        "SELECT api_id,username,coalesce(display_name,username) AS name,primary_email AS email,
-        blocked,can_create_group,projects_limit,external,instance_admin
-        FROM accounts WHERE username=$1 AND NOT resource_bot",
-    )
-    .bind(name)
-    .fetch_optional(conn)
-    .await
-    .map_err(internal)?
-    .ok_or_else(missing)
+    sqlx::query_as(&format!("{USER_SELECT} AND username=$1"))
+        .bind(name)
+        .fetch_optional(conn)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)
 }
 
 async fn page(
@@ -85,208 +90,229 @@ async fn page(
     };
     let token = URL_SAFE_NO_PAD.encode(hmac::sign(&CSRF_KEY, &me.digest));
     let csrf = format!(r#"<input type="hidden" name="authenticity_token" value="{token}">"#);
-    let mut body = String::from(NAV);
-    match uri.path() {
-        "/admin" => {
-            let (total,blocked):(i64,i64)=sqlx::query_as("SELECT count(*),count(*) FILTER(WHERE blocked) FROM accounts WHERE NOT resource_bot")
-                .fetch_one(&mut *tx).await.map_err(internal)?;
-            write!(body,r#"<h1>Admin area</h1><p><a href="{USERS}">Users ({total})</a> · <a href="{USERS}?filter=blocked">Blocked ({blocked})</a></p><h2>Recent administrative changes</h2><ol>"#).unwrap();
-            type AuditEvent = (String, String, Option<i64>, Vec<String>, String);
-            let events: Vec<AuditEvent> = sqlx::query_as(
-                "SELECT actor,action,subject_id,fields,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI UTC')
-                 FROM instance_admin_events ORDER BY id DESC LIMIT 25").fetch_all(&mut *tx).await.map_err(internal)?;
-            for (who, action, id, fields, at) in events {
-                let target = id.map(|n| format!("user #{n}")).unwrap_or_default();
-                write!(
-                    body,
-                    "<li>{at} · {} · {} {target} {}</li>",
-                    escape(&who),
-                    escape(&action),
-                    escape(&fields.join(", "))
-                )
-                .unwrap();
-            }
-            body.push_str("</ol>");
-        }
-        USERS => list(&mut tx, search, &mut body).await?,
-        SETTINGS => {
-            let row = instance::read(&mut tx).await?;
-            write!(body,r#"<h1>General settings</h1><form action="{SETTINGS}" method="post">{csrf}<input type="hidden" name="_method" value="patch"><h2>Account and limit settings</h2>"#).unwrap();
-            for (key, label, min, max) in [
-                (
-                    "default_projects_limit",
-                    "Default projects limit",
-                    0,
-                    i32::MAX,
-                ),
-                ("minimum_password_length", "Minimum password length", 8, 128),
-                (
-                    "deletion_adjourned_period",
-                    "Deletion protection period (days)",
-                    1,
-                    90,
-                ),
-            ] {
-                write!(body,r#"<p><label>{label} <input id="application_setting_{key}" name="application_setting[{key}]" type="number" min="{min}" max="{max}" value="{}" required></label></p>"#,row[key]).unwrap();
-            }
-            for (key, label) in [
-                (
-                    "can_create_group",
-                    "Allow new users to create top-level groups",
-                ),
-                (
-                    "top_level_group_creation_enabled",
-                    "Allow top-level group creation through the API",
-                ),
-                ("signup_enabled", "Sign-up enabled"),
-            ] {
-                checkbox(
-                    &mut body,
-                    "application_setting",
-                    key,
-                    label,
-                    row[key] == true,
-                );
-            }
-            body.push_str("<button type=submit>Save changes</button></form>");
-        }
+    let (title, body) = match uri.path() {
+        "/admin" => (
+            "Dashboard".to_owned(),
+            dashboard::index(&app, &mut tx, &me.name).await?,
+        ),
+        STATS => (
+            "Users statistics".to_owned(),
+            dashboard::users(&mut tx).await?,
+        ),
+        USERS => (
+            "Users".to_owned(),
+            directory::list(&mut tx, &me, search).await?,
+        ),
+        SETTINGS => (
+            "General settings".to_owned(),
+            settings::general(&instance::read(&mut tx).await?, &csrf),
+        ),
         "/admin/users/new" => {
-            let settings = instance::read(&mut tx).await?;
-            form(
-                &mut body,
-                &csrf,
-                None,
-                settings["default_projects_limit"]
-                    .as_i64()
-                    .unwrap_or_default() as i32,
-                settings["can_create_group"] == true,
-            );
+            let defaults = instance::read(&mut tx).await?;
+            (
+                "New user".to_owned(),
+                form(
+                    &csrf,
+                    None,
+                    defaults["default_projects_limit"]
+                        .as_i64()
+                        .unwrap_or_default() as i32,
+                    defaults["can_create_group"] == true,
+                ),
+            )
         }
         path => {
             let (name, action) = resource(path)?;
             let account = user(&mut tx, name).await?;
             if action == "edit" {
-                form(
-                    &mut body,
-                    &csrf,
-                    Some(&account),
-                    account.projects_limit,
-                    account.can_create_group,
-                );
+                (
+                    "Edit user".to_owned(),
+                    form(
+                        &csrf,
+                        Some(&account),
+                        account.projects_limit,
+                        account.can_create_group,
+                    ),
+                )
             } else {
-                detail(&mut body, &csrf, &account, &me);
+                (account.name.clone(), detail(&account, &me))
             }
         }
-    }
+    };
     tx.commit().await.map_err(internal)?;
-    Ok(auxiliary_page(
-        &headers,
-        "Admin area",
-        &body,
-        false,
-        &format!(r#"<meta name="csrf-token" content="{token}">"#),
-    ))
+    let styles = match uri.path() {
+        USERS => {
+            r#"<link rel="stylesheet" href="/assets/page_bundles/search-a2867fce95655ca0e03ab25ee54cd353a3c577bd9a8a811ac65cceb841742bde.css">"#
+        }
+        SETTINGS => {
+            r#"<link rel="stylesheet" href="/assets/page_bundles/settings-0a85475764aef5d8a80b73119c49c8580f964282e87b0e6ba3802792c53f78e9.css">"#
+        }
+        _ => "",
+    };
+    let assets = format!(
+        r#"<meta name="csrf-param" content="authenticity_token"><meta name="csrf-token" content="{token}">{styles}"#
+    );
+    Ok(axum::Extension(Content {
+        title,
+        body,
+        assets,
+        guest: false,
+        lang: crate::sessions::page_locale(&headers),
+    })
+    .into_response())
+}
+
+pub(in crate::v4) fn navigation(
+    path: &str,
+    title: &str,
+    sidebar: &mut Value,
+    breadcrumbs: &mut Vec<Value>,
+) -> Option<(&'static str, &'static str)> {
+    let (id, entry, active) = match path {
+        "/admin" => (
+            "admin:dashboard:index",
+            "pages.admin.dashboard",
+            "dashboard",
+        ),
+        STATS => (
+            "admin:dashboard:stats",
+            "pages.admin.dashboard",
+            "dashboard",
+        ),
+        USERS => ("admin:users:index", "pages.admin.users", "users"),
+        "/admin/users/new" => ("admin:users:new", "pages.admin.users.new", "users"),
+        p if p.starts_with("/admin/users/") && p.ends_with("/edit") => {
+            ("admin:users:edit", "pages.admin.users.edit", "users")
+        }
+        p if p.starts_with("/admin/users/") => ("admin:users:show", "pages.admin.users", "users"),
+        SETTINGS => (
+            "admin:application_settings:general",
+            "pages.admin.application_settings.general",
+            "settings",
+        ),
+        "/admin/hooks" => ("admin:hooks:index", "pages.admin.hooks", "hooks"),
+        p if p.starts_with("/admin/hooks/") && p.ends_with("/edit") => {
+            ("admin:hooks:edit", "pages.admin.hooks", "hooks")
+        }
+        p if p.starts_with("/admin/hooks/") => {
+            ("admin:hook_logs:show", "pages.admin.hooks", "hooks")
+        }
+        _ => return None,
+    };
+    sidebar["panel_type"] = json!("admin");
+    sidebar["current_context_header"] = json!("Admin area");
+    sidebar["current_menu_items"] = json!([
+        {"id":"admin_overview_menu","title":"Instance overview","icon":"overview","link":"/admin","is_active":active=="dashboard","items":[]},
+        {"id":"access_menu","title":"Access","icon":"shield","is_active":active=="users","items":[
+            {"id":"users","title":"Users","link":USERS,"is_active":active=="users"}
+        ]},
+        {"id":"system_hooks_menu","title":"System hooks","icon":"hook","link":"/admin/hooks","is_active":active=="hooks","items":[]},
+        {"id":"admin_settings_menu","title":"Settings","icon":"settings","is_active":active=="settings","items":[
+            {"id":"general","title":"General","link":SETTINGS,"is_active":active=="settings"}
+        ]}
+    ]);
+    *breadcrumbs = vec![json!({"text":"Admin area","href":"/admin","avatarPath":null})];
+    if active == "users" && path != USERS {
+        breadcrumbs.push(json!({"text":"Users","href":USERS,"avatarPath":null}));
+    }
+    breadcrumbs.push(json!({"text":title,"href":path,"avatarPath":null}));
+    Some((id, entry))
 }
 
 fn resource(path: &str) -> WebResult<(&str, &str)> {
     let tail = path.strip_prefix("/admin/users/").ok_or_else(missing)?;
     Ok(tail.split_once('/').unwrap_or((tail, "")))
 }
-async fn list(conn: &mut PgConnection, search: Search, body: &mut String) -> WebResult<()> {
-    let term = search.search.as_deref().unwrap_or_default();
-    let page = search.page.unwrap_or(1).max(1);
-    let filter = match search.filter.as_deref() {
-        Some("active") => Some(false),
-        Some("blocked") => Some(true),
-        _ => None,
-    };
-    let rows:Vec<(String,String,bool)>=sqlx::query_as(
-      "SELECT username,coalesce(display_name,username),blocked FROM accounts
-       WHERE NOT resource_bot AND ($1::boolean IS NULL OR blocked=$1)
-       AND (strpos(username,lower($2))>0 OR strpos(lower(display_name),lower($2))>0 OR lower(primary_email)=lower($2))
-       ORDER BY api_id DESC LIMIT 21 OFFSET $3")
-        .bind(filter).bind(term).bind((i64::from(page)-1)*20).fetch_all(conn).await.map_err(internal)?;
-    write!(body,r#"<h1>Users</h1><p><a href="/admin/users/new">New user</a></p><form method="get" action="{USERS}"><label>Search users <input type="search" name="search" value="{}"></label> <button>Search</button></form><p><a href="{USERS}">All</a> · <a href="{USERS}?filter=active">Active</a> · <a href="{USERS}?filter=blocked">Blocked</a></p><ul>"#,escape(term)).unwrap();
-    for (name, display, blocked) in rows.iter().take(20) {
-        let state = if *blocked { "Blocked" } else { "Active" };
-        write!(
-            body,
-            r#"<li><a href="{USERS}/{}">{}</a> @{} · {state}</li>"#,
-            escape(name),
-            escape(display),
-            escape(name)
-        )
-        .unwrap();
-    }
-    body.push_str("</ul>");
-    if rows.len() > 20 {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("search", term)
-            .append_pair("filter", search.filter.as_deref().unwrap_or_default())
-            .append_pair("page", &page.saturating_add(1).to_string())
-            .finish();
-        write!(
-            body,
-            r#"<a rel="next" href="{USERS}?{}">Next</a>"#,
-            escape(&query)
-        )
-        .unwrap();
-    }
-    Ok(())
-}
 
-fn checkbox(body: &mut String, prefix: &str, key: &str, label: &str, checked: bool) {
-    let checked = if checked { " checked" } else { "" };
-    write!(body,r#"<p><input type="hidden" name="{prefix}[{key}]" value="0"><label><input id="{prefix}_{key}" type="checkbox" name="{prefix}[{key}]" value="1"{checked}> {label}</label></p>"#).unwrap();
-}
-fn form(body: &mut String, csrf: &str, account: Option<&User>, limit: i32, groups: bool) {
-    let (title, path, method, button) = match account {
-        None => ("New user", USERS.to_owned(), "post", "Create user"),
-        Some(u) => (
+fn form(csrf: &str, account: Option<&User>, limit: i32, groups: bool) -> String {
+    let (title, form_class, form_id, path, method, button, new_fields) = match account {
+        None => (
+            "New user",
+            "user_new",
+            "new_user".to_string(),
+            USERS.to_owned(),
+            "post",
+            "Create user",
+            include_str!("../../../web/admin/user_new_fields.html"),
+        ),
+        Some(user) => (
             "Edit user",
-            format!("{USERS}/{}", escape(&u.username)),
+            "user_edit",
+            format!("edit_user_{}", user.api_id),
+            format!("{USERS}/{}", escape(&user.username)),
             "patch",
             "Save changes",
+            "</div>",
         ),
     };
-    write!(body,r#"<h1>{title}</h1><form action="{path}" method="post">{csrf}<input type="hidden" name="_method" value="{method}"><h2>Account</h2><p><label>Name <input id="user_name" name="user[name]" value="{}" required></label></p>"#,account.map(|u|escape(&u.name)).unwrap_or_default()).unwrap();
-    if account.is_none() {
-        body.push_str(r#"<p><label>Username <input id="user_username" name="user[username]" required></label></p><p><label>Email <input id="user_email" type="email" name="user[email]" required></label></p><p>We will send a link to set the password.</p>"#);
-    }
-    write!(body,r#"<h2>Access</h2><p><label>Projects limit <input id="user_projects_limit" type="number" min="0" name="user[projects_limit]" value="{limit}" required></label></p>"#).unwrap();
-    checkbox(
-        body,
-        "user",
-        "can_create_group",
-        "Can create top-level group",
-        groups,
-    );
-    checkbox(
-        body,
-        "user",
-        "external",
-        "External",
-        account.is_some_and(|u| u.external == Some(true)),
-    );
-    write!(body, r#"<button type="submit">{button}</button></form>"#).unwrap();
+    let checked = |value| if value { "checked" } else { "" };
+    format!(
+        include_str!("../../../web/admin/user_form.html"),
+        title = title,
+        form_class = form_class,
+        form_id = form_id,
+        path = path,
+        method = method,
+        csrf = csrf,
+        name = account.map(|u| escape(&u.name)).unwrap_or_default(),
+        new_fields = new_fields,
+        limit = limit,
+        group_checked = checked(groups),
+        external_checked = checked(account.is_some_and(|u| u.external == Some(true))),
+        button = button
+    )
 }
-fn detail(body: &mut String, csrf: &str, u: &User, me: &Actor) {
-    let name = escape(&u.username);
-    let state = if u.blocked { "Blocked" } else { "Active" };
-    let role = if u.instance_admin {
+
+fn detail(user: &User, me: &Actor) -> String {
+    let field = |key: &str, value: &str| {
+        format!(
+            r#"<li class="!gl-grid @md/panel:gl-grid-cols-3 gl-gap-x-3">
+<span class="gl-text-subtle">{key}:</span><div class="gl-col-span-2"><strong>{}</strong></div></li>"#,
+            escape(value)
+        )
+    };
+    let state = if user.blocked { "Blocked" } else { "Active" };
+    let role = if user.instance_admin {
         "Administrator"
     } else {
         "Regular"
     };
-    write!(body,r#"<h1>{}</h1><p>@{name} · {} · {state} · {role}</p><p>Projects limit {}</p><a href="{USERS}/{name}/edit">Edit</a>"#,escape(&u.name),escape(u.email.as_deref().unwrap_or_default()),u.projects_limit).unwrap();
-    if me.user_id != u.api_id {
-        let (action, label) = if u.blocked {
-            ("unblock", "Unblock")
-        } else {
-            ("block", "Block")
-        };
-        write!(body,r#"<form method="post" action="{USERS}/{name}/{action}">{csrf}<input type="hidden" name="_method" value="put"><button type="submit">{label}</button></form>"#).unwrap();
+    let summary =
+        field("Username", &user.username) + &field("State", state) + &field("User type", role);
+    let details = field("User ID", &user.api_id.to_string())
+        + &field("Email", user.email.as_deref().unwrap_or_default())
+        + &field(
+            "Created on",
+            &user.created_at.format("%B %-d, %Y").to_string(),
+        )
+        + &field("Projects limit", &user.projects_limit.to_string());
+    let props = user.props(me);
+    let mut badges = String::new();
+    if let Some(items) = props["badges"].as_array() {
+        for badge in items {
+            write!(
+                badges,
+                r#"<span class="gl-badge badge badge-pill badge-{}"><span class="gl-badge-content">{}</span></span>"#,
+                badge["variant"].as_str().unwrap_or_default(),
+                badge["text"].as_str().unwrap_or_default(),
+            ).unwrap();
+        }
     }
+    format!(
+        include_str!("../../../web/admin/show.html"),
+        name = escape(&user.name),
+        badges = badges,
+        username = escape(&user.username),
+        summary = summary,
+        details = details,
+        user = escape(&props.to_string()),
+        paths = directory::paths(),
+        actions_label = if user.blocked {
+            "Unblock user"
+        } else {
+            "User administration"
+        }
+    )
 }
 
 fn fields<T: serde::de::DeserializeOwned>(
@@ -305,6 +331,7 @@ fn fields<T: serde::de::DeserializeOwned>(
         .deserialize_str(&raw.finish())
         .map_err(|_| bad_request("Invalid admin form"))
 }
+
 async fn submit(
     State(app): State<App>,
     headers: HeaderMap,

@@ -31,35 +31,16 @@ impl Language {
     }
 
     pub(super) fn preferred(headers: &HeaderMap) -> Self {
-        if let Some(lang) = headers
+        headers
             .get(header::COOKIE)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| {
                 s.split(';')
                     .find_map(|s| Self::parse(s.trim().strip_prefix("preferred_language=")?))
             })
-        {
-            return lang;
-        }
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|list| {
-                list.split(',')
-                    .filter_map(|item| {
-                        let mut fields = item.trim().split(';');
-                        let lang = Self::parse(fields.next()?.trim())?;
-                        let weight = fields
-                            .next()
-                            .map(|f| f.trim().strip_prefix("q=")?.parse::<f32>().ok())
-                            .unwrap_or(Some(1.0))?;
-                        (weight > 0.0 && weight <= 1.0).then_some(((weight * 1000.0) as u16, lang))
-                    })
-                    .reduce(|best, current| if current.0 > best.0 { current } else { best })
-                    .map(|(_, lang)| lang)
-            })
             .unwrap_or(Self::English)
     }
+
     pub(super) fn text<'a>(self, en: &'a str, ru: &'a str) -> &'a str {
         match self {
             Self::English => en,
@@ -79,29 +60,77 @@ pub(super) fn escape(value: &str) -> String {
 pub(super) fn response(status: StatusCode, html: String) -> Response {
     (status, [
         (header::CACHE_CONTROL, "no-store"),
-        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'sha256-iQi8HnDMYhR/rg/stOXBtxyJeqmkqxpSKKGnAlAKC1w='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
         (header::REFERRER_POLICY, "same-origin"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ], Html(html)).into_response()
 }
 
-pub(super) fn frame(lang: Language, body: &str, title: &str, notice: &str) -> String {
-    frame_with_head(lang, body, title, notice, "")
+pub(super) enum Page {
+    SignIn,
+    Register,
+    RequestPassword,
+    ResetPassword,
+    Unlock,
+    Passkey,
 }
 
-pub(super) fn frame_with_head(
+pub(super) fn frame(
+    page: Page,
     lang: Language,
     body: &str,
     title: &str,
     notice: &str,
     head: &str,
 ) -> String {
+    let locale = lang.text("",r#"<script defer src="/assets/locale/ru/app-59547bbf38dfd8c2318105a2a2e8288e517bfcfb65f7ec1ba959a1ea71d79a0a.js"></script>"#);
+    let (id, entries): (&str, &[&str]) = match page {
+        Page::SignIn => (
+            "sessions:new",
+            &["main", "pages.sessions", "pages.sessions.new"],
+        ),
+        Page::Register => ("registrations:new", &["main", "pages.registrations.new"]),
+        Page::RequestPassword => ("passwords:new", &["main", "pages.passwords.new"]),
+        Page::ResetPassword => ("passwords:edit", &["main"]),
+        Page::Unlock => ("devise:unlocks:new", &["main"]),
+        Page::Passkey => ("sessions:passkeys", &["main", "pages.sessions"]),
+    };
+    let scripts = crate::stock_ce_assets::scripts(entries);
     let layout = FORM
+        .replace("{{page}}", id)
+        .replace("{{styles}}", include_str!("../../web/ce_styles.html"))
+        .replace("{{scripts}}", &format!("{locale}{scripts}"))
         .replace("{{head}}", head)
         .replace("<title>{{sign-in}}", &format!("<title>{title}"))
         .replace("{{notice}}", notice);
     crate::web::brand::current().login(translate(lang, layout).replace("{{body}}", body))
 }
+pub(super) fn sign_in_link(lang: Language) -> String {
+    format!(
+        r#"<p class="gl-mt-3 gl-text-center">{} <a href="/users/sign_in?redirect_to_referer=yes">{}</a></p>"#,
+        lang.text("Already have an account?", "Уже есть учётная запись?"),
+        lang.text("Sign in", "Войти")
+    )
+}
+
+pub(super) fn flash(message: &str, error: bool) -> String {
+    if message.is_empty() {
+        return String::new();
+    }
+    let (role, variant, icon) = if error {
+        ("alert", "danger", "error")
+    } else {
+        ("status", "info", "information-o")
+    };
+    format!(
+        r#"<div class="gl-alert gl-alert-{variant}" role="{role}" data-testid="alert-{variant}">
+<div class="gl-alert-icon-container"><svg aria-hidden="true" class="gl-icon s16 gl-alert-icon"><use href="{}#{icon}"></use></svg></div>
+<div class="gl-alert-content"><div class="gl-alert-body">{}</div></div></div>"#,
+        crate::web::stock_settings::SPRITE,
+        escape(message)
+    )
+}
+
 fn translate(lang: Language, mut html: String) -> String {
     let text = |en, ru| lang.text(en, ru);
 
@@ -147,20 +176,22 @@ fn sign_in_form(
     signup_enabled: bool,
 ) -> Response {
     let title = lang.text("Sign in", "Войти");
-    let notice = if input.is_some() {
-        lang.text(
-            "<p role=\"alert\">Invalid login or password.</p>",
-            "<p role=\"alert\">Неверное имя пользователя или пароль.</p>",
+    let notice = if let Some((message, _)) = flash {
+        self::flash(message, false)
+    } else if input.is_some() {
+        self::flash(
+            lang.text(
+                "Invalid login or password.",
+                "Неверное имя пользователя или пароль.",
+            ),
+            true,
         )
     } else {
-        ""
+        String::new()
     };
-    let notice = flash
-        .map(|(msg, _)| format!("<p role=\"status\">{}</p>", escape(msg)))
-        .unwrap_or_else(|| notice.to_string());
     let signup = if signup_enabled {
         format!(
-            "<p class=\"register\">{} <a data-testid=\"register-link\" href=\"/users/sign_up\">{}</a></p>",
+            r#"<div class="gl-mt-3 gl-text-center">{} <a data-testid="register-link" data-track-action="click_register_from_sign_in_page" href="/users/sign_up">{}</a></div>"#,
             lang.text("Don't have an account yet?", "Ещё нет учётной записи?"),
             lang.text("Register now", "Зарегистрироваться")
         )
@@ -182,7 +213,7 @@ fn sign_in_form(
             &input.map(|i| escape(&i.username)).unwrap_or_default(),
         );
     let head = format!(r#"<meta name="csrf-token" content="{}">"#, csrf.token());
-    let html = frame_with_head(lang, &body, title, &notice, &head);
+    let html = frame(Page::SignIn, lang, &body, title, &notice, &head);
     let mut response = response(
         if let Some((_, status)) = flash {
             status
@@ -217,41 +248,31 @@ pub async fn page(
     let mut result = super::account_lock::sign_in_notice(&app, &headers, language, &csrf)
         .unwrap_or_else(|| sign_in_form(language, &csrf, None, None, signup_enabled));
     if let Some(lang) = selected {
-        result.headers_mut().append(
-            header::SET_COOKIE,
-            format!(
-                "preferred_language={}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
-                lang.text("en", "ru")
-            )
-            .parse()
-            .expect("fixed language code"),
-        );
+        set_language_cookie(&mut result, lang.text("en", "ru"));
     }
     Ok(result)
 }
 
+pub(crate) fn set_language_cookie(response: &mut Response, language: &str) {
+    if matches!(language, "en" | "ru") {
+        response.headers_mut().append(
+            header::SET_COOKIE,
+            format!("preferred_language={language}; Path=/; Max-Age=31536000; SameSite=Lax")
+                .parse()
+                .expect("fixed language code"),
+        );
+    }
+}
+
 pub async fn asset(Path(name): Path<String>) -> Response {
     let (kind, data): (&str, &[u8]) = match name.as_str() {
-        "settings.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../../web/login/settings.css"),
-        ),
-        "bloom.png" => ("image/png", include_bytes!("../../web/login/bloom.png")),
-        "style.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../../web/login/style.css"),
-        ),
-        "passkeys.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../web/login/passkeys.js"),
-        ),
-        "totp-stock.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../web/login/totp-stock.js"),
-        ),
         "form.js" => (
             "text/javascript; charset=utf-8",
-            include_bytes!("../../web/login/form.js"),
+            concat!(
+                include_str!("../../web/login/form.js"),
+                include_str!("../../web/settings/application_color_mode.js")
+            )
+            .as_bytes(),
         ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };

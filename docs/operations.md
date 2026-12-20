@@ -23,7 +23,7 @@ curl --fail --cacert forge-local-ca.crt https://localhost:3443/health/ready
 docker compose -f compose.native.yaml exec -T app gitcrab create-user alice
 ```
 
-Trust this CA in your test browser and point Git at it with `GIT_SSL_CAINFO` or `http.sslCAInfo`. The default build uses the embedded UI. [Install the CE browser package](ce-assets.md) for supported upstream pages.
+Trust this CA in your test browser and point Git at it with `GIT_SSL_CAINFO` or `http.sslCAInfo`. The default build includes the [GitLab CE frontend](ce-assets.md).
 
 ## Sign-in and credentials
 

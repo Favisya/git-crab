@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 import gzip
+import re
 import requests
 from playwright.sync_api import expect, sync_playwright
 
@@ -20,7 +21,8 @@ import smoke
 
 
 def verify_asset_delivery(base):
-    url = base + "/assets/gitlab-ui/style.css"
+    styles = Path(__file__).resolve().parents[1] / "web/ce_styles.html"
+    url = base + re.search(r'/assets/application-[a-f0-9]+\.css', styles.read_text())[0]
     identity = requests.get(url, headers={"Accept-Encoding": "identity"}, timeout=5)
     identity.raise_for_status()
     assert "Content-Encoding" not in identity.headers
@@ -29,7 +31,7 @@ def verify_asset_delivery(base):
         assert compressed.headers["Content-Encoding"] == "gzip"
         assert compressed.headers["Vary"] == "Accept-Encoding"
         assert compressed.headers["X-Content-Type-Options"] == "nosniff"
-        assert compressed.headers["Cache-Control"] == "public, no-cache"
+        assert compressed.headers["Cache-Control"] == "public, max-age=31536000, immutable"
         encoded = compressed.raw.read()
         etag = compressed.headers["ETag"]
     assert gzip.decompress(encoded) == identity.content
@@ -66,6 +68,16 @@ def workflow(browser, base, project, account, *, upstream_components=False):
         page.get_by_test_id("sign-in-button").click()
         page.wait_for_url(lambda u:"/users/sign_in" not in u)
         page.goto(root+"branches")
+        if upstream_components:
+            expect(page.get_by_role("tab", name="Overview")).to_have_class(re.compile(r"\bgl-tab-nav-item-active\b"))
+            expect(page.get_by_test_id("crud-body").get_by_test_id("branch-link").first).to_be_visible()
+            page.get_by_role("tab", name="Stale").click()
+            expect(page.get_by_role("heading", name="No branches to show")).to_be_visible()
+            for route in ("branches/all", "tags"):
+                page.goto(root+route+"?search=missing-"+nonce)
+                expect(page.get_by_role("heading", name="No results found")).to_be_visible()
+                expect(page.get_by_test_id("empty-state-description")).to_have_text("Edit your search and try again.")
+            page.goto(root+"branches")
         page.get_by_role("link",name="New branch",exact=True).click()
         page.get_by_label("Branch name",exact=True).fill(branch)
         page.get_by_role("button",name="Create branch",exact=True).click()
@@ -89,7 +101,7 @@ def workflow(browser, base, project, account, *, upstream_components=False):
         page.goto(root+"tags")
         page.get_by_test_id("new-tag-button").click()
         if upstream_components:
-            picker = page.get_by_test_id("ce-ref-selector")
+            picker = page.locator("#new-tag-form")
             picker.get_by_test_id("base-dropdown-toggle").click()
             query = page.get_by_role("combobox",name="Search by Git revision")
             query.fill(branch)
@@ -102,23 +114,26 @@ def workflow(browser, base, project, account, *, upstream_components=False):
         expect(page.get_by_test_id("tag-message-content")).to_contain_text("Browser ref parity "+nonce)
         assert remote("refs/tags/"+tag+"^{}")[0] == remote("HEAD")[0]
         page.goto(root+"tags")
+        if upstream_components:
+            expect(page.get_by_test_id("page-heading")).to_have_text("Tags")
         expect(page.get_by_role("link",name=tag,exact=True)).to_be_visible()
         if upstream_components:
-            page.get_by_test_id("ce-tag-filter").get_by_role("searchbox").fill(tag)
-            page.get_by_test_id("ce-tag-filter").get_by_role("searchbox").press("Enter")
+            search = page.get_by_role("searchbox", name="Filter by tag name")
+            search.fill(tag)
+            search.press("Enter")
+            page.wait_for_url(lambda u: "search="+tag in u)
             expect(page.get_by_role("link",name=tag,exact=True)).to_be_visible()
             tag_row = page.get_by_test_id("tag-row").filter(has_text=tag)
-            tag_row.locator('summary[aria-label="More actions"]').click()
-            tag_row.get_by_test_id("delete-tag-button").click()
+            tag_row.get_by_role("button", name="Delete tag").click()
             dialog = page.get_by_role("dialog",name="Delete tag?")
             expect(dialog).to_contain_text(tag)
             dialog.get_by_role("button",name="Cancel").click()
-            if tag_row.locator("details").last.get_attribute("open") is None:
-                tag_row.locator('summary[aria-label="More actions"]').click()
             expect(dialog).to_be_hidden()
             assert remote("refs/tags/"+tag)
-            tag_row.get_by_test_id("delete-tag-button").click()
+            tag_row.get_by_role("button", name="Delete tag").click()
             dialog.get_by_test_id("delete-tag-confirmation-button").click()
+            expect(page.get_by_role("heading", name="No results found")).to_be_visible()
+            page.goto(root+"tags")
             expect(page.get_by_test_id("tags-empty-state")).to_be_visible()
             assert not remote("refs/tags/"+tag)
             page.goto(root+"branches/all")

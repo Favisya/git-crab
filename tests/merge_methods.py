@@ -129,20 +129,20 @@ exec {git_exe} "$@"
             with sync_playwright() as playwright:
                 browser=playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=browser.new_page(http_credentials={"username":"owner","password":tokens["owner"],"origin":base})
-                page.goto(project.web_url+"?view=settings")
-                page.get_by_label("Метод слияния проекта").select_option("rebase_merge")
-                page.get_by_role("button",name="Сохранить правило слияния").click()
-                page.get_by_text("Правило слияния сохранено.").wait_for()
+                page.goto(project.web_url+"/-/settings/merge_requests")
+                page.locator('label[for="project_merge_method_rebase_merge"]').click()
+                with page.expect_navigation():
+                    page.get_by_test_id("save-merge-request-changes-button").click()
                 assert owner.projects.get(project.id).merge_method=="rebase_merge"
                 page.goto(web.web_url)
                 page.locator("#strategy-box").wait_for()
-                strategy=page.get_by_label("Способ слияния")
+                strategy=page.get_by_label("Merge method")
                 assert strategy.input_value()=="merge_commit"
                 strategy.select_option("squash")
-                page.get_by_label("Сообщение squash-коммита").fill("Inner in browser")
-                page.get_by_label("Сообщение коммита слияния").fill("Outer in browser")
-                page.get_by_role("button",name="Слить изменения").click()
-                page.get_by_text("Слит · topic → via-browser",exact=False).wait_for()
+                page.get_by_label("Squash commit message").fill("Inner in browser")
+                page.get_by_label("Merge commit message").fill("Outer in browser")
+                page.get_by_role("button",name="Merge").click()
+                page.get_by_text("Merged · topic → via-browser",exact=False).wait_for()
                 browser.close()
             published=project.mergerequests.get(web.iid)
             assert project.commits.get(published.merge_commit_sha).title=="Outer in browser"

@@ -1,0 +1,29 @@
+<li class="commit !gl-flex-row js-toggle-container" id="commit-{short}">
+<div class="commit-detail flex-list gl-flex gl-flex-col gl-justify-start gl-items-start gl-grow gl-min-w-0 @sm/panel:gl-flex-row @sm/panel:gl-items-center @sm/panel:gl-justify-between">
+<div class="commit-content" data-testid="commit-content">
+<div class="gl-block">
+<a class="commit-row-message item-title js-onboarding-commit-item" href="/{path}/-/commit/{sha}">{title}</a>
+<span class="commit-row-message !gl-inline @sm/panel:!gl-hidden">· {short}</span>
+<div class="committer gl-text-sm">
+{author} authored <time class="js-timeago" datetime="{date}" tabindex="0">{display}</time>
+</div>
+</div>
+</div>
+<div class="commit-actions gl-flex gl-items-center gl-gap-3">
+<div class="gl-flex gl-items-center gl-gap-3 gl-my-2">
+
+<div class="btn-group gl-hidden @sm/panel:gl-flex">
+<span class="gl-button btn btn-label btn-md btn-default dark:!gl-bg-neutral-800" type="button"><span class="gl-button-text gl-font-monospace">
+{short}
+
+</span>
+
+</span><button class="gl-button btn btn-icon btn-md btn-default " title="Copy commit SHA" aria-label="Copy commit SHA {short}" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-html="true" data-category="primary" data-size="medium" data-clipboard-text="{sha}" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#copy-to-clipboard"></use></svg>
+
+</button>
+
+</div>
+</div>
+</div>
+</div>
+</li>

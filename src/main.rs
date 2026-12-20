@@ -8,7 +8,6 @@ mod default_branch;
 mod diff_position;
 mod discussion_policy;
 mod git_http;
-mod gitlab_ui;
 mod health;
 mod help;
 mod import;
@@ -345,10 +344,10 @@ async fn run() -> Result<()> {
             stock_assets_dir: Some(directory),
             require_ce_assets,
             ..
-        } => Some(Arc::new(stock_ce_assets::Assets::load(
+        } => Some(stock_ce_assets::Assets::load(
             directory,
             *require_ce_assets,
-        )?)),
+        )?),
         Command::Serve {
             require_ce_assets: true,
             ..
@@ -557,7 +556,7 @@ async fn run() -> Result<()> {
                 registry_signer,
                 registry_public_url: registry_public_url.map(|url| *url),
                 registry_api_url: registry_api_url.map(|url| *url),
-                stock_ce_assets,
+                stock_ce_assets: Some(Arc::new(stock_ce_assets::Assets::bundled(stock_ce_assets)?)),
                 gravatar_enabled,
                 origin,
                 ssh_info: endpoint.as_ref().map(|e| e.info.clone()),
@@ -684,7 +683,6 @@ async fn run() -> Result<()> {
                 )
                 .merge(help::routes())
                 .route("/assets/brand/{name}", get(web::brand::asset))
-                .route("/assets/gitlab-ui/{name}", get(gitlab_ui::asset))
                 .route("/assets/ci_favicons/{name}", get(web::pipeline_favicon))
                 .route("/assets/login/{name}", get(sessions::asset))
                 .route(
@@ -701,6 +699,7 @@ async fn run() -> Result<()> {
                 .merge(sessions::group_mfa::routes())
                 .merge(sessions::account_lock::routes())
                 .route("/users/sign_up", get(sessions::registration::new))
+                .route("/users/{username}/exists", get(sessions::registration::exists))
                 .route(
                     "/-/invites/{token}",
                     get(v4::invitations::accept)
@@ -726,19 +725,22 @@ async fn run() -> Result<()> {
                 .merge(ssh_keys::settings::routes())
                 .route("/{owner}/{project}", get(web::project))
                 .merge(v4::forks::browser_routes())
+                .merge(v4::members::browser_routes())
                 .route("/{owner}/{project}/-/commits", get(web::history_root))
                 .route(
                     "/{owner}/{project}/-/merge_requests",
-                    get(web::review_index),
+                    get(web::review_index).post(v4::web_repository::stock_merge_request::form::create),
                 )
                 .route("/{owner}/{project}/-/packages", get(web::package_index))
                 .route("/{owner}/{project}/-/work_items", get(web::issue_index))
                 .route("/{owner}/{project}/-/issues", get(web::issue_index))
                 .route("/{owner}/{project}/-/incidents", get(web::issue_index))
                 .route("/{owner}/{project}/-/boards", get(web::board_index))
+                .merge(v4::planning_pages::routes())
+                .merge(v4::project_settings::routes())
                 .route(
                     "/{owner}/{project}/-/{kind}/{*reference}",
-                    get(web::revision),
+                    get(web::revision).put(v4::draft_event).post(web::revision_post),
                 )
                 .merge(navigation::routes())
                 .merge(v4::reference_pages(stock_compare))
@@ -747,6 +749,7 @@ async fn run() -> Result<()> {
                 .merge(v4::portable::web_routes())
                 .merge(v4::snippets::web_routes())
                 .merge(v4::protection_settings::routes())
+                .merge(v4::registry_repositories::web::routes())
                 .merge(v4::webhooks::web::routes())
                 .merge(v4::pages::web_routes())
                 .merge(v4::pipeline_schedules::web::routes())
@@ -755,22 +758,11 @@ async fn run() -> Result<()> {
                     post(v4::pipeline_index::clear_cache_page),
                 )
                 .route("/assets/shell/{asset}", get(web::shell_asset))
-                .route("/assets/style.css", get(web::css))
-                .route("/assets/repository/{name}", get(web::repository_asset))
-                .route("/{owner}/{project}/-/wikis", get(web::wiki_index))
+                .route("/{owner}/{project}/-/wikis", get(web::wiki_index).post(v4::wiki::web::create))
                 .route(
                     "/{owner}/{project}/-/pipelines",
                     get(v4::pipelines::index_page),
                 )
-                .route("/assets/work-item-empty.svg", get(web::work_item_empty))
-                .route("/assets/work-items.css", get(web::work_item_css))
-                .route("/assets/work-items.js", get(web::work_item_script))
-                .route("/assets/reviews/emoji.json", get(web::review_emoji_catalog))
-                .route("/assets/reviews/{name}", get(web::review_illustration))
-                .route("/assets/reviews.js", get(web::review_script))
-                .route("/assets/reviews.css", get(web::review_style))
-                .route("/assets/wiki.js", get(web::wiki_script))
-                .route("/assets/app.js", get(web::script))
                 .route(
                     "/api/projects/{owner}/{project}/repository/refs",
                     get(repository::references),
@@ -824,6 +816,7 @@ async fn run() -> Result<()> {
                     post(git_http::receive_snippet),
                 )
                 .route("/{owner}/{repo}/git-receive-pack", post(git_http::receive))
+                .layer(axum::middleware::map_response_with_state(state.clone(), web::layout))
                 .layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     v4::redirect_browser_alias,

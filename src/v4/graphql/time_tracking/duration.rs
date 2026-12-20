@@ -65,7 +65,7 @@ pub(super) fn parse(text: &str) -> Option<i32> {
     })
 }
 
-pub(super) fn display(mut seconds: i32) -> Option<String> {
+pub(in crate::v4::graphql) fn display(mut seconds: i32) -> Option<String> {
     let mut parts = Vec::new();
     // CE prefers calendar years only when those leave less time than working months.
     let years = seconds % UNITS[0].1 < seconds % UNITS[1].1;

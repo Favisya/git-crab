@@ -251,25 +251,6 @@ pub(super) async fn detail(
         .await
 }
 
-pub(crate) async fn public_web_detail(
-    app: &App,
-    headers: &HeaderMap,
-    path: &str,
-    iid: i64,
-) -> WebResult<(String, Value)> {
-    let (project, repo) = readable_repository(app, headers, path).await?;
-    let mut db = app.db.acquire().await.map_err(internal)?;
-    if !super::merge_request_access::anonymous_public_access(&mut db, project.id).await? {
-        return Err(missing());
-    }
-    drop(db);
-    let detail = find_row(app, project.id, iid)
-        .await?
-        .detail(app, &project, &repo)
-        .await?;
-    Ok((project.owner, detail.0))
-}
-
 pub(super) async fn pipelines(
     State(app): State<App>,
     headers: HeaderMap,
@@ -465,7 +446,7 @@ pub(super) struct Change {
     milestone_id: Option<i64>,
     target_branch: Option<String>,
 }
-pub(super) enum EditError {
+pub(crate) enum EditError {
     Retarget(reviews::RetargetError),
     MissingReopenBranches,
     BlankTitle,
@@ -515,6 +496,44 @@ impl IntoResponse for EditError {
         };
         (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
     }
+}
+
+// The CE title menu sends a Rails wip_event. Use the same authorization,
+// validation, transaction and webhooks as a v4 draft change.
+pub(crate) async fn draft_event(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((owner, project, kind, reference)): Path<(String, String, String, String)>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Json<Value>, EditError> {
+    if kind != "merge_requests" {
+        return Err(WebError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed").into());
+    }
+    let iid = reference
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(missing)?;
+    let event = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .find(|(key, _)| key == "merge_request[wip_event]")
+        .map(|(_, value)| value);
+    let draft = match event.as_deref() {
+        Some("draft") => true,
+        Some("ready") => false,
+        _ => return Err(bad_request("Expected a draft or ready event").into()),
+    };
+    let change = serde_json::from_value(json!({"draft":draft})).map_err(internal)?;
+    let Json(data) = edit(
+        State(app),
+        headers,
+        Path((format!("{owner}/{project}"), iid)),
+        NestedInput(change),
+    )
+    .await?;
+    let title = &data["title"];
+    Ok(Json(
+        json!({"title":title,"title_html":crate::web::escape(title.as_str().unwrap_or_default())}),
+    ))
 }
 
 pub(super) async fn edit(

@@ -1,0 +1,62 @@
+<form class="edit_user" id="profile-preferences-form" action="/-/profile/preferences" accept-charset="UTF-8" data-remote="true" method="post"><input type="hidden" name="_method" value="put" autocomplete="off" />
+{appearance}
+<div id="editing">
+<section class="settings-section js-search-settings-section js-preferences-form" id="text-editor">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Text editor
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Choose the default editor for writing content. You can switch editors temporarily when editing.
+<a target="_blank" rel="noopener noreferrer" class="gl-link-inline" href="/help/user/profile/preferences.md#set-the-default-text-editor">Learn more</a>.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="user[default_text_editor_enabled]" type="hidden" value="0" autocomplete="off" /><input class="custom-control-input" type="checkbox" value="1" {enabled} name="user[default_text_editor_enabled]" id="user_default_text_editor_enabled" />
+<label class="custom-control-label" for="user_default_text_editor_enabled"><span>Enable default text editor</span></label>
+</div>
+
+<div class="gl-ml-6 gl-mt-1">
+<input value="not_set" autocomplete="off" type="hidden" name="user[text_editor]" id="user_text_editor" />
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="rich_text_editor" {rich} name="user[text_editor]" id="user_text_editor_rich_text_editor" />
+<label class="custom-control-label" for="user_text_editor_rich_text_editor"><span>Rich text editor</span><p class="help-text" data-testid="pajamas-component-help-text">Type in rich text, as you see it.</p></label>
+</div>
+
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="plain_text_editor" {plain} name="user[text_editor]" id="user_text_editor_plain_text_editor" />
+<label class="custom-control-label" for="user_text_editor_plain_text_editor"><span>Plain text editor</span><p class="help-text" data-testid="pajamas-component-help-text">Type in plain text, using Markdown.</p></label>
+</div>
+
+</div>
+</div>
+
+</div>
+</section>
+</div>
+<div id="localization">
+<section class="settings-section js-search-settings-section js-preferences-form" id="language-and-region">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Language and region
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Customize language and region related settings.
+<a target="_blank" rel="noopener noreferrer" class="gl-link-inline" href="/help/user/profile/preferences.md#localization">Learn more</a>.
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div class="js-listbox-input" data-block="true" data-description="This feature is experimental and translations are not yet complete." data-items='[{{"text":"English (100% translated)","value":"en"}},{{"text":"Russian - русский (44% translated)","value":"ru"}}]' data-label="Language" data-name="user[preferred_language]" data-toggle-class="gl-form-input-xl" data-value="{language}"></div>
+</div>
+</section>
+</div>
+<div data-body-classes="{classes}" data-color-modes="{modes}" data-themes="{themes}" id="js-profile-preferences-app"></div>
+</form>

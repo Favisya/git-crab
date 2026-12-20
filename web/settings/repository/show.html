@@ -1,0 +1,255 @@
+<section class="settings no-animate" data-testid="branch-rules-content" id="branch-rules">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Branch rules" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Branch rules
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Define rules for who can push, merge, and the required approvals for each branch.
+<a target="_blank" rel="noopener noreferrer" href="https://github.com/git-rust/git-crab/issues">Leave feedback.</a>
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div data-branch-rules-path="/{project}/-/settings/repository/branch_rules" data-can-admin-group-protected-branches="false" data-can-create-approval-rule="false" data-can-create-branch-rule="true" data-can-create-external-status-check="false" data-group-settings-repository-path="" data-project-path="{project}" data-show-approvers="false" data-show-code-owners="false" data-show-enterprise-access-levels="false" data-show-status-checks="false" id="js-branch-rules-listing"></div>
+</div>
+</div>
+</section>
+<section class="settings no-animate" data-testid="protected-branches-settings-content" id="js-protected-branches-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Protected branches" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Protected branches
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Keep stable branches secure and force developers to use merge requests.
+<a href="/help/user/project/repository/branches/protected.md">What are protected branches?</a>
+<div class="gl-alert gl-mr-7 gl-mt-5 gl-alert-info gl-alert-not-dismissible" role="alert">
+<div class="gl-alert-icon-container">
+<svg class="s16 gl-alert-icon gl-alert-icon-no-title" data-testid="information-o-icon"><use href="{sprite}#information-o"></use></svg>
+</div>
+<div class="gl-alert-content" role="alert">
+<div class="gl-alert-body">
+Protected branches is moving to <a href="/{project}/-/settings/repository#branch-rules" rel="noopener noreferrer">Branch rules</a>.
+You can now manage branch protections, approval rules, and status checks in one place.
+<a target="_blank" rel="noopener noreferrer" href="/help/user/project/repository/branches/branch_rules.md">How do I use branch rules?</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div class="js-alert-protected-branch-created-container"></div>
+<div class="gl-alert gl-mb-5 gl-alert-warning gl-alert-not-dismissible" role="alert">
+<div class="gl-alert-icon-container">
+<svg class="s16 gl-alert-icon gl-alert-icon-no-title" data-testid="warning-icon"><use href="{sprite}#warning"></use></svg>
+</div>
+<div class="gl-alert-content" role="alert">
+<div class="gl-alert-body">
+Giving merge rights to a protected branch also gives elevated permissions for certain CI/CD features.
+<a target="_blank" rel="noopener noreferrer" href="/help/ci/pipelines/_index.md#pipeline-security-on-protected-branches">What are the security implications?</a>
+<br>
+Control access to protected variables and runners in merge request pipelines
+<a target="_blank" href="/help/ci/pipelines/merge_request_pipelines.md#control-access-to-protected-variables-and-runners">Learn more.</a>
+</div>
+</div>
+</div>
+<section data-testid="haml-crud" class=" crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong js-toggle-container " id="protected-branches"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Protected branches
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="branch-icon"><use href="{sprite}#branch"></use></svg>
+<span>
+{branch_count}
+</span>
+</span>
+</h2><p class="gl-text-sm gl-text-subtle gl-leading-normal !gl-mb-0" data-testid="crud-description">
+By default, protected branches restrict who can modify the branch.
+<a href="/help/user/project/repository/branches/protection_rules.md#push-and-merge-permissions">Learn more.</a>
+</p>
+</div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<button data-testid="add-protected-branch-button" class="gl-button btn btn-sm btn-default  js-toggle-button js-toggle-content" type="button"><span class="gl-button-text">
+Add protected branch
+</span>
+</button></div>
+</header>
+<div class="gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3 js-toggle-content gl-hidden" data-testid="crud-form">
+<form class="new-protected-branch js-new-protected-branch" id="new_protected_branch" action="/{project}/-/protected_branches" accept-charset="UTF-8" method="post"><input name="update_section" type="hidden" value="js-protected-branches-settings">
+<h4 class="gl-mt-0">Protect a branch</h4>
+<div class="form-group row">
+<label class="gl-col-sm-12" for="protected_branch_name">Branch:</label>
+<div class="gl-col-sm-12">
+<input autocomplete="off" type="hidden" name="protected_branch[name]" id="protected_branch_name">
+<div class="dropdown"><button class="dropdown-menu-toggle js-protected-branch-select js-filter-submit wide monospace !gl-w-full gl-form-input-lg" type="button" data-show-no="true" data-show-any="true" data-show-upcoming="true" data-project-id="{id}" data-testid="protected-branch-dropdown" data-toggle="dropdown"><span class="dropdown-toggle-text">Select branch or create wildcard</span><svg class="s16 dropdown-menu-toggle-icon" data-testid="chevron-down-icon"><use href="{sprite}#chevron-down"></use></svg></button><div class="dropdown-menu dropdown-select dropdown-menu-selectable git-revision-dropdown" data-testid="protected-branch-dropdown-content"><div class="dropdown-input"><input type="search" data-testid="dropdown-input-field" class="dropdown-input-field" placeholder="Search protected branches" autocomplete="off"><svg class="s16 dropdown-input-search" data-testid="search-icon"><use href="{sprite}#search"></use></svg><svg class="s16 dropdown-input-clear js-dropdown-input-clear" data-testid="close-icon"><use href="{sprite}#close"></use></svg></div><div data-testid="dropdown-list-content" class="dropdown-content"></div><div class="dropdown-footer"><ul class="dropdown-footer-list">
+<li>
+<button class="dropdown-create-new-item-button js-dropdown-create-new-item" title="New Protected Branch">
+Create wildcard
+<code></code>
+</button>
+</li>
+</ul>
+</div><div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div></div></div>
+<div class="form-text gl-text-subtle">
+<a target="_blank" rel="noopener noreferrer" href="/help/user/project/repository/branches/protected.md#use-wildcard-rules">Wildcards</a> such as <code>*-stable</code> or <code>production/*</code> are supported. <a target="_blank" rel="noopener noreferrer" href="/help/user/project/repository/branches/protected.md#branch-names-are-case-sensitive">Branch names are case-sensitive.</a>
+</div>
+</div>
+</div>
+<div class="form-group row">
+<label class="gl-col-sm-12" for="protected_branch_merge_access_levels_attributes">Allowed to merge:</label>
+<div class="gl-col-sm-12">
+<div class="merge_access_levels-container">
+<div class="js-allowed-to-merge"></div>
+</div>
+</div>
+</div>
+<div class="form-group row">
+<label class="gl-col-sm-12" for="protected_branch_push_access_levels_attributes">Allowed to push and merge:</label>
+<div class="gl-col-sm-12">
+<div class="push_access_levels-container">
+<div class="js-allowed-to-push"></div>
+</div>
+</div>
+</div>
+<div class="form-group row">
+<label class="gl-col-sm-12" for="protected_branch_allow_force_push">Allowed to force push:</label>
+<div class="gl-col-sm-12">
+<span class="js-force-push-toggle" data-disabled="false" data-is-checked="false" data-is-loading="false" data-label="Allowed to force push" data-label-position="hidden"></span>
+<div class="gl-help-label">
+Allow all users with push access to <a href="/help/topics/git/git_rebase.md#force-push-to-a-remote-branch" target="_blank" rel="noopener noreferrer">force push</a>.
+</div>
+</div>
+</div>
+<button disabled="disabled" data-testid="protect-button" data-event-tracking="protect_branch" data-event-label="repository_settings" type="submit" class="gl-button btn btn-md btn-confirm"><span class="gl-button-text">
+Protect
+</span>
+</button>
+<button type="reset" class="gl-button btn btn-md btn-default gl-ml-2 js-toggle-button"><span class="gl-button-text">
+Cancel
+</span>
+</button></form>
+</div>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<div class="protected-branches-list js-protected-branches-list" data-testid="protected-branches-list">
+<div class="flash-container"></div>
+{branches}
+</div>
+<div class="crud-pagination gl-flex gl-justify-center gl-p-3" data-testid="crud-pagination">
+</div>
+</div>
+</section>
+</div>
+</div>
+</section>
+<section class="settings no-animate" data-testid="protected-tag-settings-content" id="js-protected-tags-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Protected tags" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Protected tags
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Limit access to creating and updating tags.
+<a href="/help/user/project/protected_tags.md">What are protected tags?</a>
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<p class="gl-text-subtle">
+By default, protected tags restrict who can modify the tag.
+<a href="/help/user/project/protected_tags.md">Learn more.</a>
+</p>
+<section data-testid="haml-crud" class=" crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong js-toggle-container " id="protected-tags"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Protected tags
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="tag-icon"><use href="{sprite}#tag"></use></svg>
+<span>
+{tag_count}
+</span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<button data-testid="crud-action-toggle" class="gl-button btn btn-sm btn-default  js-toggle-button js-toggle-content" type="button"><span class="gl-button-text">
+Add tag
+</span>
+</button></div>
+</header>
+<div class="gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3 js-toggle-content gl-hidden" data-testid="crud-form">
+<h4 class="gl-mt-0">
+Protect a tag
+</h4>
+<form class="new-protected-tag js-new-protected-tag" id="new_protected_tag" action="/{project}/-/protected_tags" accept-charset="UTF-8" method="post"><input name="update_section" type="hidden" value="js-protected-tags-settings">
+<div class="form-group">
+<label for="protected_tag_name">Tag</label>
+<div class="protected-tags-dropdown">
+<input autocomplete="off" type="hidden" name="protected_tag[name]" id="protected_tag_name">
+<div class="dropdown"><button class="dropdown-menu-toggle js-protected-tag-select js-filter-submit wide monospace !gl-w-auto" type="button" data-show-no="true" data-show-any="true" data-show-upcoming="true" data-project-id="{id}" data-testid="tags-dropdown" data-toggle="dropdown"><span class="dropdown-toggle-text">Select tag or create wildcard</span><svg class="s16 dropdown-menu-toggle-icon" data-testid="chevron-down-icon"><use href="{sprite}#chevron-down"></use></svg></button><div class="dropdown-menu dropdown-select dropdown-menu-selectable capitalize-header git-revision-dropdown"><div class="dropdown-input"><input type="search" data-testid="dropdown-input-field" class="dropdown-input-field" placeholder="Search protected tags" autocomplete="off"><svg class="s16 dropdown-input-search" data-testid="search-icon"><use href="{sprite}#search"></use></svg><svg class="s16 dropdown-input-clear js-dropdown-input-clear" data-testid="close-icon"><use href="{sprite}#close"></use></svg></div><div data-testid="dropdown-list-content" class="dropdown-content"></div><div class="dropdown-footer"><ul class="dropdown-footer-list">
+<li>
+<button class="dropdown-create-new-item-button js-dropdown-create-new-item" title="New Protected Tag">
+Create wildcard
+<code></code>
+</button>
+</li>
+</ul>
+</div><div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div></div></div>
+<div class="form-text gl-text-subtle">
+<a href="/help/user/project/protected_tags.md#wildcard-protected-tags" target="_blank" rel="noopener noreferrer">Wildcards</a> such as <code>v*</code> or <code>*-release</code> are supported.
+</div>
+</div>
+</div>
+<div class="form-group">
+<label for="protected_tag_create_access_levels_attributes">Allowed to create</label>
+<div class="create_access_levels-container">
+<div class="create_access_levels-container">
+<div class="js-allowed-to-create"></div>
+</div>
+</div>
+</div>
+<button disabled="disabled" data-testid="protect-tag-button" type="submit" class="gl-button btn btn-md btn-confirm"><span class="gl-button-text">
+Protect
+</span>
+</button>
+<button type="reset" class="gl-button btn btn-md btn-default gl-ml-2 js-toggle-button"><span class="gl-button-text">
+Cancel
+</span>
+</button></form>
+</div>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<div class="protected-tags-list js-protected-tags-list">
+{tags}
+</div>
+</div>
+</section>
+</div>
+</div>
+</section>

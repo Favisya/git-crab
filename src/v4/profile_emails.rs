@@ -5,7 +5,7 @@ use crate::{
     sessions::{
         authenticate_browser, recovery::send_mail, redirect_to_login, same_origin, valid_email,
     },
-    web::{accepts_html, auxiliary_page, escape, stock_settings},
+    web::{accepts_html, escape, stock_settings},
 };
 use axum::{
     Form, Json, Router,
@@ -23,10 +23,6 @@ use uuid::Uuid;
 
 const PAGE: &str = "/-/profile/emails";
 pub(crate) const CONFIRM: &str = "/profile/emails/confirmation";
-const ASSETS: &str = concat!(
-    r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-    r#"<link rel="stylesheet" href="/assets/dashboard.css">"#,
-);
 
 pub(crate) fn browser_routes() -> Router<App> {
     Router::new()
@@ -281,7 +277,6 @@ async fn page(
     let mut rows = String::new();
     let addresses = addresses(&app.db, actor, None).await?;
     let count = addresses.len();
-    let stock = stock_settings::enabled(app, stock_settings::EMAILS);
     let (commit, public, notifications): (Option<String>, Option<String>, Option<String>) =
         sqlx::query_as(
             "SELECT CASE WHEN use_primary_commit_email THEN coalesce(selected_commit_email,primary_email) END,
@@ -302,47 +297,48 @@ async fn page(
     for address in addresses {
         let id = address.id;
         let email = escape(&address.email);
-        let verified = if address.confirmed_at.is_some() {
-            "Verified"
+        let (variant, verified) = if address.confirmed_at.is_some() {
+            ("success", "Verified")
         } else {
-            "Unverified"
+            ("danger", "Unverified")
         };
+        let badge = format!(
+            r#"<span class="gl-mr-2">{email}</span>
+<span class="gl-badge badge badge-pill badge-{variant}"><span class="gl-badge-content">{verified}</span></span>"#
+        );
         let usages = [
-            (commit.as_deref(), "Commit email"),
-            (public.as_deref(), "Public email"),
-            (notifications.as_deref(), "Default notification email"),
+            (commit.as_deref(), "Commit email", "Used for web based operations, such as edits and merges."),
+            (public.as_deref(), "Public email", "Your public email will be displayed on your public profile."),
+            (notifications.as_deref(), "Default notification email", r#"Used for account notifications if a <a href="/-/profile/notifications" class="!gl-text-link">group-specific email address</a> is not set."#),
         ]
         .into_iter()
-        .filter(|(value, _)| *value == Some(address.email.as_str()))
-        .map(|(_, label)| format!("<li>{label}</li>"))
+        .filter(|(value, _, _)| *value == Some(address.email.as_str()))
+        .map(|(_, label, message)| format!(r#"<li class="gl-mt-2">{label}<div class="gl-text-subtle gl-text-sm">{message}</div></li>"#))
         .collect::<String>();
         if address.primary_address {
             rows.push_str(&format!(
-                r#"<li><strong>{email}</strong> <span>{verified}</span><ul><li>Primary email</li>{usages}</ul></li>"#
+                r#"<li class="!gl-px-5">{badge}<ul><li class="gl-mt-2">Primary email
+<div class="gl-text-subtle gl-text-sm">Used for avatar detection. You can change it in your <a href="/-/user_settings/profile" class="!gl-text-link">profile settings</a>.</div>
+</li>{usages}</ul></li>"#
             ));
             continue;
         }
         let resend = if address.confirmed_at.is_none() {
             format!(
-                r#"<form action="{PAGE}/{id}/resend_confirmation_instructions" method="post">
-                <input type="hidden" name="_method" value="put"><button class="btn btn-default btn-sm gl-button">Resend confirmation email</button></form>"#,
+                r#"<a href="{PAGE}/{id}/resend_confirmation_instructions" data-method="put" rel="nofollow" class="gl-button btn btn-sm btn-default gl-mt-2"><span class="gl-button-text">Resend confirmation email</span></a>"#
             )
         } else {
             String::new()
         };
-        let remove = if stock {
-            format!(
-                r#"<a href="{PAGE}/{id}" data-method="delete" rel="nofollow" data-confirm="Are you sure?" data-confirm-btn-variant="danger" data-testid="delete-email-link" class="btn btn-danger btn-sm gl-button">Remove</a>"#
-            )
-        } else {
-            format!(
-                r#"<form action="{PAGE}/{id}" method="post"><input type="hidden" name="_method" value="delete">
-            <button class="btn btn-danger btn-sm gl-button" data-testid="delete-email-link">Remove</button></form>"#
-            )
-        };
+        let sprite = stock_settings::SPRITE;
         rows.push_str(&format!(
-            r#"<li data-testid="email-row-content"><strong>{email}</strong> <span>{verified}</span><ul>{usages}</ul>
-            <div class="gl-flex gl-gap-3">{resend}{remove}</div></li>"#,
+            r#"<li class="!gl-px-5" data-testid="email-row-content">
+<div class="gl-flex gl-justify-between gl-flex-wrap gl-gap-3">
+<div>{badge}<ul>{usages}</ul></div>
+<div class="gl-flex gl-items-end gl-grow gl-flex-wrap-reverse gl-gap-3 -gl-m-2 @sm/panel:gl-justify-end">
+{resend}
+<a href="{PAGE}/{id}" data-method="delete" data-confirm="Are you sure?" data-confirm-btn-variant="danger" data-testid="delete-email-link" class="gl-button btn btn-md btn-default btn-default-tertiary btn-icon has-tooltip" aria-label="Remove" title="Remove" rel="nofollow"><svg class="s16 gl-button-icon"><use href="{sprite}#remove"></use></svg></a>
+</div></div></li>"#
         ));
     }
     let notice = notice.map_or_else(String::new, |message| {
@@ -358,17 +354,14 @@ async fn page(
         rows = rows,
         notice = notice
     );
-    if stock {
-        return stock_settings::render(
-            app,
-            headers,
-            actor,
-            stock_settings::EMAILS,
-            stock_settings::Body::html(&content),
-        )
-        .await;
-    }
-    Ok(auxiliary_page(headers, "Emails", &content, false, ASSETS))
+    stock_settings::render(
+        app,
+        headers,
+        actor,
+        stock_settings::EMAILS,
+        stock_settings::Body::html(&content),
+    )
+    .await
 }
 
 async fn owner(app: &App, headers: &HeaderMap) -> WebResult<(String, [u8; 32])> {

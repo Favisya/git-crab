@@ -1,0 +1,28 @@
+<div class="gl-card">
+<div class="gl-card-header gl-px-5 gl-py-4 gl-border-b-1 gl-border-b-solid gl-border-default">
+<div class="gl-flex gl-grow">
+<h4 class="gl-text-base gl-leading-24 gl-m-0">Change group URL</h4>
+</div>
+<p class="gl-text-subtle gl-text-sm gl-m-0">
+Changing a group's URL can have unintended side effects.
+<a target="_blank" rel="noopener noreferrer" href="/help/user/group/manage.md#change-a-groups-path">Learn more</a>.
+</p>
+</div>
+<div class="gl-card-body gl-px-5 gl-py-4">
+<form class="gl-show-field-errors" id="edit_group_{group_id}" enctype="multipart/form-data" action="/{path}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><input type="hidden" name="authenticity_token" value="{csrf}" autocomplete="off">
+<div class="form-group">
+<div class="input-group gl-field-error-anchor">
+<div class="group-root-path input-group-prepend has-tooltip" data-placement="bottom" title="/{path}">
+<div class="input-group-text"><span>{base}</span></div>
+</div>
+<input autocomplete="off" type="hidden" name="group[parent_id]" id="group_parent_id">
+<input placeholder="open-source" class="form-control" required="required" pattern="[a-zA-Z0-9_\.][a-zA-Z0-9_\-\.]{{0,254}}[a-zA-Z0-9_\-]|[a-zA-Z0-9_]" title="Choose a group path that does not start with a dash or end with a period. It can also contain alphanumeric characters and underscores." maxlength="255" data-bind-in="" size="255" type="text" value="{slug}" name="group[path]" id="group_path">
+</div>
+</div>
+<button class="gl-button btn btn-md btn-confirm btn-danger-secondary" type="submit"><span class="gl-button-text">
+Change group URL
+</span>
+</button>
+</form>
+</div>
+</div>

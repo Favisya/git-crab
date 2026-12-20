@@ -21,6 +21,10 @@ mod delivery;
 mod incoming;
 pub(crate) use delivery::worker;
 
+pub(super) fn incoming_enabled() -> bool {
+    incoming::address("test").is_some()
+}
+
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(
@@ -104,7 +108,7 @@ pub(super) async fn subscribed(
         .map_err(internal)
 }
 
-async fn change(
+pub(super) async fn change(
     State(app): State<App>,
     headers: HeaderMap,
     Path((id, iid)): Path<(String, i64)>,

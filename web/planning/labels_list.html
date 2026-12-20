@@ -1,0 +1,27 @@
+<div id="js-promote-label-modal"></div>
+<p class="gl-text-subtle gl-mt-5 gl-mb-0">
+{intro}
+</p>
+<div class="labels-container gl-flex gl-flex-col gl-gap-5 gl-mt-5">
+{top}
+<section class="other-labels crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong  " data-testid="haml-crud" id="other-labels"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">{title}
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="label-icon"><use href="{icons}#label"></use></svg>
+<span>
+{count}
+</span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border !gl-m-0" data-testid="crud-body">
+<ul class="js-other-labels manage-labels-list">
+{rows}
+</ul>
+<div class="crud-pagination gl-flex gl-justify-center gl-p-3" data-testid="crud-pagination">{pagination}
+</div>
+</div>
+</section></div>

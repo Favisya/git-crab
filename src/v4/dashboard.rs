@@ -1,6 +1,9 @@
+pub(super) mod activity;
 mod groups;
+pub(super) use groups::legacy_group;
 mod home_reviews;
-mod recent;
+pub(super) mod recent;
+mod search;
 use crate::{
     App,
     access::{WebError, WebResult, identify_v4, internal},
@@ -16,6 +19,27 @@ use axum::{
 use serde::Deserialize;
 use serde_json::Value;
 
+#[derive(Deserialize)]
+pub(super) enum Visibility {
+    #[serde(rename = "0")]
+    Private,
+    #[serde(rename = "10")]
+    Internal,
+    #[serde(rename = "20")]
+    Public,
+}
+
+impl Visibility {
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Private => "private",
+            Self::Internal => "internal",
+            Self::Public => "public",
+        }
+        .into()
+    }
+}
+
 const PAGES: &[&str] = &[
     "/dashboard",
     "/dashboard/home",
@@ -26,9 +50,13 @@ const PAGES: &[&str] = &[
     "/dashboard/projects/member",
     "/dashboard/projects/inactive",
     "/dashboard/merge_requests",
+    "/dashboard/merge_requests/",
+    "/dashboard/merge_requests/merged",
+    "/dashboard/merge_requests/search",
     "/dashboard/work_items",
     "/dashboard/issues",
     "/dashboard/todos",
+    "/dashboard/milestones",
     "/dashboard/groups",
     "/dashboard/groups/member",
     "/dashboard/groups/inactive",
@@ -45,12 +73,30 @@ const PAGES: &[&str] = &[
 ];
 
 pub fn is_page(path: &str) -> bool {
-    PAGES.contains(&path) || path.starts_with("/groups/")
+    PAGES.contains(&path) || path.starts_with("/groups/") || super::profiles::is_page(path)
 }
 
 pub fn routes() -> Router<App> {
     let mut app = Router::new()
-        .route("/assets/dashboard.css", get(css))
+        .route(
+            "/projects",
+            axum::routing::post(super::project_creation::create_from_form),
+        )
+        .route(
+            "/groups",
+            axum::routing::post(super::groups::create_from_form),
+        )
+        .route("/dashboard/labels.json", get(search::labels))
+        .route("/dashboard/milestones.json", get(search::milestones))
+        .route("/-/autocomplete/users", get(super::profiles::list))
+        .route("/-/autocomplete/award_emojis", get(search::reactions))
+        .route("/search", get(search::results))
+        .route("/search/count", get(search::count))
+        .route("/search/autocomplete", get(search::autocomplete))
+        .route(
+            "/{owner}/{project}/-/files/{*reference}",
+            get(search::files),
+        )
         .route(
             "/-/emojis/4/emojis.json",
             get(|| async {
@@ -60,11 +106,20 @@ pub fn routes() -> Router<App> {
                 )
             }),
         )
-        .route("/assets/dashboard.js", get(script))
-        .route("/assets/dashboard/{asset}", get(illustration))
-        .route("/api/dashboard/activity", get(activity))
+        .route("/api/dashboard/activity", get(activity::list))
+        .route("/{owner}/{project}/-/activity", get(activity::project_feed))
+        .merge(super::profiles::routes())
+        .route("/dashboard/groups.json", get(groups::browser_list))
+        .route("/explore/groups.json", get(groups::browser_list))
         .route("/api/dashboard/groups", get(groups::list))
-        .route("/groups/{*path}", get(groups::page))
+        .route("/{group}", get(groups::namespace))
+        .route(
+            "/groups/{*path}",
+            get(groups::page)
+                .post(super::planning_pages::group_write)
+                .put(super::planning_pages::group_write)
+                .delete(super::planning_pages::group_write),
+        )
         .route(
             "/api/dashboard/home-merge-requests",
             get(home_reviews::list),
@@ -85,15 +140,20 @@ pub fn routes() -> Router<App> {
 }
 
 async fn explore_page(
+    axum::extract::OriginalUri(path): axum::extract::OriginalUri,
     State(app): State<App>,
     headers: HeaderMap,
 ) -> WebResult<axum::response::Response> {
     super::viewer(&app, &headers).await?;
-    Ok(web::page(&headers))
+    if path.path() == "/explore" {
+        return Ok(axum::response::Redirect::temporary("/explore/projects").into_response());
+    }
+    Ok(web::dashboard(&headers))
 }
 
 async fn dashboard_page(
     State(app): State<App>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<axum::response::Response> {
     if !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key("private-token") {
@@ -106,49 +166,29 @@ async fn dashboard_page(
         )
             .into_response());
     }
+    if uri.path() == "/dashboard/activity"
+        && headers
+            .get("x-requested-with")
+            .is_some_and(|v| v == "XMLHttpRequest")
+    {
+        return activity::feed(
+            &app,
+            &headers,
+            axum::extract::Query::try_from_uri(&uri)
+                .map_err(|_| super::bad_request("Invalid activity query"))?
+                .0,
+        )
+        .await
+        .map(IntoResponse::into_response);
+    }
+    if uri.path() == "/dashboard/issues" {
+        let path = uri
+            .query()
+            .map(|q| format!("/dashboard/work_items?{q}"))
+            .unwrap_or_else(|| "/dashboard/work_items".into());
+        return Ok(axum::response::Redirect::temporary(&path).into_response());
+    }
     web::home(State(app), headers).await
-}
-
-async fn illustration(
-    axum::extract::Path(name): axum::extract::Path<String>,
-) -> WebResult<impl IntoResponse> {
-    let body = match name.as_str() {
-        "group-new.svg" => include_str!("../../web/dashboard/group-new.svg"),
-        "group-import.svg" => include_str!("../../web/dashboard/group-import.svg"),
-        "empty-groups-md.svg" => include_str!("../../web/dashboard/empty-groups-md.svg"),
-        "empty-projects-md.svg" => include_str!("../../web/dashboard/empty-projects-md.svg"),
-        "status-success-sm.svg" => include_str!("../../web/dashboard/status-success-sm.svg"),
-        "search-sm.svg" => include_str!("../../web/dashboard/search-sm.svg"),
-        "project-create-new-sm.svg" => {
-            include_str!("../../web/dashboard/project-create-new-sm.svg")
-        }
-        "project-create-from-template-sm.svg" => {
-            include_str!("../../web/dashboard/project-create-from-template-sm.svg")
-        }
-        "project-import-sm.svg" => include_str!("../../web/dashboard/project-import-sm.svg"),
-        _ => return Err(crate::access::missing()),
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/svg+xml"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        body,
-    ))
-}
-
-async fn css() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../web/dashboard.css"),
-    )
-}
-
-async fn script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../web/dashboard.js"),
-    )
 }
 
 #[derive(Deserialize)]
@@ -209,10 +249,15 @@ async fn projects(
     if page == 0 {
         return Err(invalid("Invalid page"));
     }
-    let query = include_str!("dashboard/projects.sql").replace(
-        "/* ORDER */",
-        &format!("{field} {direction}, api_id {direction}"),
-    );
+    let query = include_str!("dashboard/projects.sql")
+        .replace(
+            "/* CONTRIBUTIONS */",
+            include_str!("dashboard/contributions.sql"),
+        )
+        .replace(
+            "/* ORDER */",
+            &format!("{field} {direction}, api_id {direction}"),
+        );
     let mut response: Value = sqlx::query_scalar(&query)
         .bind(&actor)
         .bind(tab)
@@ -271,35 +316,4 @@ async fn projects(
         }
     }
     Ok(Json(response))
-}
-
-#[derive(Deserialize)]
-struct Activity {
-    filter: Option<String>,
-    page: Option<u32>,
-}
-
-async fn activity(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Query(q): Query<Activity>,
-) -> WebResult<Json<Value>> {
-    let actor = identify_v4(&app.db, &headers).await?;
-    let filter = q.filter.as_deref().unwrap_or("your_activity");
-    let page = q.page.unwrap_or(1);
-    if !matches!(
-        filter,
-        "your_activity" | "your_projects" | "starred" | "followed"
-    ) || page == 0
-    {
-        return Err(WebError(StatusCode::BAD_REQUEST, "Invalid activity query"));
-    }
-    let events = sqlx::query_scalar(include_str!("dashboard/activity.sql"))
-        .bind(actor)
-        .bind(filter)
-        .bind(i64::from(page - 1) * 20)
-        .fetch_one(&app.db)
-        .await
-        .map_err(internal)?;
-    Ok(Json(events))
 }

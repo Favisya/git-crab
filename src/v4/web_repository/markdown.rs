@@ -15,6 +15,14 @@ use url::{ParseError, Url};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
 
+pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
+    crate::v4::issues::validate_text(text, 65536, false)?;
+    Ok(Json(json!({
+        "body": render_with_uploads(text, None),
+        "references": {"users": [], "suggestions": [], "commands": ""}
+    })))
+}
+
 pub(in crate::v4) fn supports_path(path: &str) -> bool {
     let extension = std::path::Path::new(path)
         .extension()
@@ -41,25 +49,37 @@ pub(super) async fn load(repo: &Repo, commit: &str, path: &str) -> WebResult<Opt
     if !supports_path(path) {
         return Ok(None);
     }
-    read_text(repo, commit, path).await
+    read_text(repo, commit, path, MARKDOWN_LIMIT).await
 }
 
-pub(super) async fn read_text(repo: &Repo, commit: &str, path: &str) -> WebResult<Option<String>> {
+pub(super) async fn read_text(
+    repo: &Repo,
+    commit: &str,
+    path: &str,
+    limit: u64,
+) -> WebResult<Option<String>> {
     let blob = lookup_blob(repo, commit, path).await?;
-    let bytes = repo
-        .read(&["cat-file", "blob", &blob.id], MARKDOWN_LIMIT)
-        .await?;
-    Ok(source(&bytes).map(str::to_owned))
+    let bytes = repo.read(&["cat-file", "blob", &blob.id], limit).await?;
+    if bytes.is_empty() || bytes.contains(&0) || pointer(&bytes).is_some() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(bytes).ok())
 }
 
 pub(super) async fn page(repo: &Repo, commit: &str, path: &str) -> WebResult<Response> {
     let text = load(repo, commit, path).await?.ok_or_else(missing)?;
+    // CE projects/blob/viewers/_markup supplies this wrapper for the blob
+    // and repository README. Work-item descriptions own their own .md root.
+    let html = format!(
+        r#"<div class="file-content js-markup-content md">{}</div>"#,
+        render(&text)
+    );
     Ok((
         [
             (header::CACHE_CONTROL, "no-store"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
-        Json(json!({"html": render(&text)})),
+        Json(json!({"html": html})),
     )
         .into_response())
 }

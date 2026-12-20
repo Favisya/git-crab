@@ -12,10 +12,6 @@ use serde_json::Value;
 const CROPPER_STYLE: &str = "/assets/lazy_bundles/cropper-ace23d4acfd06e21f41aee8a0dc434fdd7597117f8c0dc585956bcac13a8739e.css";
 const CROPPER_MODAL: &str = "/assets/webpack/bootstrapModal.17ee9138.chunk.js";
 
-pub(super) fn enabled(app: &App) -> bool {
-    stock_settings::enabled(app, PROFILE)
-}
-
 pub(super) fn avatar_controls(app: &App, browser: bool, has_avatar: bool) -> (String, String) {
     if !browser
         || !app

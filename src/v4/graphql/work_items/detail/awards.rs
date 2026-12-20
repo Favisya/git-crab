@@ -13,36 +13,34 @@ use async_graphql::{
 use axum::http::StatusCode;
 use uuid::Uuid;
 
-use super::WidgetType;
+use super::{
+    WidgetType,
+    notes::{Target, wiki},
+};
 
-pub(super) type AwardEmojiConnection = Connection<OpaqueCursor<i64>, AwardEmoji>;
+pub(in crate::v4::graphql) type AwardEmojiConnection = Connection<OpaqueCursor<i64>, AwardEmoji>;
 
 #[derive(SimpleObject)]
-pub(super) struct AwardEmoji {
-    name: String,
-    user: PipelineUser,
+pub(in crate::v4::graphql) struct AwardEmoji {
+    pub(super) name: String,
+    pub(super) user: PipelineUser,
 }
 
-const WORK_ITEM_GID: &str = "gid://gitlab/WorkItem/";
-
-struct AwardableId(i64);
+struct AwardableId(Target);
 
 #[Scalar(name = "AwardableID")]
 impl ScalarType for AwardableId {
     fn parse(value: Value) -> InputValueResult<Self> {
-        let Value::String(value) = value else {
+        let Value::String(text) = value else {
             return Err(InputValueError::expected_type(value));
         };
-        value
-            .strip_prefix(WORK_ITEM_GID)
-            .and_then(|id| id.parse().ok())
-            .filter(|id| *id > 0)
+        Target::parse(&text)
             .map(Self)
-            .ok_or_else(|| InputValueError::custom("Invalid work item ID"))
+            .ok_or_else(|| InputValueError::custom("Invalid awardable ID"))
     }
 
     fn to_value(&self) -> Value {
-        Value::String(format!("{WORK_ITEM_GID}{}", self.0))
+        self.0.value()
     }
 }
 
@@ -66,13 +64,12 @@ pub(in crate::v4::graphql) async fn toggle(
     input: AwardEmojiToggleInput,
 ) -> Result<AwardEmojiTogglePayload> {
     let request = ctx.data::<ApiRequest>()?;
-    let result = issue_awards::toggle_work_item(
-        &request.app,
-        &request.headers,
-        input.awardable_id.0,
-        &input.name,
-    )
-    .await;
+    let result = match input.awardable_id.0 {
+        Target::Item(id) => {
+            issue_awards::toggle_work_item(&request.app, &request.headers, id, &input.name).await
+        }
+        target => wiki::toggle(request, target, &input.name).await,
+    };
     let (award_emoji, errors) = match result {
         Ok(award) => (
             award.map(|award| AwardEmoji {

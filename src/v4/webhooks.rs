@@ -29,6 +29,7 @@ use url::Url;
 use uuid::Uuid;
 
 mod branch_filter;
+mod forms;
 pub(crate) mod import;
 pub(crate) mod payload;
 pub(crate) mod system;

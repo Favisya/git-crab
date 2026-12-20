@@ -148,6 +148,45 @@ async fn browser(app: &App, headers: &HeaderMap, uri: &Uri) -> Result<(String, [
     }
 }
 
+fn scope_description(scope: &str) -> String {
+    let (title, description) = match scope {
+        "read_user" => (
+            "Read your personal information",
+            "Grants read-only access to your profile through the /user API endpoint, which includes username, public email, and full name. Also grants access to read-only API endpoints under /users.",
+        ),
+        "api" => (
+            "Access the API on your behalf",
+            "Grants complete read/write access to the API, including all groups and projects, the container registry, the dependency proxy, and the package registry.",
+        ),
+        "read_api" => (
+            "Read Api",
+            "Grants read access to the API, including all groups and projects, the container registry, and the package registry.",
+        ),
+        "read_repository" => (
+            "Allows read-only access to the repository",
+            "Grants read-only access to repositories on private projects using Git-over-HTTP or the Repository Files API.",
+        ),
+        "write_repository" => (
+            "Allows read-write access to the repository",
+            "Grants read-write access to repositories on private projects using Git-over-HTTP (not using the API).",
+        ),
+        "read_registry" => (
+            "Read the container registry",
+            "Grants read-only access to the container registry on private projects.",
+        ),
+        "write_registry" => (
+            "Write to the container registry",
+            "Grants write access to the container registry on private projects.",
+        ),
+        _ => return web::escape(scope),
+    };
+    format!(
+        include_str!("../web/settings/oauth_scope.html"),
+        title = title,
+        description = description
+    )
+}
+
 async fn prompt(
     State(app): State<App>,
     headers: HeaderMap,
@@ -162,7 +201,10 @@ async fn prompt(
         Ok(scopes) => scopes,
         Err(error) => return Ok(input.reply(redirect, "error", error)),
     };
-    browser(&app, &headers, &uri).await?;
+    let (actor, _) = browser(&app, &headers, &uri).await?;
+    let (account_id,display_name,admin): (i64,String,bool) = sqlx::query_as(
+        "SELECT api_id,coalesce(display_name,username),instance_admin FROM accounts WHERE username=$1"
+    ).bind(&actor).fetch_one(&app.db).await.map_err(oauth_db)?;
     let mut fields = String::new();
     for (name, value) in [
         ("client_id", Some(input.client_id.as_str())),
@@ -183,18 +225,52 @@ async fn prompt(
             ));
         }
     }
-    let content = format!(
+    let name = web::escape(&client.name);
+    let warning = if admin {
+        format!(
+            "You are an administrator. Authorizing <strong>{name}</strong> will let it act as an administrator. Only continue if you trust this application."
+        )
+    } else {
+        format!("Make sure you trust <strong>{name}</strong> before authorizing.")
+    };
+    let body = format!(
         include_str!("../web/settings/oauth_authorize.html"),
-        name = web::escape(&client.name),
-        scopes = web::escape(&scopes.join(", ")),
-        fields = fields
+        name = name,
+        fields = fields,
+        brand = web::brand::current().name_html(),
+        account_id = account_id,
+        display_name = web::escape(&display_name),
+        username = web::escape(&actor),
+        warning = warning,
+        scopes = scopes
+            .iter()
+            .map(|s| scope_description(s))
+            .collect::<String>(),
+        domain = web::escape(redirect.host_str().unwrap_or(redirect.scheme())),
     );
-    let mut response = web::auxiliary_page(&headers, "Authorization required", &content, false, "");
+    let mut response = crate::v4::web_repository::stock_shell::application(
+        &app,
+        &headers,
+        &uri,
+        web::Content {
+            title: "Authorization required".into(),
+            body,
+            guest: false,
+            assets: String::new(),
+            lang: sessions::page_locale(&headers),
+        },
+    )
+    .await
+    .map_err(Failure::new)?;
     let policy = response
         .headers()
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|value| value.to_str().ok())
-        .expect("settings page has a content security policy");
+        .ok_or_else(|| {
+            Failure::new(internal(
+                "OAuth page is missing its content security policy",
+            ))
+        })?;
     // Chromium applies form-action to redirects reached by submitting the consent form.
     let allowed = format!(
         "form-action 'self' {};",

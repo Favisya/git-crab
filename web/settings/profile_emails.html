@@ -1,22 +1,66 @@
-<div class="profile-settings">
-  {notice}
-  <section class="settings-section js-search-settings-section">
-    <div class="settings-sticky-header"><h2 class="gl-mb-0">Email addresses</h2></div>
-    <p class="gl-text-subtle">Control emails linked to your account</p>
-    {warning}
-    <section class="crud gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-p-2" data-testid="haml-crud">
-      <header class="crud-header gl-flex gl-items-center gl-justify-between gl-px-3 gl-py-2">
-        <h2 class="gl-m-0 gl-text-base" data-testid="crud-title">Linked emails <span class="gl-text-subtle gl-font-normal" data-testid="crud-count">{count}</span></h2>
-      </header>
-      <details class="gl-p-3">
-        <summary class="btn btn-default btn-sm gl-button gl-w-fit" data-testid="toggle-email-address-field">Add new email</summary>
-        <form class="gl-mt-3 gl-max-w-80" action="/-/profile/emails" method="post">
-          <label for="email_email">Email address</label>
-          <input id="email_email" type="email" name="email[email]" autocomplete="email" class="gl-form-input gl-form-input-xl" data-testid="email-address-field" maxlength="254" required>
-          <button class="btn btn-confirm btn-md gl-button gl-mt-3" data-testid="add-email-address-button">Add email address</button>
-        </form>
-      </details>
-      <ul class="content-list gl-bg-default gl-rounded-lg" data-testid="crud-body">{rows}</ul>
-    </section>
-  </section>
+<!-- GitLab CE profiles/emails/index.html.haml -->
+{notice}
+<section class="settings-section js-search-settings-section">
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+Email addresses
+</h2>
 </div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Control emails linked to your account
+
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+{warning}
+<section data-testid="haml-crud" class=" crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong js-toggle-container " id="linked-emails"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Linked emails
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="mail-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#mail"></use></svg>
+<span>
+{count}
+</span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+
+<button data-testid="toggle-email-address-field" class="gl-button btn btn-sm btn-default  js-toggle-button js-toggle-content" type="button"><span class="gl-button-text">
+Add new email
+
+</span>
+
+</button></div>
+</header>
+<div class="gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3 js-toggle-content gl-hidden" data-testid="crud-form">
+<h4 class="gl-mt-0">
+Add new email
+</h4>
+<form action="/-/profile/emails" accept-charset="UTF-8" method="post"><div class="form-group">
+<label class="label-bold" for="email_email">Email address</label>
+<input class="form-control gl-form-input gl-form-input-xl" data-testid="email-address-field" type="email" autocomplete="email" maxlength="254" required name="email[email]" id="email_email">
+</div>
+<div class="gl-mt-3">
+<button data-testid="add-email-address-button" type="submit" class="gl-button btn btn-md btn-confirm "><span class="gl-button-text">
+Add email address
+</span>
+
+</button>
+<button type="reset" class="gl-button btn btn-md btn-default gl-ml-2 js-toggle-button"><span class="gl-button-text">
+Cancel
+
+</span>
+
+</button></div>
+</form>
+</div>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<ul class="content-list">
+{rows}
+</ul>
+
+</div>
+</section>
+</div>
+</section>

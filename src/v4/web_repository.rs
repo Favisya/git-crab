@@ -6,10 +6,9 @@ use super::{
 };
 use crate::{
     App,
-    access::{Permission, WebResult, identify, internal, missing},
+    access::{WebResult, identify, internal, missing},
     repository::{LIST_LIMIT, Repo, clean_path, reference_names, tree_entries},
     reviews::Revisions,
-    web::render_page,
 };
 use axum::{
     Json,
@@ -18,17 +17,30 @@ use axum::{
 };
 use serde_json::json;
 
+pub(crate) use super::commit_comments::post as post_commit_comment;
 pub(super) mod markdown;
 pub(crate) mod stock_artifacts;
 mod stock_blob;
+mod stock_commit;
 pub(crate) mod stock_compare;
+pub(crate) mod stock_editor;
 pub(crate) mod stock_environment;
 pub(crate) mod stock_job;
 pub(crate) mod stock_lists;
 pub(crate) mod stock_merge_request;
 mod stock_overview;
 pub(crate) mod stock_pipeline;
-pub(super) mod stock_shell;
+pub(crate) mod stock_shell;
+
+fn human_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
 
 pub(crate) fn guest(headers: &HeaderMap) -> &'static str {
     if headers.contains_key(header::AUTHORIZATION) || headers.contains_key("private-token") {
@@ -61,7 +73,7 @@ pub(crate) async fn home_owner(
     owner: &str,
     name: &str,
     allow_metadata: bool,
-) -> WebResult<(String, bool, bool)> {
+) -> WebResult<(String, bool)> {
     let user = viewer(app, headers).await?;
     let path = format!("{owner}/{name}");
     let scope = if allow_metadata {
@@ -72,10 +84,7 @@ pub(crate) async fn home_owner(
     match find_from(app, &user, &path, scope).await {
         Ok(project) if allow_metadata || project.code_visible() => {
             let metadata_only = !project.code_visible();
-            let manage_webhooks = crate::sessions::has_browser_authorization(headers)
-                && Permission::from_role(&project.role)
-                    .is_ok_and(|permission| permission >= Permission::Maintain);
-            Ok((project.owner, metadata_only, manage_webhooks))
+            Ok((project.owner, metadata_only))
         }
         Ok(_) => Err(missing()),
         Err(err) if user.is_empty() && err.0 == StatusCode::NOT_FOUND => {
@@ -106,21 +115,84 @@ pub(crate) async fn stock_project_overview(
     headers: &HeaderMap,
     owner: &str,
     project: &str,
+) -> WebResult<Response> {
+    let actor = viewer(app, headers).await?;
+    let project = find_from(app, &actor, &format!("{owner}/{project}"), VISIBLE_PROJECTS).await?;
+    if !project.code_visible() {
+        return stock_blob::overview(
+            app,
+            &project,
+            &actor,
+            crate::sessions::page_locale(headers),
+            stock_overview::View::Activity(headers),
+        )
+        .await;
+    }
+    let (project, repo) = open_repository(app, actor, project)?;
+    stock_blob::project(app, &project, &repo, crate::sessions::page_locale(headers)).await
+}
+
+pub(crate) async fn legacy_blob(
+    app: &App,
+    headers: &HeaderMap,
+    owner: &str,
+    name: &str,
+    uri: &Uri,
 ) -> WebResult<Option<Response>> {
-    if !app
-        .stock_ce_assets
-        .as_ref()
-        .is_some_and(|assets| assets.project_overview)
-    {
-        return Ok(None);
+    let params = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    let param = |name: &str| params.clone().find_map(|(k, v)| (k == name).then_some(v));
+    let kind = match param("view").as_deref() {
+        Some("commit") => {
+            let sha = param("sha").ok_or_else(missing)?;
+            let (_, repo) = readable_repository(app, headers, &format!("{owner}/{name}")).await?;
+            let sha = resolve_sha(&repo, &sha).await?;
+            let url = stock_shell::with_path(
+                &app.origin,
+                owner.split('/').chain([name, "-", "commit", &sha]),
+            )?;
+            return Ok(Some(Redirect::temporary(url.path()).into_response()));
+        }
+        Some("history") => "commits",
+        Some("file") => "blob",
+        None if param("file").is_some() => "blob",
+        None if param("ref").is_some() || param("path").is_some() => "tree",
+        Some("tree") => "tree",
+        Some("new-file") => "new",
+        Some("edit-file") => "edit",
+        _ => return Ok(None),
+    };
+    let (project, _) = readable_repository(app, headers, &format!("{owner}/{name}")).await?;
+    let raw = param("ref");
+    let (reference, namespace) = match raw.as_deref() {
+        None | Some("HEAD") | Some("") => (project.default_branch.as_str(), Some("heads")),
+        Some(r) if r.starts_with("refs/heads/") => (&r[11..], Some("heads")),
+        Some(r) if r.starts_with("refs/tags/") => (&r[10..], Some("tags")),
+        Some(r) => (r, None),
+    };
+    let path = param("path").or_else(|| param("file")).unwrap_or_default();
+    clean_path(&path)?;
+    let mut url = stock_shell::with_path(
+        &app.origin,
+        owner
+            .split('/')
+            .chain([name, "-", kind])
+            .chain(reference.split('/'))
+            .chain(path.split('/').filter(|s| !s.is_empty())),
+    )?;
+    if let Some(namespace) = namespace {
+        url.query_pairs_mut().append_pair("ref_type", namespace);
     }
-    let (project, repo) = readable_repository(app, headers, &format!("{owner}/{project}")).await?;
-    if repo.commit(None).await?.is_none() {
-        return Ok(None);
+    for (key, value) in params.filter(|(k, _)| {
+        matches!(
+            k.as_ref(),
+            "blame" | "ignore_revs" | "plain" | "line" | "file_name" | "template"
+        )
+    }) {
+        url.query_pairs_mut().append_pair(&key, &value);
     }
-    stock_blob::project(app, &project, &repo, crate::sessions::page_locale(headers))
-        .await
-        .map(Some)
+    Ok(Some(
+        Redirect::temporary(&url[url::Position::BeforePath..]).into_response(),
+    ))
 }
 
 pub(crate) async fn history_root(
@@ -299,11 +371,17 @@ pub(super) async fn resolve_commit_prefix(repo: &Repo, id: &str) -> WebResult<St
 }
 
 async fn commit_page(
+    app: &App,
+    project: &super::Project,
     repo: &Repo,
     headers: &HeaderMap,
     tail: &str,
     uri: &Uri,
 ) -> WebResult<Response> {
+    if let Some((reference, operation)) = tail.split_once('/') {
+        let sha = resolve_sha(repo, reference).await?;
+        return stock_commit::endpoint(app, project, repo, &sha, operation, uri).await;
+    }
     let (reference, extension) = match tail.rsplit_once('.') {
         Some((reference, format @ ("diff" | "patch" | "html"))) => (reference, Some(format)),
         _ => (tail, None),
@@ -314,11 +392,7 @@ async fn commit_page(
         .map(|(_, format)| format);
     let format = extension.or(query_format.as_deref()).unwrap_or("html");
     if format == "html" {
-        let mut location = url::form_urlencoded::Serializer::new(String::from(guest(headers)));
-        location
-            .append_pair("view", "commit")
-            .append_pair("sha", &sha);
-        return Ok(render_page(headers, &location.finish()));
+        return stock_commit::page(app, headers, project, repo, sha, uri).await;
     }
     let parent = review_changes::first_parent(repo, &sha).await?;
     let bytes = match format {
@@ -473,7 +547,7 @@ pub(crate) async fn browse(
             .into_response());
     }
     if kind == "commit" {
-        return commit_page(&repo, headers, tail, uri).await;
+        return commit_page(app, &info, &repo, headers, tail, uri).await;
     }
     let mut query = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes());
     let mut formats = query;
@@ -562,7 +636,7 @@ pub(crate) async fn browse(
         match viewer.as_deref() {
             Some("rich") => return markdown::page(&repo, &sha, path).await,
             Some("simple") => {
-                let source = markdown::read_text(&repo, &sha, path)
+                let source = markdown::read_text(&repo, &sha, path, LIST_LIMIT)
                     .await?
                     .ok_or_else(missing)?;
                 let lines = crate::web::plain_lines(&source, LIST_LIMIT as usize).ok_or(
@@ -600,25 +674,17 @@ pub(crate) async fn browse(
                 )
                 .await;
             }
-            let eligible =
-                kind == "blob" && (assets.repository_pages || markdown::supports_path(path));
-            if eligible {
-                match markdown::read_text(&repo, &sha, path).await {
-                    Ok(Some(_)) => {
-                        return stock_blob::page(
-                            app,
-                            &info,
-                            &repo,
-                            reference,
-                            path,
-                            ref_type.as_deref(),
-                            stock_blob::View::Blob(crate::sessions::page_locale(headers)),
-                        )
-                        .await;
-                    }
-                    Ok(None) | Err(crate::access::WebError(StatusCode::PAYLOAD_TOO_LARGE, _)) => {}
-                    Err(error) => return Err(error),
-                }
+            if kind == "blob" && (assets.repository_pages || markdown::supports_path(path)) {
+                return stock_blob::page(
+                    app,
+                    &info,
+                    &repo,
+                    reference,
+                    path,
+                    ref_type.as_deref(),
+                    stock_blob::View::Blob(crate::sessions::page_locale(headers)),
+                )
+                .await;
             }
         }
         if kind == "commits" {
@@ -633,27 +699,21 @@ pub(crate) async fn browse(
             let revision = super::web_history::Revision {
                 reference,
                 path,
-                sha: &sha,
                 is_file: object_type == b"blob\n",
                 ambiguous,
             };
-            return super::web_history::page(app, headers, &info, &repo, revision, uri).await;
+            return super::web_history::page(app, headers, &info, &repo, revision).await;
         }
     }
-    let mut location = url::form_urlencoded::Serializer::new(String::from(guest(headers)));
-    location
-        .append_pair("ref", reference)
-        .append_pair("path", path)
-        .append_pair(
-            "view",
-            match kind {
-                "blob" => "file",
-                "new" => "new-file",
-                "edit" => "edit-file",
-                _ => "tree",
-            },
-        );
-    Ok(render_page(headers, &location.finish()))
+    if matches!(kind, "new" | "edit") && stock_shell::enabled(app) {
+        let new_file = (kind == "new")
+            .then(|| axum::extract::Query::try_from_uri(uri))
+            .transpose()
+            .map_err(|_| super::bad_request("Invalid new file parameters"))?
+            .map(|params| params.0);
+        return stock_editor::page(app, headers, &info, &repo, reference, path, new_file).await;
+    }
+    Err(missing())
 }
 
 #[cfg(test)]

@@ -361,6 +361,63 @@ async fn change(
     Ok(Json(result.json(false)))
 }
 
+pub(super) async fn writer(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+) -> WebResult<(uuid::Uuid, sqlx::Transaction<'static, sqlx::Postgres>)> {
+    let (actor, token) = crate::access::authenticated_v4(&app.db, headers).await?;
+    let ctx = Context::issue_member_for(app, actor, id).await?;
+    ctx.require_writer()?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    ctx.lock_issue_membership(&mut tx).await?;
+    if !super::issues::available(&mut *tx, ctx.project.id, &ctx.actor).await? {
+        return Err(forbidden());
+    }
+    crate::access::lock_token(&mut tx, &ctx.actor, &token).await?;
+    lock(&mut tx, ctx.project.id).await?;
+    Ok((ctx.project.id, tx))
+}
+
+pub(super) async fn save_form(
+    app: &App,
+    headers: &HeaderMap,
+    path: &str,
+    id: Option<i64>,
+    name: String,
+    color: String,
+    description: String,
+) -> WebResult<()> {
+    if let Some(id) = id {
+        let edit = Edit {
+            new_name: Some(name),
+            color: Some(color),
+            description: Some(description),
+            name: None,
+            label_id: None,
+            archived: None,
+            priority: None,
+        };
+        let _ = change(app, headers, path, &id.to_string(), edit).await?;
+    } else {
+        let new = New {
+            name,
+            color,
+            description,
+            archived: false,
+            priority: None,
+        };
+        let _ = create(
+            State(app.clone()),
+            headers.clone(),
+            Path(path.to_owned()),
+            Input(new),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn edit(
     State(app): State<App>,
     headers: HeaderMap,

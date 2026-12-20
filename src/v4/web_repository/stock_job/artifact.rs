@@ -1,3 +1,4 @@
+use super::super::human_bytes;
 use super::{Job, redirect, session, stock_shell};
 use crate::{
     App,
@@ -16,7 +17,9 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
-const ASSETS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/ci_status-a006c60710290cfcd08d0078175fd4a707bd5222916575db6bd236cbd8a8bbe8.css">"#;
+const ASSETS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/tree-7b67aca2f82c51b641848341366e88a3147232a62a6a1827c0e9db130b16e82c.css">
+<link rel="stylesheet" href="/assets/page_bundles/projects-e92cc37bd5ca9eb9e6aba38cff827c4af6b78a0160510ae2416cd83acf9a2da7.css">
+<link rel="stylesheet" href="/assets/page_bundles/ci_status-a006c60710290cfcd08d0078175fd4a707bd5222916575db6bd236cbd8a8bbe8.css">"#;
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
@@ -185,44 +188,45 @@ fn entry_path(job: &Job, action: &str, path: &str) -> String {
     format!("{}/artifacts/{action}/{suffix}", job.path)
 }
 
-fn human_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-    }
-}
-
-fn icon(name: &str) -> String {
+fn header(job: &Job, id: i64) -> String {
+    let pipeline = &job.entity["pipeline"];
+    let user = &job.entity["user"];
+    let get = |field: &Value| escape(field.as_str().unwrap_or_default());
+    let reference = pipeline["ref"].as_str().unwrap_or_default();
+    let status = super::detailed_status(job.status(), &job.path);
+    let branch = reference
+        .split('/')
+        .map(|s| utf8_percent_encode(s, PATH_SEGMENT).to_string())
+        .collect::<Vec<_>>()
+        .join("/");
     format!(
-        r#"<svg class="gl-icon s16" aria-hidden="true"><use href="{}#{name}"></use></svg>"#,
-        stock_shell::SPRITE_ICONS,
+        include_str!("../../../../web/artifacts/header.html"),
+        sprite = stock_shell::SPRITE_ICONS,
+        job = escape(&job.path),
+        status = escape(job.status()),
+        icon = get(&status["icon"]),
+        label = get(&status["label"]),
+        id = id,
+        project = escape(&format!("/{}",job.project_path)),
+        pipeline = escape(&job.pipeline_path),
+        pipeline_id = pipeline["id"],
+        sha = get(&pipeline["sha"]),
+        short_sha = get(&job.entity["commit"]["short_id"]),
+        branch = escape(&branch),
+        reference = escape(reference),
+        username = get(&user["username"]),
+        display_name = get(&user["name"]),
+        avatar = user["avatar_url"].as_str().map(|src|format!(r#"<img class="gl-avatar gl-avatar-s24 gl-avatar-circle" height="24" width="24" loading="lazy" alt="" src="{}">"#,escape(src))).unwrap_or_default(),
+        date = get(&job.entity["created_at"]),
     )
 }
 
-fn header(job: &Job, id: i64) -> String {
-    let pipeline = &job.entity["pipeline"];
-    let commit = job.entity["commit"]["short_id"]
-        .as_str()
-        .unwrap_or_default();
-    let reference = pipeline["ref"].as_str().unwrap_or_default();
-    let status = super::detailed_status(job.status(), &job.path);
-    let status_icon = status["icon"].as_str().map(icon).unwrap_or_default();
-    let status_text = status["text"].as_str().unwrap_or_default();
+fn directory_row(target: &str, name: &str) -> String {
     format!(
-        r#"<div class="content-block build-header top-area page-content-header">
-<div class="header-content">{status_icon} <span>{status_text}</span>
-<strong>Job <a class="js-build-id" href="{job_path}">#{id}</a></strong> in pipeline
-<strong><a href="{pipeline_path}">#{pipeline_id}</a></strong> for
-<strong>{commit}</strong> from <strong>{reference}</strong></div></div>"#,
-        status_text = escape(status_text),
-        job_path = escape(&job.path),
-        pipeline_path = escape(&job.pipeline_path),
-        pipeline_id = pipeline["id"],
-        commit = escape(commit),
-        reference = escape(reference),
+        include_str!("../../../../web/artifacts/directory.html"),
+        sprite = stock_shell::SPRITE_ICONS,
+        target = escape(target),
+        name = escape(name)
     )
 }
 
@@ -277,65 +281,67 @@ async fn page(
             .iter()
             .find(|entry| entry.path == path && entry.kind == "file")
             .ok_or_else(missing)?;
-        let raw = escape(&entry_path(job, "raw", path));
-        let name = escape(&entry.name);
-        let size = entry.size.map(human_bytes).unwrap_or_default();
+        let clipboard = json!({"text":path,"gfm":format!("`{path}`")});
+        body.push_str("</div>");
         write!(
             body,
-            r#"</div><article class="file-holder">
-<div class="js-file-title file-title-flex-parent gl-justify-between gl-gap-3 gl-px-4 gl-py-3">
-<div>{} <strong>{name}</strong> <span>{size}</span></div>
-<div class="file-actions"><a class="gl-button btn btn-default" href="{raw}?inline=false" download="{name}">{} Download</a></div>
-</div><div class="gl-p-5">The source could not be displayed because it is stored as a job artifact.
-You can <a href="{raw}">download it</a> instead.</div></article>"#,
-            icon("doc-text"),
-            icon("download"),
+            include_str!("../../../../web/artifacts/file.html"),
+            raw = escape(&entry_path(job, "raw", path)),
+            name = escape(&entry.name),
+            path = escape(path),
+            size = entry.size.map(human_bytes).unwrap_or_default(),
+            sprite = stock_shell::SPRITE_ICONS,
+            clipboard = escape(&clipboard.to_string()),
         )
         .expect("writing to a String succeeds");
     } else {
-        let download = format!("{}/artifacts/download", job.path);
-        write!(
-            body,
-            r#"<div class="tree-controls"><a href="{}" rel="nofollow" download="" class="download gl-button btn btn-default">{} Download artifacts archive</a></div></div>
-<div class="tree-content-holder"><table class="table tree-table">
-<thead><tr><th>Name</th><th>Size</th><th class="gl-w-8" aria-label="Actions"></th></tr></thead><tbody>"#,
-            escape(&download),
-            icon("download"),
-        )
-        .expect("writing to a String succeeds");
+        let mut rows = String::new();
         if !directory.is_empty() {
             let parent = directory.rsplit_once('/').map_or("", |(parent, _)| parent);
-            let target = escape(&entry_path(job, "browse", parent));
-            write!(body, r#"<tr class="tree-item"><td class="tree-item-file-name">{} <a href="{target}">..</a></td><td></td><td></td></tr>"#, icon("folder"))
-                .expect("writing to a String succeeds");
+            rows.push_str(&directory_row(&entry_path(job, "browse", parent), ".."));
         }
         for entry in entries {
-            let path = entry.path.trim_end_matches('/');
-            let Some(path) = valid_path(path) else {
+            let Some(path) = valid_path(entry.path.trim_end_matches('/')) else {
                 continue;
             };
-            let name = escape(&entry.name);
             if entry.kind == "directory" {
-                let target = escape(&entry_path(job, "browse", &entry.path));
-                write!(body, r#"<tr class="tree-item" data-link="{target}"><td class="tree-item-file-name">{} <a href="{target}" class="str-truncated" data-testid="directory-name-link"><span>{name}</span></a></td><td></td><td></td></tr>"#, icon("folder"))
-                    .expect("writing to a String succeeds");
+                rows.push_str(&directory_row(
+                    &entry_path(job, "browse", path),
+                    &entry.name,
+                ));
             } else {
-                let target = escape(&entry_path(job, "file", path));
-                let raw = escape(&entry_path(job, "raw", path));
-                let size = entry.size.map(human_bytes).unwrap_or_default();
-                write!(body, r#"<tr class="tree-item js-artifact-tree-row" data-link="{target}" data-external-link="false"><td class="tree-item-file-name">{} <a href="{target}" class="str-truncated"><span>{name}</span></a></td><td>{size}</td><td><a href="{raw}?inline=false" title="Download" aria-label="Download" target="_blank" rel="noopener" download="{name}">{}</a></td></tr>"#, icon("doc-text"), icon("download"))
-                    .expect("writing to a String succeeds");
+                write!(
+                    rows,
+                    include_str!("../../../../web/artifacts/row.html"),
+                    sprite = stock_shell::SPRITE_ICONS,
+                    target = escape(&entry_path(job, "file", path)),
+                    raw = escape(&entry_path(job, "raw", path)),
+                    name = escape(&entry.name),
+                    size = entry.size.map(human_bytes).unwrap_or_default(),
+                )
+                .expect("writing to a String succeeds");
             }
         }
-        body.push_str("</tbody></table></div>");
+        write!(
+            body,
+            include_str!("../../../../web/artifacts/browse.html"),
+            sprite = stock_shell::SPRITE_ICONS,
+            job = escape(&job.path),
+            rows = rows,
+        )
+        .expect("writing to a String succeeds");
     }
     body.push_str("</div>");
 
-    let page_id = if file {
-        "projects:artifacts:file"
+    let (page_id, entry) = if file {
+        ("projects:artifacts:file", "pages.projects.artifacts.file")
     } else {
-        "projects:artifacts:browse"
+        (
+            "projects:artifacts:browse",
+            "pages.projects.artifacts.browse",
+        )
     };
+    let assets = format!("{ASSETS}{}", stock_shell::scripts(&[entry]));
     let title = format!(
         "{}Artifacts · {} (#{id}) · Jobs",
         if path.is_empty() {
@@ -353,7 +359,7 @@ You can <a href="{raw}">download it</a> instead.</div></article>"#,
             lang: sessions::page_locale(headers),
             active: "build/jobs",
             body: &body,
-            assets: ASSETS,
+            assets: &assets,
             id: page_id,
             type_id: "",
             title: &title,

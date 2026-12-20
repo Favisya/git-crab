@@ -1,9 +1,10 @@
-use super::{Account, ScopedNotification};
+//! GitLab CE profiles/notifications/show and the group_settings and project_settings partials.
+use super::{Account, NOTIFICATIONS};
 use crate::{
     App,
-    access::WebResult,
+    access::{WebResult, internal},
     v4::notification_settings,
-    web::{escape, stock_settings},
+    web::{escape, pagination, stock_settings},
 };
 use axum::{
     http::{HeaderMap, header},
@@ -25,27 +26,34 @@ pub(super) async fn address_script() -> impl IntoResponse {
     )
 }
 
-pub(super) fn enabled(app: &App) -> bool {
-    stock_settings::enabled(app, stock_settings::NOTIFICATIONS)
-}
-
 pub(super) async fn render(
     app: &App,
     headers: &HeaderMap,
     actor: &str,
-    account: &Account,
-    scoped: &str,
+    account: Option<&Account>,
+    page: u32,
     notice: &str,
 ) -> WebResult<Response> {
     let level = notification_settings::account_level(app, actor).await?;
-    let emails = email_list(account);
+    // Address fields are browser-only, as are updates to notification preferences.
+    let address = account.map_or_else(String::new, |account| {
+        format!(
+            include_str!("../../web/settings/notification_address.html"),
+            emails = email_list(account),
+            primary = escape(account.primary_email.as_deref().unwrap_or_default()),
+            notification_email = escape(account.notification_email.as_deref().unwrap_or_default()),
+        )
+    });
+    let scoped = if let Some(account) = account {
+        scoped_sections(app, actor, account, page, &level).await?
+    } else {
+        String::new()
+    };
     let content = format!(
         include_str!("../../web/settings/stock_notifications.html"),
-        emails = emails,
-        primary = escape(account.primary_email.as_deref().unwrap_or_default()),
-        notification_email = escape(account.notification_email.as_deref().unwrap_or_default()),
+        address = address,
         levels = dropdown(&level, ""),
-        checked = if account.notified_of_own_activity {
+        checked = if account.is_some_and(|user| user.notified_of_own_activity) {
             "checked"
         } else {
             ""
@@ -84,11 +92,32 @@ fn dropdown(level: &str, scope: &str) -> String {
     )
 }
 
-pub(super) fn row(setting: &ScopedNotification, group: Option<&Account>) -> String {
+#[derive(sqlx::FromRow)]
+struct ScopedNotification {
+    id: i64,
+    name: String,
+    path: String,
+    namespace: Option<String>,
+    level: String,
+    notification_email: Option<String>,
+}
+
+fn row(setting: &ScopedNotification, account: &Account, global: &str) -> String {
     let id = setting.id;
     let name = escape(&setting.name);
     let path = escape(&setting.path);
-    let (scope, prefix, email) = if let Some(account) = group {
+    let (scope, link, email) = if let Some(namespace) = &setting.namespace {
+        let namespace = escape(namespace);
+        (
+            format!(
+                r#"data-project-id="{id}" data-container-class="gl-mr-3" data-disabled="false""#
+            ),
+            format!(
+                r#"<a title="{name}" class="gl-link" href="/{path}"><span class="namespace-name">{namespace} / </span><span class="project-name">{name}</span></a>"#
+            ),
+            String::new(),
+        )
+    } else {
         let value = escape(setting.notification_email.as_deref().unwrap_or_default());
         let emails = email_list(account);
         let email = format!(
@@ -101,19 +130,16 @@ pub(super) fn row(setting: &ScopedNotification, group: Option<&Account>) -> Stri
         );
         (
             format!(r#"data-group-id="{id}" data-disabled="false""#),
-            "/groups/",
+            format!(r#"<a href="/groups/{path}">{name}</a>"#),
             email,
         )
-    } else {
-        (
-            format!(
-                r#"data-project-id="{id}" data-container-class="gl-mr-3" data-disabled="false""#
-            ),
-            "/",
-            String::new(),
-        )
     };
-    let icon = match setting.level.as_str() {
+    let level = if setting.level == "global" {
+        global
+    } else {
+        setting.level.as_str()
+    };
+    let icon = match level {
         "disabled" => "notifications-off",
         "watch" => "eye",
         "mention" => "at",
@@ -121,47 +147,92 @@ pub(super) fn row(setting: &ScopedNotification, group: Option<&Account>) -> Stri
         _ => "notifications",
     };
     let levels = dropdown(&setting.level, &scope);
-    let sprite = stock_settings::SPRITE;
     format!(
-        r##"<li class="gl-py-3">
-  <div class="gl-justify-between gl-items-center @md/panel:gl-flex">
-    <div class="gl-mb-2 @md/panel:gl-mb-0"><svg class="s16 gl-mr-2" aria-hidden="true"><use href="{sprite}#{icon}"></use></svg><a href="{prefix}{path}">{name}</a></div>
-    <div class="gl-flex gl-gap-3 gl-flex-wrap">{levels}{email}</div>
-  </div>
-</li>"##
+        include_str!("../../web/settings/notification_row.html"),
+        sprite = stock_settings::SPRITE,
+        icon = icon,
+        link = link,
+        levels = levels,
+        email = email
     )
 }
 
-pub(super) fn scoped_sections(
-    group_rows: &str,
-    project_rows: &str,
-    previous: &str,
-    next: &str,
-    group_count: i64,
-    project_count: usize,
-) -> String {
-    let groups = if group_rows.is_empty() {
-        r#"<p class="gl-text-subtle">You do not belong to any groups yet.</p>"#.to_owned()
+fn section(kind: &str, title: &str, count: usize, rows: String, links: &str) -> String {
+    let projects = kind == "project";
+    let body = if count == 0 {
+        format!(r#"<div class="gl-text-subtle">You do not belong to any {kind}s yet.</div>"#)
     } else {
-        format!(r#"<ul class="content-list">{group_rows}</ul>"#)
+        format!(r#"<ul class="content-list">{rows}</ul>"#)
     };
-    let projects = if project_rows.is_empty() {
-        r#"<p class="gl-text-subtle">You do not belong to any projects yet.</p>"#.to_owned()
+    let pagination = if !projects && count > 0 {
+        format!(
+            r#"<div class="crud-pagination gl-flex gl-justify-center gl-p-3" data-testid="crud-pagination">{links}</div>"#
+        )
     } else {
-        format!(r#"<ul class="content-list">{project_rows}</ul>"#)
+        String::new()
     };
     format!(
-        r#"<section class="gl-mt-5 gl-border gl-rounded-base">
-  <div class="gl-p-4"><h2 class="gl-heading-4">Groups <span class="gl-badge">{group_count}</span></h2></div>
-  <div class="gl-px-4">{groups}</div>
-  <nav class="gl-flex gl-gap-3 gl-px-4" aria-label="Notification groups">{previous}{next}</nav>
-</section>
-<section class="gl-mt-5 gl-border gl-rounded-base">
-  <div class="gl-p-4">
-    <h2 class="gl-heading-4">Projects <span class="gl-badge">{project_count}</span></h2>
-    <p class="gl-text-subtle">To specify the notification level per project of a group you belong to, visit the project page and change the notification level there.</p>
-  </div>
-  <div class="gl-px-4">{projects}</div>
-</section>"#
+        include_str!("../../web/settings/notification_section.html"),
+        kind = kind,
+        title = title,
+        count = count,
+        sprite = stock_settings::SPRITE,
+        classes = if projects { "gl-mt-5 " } else { "" },
+        description = if projects {
+            r#"<p class="gl-text-sm gl-text-subtle gl-leading-normal !gl-mb-0" data-testid="crud-description">To specify the notification level per project of a group you belong to, visit the project page and change the notification level there.</p>"#
+        } else {
+            ""
+        },
+        body = body,
+        pagination = pagination
+    )
+}
+
+async fn scoped_sections(
+    app: &App,
+    actor: &str,
+    account: &Account,
+    page: u32,
+    global: &str,
+) -> WebResult<String> {
+    const PER_PAGE: u32 = 20;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM namespace_membership m JOIN namespaces n ON n.id=m.namespace_id
+         WHERE m.actor=$1 AND n.kind='group'",
+    )
+    .bind(actor)
+    .fetch_one(&app.db)
+    .await
+    .map_err(internal)?;
+    let total_pages = u32::try_from(count).unwrap_or(u32::MAX).div_ceil(PER_PAGE);
+    let current = page.clamp(1, total_pages.max(1));
+    let groups: Vec<ScopedNotification> = sqlx::query_as(
+        "SELECT n.id,n.name,n.full_path AS path,NULL::text AS namespace,coalesce(s.level,'global') AS level,s.notification_email
+         FROM namespace_membership m JOIN namespaces n ON n.id=m.namespace_id
+         LEFT JOIN account_scoped_notification_settings s ON s.username=m.actor AND s.namespace_id=n.id
+         WHERE m.actor=$1 AND n.kind='group' ORDER BY lower(n.name),n.full_path LIMIT $2 OFFSET $3",
+    ).bind(actor).bind(i64::from(PER_PAGE)).bind(i64::from(current-1)*i64::from(PER_PAGE))
+     .fetch_all(&app.db).await.map_err(internal)?;
+    let projects: Vec<ScopedNotification> = sqlx::query_as(
+        "SELECT p.api_id AS id,p.display_name AS name,p.owner||'/'||p.name AS path,s.level,s.notification_email,
+           (SELECT string_agg(ancestor.name,' / ' ORDER BY k.ordinality)
+            FROM unnest(n.traversal_ids) WITH ORDINALITY k(id,ordinality)
+            JOIN namespaces ancestor ON ancestor.id=k.id) AS namespace
+         FROM account_scoped_notification_settings s JOIN forge_visible_projects($1) p ON p.id=s.project_id
+         JOIN namespaces n ON n.id=p.namespace_id
+         WHERE s.username=$1 ORDER BY lower(p.display_name),p.api_id",
+    ).bind(actor).fetch_all(&app.db).await.map_err(internal)?;
+    let links = pagination::render(current, total_pages, |n| {
+        format!("{NOTIFICATIONS}?page={n}")
+    });
+    let rows = |settings: &[ScopedNotification]| {
+        settings
+            .iter()
+            .map(|setting| row(setting, account, global))
+            .collect::<String>()
+    };
+    Ok(
+        section("group", "Groups", count as usize, rows(&groups), &links)
+            + &section("project", "Projects", projects.len(), rows(&projects), ""),
     )
 }

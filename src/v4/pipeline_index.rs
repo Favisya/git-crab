@@ -15,9 +15,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Copy, Clone, PartialEq, Eq, async_graphql::Enum)]
+#[graphql(name = "PipelineScopeEnum")]
 #[serde(rename_all = "lowercase")]
-enum Scope {
+pub(super) enum Scope {
     #[default]
     All,
     Finished,
@@ -60,9 +61,11 @@ impl Filters {
             cursor: self.after.or(self.before),
         })
     }
+}
 
-    fn tag(&self) -> Option<bool> {
-        match self.scope {
+impl Scope {
+    pub(super) fn tag(self) -> Option<bool> {
+        match self {
             Scope::Branches => Some(false),
             Scope::Tags => Some(true),
             _ => None,
@@ -122,7 +125,7 @@ struct Pipeline {
     can_manage: bool,
 }
 
-const FILTER: &str = "FROM ci_pipelines c WHERE c.project_id=$1
+pub(super) const FILTER: &str = "FROM ci_pipelines c WHERE c.project_id=$1
     AND ($2::boolean IS NULL OR c.tag=$2)
     AND (NOT $3 OR c.status IN ('success','warning','failed','canceled','skipped'))
     AND ($4::text IS NULL OR c.branch=$4)
@@ -149,7 +152,7 @@ pub(crate) async fn index(
             "SELECT count(*) FROM (SELECT c.id {FILTER} LIMIT 1001) counted"
         ))
         .bind(project.id)
-        .bind(filters.tag())
+        .bind(filters.scope.tag())
         .bind(finished)
         .bind(&filters.reference)
         .bind(&status)
@@ -192,7 +195,7 @@ pub(crate) async fn index(
          ) jobs ORDER BY c.id {order}"
     ))
     .bind(project.id)
-    .bind(filters.tag())
+    .bind(filters.scope.tag())
     .bind(finished)
     .bind(&filters.reference)
     .bind(&status)
@@ -373,6 +376,18 @@ pub(crate) async fn configuration(
     Path(id): Path<String>,
 ) -> WebResult<impl IntoResponse> {
     let (project, repo) = repository(&app, &headers, &id).await?;
+    let (has_ci, can_clear_cache) = configuration_for(&app, &project, &repo).await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"has_ci":has_ci,"can_clear_cache":can_clear_cache})),
+    ))
+}
+
+pub(super) async fn configuration_for(
+    app: &App,
+    project: &super::Project,
+    repo: &Repo,
+) -> WebResult<(bool, bool)> {
     let default = format!("refs/heads/{}", project.default_branch);
     let matches = repo
         .output(&["ls-tree", "-z", &default, "--", ".gitlab-ci.yml"], 4096)
@@ -383,12 +398,9 @@ pub(crate) async fn configuration(
     } else {
         false
     };
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({"has_ci": matches.is_some_and(|data|
-            data.starts_with(b"100644 blob ") || data.starts_with(b"100755 blob ")),
-            "can_clear_cache": can_clear_cache})),
-    ))
+    let has_ci = matches
+        .is_some_and(|data| data.starts_with(b"100644 blob ") || data.starts_with(b"100755 blob "));
+    Ok((has_ci, can_clear_cache))
 }
 
 pub(super) async fn clear_runner_cache(app: &App, headers: &HeaderMap, id: &str) -> WebResult<()> {

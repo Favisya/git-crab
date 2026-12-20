@@ -36,6 +36,22 @@ def assert_commit_downloads(url, env, clone, sha):
             assert response.content == content, (fmt, sha, len(content), len(response.content))
 
 
+def pipeline_template(page, project, base):
+    page.goto(project.web_url + "/-/pipelines")
+    expect(page.get_by_role("heading", name="Get started with GitCrab CI/CD")).to_be_visible()
+    with page.expect_popup() as popup:
+        page.get_by_role("link", name="Try test template").click()
+    editor = popup.value
+    expect(editor.get_by_test_id("file-name-field")).to_have_value(".gitlab-ci.yml")
+    template = requests.get(base + "/api/v4/templates/gitlab_ci_ymls/Getting-Started", timeout=5).json()["content"]
+    expect(editor.locator("#editor .monaco-editor").first).to_contain_text(template.splitlines()[0][:24])
+    editor.get_by_test_id("blob-edit-header-commit-button").click()
+    editor.get_by_test_id("commit-change-modal-commit-button").click()
+    expect(editor.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
+    assert project.files.raw(".gitlab-ci.yml", ref=project.default_branch).decode() == template
+    editor.close()
+
+
 def exercise(root):
     env = os.environ | {
         "GIT_AUTHOR_NAME": "File Owner", "GIT_AUTHOR_EMAIL": "owner@example.invalid",
@@ -114,10 +130,17 @@ def exercise(root):
 
             git("checkout", "-b", "large-directory", old)
             (clone / "many").mkdir()
-            for index in range(101):
-                (clone / "many" / f"page-{index:03}.txt").write_text(f"file {index}\n")
+            # CE prefetches up to 1000 entries before showing the pagination button.
+            for index in range(1001):
+                (clone / "many" / f"page-{index:04}.txt").write_text(f"file {index}\n")
             git("add", "many")
             git("commit", "-m", "<docs> Add a larger directory")
+            git("push", "origin", "large-directory")
+
+            (clone / "large.txt").write_bytes(b"large file " * (1 << 20))
+            (clone / "empty.txt").touch()
+            git("add", "large.txt", "empty.txt")
+            git("commit", "-m", "Add large and empty files")
             git("push", "origin", "large-directory")
 
             names = [unusual, "large-directory"]
@@ -134,11 +157,18 @@ def exercise(root):
                 distances[ref] = {"behind": behind, "ahead": ahead}
             assert diverging.json() == distances, (diverging.json(), distances)
 
+            expect.set_options(timeout=20000)
             browser = pw.chromium.launch(executable_path=os.environ["CHROMIUM"])
             page = browser.new_page(locale="en-US")
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.goto(url)
+            sidebar = page.get_by_test_id("project-page-sidebar")
+            expect(sidebar.get_by_role("link", name="README", exact=True)).to_have_attribute(
+                "href", urlsplit(url).path + "/-/blob/main/README.md"
+            )
+            expect(sidebar.get_by_role("link", name="Add LICENSE")).to_have_count(0)
+            expect(sidebar).not_to_contain_text("Project Storage")
             menu = page.get_by_test_id("code-dropdown")
             menu.get_by_role("button", name="Code").click()
             expect(menu.locator("input#copy-http-url-input")).to_have_value(project.http_url_to_repo)
@@ -160,18 +190,17 @@ def exercise(root):
             page.goto(url)
             table = page.get_by_test_id("file-tree-table")
             expect(table.get_by_role("link", name="docs", exact=True)).to_be_visible()
-            expect(page.get_by_test_id("blob-viewer-content").get_by_role("heading", name="Read me")).to_be_visible()
+            readme = page.get_by_test_id("blob-viewer-content").locator(".file-content.js-markup-content.md")
+            expect(readme.get_by_role("heading", name="Read me")).to_be_visible()
             expect(table.get_by_text("Add README and docs").first).to_be_visible()
             table.get_by_role("link", name="Add README and docs").first.click()
             expect(page).to_have_url(url + "/-/commit/" + old)
-            expect(page.locator("#commit-view").get_by_test_id("page-heading")).to_have_text("Add README and docs")
-            expect(page.locator("#commit-parents a")).to_have_text(initial[:8])
-            expect(page.get_by_test_id("file-tree-container")).to_contain_text("docs/" + name)
-            page.locator("#commit-filter").fill("docs")
-            expect(page.locator("#commit-file-list a")).to_have_count(1)
-            page.locator("#commit-layout").select_option("parallel")
-            expect(page.locator(".commit-line-text.added").first).to_be_visible()
-            page.get_by_test_id("commit-options-dropdown").click()
+            expect(page.get_by_test_id("page-heading")).to_have_text("Add README and docs")
+            expect(page.locator(".info-well a.commit-sha")).to_have_text(initial[:8])
+            expect(page.get_by_test_id("rd-diff-file")).to_have_count(2)
+            expect(page.locator(".rd-diff-file-link").filter(has_text=name)).to_have_count(1)
+            expect(page.locator(".rd-line-content[data-change=added]").first).to_be_visible()
+            page.get_by_test_id("commit-options-dropdown").get_by_test_id("base-dropdown-toggle").click()
             expect(page.get_by_test_id("plain-diff-link")).to_have_attribute("href", url.replace(base,"") + "/-/commit/" + old + ".diff")
             with page.expect_download() as download:
                 page.get_by_test_id("email-patches-link").click()
@@ -185,23 +214,30 @@ def exercise(root):
             table.get_by_test_id("file-name-link").filter(has_text=name).click()
             expect(page).to_have_url(blob)
             expect(page.get_by_test_id("file-title-content")).to_have_text(name)
-            assert page.locator("#source").text_content() == "<example> & value\nsecond line\n"
-            page.locator("#show-blame").click()
-            expect(page.locator("#blame-view")).to_contain_text("File Owner")
-            page.locator("#find-file").click()
-            page.locator("#find-file-query").fill("README")
-            page.locator("#find-file-results").get_by_role("link", name="README.md").click()
+            expect(page.locator("#blob-content pre code")).to_have_text("<example> & value\nsecond line\n")
+            page.get_by_test_id("blame-button").click()
+            expect(page.locator("main")).to_contain_text("File Owner")
+            page.get_by_role("button", name="Find file", exact=True).click()
+            page.get_by_role("dialog").get_by_role("searchbox").fill("~README")
+            page.get_by_role("dialog").get_by_role("link", name="README.md").first.click()
             expect(page.get_by_test_id("blob-viewer-file-content")).to_contain_text("An example")
             page.get_by_test_id("simple-blob-viewer-button").click()
-            expect(page.locator("#source")).to_contain_text("**example**")
+            expect(page.locator("main")).to_contain_text("**example**")
+
+            page.goto(url + "/-/blob/binary-side/binary.dat")
+            expect(page.get_by_role("link", name="Download (14 B)")).to_have_attribute("href", "/owner/repository-browser/-/raw/binary-side/binary.dat")
+            page.goto(url + "/-/blob/large-directory/large.txt")
+            expect(page.locator("main")).to_contain_text("too large")
+            page.goto(url + "/-/blob/large-directory/empty.txt")
+            expect(page.locator("main")).to_contain_text("Empty file")
 
             page.goto(url + "/-/tree/large-directory/many?ref_type=heads")
-            expect(table.get_by_role("link", name="page-000.txt")).to_be_visible()
+            expect(table.get_by_role("link", name="page-0000.txt")).to_be_visible()
             expect(table.get_by_role("link", name="<docs> Add a larger directory").first).to_be_visible()
-            last_page = table.get_by_role("link", name="page-100.txt")
+            last_page = table.get_by_role("link", name="page-1000.txt")
             expect(last_page).to_have_count(0)
-            table.get_by_role("button", name="Show more").click()
-            expect(last_page).to_have_attribute("href", re.compile(r"/many/page-100\.txt\?ref_type=heads$"))
+            table.get_by_role("button", name="Show more").click(timeout=30000)
+            expect(last_page).to_have_attribute("href", re.compile(r"/many/page-1000\.txt\?ref_type=heads$"))
             expect(table.get_by_role("button", name="Show more")).to_have_count(0)
 
             with browser.new_context(locale="en-US", viewport={"width": 390, "height": 844}) as handheld:
@@ -213,40 +249,62 @@ def exercise(root):
 
             with browser.new_context(locale="en-US", extra_http_headers={"Authorization":git_auth}) as writer:
                 first = writer.new_page()
+                first.on("pageerror", lambda exc: errors.append(str(exc)))
+                pipeline_template(first, gl.projects.create({"name": "ci-starter", "initialize_with_readme": True}), base)
+                first.goto(url)
+                sidebar = first.get_by_test_id("project-page-sidebar")
+                expect(sidebar).to_contain_text("Project Storage")
+                sidebar.get_by_role("link", name="Add LICENSE").click()
+                expect(first.get_by_test_id("file-name-field")).to_have_value("LICENSE")
                 first.goto(url)
                 first.get_by_test_id("ref-dropdown-container").get_by_test_id("base-dropdown-toggle").click()
                 first.get_by_test_id("listbox-search-input").fill("unUsually")
                 first.get_by_role("group", name=re.compile("^Branches")).get_by_role("option", name=unusual, exact=True).click()
                 expect(first).to_have_url(url + "/-/tree/" + encoded_ref + "?ref_type=heads")
-                first.get_by_test_id("add-to-tree").locator("summary").click()
-                first.get_by_test_id("new-file-menu-item").click()
+                first.get_by_role("button", name="Add to tree", exact=True).click()
+                first.get_by_test_id("new-file-menu-item").filter(visible=True).click()
                 first.get_by_test_id("file-name-field").fill("build/.gitlab-ci.yml")
                 first.get_by_test_id("template-selector").click()
-                first.get_by_role("button", name="Julia", exact=True).click()
+                first.get_by_text("Julia", exact=True).first.click()
                 template = requests.get(base+"/api/v4/templates/gitlab_ci_ymls/Julia", timeout=5).json()["content"]
-                expect(first.locator("#edit-contents")).to_have_value(template)
+                monaco = "#editor .monaco-editor"
+                expect(first.locator(monaco).first).to_contain_text(template.splitlines()[0][:24])
+                # CE fills the canonical template name. Save the selected content in a subdirectory.
+                first.get_by_test_id("file-name-field").fill("build/.gitlab-ci.yml")
                 first.get_by_test_id("blob-edit-header-commit-button").click()
                 first.get_by_test_id("commit-change-modal-commit-button").click()
                 expect(first.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
                 assert project.files.raw("build/.gitlab-ci.yml", ref=unusual).decode() == template
-                first.get_by_test_id("action-dropdown").locator("summary").click()
-                first.get_by_test_id("edit-menu-item").click()
+                first.get_by_test_id("action-dropdown").get_by_test_id("base-dropdown-toggle").click()
+                expect(first.get_by_test_id("ide-menu-item")).to_have_count(0)
+                first.get_by_test_id("edit-menu-item").filter(visible=True).click()
+                first.wait_for_url(re.compile(r"/-/edit/"))
                 second = writer.new_page()
                 second.goto(first.url)
-                expect(second.locator("#edit-contents")).to_have_value(template)
+                expect(second.locator(monaco).first).to_contain_text(template.splitlines()[0][:24])
                 for tab, content in ((first, "stages: [test]\n"), (second, "stale change\n")):
-                    tab.locator("#edit-contents").fill(content)
+                    tab.locator(monaco).first.click()
+                    tab.keyboard.press("Control+a")
+                    tab.keyboard.insert_text(content)
                     tab.get_by_test_id("blob-edit-header-commit-button").click()
                     tab.get_by_test_id("commit-change-modal-commit-button").click()
                     if tab is first:
                         expect(tab.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
                     else:
-                        expect(tab.get_by_role("alert")).to_contain_text("File changed")
+                        expect(tab.get_by_test_id("error")).to_contain_text("File changed")
                 assert project.files.raw("build/.gitlab-ci.yml", ref=unusual).decode() == "stages: [test]\n"
                 git("fetch", "origin", "refs/heads/" + unusual)
                 assert git("show", "FETCH_HEAD:build/.gitlab-ci.yml") == "stages: [test]"
+                edited = first.url
                 first.get_by_test_id("last-commit-history").click()
-                expect(first.get_by_test_id("commit-title-link").first).to_have_text("Update .gitlab-ci.yml")
+                expect(first.get_by_test_id("commit-title-link").first).to_have_text("Edit .gitlab-ci.yml")
+                first.goto(edited)
+                first.get_by_test_id("blob-overflow-menu").get_by_test_id("base-dropdown-toggle").click()
+                first.get_by_test_id("delete").click()
+                first.get_by_test_id("commit-change-modal-commit-button").click()
+                first.wait_for_url(re.compile(r"/-/tree/"))
+                git("fetch", "origin", "refs/heads/" + unusual)
+                assert not git("ls-tree", "FETCH_HEAD", "build/.gitlab-ci.yml")
             private = gl.projects.create({"name": "private-browser", "visibility": "private"})
             git("push", private.http_url_to_repo, "main", "refs/heads/" + unusual)
             private_raw = raw.replace(project.web_url, private.web_url)
@@ -254,11 +312,28 @@ def exercise(root):
             assert requests.get(private_raw, timeout=5).status_code == 404
             assert requests.get(private.web_url, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
             assert requests.get(private_blob, auth=("owner", tokens["owner"]), timeout=5).status_code == 200
+            private_files = private.web_url + "/-/files/main.json"
+            assert requests.get(private_files, timeout=5).status_code == 404
+            assert requests.get(private_files, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
+            assert "README.md" in requests.get(private_files, auth=("owner", tokens["owner"]), timeout=5).json()
             for suffix in ("", ".diff", ".patch"):
                 commit_url = private.web_url + "/-/commit/" + old + suffix
                 assert requests.get(commit_url, timeout=5).status_code == 404
                 assert requests.get(commit_url, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
                 assert requests.get(commit_url, auth=("owner", tokens["owner"]), timeout=5).status_code == 200
+            visitor = gitlab.Gitlab(base, private_token=tokens["visitor"])
+            visitor.auth()
+            private.members.create({"user_id": visitor.user.id, "access_level": 10})
+            private.issues.create({"title": "Guest-visible issue"})
+            private.issues.create({"title": "Confidential issue", "confidential": True})
+            with browser.new_context(locale="en-US", extra_http_headers={"Authorization": smoke.auth("visitor", tokens["visitor"])}) as guest:
+                tab = guest.new_page()
+                tab.goto(private.web_url)
+                activity = tab.locator(".project-show-activity")
+                expect(activity).to_contain_text("Guest-visible issue")
+                expect(activity).not_to_contain_text("Confidential issue")
+                expect(tab.get_by_test_id("file-tree-table")).to_have_count(0)
+                assert requests.get(private_blob, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
             assert not errors, errors
             browser.close()
 

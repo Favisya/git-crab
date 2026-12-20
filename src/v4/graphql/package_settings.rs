@@ -60,6 +60,7 @@ pub(super) struct SettingsPayload {
 #[derive(SimpleObject)]
 #[graphql(name = "PackageSettings")]
 pub(super) struct Settings {
+    maven_package_requests_forwarding: Option<bool>,
     generic_duplicates_allowed: bool,
     generic_duplicate_exception_regex: Option<PackageRegexp>,
     npm_package_requests_forwarding: Option<bool>,
@@ -137,6 +138,7 @@ async fn resource(app: &App, db: &mut PgConnection, scope: SettingsScope) -> Res
     .await
     .map_err(graphql_error)?;
     Ok(Settings {
+        maven_package_requests_forwarding: None,
         generic_duplicates_allowed: flags.generic_duplicates_allowed,
         generic_duplicate_exception_regex: Some(PackageRegexp(
             flags.generic_duplicate_exception_regex,

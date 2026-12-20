@@ -14,9 +14,9 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use sqlx::PgConnection;
 
-#[derive(Clone, Copy, Enum, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Enum, PartialEq, Eq)]
 #[graphql(name = "PipelineStatusEnum")]
-enum Status {
+pub(super) enum Status {
     Created,
     Pending,
     Running,
@@ -107,6 +107,7 @@ pub(super) struct UserStatus {
     message: Option<String>,
     emoji: String,
     availability: Availability,
+    pub(super) clear_status_at: Option<super::Time>,
 }
 
 impl UserStatus {
@@ -114,6 +115,7 @@ impl UserStatus {
         Self {
             emoji,
             message,
+            clear_status_at: None,
             availability: if availability == "busy" {
                 Availability::Busy
             } else {

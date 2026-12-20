@@ -53,12 +53,14 @@ pub(crate) use job_play::{
 mod json;
 pub(crate) mod labels;
 pub(crate) mod lifecycle;
-mod members;
+pub(crate) mod members;
 pub(crate) mod merge_request_access;
 mod merge_requests;
+pub(crate) use merge_requests::draft_event;
 pub(crate) mod metadata;
 pub(crate) mod milestones;
 mod notes;
+pub(crate) mod planning_pages;
 pub(crate) use notes::webhook::review_created as enqueue_review_note;
 pub(crate) mod notification_settings;
 pub(crate) mod notifications;
@@ -68,7 +70,7 @@ pub(crate) mod portable;
 pub(crate) use packages::LIMIT as GENERIC_PACKAGE_MAX_BYTES;
 pub(crate) use packages::cleanup_worker as package_cleanup_worker;
 pub(crate) use packages::import as import_packages;
-pub(crate) use packages::web_path as package_web_path;
+pub(crate) use packages::web::page as package_web_page;
 pub(crate) mod merge_request_pipeline;
 pub(crate) mod personal;
 mod pipeline_cancel;
@@ -85,6 +87,7 @@ pub(crate) use profile_emails::{
     CONFIRM as PROFILE_EMAIL_CONFIRMATION, browser_routes as browser_email_routes,
 };
 mod project_creation;
+pub(crate) mod project_settings;
 mod project_summary;
 mod protected_branches;
 mod protected_tags;
@@ -107,7 +110,6 @@ pub(crate) mod review_changes;
 pub(crate) mod review_versions;
 mod reviewers;
 pub(crate) mod secure_files;
-pub(crate) use merge_requests::public_web_detail as public_web_merge_request;
 pub(crate) use review_changes::{anonymous_web_download, web_download};
 mod templates;
 mod transfer;
@@ -139,8 +141,19 @@ use serde_json::{Value, json};
 use url::Url;
 use uuid::Uuid;
 
+// CE's diff view sends this counter whenever a signed-in user changes
+// preferences. Acknowledge it without storing or forwarding telemetry.
+async fn ignore_usage_event(State(app): State<App>, headers: HeaderMap) -> WebResult<StatusCode> {
+    identify_v4(&app.db, &headers).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn routes(app: App) -> Router<App> {
     Router::new()
+        .route(
+            "/usage_data/increment_unique_users",
+            axum::routing::post(ignore_usage_event),
+        )
         .route("/projects/{id}/events", get(events::list))
         .merge(templates::routes())
         .merge(profile_emails::api_routes())
@@ -673,6 +686,22 @@ impl Pagination {
 }
 
 impl Page {
+    fn pagination(&self, total: i64, query: &str) -> String {
+        let pages = (total.max(0) as u64).div_ceil(u64::from(self.size));
+        crate::web::pagination::render(
+            self.number,
+            pages.try_into().unwrap_or(u32::MAX),
+            |number| {
+                let mut url = format!("?page={number}&per_page={}", self.size);
+                if !query.is_empty() {
+                    url.push('&');
+                    url.push_str(query);
+                }
+                url
+            },
+        )
+    }
+
     fn offset(&self) -> u64 {
         u64::from(self.number - 1) * u64::from(self.size)
     }

@@ -9,7 +9,7 @@ mod nuget;
 mod pypi;
 mod terraform;
 pub(crate) use catalog::cleanup_worker;
-pub(crate) use catalog::web_path;
+pub(super) use catalog::web;
 pub(crate) mod import;
 mod npm;
 mod protection;

@@ -1,4 +1,4 @@
-mod browser;
+pub(super) mod browser;
 mod instance;
 mod token_settings;
 
@@ -427,7 +427,6 @@ pub(crate) fn browser_token_routes() -> Router<App> {
         )
         .route(token_settings::NEW, get(token_settings::page))
         .route(token_settings::GRANULAR_NEW, get(token_settings::page))
-        .route(token_settings::SCRIPT, get(token_settings::script))
         .merge(token_settings::feeds::routes())
         .merge(browser::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))

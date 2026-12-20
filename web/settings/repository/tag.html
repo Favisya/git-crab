@@ -1,0 +1,11 @@
+<tr class="js-protected-tag-edit-form" data-url="/{project}/-/protected_tags/{key}">
+  <td class="!gl-align-middle" data-label="Tag"><span class="ref-name">{name}</span></td>
+  <td class="!gl-align-middle" data-label="Last commit">{matches}</td>
+  <td class="create_access_levels-container">
+    <input type="hidden" name="allowed_to_create_{id}" id="allowed_to_create_{id}" value="{level}" autocomplete="off">
+    <div class="js-allowed-to-create" data-preselected-items="{items}"></div>
+  </td>
+  <td class="!gl-align-middle" data-label="Actions">
+    <a class="gl-button btn btn-sm btn-danger btn-danger-secondary" aria-label="Unprotect tag" data-confirm="Tag will be writable for developers. Are you sure?" data-confirm-btn-variant="danger" rel="nofollow" data-method="delete" href="/{project}/-/protected_tags/{key}?update_section=js-protected-tags-settings"><span class="gl-button-text">Unprotect</span></a>
+  </td>
+</tr>

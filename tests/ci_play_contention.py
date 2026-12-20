@@ -8,6 +8,7 @@ import tempfile
 import time
 
 import smoke
+import work_item_session
 
 
 def run(root, browser=False):
@@ -61,11 +62,16 @@ def run(root, browser=False):
                 with sync_playwright() as driver:
                     client=driver.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
                     try:
-                        page=client.new_page(locale="ru-RU",http_credentials={"username":"owner","password":tokens["owner"]})
+                        page=client.new_page(locale="ru-RU")
+                        work_item_session.sign_in(page,base,"owner",work_item_session.password(env,"owner"))
                         page.goto(base+"/owner/manual?job="+str(pending["id"]))
-                        page.get_by_role("button",name="Запустить задание").click()
-                        expect(page.locator("#ci-summary")).to_contain_text("pending")
-                        expect(page.get_by_role("button",name="Запустить задание")).to_have_count(0)
+                        expect(page).to_have_url(base+"/owner/manual/-/jobs/"+str(pending["id"]))
+                        # CE follows jobPlay.webPath, even when it points back to this job.
+                        with page.expect_event("framenavigated", predicate=lambda frame: frame == page.main_frame):
+                            page.get_by_test_id("run-manual-job-btn").click()
+                        expect(page).to_have_url(base+"/owner/manual/-/jobs/"+str(pending["id"]))
+                        expect(page.get_by_test_id("job-name")).to_contain_text("gate")
+                        expect(page.get_by_test_id("run-manual-job-btn")).to_have_count(0)
                         assert api(scope+"/jobs/"+str(pending["id"]))["status"]=="pending"
                     finally:
                         client.close()

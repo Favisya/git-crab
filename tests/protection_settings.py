@@ -11,6 +11,44 @@ from playwright.sync_api import expect, sync_playwright
 import smoke
 
 
+def exercise_grants(page, root, env, base, users, api):
+    owner = users["ruleowner"][0]
+    developer = users["ruledev"][0]
+    key = root / "rules-key"
+    smoke.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key, env=env)
+    code, raw = smoke.api(base, api + "/deploy_keys", owner, "POST", {
+        "title": "CI deploy", "key": key.with_suffix(".pub").read_text(), "can_push": True,
+    })
+    assert code == 201
+    key_id = json.loads(raw)["id"]
+    path = api + "/protected_branches/new-branch"
+    assert smoke.api(base, path, owner, "PATCH", {"allowed_to_push": [{"deploy_key_id": key_id}]})[0] == 200
+    page.reload()
+    push = page.get_by_test_id("allowed-to-push-content")
+    expect(push.get_by_test_id("deploy-key")).to_have_text("CI deploy")
+    push.get_by_test_id("edit-rule-button").click()
+    page.locator('[data-testid="maintainers-role-checkbox"] + label').click()
+    page.get_by_test_id("save-allowed-to-merge").click()
+    expect(push.get_by_test_id("access-level")).to_have_text("Maintainers", timeout=15000)
+    expect(push.get_by_test_id("deploy-key")).to_have_text("CI deploy")
+    expected = json.loads(smoke.api(base, path, owner)[1])["push_access_levels"]
+    assert expected[0]["access_level"] == 40 and expected[1]["deploy_key_id"] == key_id
+
+    # A rejected role, inaccessible deploy key or invalid actor must preserve all grants.
+    query = """query { project(fullPath: "ruleowner/rule-tests") { branchRules { nodes { id name } } } }"""
+    code, raw = smoke.api(base, "/api/graphql", owner, "POST", {"query": query})
+    assert code == 200
+    nodes = json.loads(raw)["data"]["project"]["branchRules"]["nodes"]
+    rule_id = next(item["id"] for item in nodes if item["name"] == "new-branch")
+    query = """mutation Update($input: BranchRuleUpdateInput!) { branchRuleUpdate(input: $input) { errors } }"""
+    for actor, change in [(owner, {"accessLevel": 50}), (owner, {"deployKeyId": "gid://gitlab/DeployKey/999999"}),
+                          (developer, {"accessLevel": 30})]:
+        fields = {"id": rule_id, "branchProtection": {"pushAccessLevels": [change]}}
+        code, raw = smoke.api(base, "/api/graphql", actor, "POST", {"query": query, "variables": {"input": fields}})
+        assert code == 200 and json.loads(raw).get("errors")
+        assert json.loads(smoke.api(base, path, owner)[1])["push_access_levels"] == expected
+
+
 def exercise(browser, root, env):
     with smoke.cluster(root, env) as dsn:
         env = env | {"DATABASE_URL":dsn}
@@ -43,41 +81,18 @@ def exercise(browser, root, env):
                 p.wait_for_url(lambda url:"/users/sign_in" not in url)
                 return ctx, p
 
-            def select_role(area, key, role):
-                menu = area.get_by_test_id("allowed-to-"+key+"-dropdown")
-                menu.locator(".settings-dropdown-toggle").click()
-                menu.get_by_role("button", name=role,exact=True).click()
-                if key == "create": menu.locator(".settings-dropdown-toggle").click()
-
             ctx, page = login("ruleowner")
             try:
                 page.goto(base+web+"settings/repository")
-                branch = page.get_by_test_id("protected-branches-settings-content")
-                branch.get_by_role("button",name="Expand").click()
-                branch.get_by_test_id("add-protected-branch-button").click()
-                branch.get_by_test_id("protected-branch-dropdown").click()
-                branch.get_by_test_id("dropdown-input-field").fill("new-branch")
-                branch.get_by_role("button",name="new-branch",exact=True).click()
-                expect(branch.get_by_test_id("protect-button")).to_be_disabled()
-                select_role(branch,"push","No one")
-                select_role(branch,"merge","Maintainers")
-                branch.get_by_test_id("protect-button").click()
-                new_branch_row = branch.get_by_role("row").filter(has=page.get_by_text("new-branch", exact=True))
-                expect(new_branch_row.get_by_role("button",name="Unprotect")).to_be_visible()
+                smoke.protect_ref(page, "branch", "new-branch", "No one")
                 listing = page.get_by_test_id("branch-rules-content")
                 listing.get_by_role("button",name="Expand").click()
                 listing.get_by_test_id("branch-content").filter(has=page.get_by_text("new-branch", exact=True)).get_by_test_id("details-button").click()
                 expect(page.get_by_test_id("allowed-to-push-content").get_by_test_id("access-level")).to_have_text("No one")
                 expect(page.get_by_test_id("allowed-to-merge-content").get_by_test_id("access-level")).to_have_text("Maintainers")
-                page.goto(base+web+"settings/repository#js-protected-tags-settings")
-                area = page.get_by_test_id("protected-tag-settings-content")
-                area.get_by_role("button",name="Add tag").click()
-                area.get_by_test_id("tags-dropdown").click()
-                area.locator(".dropdown-input-field").fill("v*")
-                area.get_by_role("button",name="Create wildcard v*",exact=True).click()
-                select_role(area,"create","Maintainers")
-                area.get_by_test_id("protect-tag-button").click()
-                expect(area.get_by_text("v*",exact=True)).to_be_visible()
+                exercise_grants(page, root, env, base, users, api)
+                page.goto(base+web+"settings/repository")
+                smoke.protect_ref(page, "tag", "v*", "Maintainers")
             finally:
                 ctx.close()
 

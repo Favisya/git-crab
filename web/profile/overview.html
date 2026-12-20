@@ -1,0 +1,66 @@
+<div data-action="overview" data-endpoint="/{username}" id="js-legacy-tabs-container">
+<div class="gl-self-start gl-overflow-hidden">
+<div class="activities-block">
+<div class="gl-flex gl-items-baseline">
+<h2 class="gl-heading-3 gl-grow !gl-mt-5 !gl-mb-3">
+Activity
+</h2>
+<a class="hide js-view-all" aria-label="View all activity" href="/users/{username}/activity">View all</a>
+</div>
+<div class="user-calendar gl-border light gl-rounded-lg gl-px-3 gl-pt-4 gl-text-center" data-calendar-activities-path="/users/{username}/calendar_activities" data-calendar-path="/users/{username}/calendar.json" data-utc-offset="0">
+<div aria-hidden="true" class="js-calendar-loading gl-mx-auto">
+<div class="gl-animate-skeleton-loader gl-mb-5 gl-h-18 gl-w-full gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-flex gl-justify-between">
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-12 gl-rounded-base"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-34 gl-rounded-base"></div>
+</div>
+</div>
+<div class="user-calendar-error !gl-invisible">
+There was an error loading users activity calendar.
+<button class="gl-button btn btn-md btn-link js-retry-load" type="button"><span class="gl-button-text">
+Retry
+
+</span>
+
+</button></div>
+</div>
+<div class="user-calendar-activities gl-mb-5"></div>
+<ul class="gl-list-none gl-pl-0 overview-content-list user-activity-content gl-mb-5" data-href="/users/{username}/activity" data-testid="user-activity-content">
+<li aria-hidden="true" class="js-overview-loading">
+<div class="gl-mb-5 gl-flex gl-items-center gl-gap-3">
+<div class="gl-animate-skeleton-loader gl-h-6 gl-w-6 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-grow gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-13 gl-shrink-0 gl-rounded-base"></div>
+</div>
+<div class="gl-mb-5 gl-flex gl-items-center gl-gap-3">
+<div class="gl-animate-skeleton-loader gl-h-6 gl-w-6 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-grow gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-13 gl-shrink-0 gl-rounded-base"></div>
+</div>
+<div class="gl-mb-5 gl-flex gl-items-center gl-gap-3">
+<div class="gl-animate-skeleton-loader gl-h-6 gl-w-6 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-grow gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-13 gl-shrink-0 gl-rounded-base"></div>
+</div>
+<div class="gl-mb-5 gl-flex gl-items-center gl-gap-3">
+<div class="gl-animate-skeleton-loader gl-h-6 gl-w-6 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-grow gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-13 gl-shrink-0 gl-rounded-base"></div>
+</div>
+<div class="gl-mb-5 gl-flex gl-items-center gl-gap-3">
+<div class="gl-animate-skeleton-loader gl-h-6 gl-w-6 gl-shrink-0 gl-rounded-full"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-grow gl-rounded-base !gl-max-w-none"></div>
+<div class="gl-animate-skeleton-loader gl-h-4 gl-w-13 gl-shrink-0 gl-rounded-base"></div>
+</div>
+</li>
+</ul>
+</div>
+</div>
+{projects}
+
+</div>
+
+<div class="loading hide">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>

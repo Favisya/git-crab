@@ -159,14 +159,33 @@ impl Query {
     }
 }
 
+pub(in crate::v4) struct DeploymentId(i64);
+
+#[async_graphql::Scalar(name = "PagesDeploymentID")]
+impl async_graphql::ScalarType for DeploymentId {
+    fn parse(value: async_graphql::Value) -> async_graphql::InputValueResult<Self> {
+        let async_graphql::Value::String(raw) = value else {
+            return Err(async_graphql::InputValueError::expected_type(value));
+        };
+        raw.strip_prefix(PREFIX)
+            .and_then(|v| v.parse().ok())
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or_else(|| async_graphql::InputValueError::custom("Invalid Pages deployment ID"))
+    }
+    fn to_value(&self) -> async_graphql::Value {
+        async_graphql::Value::String(format!("{PREFIX}{}", self.0))
+    }
+}
+
 #[derive(InputObject)]
 pub(in crate::v4) struct DeletePagesDeploymentInput {
-    pub(in crate::v4) id: ID,
+    pub(in crate::v4) id: DeploymentId,
     pub(in crate::v4) client_mutation_id: Option<String>,
 }
 #[derive(InputObject)]
 pub(in crate::v4) struct RestorePagesDeploymentInput {
-    pub(in crate::v4) id: ID,
+    pub(in crate::v4) id: DeploymentId,
     pub(in crate::v4) client_mutation_id: Option<String>,
 }
 #[derive(SimpleObject)]
@@ -178,16 +197,12 @@ pub(in crate::v4) struct DeploymentPayload {
 
 pub(in crate::v4) async fn transition(
     ctx: &Context<'_>,
-    id: ID,
+    id: DeploymentId,
     restore: bool,
     client_mutation_id: Option<String>,
 ) -> async_graphql::Result<Option<DeploymentPayload>> {
     let req = ctx.data::<ApiRequest>()?;
-    let id = id
-        .as_str()
-        .strip_prefix(PREFIX)
-        .and_then(|s| s.parse::<i64>().ok())
-        .ok_or_else(|| graphql_error(missing()))?;
+    let id = id.0;
     let project:i64=sqlx::query_scalar("SELECT p.api_id FROM projects p JOIN pages_deployments d ON d.project_id=p.id WHERE d.id=$1")
         .bind(id).fetch_optional(&req.app.db).await.map_err(error)?.ok_or_else(||graphql_error(missing()))?;
     let mut auth = authorize(&req.app, &req.headers, &project.to_string())

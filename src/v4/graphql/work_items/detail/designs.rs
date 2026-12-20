@@ -79,7 +79,9 @@ struct DiffRefs {
 
 #[derive(SimpleObject)]
 #[graphql(complex)]
-struct Design {
+pub(in crate::v4::graphql) struct Design {
+    #[graphql(skip)]
+    issue_id: i64,
     id: ID,
     event: DesignVersionEvent,
     filename: String,
@@ -95,6 +97,14 @@ struct Design {
 
 #[async_graphql::ComplexObject]
 impl Design {
+    pub(in crate::v4::graphql) async fn name(&self) -> &str {
+        &self.filename
+    }
+
+    async fn issue(&self, ctx: &Context<'_>) -> Result<Option<super::WorkItem>> {
+        super::read_global(ctx, self.issue_id).await
+    }
+
     async fn current_user_todos(
         &self,
         #[graphql(name = "state")] _state: Option<TodoState>,
@@ -159,6 +169,7 @@ impl DesignCollection {
         let designs = rows
             .into_iter()
             .map(|row| Design {
+                issue_id: self.0.issue,
                 id: ID(format!(
                     "gid://gitlab/DesignManagement::Design/{}",
                     row.design_id

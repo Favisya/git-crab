@@ -14,6 +14,11 @@ from playwright.sync_api import expect, sync_playwright
 import smoke
 
 
+def auth_cookies(context):
+    # The CE sidebar stores UI preferences independently of the session.
+    return [cookie for cookie in context.cookies() if cookie["name"].startswith("forge_")]
+
+
 def exercise(root, env):
     with smoke.cluster(root, env) as dsn:
         env = env | {"DATABASE_URL": dsn}
@@ -67,7 +72,7 @@ def exercise(root, env):
                 assert response.headers["cache-control"] == "no-store"
 
             def sign_in_cookie():
-                return next(entry for entry in context.cookies() if entry["name"] == "forge_login_form")
+                return next(entry for entry in auth_cookies(context) if entry["name"] == "forge_login_form")
 
             initial_token = form_token(page)
             initial_context = sign_in_cookie()
@@ -132,19 +137,20 @@ def exercise(root, env):
                 assert set(record) == expected_fields and record["outcome"] == outcome
                 assert datetime.fromisoformat(record["time"]).utcoffset() == timedelta(0)
             assert not observed_audit
-            with browser.new_context(locale="en-US") as language_context:
+            with browser.new_context(locale="ru-RU") as language_context:
                 translated = language_context.new_page()
                 translated.goto(base + "/users/sign_in")
-                languages = translated.get_by_test_id("login-language-switcher")
+                expect(translated.locator("html")).to_have_attribute("lang", "en")
+                languages = translated.locator("footer")
                 languages.get_by_role("combobox", name="English").press("Enter")
-                languages.get_by_test_id("language_switcher_lang_ru").click()
-                translated.wait_for_url(base + "/users/sign_in?locale=ru")
+                languages.get_by_role("option", name="Русский").click()
+                expect(translated.locator("html")).to_have_attribute("lang", "ru")
                 expect(translated.get_by_label("Имя пользователя или основной адрес электронной почты")).to_be_focused()
                 cookie = next(c for c in language_context.cookies() if c["name"] == "preferred_language")
-                assert cookie["value"] == "ru" and cookie["httpOnly"]
+                assert cookie["value"] == "ru" and not cookie["httpOnly"]
                 translated.goto(base + "/users/sign_in")
                 languages.get_by_role("combobox", name="Русский").click()
-                languages.get_by_test_id("language_switcher_lang_en").click()
+                languages.get_by_role("option", name="English").click()
                 expect(translated.get_by_label("Username or primary email")).to_be_visible()
             def signin(secret, login="alice", remember=False):
                 page.goto(base + "/users/sign_in")
@@ -161,26 +167,26 @@ def exercise(root, env):
                 page.get_by_test_id("sign-in-button").click()
             signin("intentionally-wrong")
             expect(page.get_by_role("alert")).to_be_visible()
-            assert context.cookies() == [initial_context]
+            assert auth_cookies(context) == [initial_context]
             assert form_token(page) == initial_token
             expect(page.get_by_test_id("username-field")).to_have_value("alice")
             expect(page.get_by_test_id("password-field")).to_be_focused()
             signin(password, "Alice@EXAMPLE.test", remember=True)
             page.wait_for_url(base + "/")
-            expect(page.get_by_test_id("greeting-name")).to_have_text("alice")
-            cookies = context.cookies()
+            expect(page.locator("body")).to_have_attribute("data-page", "dashboard:projects:index")
+            cookies = auth_cookies(context)
             from time import time
             by_name = {cookie["name"]: cookie for cookie in cookies}
             assert set(by_name) == {"forge_session", "forge_remember"}
             assert abs(by_name["forge_remember"]["expires"] - time() - 14 * 86400) < 60
             assert abs(by_name["forge_session"]["expires"] - time() - 12 * 3600) < 60
             assert all(cookie["httpOnly"] and cookie["sameSite"] == "Lax" for cookie in cookies)
-            assert all(token not in cookie["value"] for cookie in cookies) and not page.evaluate("document.cookie")
+            assert all(token not in cookie["value"] for cookie in cookies) and "forge_" not in page.evaluate("document.cookie")
             assert context.request.get(base + "/api/v4/user").json()["username"] == "alice"
             assert context.request.get(login_url, max_redirects=0).headers["location"] == "/"
             already_signed_in = post_login(context.request, local_form | {"authenticity_token": initial_token})
             assert already_signed_in.status == 302 and already_signed_in.headers["location"] == "/"
-            assert context.cookies() == cookies
+            assert auth_cookies(context) == cookies
             project = context.request.get(base + "/api/v4/projects/alice%2Fdemo").json()["id"]
             url = base + f"/api/v4/projects/{project}/repository/files/hello"
             body = {"branch":"main", "commit_message":"Web session commit", "content":"hello"}
@@ -192,7 +198,7 @@ def exercise(root, env):
             expect(page.get_by_test_id("sign-out-link")).to_be_visible()
             page.get_by_test_id("sign-out-link").click()
             page.wait_for_url(base + "/users/sign_in")
-            assert [entry["name"] for entry in context.cookies()] == ["forge_login_form"]
+            assert [entry["name"] for entry in auth_cookies(context)] == ["forge_login_form"]
             assert form_token(page) != initial_token
             assert_expired_form(post_login(context.request, local_form | {"authenticity_token": initial_token}))
             assert context.request.get(base + "/api/v4/user").status == 401
@@ -229,7 +235,7 @@ def exercise(root, env):
                 assert outsider.request.get(base + "/api/v4/user").json()["username"] == "peer"
                 refused = outsider.request.get(deep_link, max_redirects=0, headers={"Accept": "text/html"})
                 assert refused.status == 404 and "location" not in refused.headers
-                assert [entry["name"] for entry in outsider.cookies()] == ["forge_session"]
+                assert [entry["name"] for entry in auth_cookies(outsider)] == ["forge_session"]
 
             external_origins = set()
             local = urlsplit(base).netloc
@@ -250,7 +256,7 @@ def exercise(root, env):
                 assert navigation.value.headers["location"] == "/users/sign_in"
                 assert navigation.value.headers["cache-control"] == "no-store"
                 assert page.url == base + "/users/sign_in"
-                cookies = {entry["name"]: entry for entry in context.cookies()}
+                cookies = {entry["name"]: entry for entry in auth_cookies(context)}
                 assert set(cookies) == {"forge_return_to", "forge_login_form"}
                 state = cookies["forge_return_to"]
                 assert state["name"] == "forge_return_to" and state["httpOnly"] and state["path"] == "/users"
@@ -259,7 +265,7 @@ def exercise(root, env):
                 signin(password)
                 page.wait_for_url(deep_link)
                 expect(page.get_by_test_id("blob-viewer-file-content")).to_contain_text("docs")
-                assert [entry["name"] for entry in context.cookies()] == ["forge_session"]
+                assert [entry["name"] for entry in auth_cookies(context)] == ["forge_session"]
                 assert not external_origins, external_origins
             finally:
                 context.unroute("**/*", allow_local)
@@ -277,7 +283,7 @@ def exercise(root, env):
             assert context.request.get(base + "/api/v4/user").status == 401
             signin(rotated)
             page.wait_for_url(base + "/")
-            live_cookie = context.cookies()[0]
+            live_cookie = auth_cookies(context)[0]
             browser.close()
         backup = root / "backup"
         smoke.run(smoke.BINARY, "backup", "--repos", root / "repos", "--destination", backup, env=env)

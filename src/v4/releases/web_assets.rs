@@ -7,15 +7,15 @@ use crate::{
     protection::tags::Policy,
     repository::Repo,
     sessions,
-    v4::{Project, open_repository, query_token},
-    web::{escape, render_page},
+    v4::{Project, open_repository, query_token, web_repository::stock_shell},
+    web::escape,
 };
 use axum::{
     Router,
     extract::{OriginalUri, Path, State},
-    http::{HeaderMap, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     middleware::from_fn,
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::get,
 };
 use url::Url;
@@ -273,19 +273,18 @@ async fn page(
             return Ok(redirect(&target));
         }
     };
-    let editable =
-        if matches!(page, Page::Tag(_) | Page::Form(_)) && repo.permission >= Permission::Write {
-            let mut connection = app.db.acquire().await.map_err(internal)?;
-            crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
-                && match tag {
-                    Some(tag) => Policy::load(&repo.path)
-                        .map_err(internal)?
-                        .can_create(tag.as_bytes(), repo.permission.level()),
-                    None => true,
-                }
-        } else {
-            false
-        };
+    let editable = if repo.permission >= Permission::Write {
+        let mut connection = app.db.acquire().await.map_err(internal)?;
+        crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+            && match tag {
+                Some(tag) => Policy::load(&repo.path)
+                    .map_err(internal)?
+                    .can_create(tag.as_bytes(), repo.permission.level()),
+                None => true,
+            }
+    } else {
+        false
+    };
     if matches!(page, Page::Form(_)) && !editable {
         return Err(missing());
     }
@@ -300,14 +299,90 @@ async fn page(
         append_latest_query(&mut target, uri);
         return Ok(redirect(&target));
     }
-    Ok(render_page(
-        headers,
-        if editable {
-            "release-editable=1"
-        } else {
-            crate::v4::web_repository::guest(headers)
+    let path = escape(&format!("{}/{}", project.owner, project.name));
+    let common = format!(
+        r#"data-project-id="{}" data-project-path="{path}""#,
+        project.api_id
+    );
+    let lang = sessions::page_locale(headers);
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let (entry, title, body) = match page {
+        Page::Index => {
+            let new_path = if editable {
+                format!(r#"data-new-release-path="/{path}/-/releases/new""#)
+            } else {
+                String::new()
+            };
+            let body = format!(
+                include_str!("../../../web/releases/index.html"),
+                common = common,
+                new_path = new_path
+            );
+            ("index", text("Releases", "Релизы"), body)
+        }
+        Page::Tag(tag) => (
+            "show",
+            tag,
+            format!(
+                include_str!("../../../web/releases/show.html"),
+                escape(tag),
+                common = common
+            ),
+        ),
+        Page::Form(tag) => {
+            let (action, title, attributes) = match tag {
+                Some(tag) => (
+                    "edit",
+                    text("Edit release", "Изменить релиз"),
+                    format!(
+                        r#"data-tag-name="{}" data-delete-release-docs-path="/help/user/project/releases/_index.md#delete-a-release""#,
+                        escape(tag)
+                    ),
+                ),
+                None => (
+                    "new",
+                    text("New release", "Новый релиз"),
+                    format!(
+                        r#"data-default-branch="{}""#,
+                        escape(&project.default_branch)
+                    ),
+                ),
+            };
+            let mut list = release_url(app, &project, None)?;
+            list.set_fragment(tag);
+            let body = format!(
+                include_str!("../../../web/releases/form.html"),
+                action = action,
+                common = common,
+                attributes = attributes,
+                path = path,
+                back = escape(&list[url::Position::BeforePath..])
+            );
+            (action, title, body)
+        }
+        Page::Latest => unreachable!("permalink redirected above"),
+    };
+    let assets = format!(
+        r#"<link rel="stylesheet" href="/assets/page_bundles/releases-dba028079ca6f9aecf4530b0c4a55f4ec03638ec0537e6fe8e68675a380d5934.css">{}"#,
+        stock_shell::scripts(&[&format!("pages.projects.releases.{entry}")])
+    );
+    stock_shell::render(
+        app,
+        &project,
+        &repo.actor,
+        stock_shell::Page {
+            lang,
+            active: "releases",
+            body: &body,
+            assets: &assets,
+            id: &format!("projects:releases:{entry}"),
+            type_id: tag.unwrap_or_default(),
+            title: &format!("{title} · {}", project.display_name),
+            reference: None,
+            globals: None,
         },
-    ))
+    )
+    .await
 }
 
 async fn asset(
@@ -318,7 +393,7 @@ async fn asset(
     tag: &str,
     file: &str,
 ) -> WebResult<Response> {
-    let (project, _) = match release_repository(app, headers, path).await {
+    let (project, repo) = match release_repository(app, headers, path).await {
         Ok(repository) => repository,
         Err(error) => return release_error(app, headers, uri, error),
     };
@@ -330,18 +405,39 @@ async fn asset(
     if target.origin() == app.origin.origin() {
         return Ok(redirect(&target));
     }
-    let url = escape(target.as_str());
-    Ok((
-        [
-            (header::CACHE_CONTROL, "private, no-store"),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; frame-ancestors 'none'",
-            ),
-        ],
-        Html(include_str!("redirect.html").replace("{{url}}", &url)),
+    let body = format!(
+        include_str!("redirect.html"),
+        brand = crate::web::brand::current().name_html(),
+        url = escape(target.as_str()),
+    );
+    // A download token grants access to the asset, not a browser session.
+    let actor = if browser_session(headers) {
+        &repo.actor
+    } else {
+        ""
+    };
+    let mut response = stock_shell::render(
+        app,
+        &project,
+        actor,
+        stock_shell::Page {
+            lang: sessions::page_locale(headers),
+            active: "releases",
+            body: &body,
+            assets: "",
+            id: "projects:releases:downloads",
+            type_id: tag,
+            title: &project.display_name,
+            reference: None,
+            globals: None,
+        },
     )
-        .into_response())
+    .await?;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
 }
 
 async fn latest_download(

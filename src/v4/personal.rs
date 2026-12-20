@@ -123,8 +123,8 @@ async fn assigned(
 }
 
 #[derive(sqlx::FromRow)]
-struct Todo {
-    id: i64,
+pub(super) struct Todo {
+    pub(super) id: i64,
     note_id: Option<i64>,
     note_body: Option<String>,
     author_name: String,
@@ -152,13 +152,14 @@ impl Todo {
     }
 }
 
-const TODO_FROM: &str = "FROM personal_todos t JOIN accounts u ON u.username=t.author_name
+pub(super) const TODO_FROM: &str = "FROM personal_todos t JOIN accounts u ON u.username=t.author_name
     JOIN LATERAL forge_visible_projects(t.username) p ON p.id=t.project_id
-    LEFT JOIN issue_notes n ON n.id=t.issue_note_id LEFT JOIN review_comments c ON c.id=t.review_note_id
+    JOIN namespaces n ON n.id=p.namespace_id
+    LEFT JOIN issue_notes note ON note.id=t.issue_note_id LEFT JOIN review_comments c ON c.id=t.review_note_id
     JOIN personal_targets i ON i.project_id=t.project_id AND
         ((i.kind='Issue' AND i.iid=t.issue_iid) OR (i.kind='MergeRequest' AND i.iid=t.review_iid))
     WHERE t.username=$1 AND forge_thread_visible($1,t.project_id,t.issue_iid,t.review_iid,t.issue_note_id)";
-const TODO_FIELDS: &str = "t.id,t.author_name,u.api_id AS author_id,t.action,i.kind,t.created_at,t.done_at,coalesce(n.id,c.id) AS note_id,coalesce(n.body,c.body) AS note_body";
+const TODO_FIELDS: &str = "t.id,t.author_name,u.api_id AS author_id,t.action,i.kind,t.created_at,t.done_at,coalesce(note.id,c.id) AS note_id,coalesce(note.body,c.body) AS note_body";
 
 pub(super) async fn notify(
     conn: &mut sqlx::PgConnection,
@@ -187,10 +188,82 @@ pub(super) async fn notify(
     Ok(())
 }
 
+// CE merge_requests_helper.rb supplies these lists and an instance-relative
+// two-week window for the Merged tab. Vue handles grouping and all rendering.
+pub(super) async fn merge_requests_page(app: &App, actor: &str) -> WebResult<String> {
+    let (role, drafts): (bool, bool) = sqlx::query_as(
+        "SELECT mr_dashboard_role_based,mr_dashboard_show_drafts
+         FROM work_item_user_preferences WHERE username=$1",
+    )
+    .bind(actor)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .unwrap_or((false, true));
+    let (kind, active) = if role {
+        (
+            "role_based",
+            include_str!("../../web/dashboard/merge_requests_role.json"),
+        )
+    } else {
+        (
+            "action_based",
+            include_str!("../../web/dashboard/merge_requests_workflow.json"),
+        )
+    };
+    let active = active.replace(r#""@SHOW_DRAFTS@""#, if drafts { "true" } else { "false" });
+    let after = (Utc::now() - chrono::Duration::weeks(2))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+    Ok(include_str!("../../web/dashboard/merge_requests.html")
+        .replace("@ACTIVE@", &crate::web::escape(&active))
+        .replace("@LIST_TYPE@", kind)
+        .replace("@SHOW_DRAFTS@", if drafts { "true" } else { "false" })
+        .replace(
+            "@MERGED_TITLE@",
+            if role {
+                "Assigned"
+            } else {
+                "Your merge requests"
+            },
+        )
+        .replace("@MERGED_AFTER@", &after))
+}
+
+pub(super) const AWAKE: &str = "(t.snoozed_until IS NULL OR t.snoozed_until<=now())";
+
+pub(super) async fn todos_page(app: &App, actor: &str, lang: &str) -> WebResult<String> {
+    let any: bool = sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 {TODO_FROM})"))
+        .bind(actor)
+        .fetch_one(&app.db)
+        .await
+        .map_err(internal)?;
+    if any {
+        return Ok(include_str!("../../web/dashboard/todos.html")
+            .replace("@USERNAME@", &crate::web::escape(actor)));
+    }
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let title = text(
+        "Your To-Do List shows what to work on next",
+        "Список дел показывает, над чем работать дальше",
+    );
+    let description = text(
+        "When an issue or merge request is assigned to you, or when you receive a <strong>@mention</strong> in a comment, this automatically triggers a new item in your To-Do List.",
+        "Когда вам назначают задачу или запрос на слияние или вы получаете <strong>@упоминание</strong> в комментарии, в вашем списке дел автоматически появляется новый пункт.",
+    );
+    let hint = text(
+        "It's how you always know what to work on next.",
+        "Так вы всегда будете знать, над чем работать дальше.",
+    );
+    Ok(include_str!("../../web/dashboard/todos_empty.html")
+        .replace("@TITLE@", title)
+        .replace("@DESCRIPTION@", description)
+        .replace("@HINT@", hint))
+}
+
 async fn counts(State(app): State<App>, headers: HeaderMap) -> WebResult<Json<Value>> {
     let actor = identify_v4(&app.db, &headers).await?;
     let counts: Value = sqlx::query_scalar(&format!("SELECT coalesce(jsonb_object_agg(action,n),'{{}}'::jsonb)
-        FROM (SELECT t.action,count(*) AS n {TODO_FROM} AND t.done_at IS NULL GROUP BY t.action) counts"))
+        FROM (SELECT t.action,count(*) AS n {TODO_FROM} AND t.done_at IS NULL AND {AWAKE} GROUP BY t.action) counts"))
         .bind(actor).fetch_one(&app.db).await.map_err(internal)?;
     Ok(Json(counts))
 }
@@ -211,7 +284,7 @@ pub(crate) async fn navigation_counts(app: &App, actor: &str) -> WebResult<Value
 async fn account_counts(app: &App, actor: &str) -> WebResult<Value> {
     let mut tx = issues::snapshot(&app.db).await?;
     let todos: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) {TODO_FROM} AND t.done_at IS NULL"
+        "SELECT count(*) {TODO_FROM} AND t.done_at IS NULL AND {AWAKE}"
     ))
     .bind(actor)
     .fetch_one(&mut *tx)
@@ -340,7 +413,7 @@ async fn list(
         _ => return Err(bad_request("Expected pending or done")),
     };
     let filter = format!(
-        "{TODO_FROM} AND (t.done_at IS NOT NULL)=$2 AND ($3::bigint IS NULL OR p.api_id=$3)
+        "{TODO_FROM} AND (t.done_at IS NOT NULL)=$2 AND {AWAKE} AND ($3::bigint IS NULL OR p.api_id=$3)
         AND ($4::text IS NULL OR i.kind=$4) AND ($5::text IS NULL OR t.action=$5) AND ($6::bigint IS NULL OR u.api_id=$6)"
     );
     let mut tx = issues::snapshot(&app.db).await?;
@@ -384,7 +457,20 @@ async fn mark(
     Path((id, iid)): Path<(String, i64)>,
     Extension(kind): Extension<Kind>,
 ) -> WebResult<Response> {
-    let ctx = issues::Context::load(&app, &headers, &id).await?;
+    Ok(match create_todo(&app, &headers, &id, iid, kind).await? {
+        Some(todo) => (StatusCode::CREATED, Json(todo.json(&app))).into_response(),
+        None => StatusCode::NOT_MODIFIED.into_response(),
+    })
+}
+
+pub(super) async fn create_todo(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    iid: i64,
+    kind: Kind,
+) -> WebResult<Option<Todo>> {
+    let ctx = issues::Context::load(app, headers, id).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     super::groups::lock(&mut tx).await?;
     let target: bool = sqlx::query_scalar(
@@ -414,17 +500,12 @@ async fn mark(
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal)?;
-    let response = if let Some(todo) = todo {
-        (
-            StatusCode::CREATED,
-            Json(one(&mut tx, &ctx.actor, todo).await?.json(&app)),
-        )
-            .into_response()
-    } else {
-        StatusCode::NOT_MODIFIED.into_response()
+    let created = match todo {
+        Some(id) => Some(one(&mut tx, &ctx.actor, id).await?),
+        None => None,
     };
     tx.commit().await.map_err(internal)?;
-    Ok(response)
+    Ok(created)
 }
 
 async fn done_all(
@@ -440,7 +521,7 @@ async fn done_all(
         return Err(bad_request("Expected pending or done"));
     }
     sqlx::query(&format!("UPDATE personal_todos SET done_at=now() WHERE id IN (SELECT t.id {TODO_FROM}
-          AND t.done_at IS NULL AND ($2::bigint IS NULL OR p.api_id=$2)
+          AND t.done_at IS NULL AND {AWAKE} AND ($2::bigint IS NULL OR p.api_id=$2)
           AND ($3::text IS NULL OR i.kind=$3) AND ($4::text IS NULL OR t.action=$4) AND ($5::bigint IS NULL OR u.api_id=$5))"))
         .bind(actor).bind(q.project_id).bind(q.kind).bind(q.action).bind(q.author_id).execute(&app.db).await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
@@ -451,10 +532,15 @@ async fn done(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> WebResult<Response> {
-    let actor = identify_v4(&app.db, &headers).await?;
+    let todo = complete_todo(&app, &headers, id).await?;
+    Ok((StatusCode::CREATED, Json(todo.json(&app))).into_response())
+}
+
+pub(super) async fn complete_todo(app: &App, headers: &HeaderMap, id: i64) -> WebResult<Todo> {
+    let actor = identify_v4(&app.db, headers).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     sqlx::query(
-        "UPDATE personal_todos t SET done_at=coalesce(done_at,now()) WHERE id=$1 AND username=$2
+        "UPDATE personal_todos t SET done_at=coalesce(done_at,now()),snoozed_until=NULL WHERE id=$1 AND username=$2
         AND forge_thread_visible($2,t.project_id,t.issue_iid,t.review_iid,t.issue_note_id)",
     )
     .bind(id)
@@ -464,5 +550,5 @@ async fn done(
     .map_err(internal)?;
     let todo = one(&mut tx, &actor, id).await?;
     tx.commit().await.map_err(internal)?;
-    Ok((StatusCode::CREATED, Json(todo.json(&app))).into_response())
+    Ok(todo)
 }

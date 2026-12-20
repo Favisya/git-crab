@@ -35,27 +35,31 @@ pub struct Request {
     method: String,
 }
 
-fn sign_in_link(lang: Language) -> String {
-    format!(
-        "<p class=\"register\">{} <a href=\"/users/sign_in\">{}</a></p>",
-        lang.text("Already have an account?", "Уже есть учётная запись?"),
-        lang.text("Sign in", "Войти")
-    )
-}
-
-fn request_form(lang: Language, notice: &str, status: StatusCode) -> Response {
+fn request_form(lang: Language, message: &str, status: StatusCode) -> Response {
     let title = lang.text("Reset password", "Сбросить пароль");
-    let description = lang.text(
-        "Requires your primary or verified secondary GitCrab email address.",
-        "Укажите основной или подтверждённый дополнительный адрес электронной почты GitCrab.",
-    );
-    let body = format!(
-        r#"<form action="/users/password" method="post"><div class="group">
-        <label for="user_email">Email</label><input id="user_email" type="email" name="user[email]" autocomplete="off" maxlength="254" autofocus required>
-        <small>{description}</small></div><button class="primary" type="submit">{title}</button></form>{}"#,
-        sign_in_link(lang)
-    );
-    view::response(status, view::frame(lang, &body, title, notice))
+    let body = include_str!("../../web/login/request-password.html")
+        .replace("{{email}}", lang.text("Email", "Электронная почта"))
+        .replace(
+            "{{email-rule}}",
+            lang.text(
+                "Please provide a valid email address.",
+                "Укажите действительный адрес электронной почты.",
+            ),
+        )
+        .replace(
+            "{{description}}",
+            lang.text(
+                "Requires the primary email address of your GitCrab account.",
+                "Укажите основной адрес электронной почты GitCrab.",
+            ),
+        )
+        .replace("{{title}}", title)
+        .replace("{{sign-in-link}}", &view::sign_in_link(lang));
+    let notice = view::flash(message, !status.is_success());
+    view::response(
+        status,
+        view::frame(view::Page::RequestPassword, lang, &body, title, &notice, ""),
+    )
 }
 
 pub async fn new(headers: HeaderMap) -> Response {
@@ -72,23 +76,27 @@ pub(super) fn valid_token(token: &str) -> bool {
 }
 fn edit_form(lang: Language, token: &str, message: &str, status: StatusCode) -> Response {
     let title = lang.text("Change your password", "Изменить пароль");
-    let password = lang.text("New password", "Новый пароль");
-    let confirm = lang.text("Confirm new password", "Подтвердите новый пароль");
-    let notice = if message.is_empty() {
-        String::new()
-    } else {
-        format!("<p role=\"alert\">{message}</p>")
-    };
-    let body = format!(
-        r#"<form action="/users/password" method="post">
-        <input type="hidden" name="_method" value="put"><input type="hidden" name="user[reset_password_token]" value="{}">
-        <div class="group"><label for="user_password">{password}</label><input id="user_password" type="password" name="user[password]" data-testid="password-field" autocomplete="new-password" required autofocus></div>
-        <div class="group"><label for="user_password_confirmation">{confirm}</label><input id="user_password_confirmation" type="password" name="user[password_confirmation]" data-testid="password-confirmation-field" autocomplete="new-password" required></div>
-        <button class="primary" type="submit" data-testid="change-password-button">{title}</button></form>{}"#,
-        view::escape(token),
-        sign_in_link(lang)
+    let notice = view::flash(message, true);
+    let body = include_str!("../../web/login/reset-password.html")
+        .replace(
+            "{{new-password}}",
+            lang.text("New password", "Новый пароль"),
+        )
+        .replace(
+            "{{confirmation}}",
+            lang.text("Confirm new password", "Подтвердите новый пароль"),
+        )
+        .replace(
+            "{{required}}",
+            lang.text("This field is required.", "Обязательное поле."),
+        )
+        .replace("{{token}}", &view::escape(token))
+        .replace("{{title}}", title)
+        .replace("{{sign-in-link}}", &view::sign_in_link(lang));
+    let mut response = view::response(
+        status,
+        view::frame(view::Page::ResetPassword, lang, &body, title, &notice, ""),
     );
-    let mut response = view::response(status, view::frame(lang, &body, title, &notice));
     response.headers_mut().insert(
         axum::http::header::REFERRER_POLICY,
         "strict-origin".parse().unwrap(),
@@ -99,8 +107,8 @@ fn expired(lang: Language) -> Response {
     request_form(
         lang,
         lang.text(
-            "<p role=\"alert\">Reset password token is invalid or has expired.</p>",
-            "<p role=\"alert\">Ссылка недействительна или срок её действия истёк.</p>",
+            "Reset password token is invalid or has expired.",
+            "Ссылка недействительна или срок её действия истёк.",
         ),
         StatusCode::UNPROCESSABLE_ENTITY,
     )
@@ -197,8 +205,8 @@ pub async fn submit(
     let lang = Language::preferred(&headers);
     if input.token.is_empty() && !input.method.eq_ignore_ascii_case("put") {
         request_reset(&app, input.email.trim()).await?;
-        let message=lang.text("<div role=\"status\">If your email address exists in our database, you will receive a password recovery link in a few minutes.</div>",
-            "<div role=\"status\">Если адрес зарегистрирован, вы получите ссылку для восстановления пароля.</div>");
+        let message=lang.text("If your email address exists in our database, you will receive a password recovery link in a few minutes.",
+            "Если адрес зарегистрирован, вы получите ссылку для восстановления пароля.");
         return Ok(request_form(lang, message, StatusCode::OK));
     }
     if !valid_token(&input.token) {

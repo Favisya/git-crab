@@ -1,0 +1,17 @@
+<div class="group-home-panel">
+  <div class="gl-flex gl-justify-between gl-flex-wrap gl-flex-col gl-gap-3 gl-my-5 @sm/panel:gl-flex-row">
+    <div class="home-panel-title-row gl-flex">
+      <div aria-hidden="true" class="gl-avatar gl-avatar-s48 !gl-float-none gl-self-start gl-shrink-0 gl-mr-3 gl-avatar-identicon gl-avatar-identicon-bg{color}" itemprop="logo">{initial}</div>
+      <h1 class="home-panel-title gl-heading-1 gl-flex gl-items-center gl-flex-wrap gl-gap-3 gl-break-anywhere gl-mb-0" itemprop="name">
+        {name}
+        <span class="visibility-icon gl-text-subtle has-tooltip" data-container="body" title="{visibility}">
+          <svg class="s16 icon" data-testid="{icon}-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#{icon}"></use></svg>
+        </span>
+        {badges}
+      </h1>
+    </div>
+    {actions}
+  </div>
+  {description}
+</div>
+<div data-app-data="{data}" id="js-groups-show-app"></div>

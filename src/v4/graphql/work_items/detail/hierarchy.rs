@@ -192,16 +192,16 @@ enum WorkItemStateEvent {
     Reopen,
 }
 
-#[derive(InputObject)]
-struct WorkItemWidgetDescriptionInput {
-    description: Option<String>,
-}
+use super::super::create::{
+    WorkItemWidgetDescriptionInput, WorkItemWidgetStartAndDueDateUpdateInput, date_error,
+};
 
 #[derive(InputObject)]
 pub(in crate::v4::graphql) struct WorkItemUpdateInput {
     id: WorkItemId,
     title: MaybeUndefined<String>,
     description_widget: Option<WorkItemWidgetDescriptionInput>,
+    start_and_due_date_widget: Option<WorkItemWidgetStartAndDueDateUpdateInput>,
     hierarchy_widget: Option<WorkItemWidgetHierarchyUpdateInput>,
     state_event: Option<WorkItemStateEvent>,
     client_mutation_id: Option<String>,
@@ -223,7 +223,9 @@ pub(in crate::v4::graphql) async fn update(
     let (path, iid) = readable_path(request, child)
         .await?
         .ok_or_else(|| Error::new(DENIED))?;
-    let edits_content = !input.title.is_undefined() || input.description_widget.is_some();
+    let edits_content = !input.title.is_undefined()
+        || input.description_widget.is_some()
+        || input.start_and_due_date_widget.is_some();
     let error = match (input.hierarchy_widget, input.state_event) {
         (Some(widget), None) if !edits_content => {
             let parent = match widget.parent_id {
@@ -248,7 +250,10 @@ pub(in crate::v4::graphql) async fn update(
                 WorkItemStateEvent::Close => "close",
                 WorkItemStateEvent::Reopen => "reopen",
             });
-            let edit = issues::Edit::work_item(input.title.into(), description, state);
+            let mut edit = issues::Edit::work_item(input.title.into(), description, state);
+            if let Some(dates) = input.start_and_due_date_widget {
+                [edit.start_date, edit.due_date] = dates.fields();
+            }
             match issues::edit_report(
                 &request.app,
                 &request.headers,
@@ -265,6 +270,7 @@ pub(in crate::v4::graphql) async fn update(
                     body["message"]["title"][0]
                         .as_str()
                         .map(|message| format!("Title {message}"))
+                        .or_else(|| date_error(&body))
                         .unwrap_or_else(|| "Invalid work item update".to_owned()),
                 ),
             }

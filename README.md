@@ -51,7 +51,7 @@ The [contributing guide](CONTRIBUTING.md) walks you through a first PR, includin
 
 ## Deployment and compatibility
 
-The default build includes a minimal UI. [Install the pinned CE browser assets](docs/ce-assets.md) to run supported upstream pages on GitCrab. The [reference environment](docs/ce-web.md) runs a separate GitLab CE server for comparison.
+The default build embeds the [GitLab CE 19.6.2 frontend](docs/ce-assets.md). GitCrab serves the assets, navigation and supported CE pages from the same origin. See the [frontend guide](frontend/README.md) to open the pinned Vue sources and trace a browser request through the Rust handlers. The [reference environment](docs/ce-web.md) runs a separate GitLab CE server for comparison.
 
 The installed command is `gitcrab`. The Cargo target and existing `forge-server` executable, `FORGE_*` settings, database names and stored identifiers remain compatible with earlier deployments. GitCrab preserves GitLab protocol names, import formats, client interfaces and upstream attribution.
 
@@ -63,4 +63,4 @@ The installed command is `gitcrab`. The Cargo target and existing `forge-server`
 
 ## License
 
-GitCrab code is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [upstream sources and notices](docs/upstream.md) and [browser dependencies](web/gitlab-ui/THIRD_PARTY.txt).
+GitCrab code is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [upstream sources and notices](docs/upstream.md).

@@ -158,10 +158,14 @@ fn work_item_aliases_preserve_queries_and_private_namespace_access() {
     let legacy = format!("/owner/public/-/issues/{}", regular["iid"]);
     let (status, page) = request(&base, &format!("{legacy}?tab=activity"), &["--location"]);
     assert_eq!(status, 200);
-    assert!(page.contains("guest=true&amp;work-item-readonly=1"));
+    assert!(page.contains("user-logged-out"));
+    assert!(page.contains(r#"data-page="projects:work_items:show""#));
+    assert!(!page.contains("current_user_id"));
     let (status, page) = request(&base, &canonical, &[]);
     assert_eq!(status, 200);
-    assert!(page.contains("guest=true&amp;work-item-readonly=1"));
+    assert!(page.contains("user-logged-out"));
+    assert!(page.contains(r#"data-page="projects:work_items:show""#));
+    assert!(!page.contains("current_user_id"));
     for path in [
         format!("/owner/public/-/work_items/{}", confidential["iid"]),
         format!("{scope}/work_items{detail}"),
@@ -209,8 +213,8 @@ fn work_item_aliases_preserve_queries_and_private_namespace_access() {
     let review_path = format!("/owner/public/-/merge_requests/{}", review["iid"]);
     let (status, review_page) = request(&base, &review_path, &[]);
     assert_eq!(status, 200);
-    assert!(review_page.contains("<h1>Public change &lt;em&gt;</h1>"));
-    assert!(!review_page.contains("<h1>Public change <em></h1>"));
+    assert!(review_page.contains(r#"data-testid="title-content">Public change &lt;em&gt;</h1>"#));
+    assert!(!review_page.contains("Public change <em>"));
     for level in ["private", "disabled", "enabled"] {
         let payload = json!({"merge_requests_access_level": level}).to_string();
         assert_eq!(

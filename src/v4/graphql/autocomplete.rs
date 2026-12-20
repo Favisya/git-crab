@@ -1,12 +1,14 @@
 use super::{
     ApiRequest, ScheduleOwner, graphql_error,
+    mr_list::{self, MergeRequestId, item::UserMergeRequestInteraction},
     pipeline_header::{UserStatus, UserType},
 };
 use crate::{
     access::internal,
     v4::{group_planning::Scope, profiles::PUBLIC_EMAIL},
 };
-use async_graphql::{Context, ID, Interface, Result, SimpleObject};
+use async_graphql::{Context, ID, Interface, Object, Result, ScalarType};
+use std::collections::{BTreeSet, HashMap};
 
 // The workspace selector combines fragments on User with ones on AutocompletedUser.
 #[derive(Interface)]
@@ -34,16 +36,48 @@ pub(super) enum User {
     Autocomplete(AutocompletedUser),
 }
 
-#[derive(SimpleObject)]
+// Keep the autocomplete schema independent of the current user's dashboard.
+// Flattening UserCore here makes field registration depend on schema traversal order.
 pub(super) struct AutocompletedUser {
-    #[graphql(flatten)]
     user: ScheduleOwner,
+    interactions: HashMap<i64, UserMergeRequestInteraction>,
 }
 
-impl std::ops::Deref for AutocompletedUser {
-    type Target = ScheduleOwner;
-    fn deref(&self) -> &Self::Target {
-        &self.user
+#[Object]
+impl AutocompletedUser {
+    async fn id(&self) -> &ID {
+        &self.user.id
+    }
+    async fn merge_request_interaction(
+        &self,
+        id: MergeRequestId,
+    ) -> Option<&UserMergeRequestInteraction> {
+        self.interactions.get(&id.0)
+    }
+    async fn name(&self) -> &String {
+        &self.user.name
+    }
+    async fn username(&self) -> &String {
+        &self.user.username
+    }
+    #[graphql(name = "type")]
+    async fn user_type(&self) -> &UserType {
+        &self.user.user_type
+    }
+    async fn avatar_url(&self) -> &Option<String> {
+        &self.user.avatar_url
+    }
+    async fn web_path(&self) -> &String {
+        &self.user.web_path
+    }
+    async fn web_url(&self, ctx: &Context<'_>) -> Result<String> {
+        self.user.web_url(ctx).await
+    }
+    async fn status(&self, ctx: &Context<'_>) -> Result<Option<UserStatus>> {
+        self.user.status(ctx).await
+    }
+    async fn composite_identity_enforced(&self) -> &bool {
+        &self.user.composite_identity_enforced
     }
 }
 
@@ -80,11 +114,42 @@ pub(super) async fn users(
     .fetch_all(&request.app.db)
     .await
     .map_err(|error| graphql_error(internal(error)))?;
-    Ok(Some(
-        rows.into_iter()
-            .map(|(id, username, name)| AutocompletedUser {
-                user: ScheduleOwner::account(&request.app, id, username, name),
-            })
-            .collect(),
-    ))
+    let mut users = rows
+        .iter()
+        .map(|(id, username, name)| AutocompletedUser {
+            user: ScheduleOwner::account(&request.app, *id, username.clone(), name.clone()),
+            interactions: HashMap::new(),
+        })
+        .collect::<Vec<_>>();
+    // Load each referenced merge request once for the candidate list. Holding a
+    // separate repository permit per user would exhaust the transfer limit.
+    if let Scope::Project(project_id) = scope {
+        let ids = ctx
+            .look_ahead()
+            .field("mergeRequestInteraction")
+            .selection_fields()
+            .into_iter()
+            .filter_map(|field| field.arguments().ok())
+            .flatten()
+            .filter(|(key, _)| key.as_str() == "id")
+            .filter_map(|(_, value)| MergeRequestId::parse(value).ok().map(|id| id.0))
+            .collect::<BTreeSet<_>>();
+        for id in ids {
+            let Some(mr) = mr_list::by_id(ctx, MergeRequestId(id)).await? else {
+                continue;
+            };
+            if mr.project_id() != project_id {
+                continue;
+            }
+            for (user, (user_id, username, name)) in users.iter_mut().zip(&rows) {
+                let member = mr
+                    .review_user(ctx, *user_id, username, name.clone())
+                    .await?;
+                if let Some(interaction) = member.merge_request_interaction {
+                    user.interactions.insert(id, interaction);
+                }
+            }
+        }
+    }
+    Ok(Some(users))
 }

@@ -1,15 +1,18 @@
+use self::web_connection::{Rows, Window};
 use super::{
     Project, READABLE_PROJECTS, VISIBLE_PROJECTS, environments, pages::graphql as pages,
     pipeline_schedules, snippets::graphql as snippet_content,
 };
+use crate::v4::packages::web as package_registry;
+use crate::v4::registry_repositories::web as registry;
 use crate::{
     App,
     access::{Permission, WebError, internal},
 };
 use async_graphql::{
-    BatchRequest, BatchResponse, ComplexObject, Context, CustomDirective, Directive,
-    EmptySubscription, Enum, Error, ID, InputObject, InputValueError, InputValueResult, Object,
-    Result, Scalar, ScalarType, Schema, SimpleObject, Value,
+    BatchRequest, BatchResponse, ComplexObject, Context, CustomDirective, Directive, Enum, Error,
+    ID, InputObject, InputValueError, InputValueResult, Object, Result, Scalar, ScalarType, Schema,
+    SimpleObject, Value,
     connection::{self, Connection, CursorType, Edge, OpaqueCursor},
     parser::types::{OperationType, Selection},
 };
@@ -27,26 +30,43 @@ use std::sync::Arc;
 mod autocomplete;
 mod blob_merge_requests;
 pub(super) mod boards;
+mod branch_rules;
+mod cable;
+mod ci_settings;
+mod commit_references;
+mod dashboard_merge_requests;
 mod environment_changes;
 mod environment_history;
+mod fork_targets;
+mod home;
 mod job_actions;
+mod label_update;
 mod mr_list;
+pub(super) mod web_connection;
+mod wiki;
 pub(super) use mr_list::item::TaskCompletionStatus;
+use mr_list::todos;
+mod group_overview;
 mod package_settings;
 mod personal_access_tokens;
 mod pipeline_header;
 mod pipeline_inputs;
 mod pipeline_launch;
+mod pipeline_list;
 mod pipeline_needs;
 pub(super) mod project_id;
 mod project_overview;
+mod project_topics;
 mod projects;
 mod release_create;
 mod release_update;
+mod releases;
 mod repository;
+pub(super) use repository::blob_language;
 mod schedule_table;
 mod sidebar;
 pub(super) mod time_tracking;
+mod todo_dashboard;
 mod work_items;
 use schedule_table::{
     PageRequest, PipelineScheduleSort, PipelineScheduleStatus, ProjectPlanLimits,
@@ -58,20 +78,25 @@ const SCHEDULE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineSchedule/";
 const SCHEDULE_VARIABLE_ID_PREFIX: &str = "gid://gitlab/Ci::PipelineScheduleVariable/";
 const MAX_BATCH_OPERATIONS: usize = 16;
 
-type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
+type ApiSchema = Schema<Query, Mutation, cable::Subscriptions>;
 
 pub(crate) fn routes() -> Router<App> {
-    let schema = Schema::build(Query, Mutation, EmptySubscription)
+    let schema = Schema::build(Query, Mutation, cable::Subscriptions)
         .limit_depth(12)
         .limit_complexity(250)
         .register_output_type::<repository::sidebar::Entry>()
         .register_output_type::<project_overview::ProjectInterface>()
+        .register_output_type::<group_overview::GroupInterface>()
         .register_output_type::<autocomplete::User>()
         .register_output_type::<pipeline_needs::CiVariable>()
         .directive(gl_introduced)
         .finish();
     Router::new()
         .route("/api/graphql", post(execute))
+        .route(
+            "/cable",
+            axum::routing::get(cable::upgrade).layer(Extension(cable::Updates::default())),
+        )
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(Extension(schema))
 }
@@ -196,10 +221,242 @@ pub(super) fn graphql_error(error: WebError) -> Error {
     }
 }
 
+#[derive(SimpleObject)]
+struct GroupConnection {
+    count: i64,
+}
+
 struct Query;
 
 #[Object]
 impl Query {
+    async fn container_repository(
+        &self,
+        ctx: &Context<'_>,
+        id: registry::ContainerId,
+    ) -> Result<Option<registry::ContainerRepository>> {
+        registry::detail(ctx, id).await
+    }
+
+    async fn package(
+        &self,
+        ctx: &Context<'_>,
+        id: package_registry::PackageId,
+    ) -> Result<package_registry::Node> {
+        package_registry::detail(ctx, id).await
+    }
+
+    async fn ci_application_settings(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<ci_settings::CiApplicationSettings> {
+        ci_settings::application(ctx).await
+    }
+
+    async fn wiki_page(
+        &self,
+        ctx: &Context<'_>,
+        slug: Option<String>,
+        project_id: Option<project_id::ProjectId>,
+        namespace_id: Option<wiki::NamespaceId>,
+    ) -> Result<Option<wiki::WikiPageMeta>> {
+        if namespace_id.is_some() {
+            return Ok(None);
+        }
+        wiki::read(ctx, project_id, slug).await
+    }
+
+    #[graphql(complexity = "25 + child_complexity")]
+    async fn topics(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        #[graphql(name = "organizationId")] _organization_id: Option<
+            project_topics::OrganizationId,
+        >,
+    ) -> Result<project_topics::Topics> {
+        project_topics::search(ctx.data::<ApiRequest>()?, search).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<mr_list::Sort>,
+        state: Option<blob_merge_requests::State>,
+        approved_by: Option<Vec<String>>,
+        assignee_usernames: Option<Vec<String>>,
+        assignee_wildcard_id: Option<boards::label_lists::cards::AssigneeWildcard>,
+        reviewer_username: Option<String>,
+        reviewer_wildcard_id: Option<mr_list::ReviewerWildcard>,
+        author_username: Option<String>,
+        draft: Option<bool>,
+        label_name: Option<Vec<String>>,
+        merged_by: Option<String>,
+        milestone_title: Option<String>,
+        milestone_wildcard_id: Option<boards::label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        subscribed: Option<mr_list::SubscriptionStatus>,
+        merged_before: Option<Time>,
+        merged_after: Option<Time>,
+        not: Option<mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<mr_list::UnionedMergeRequestFilterInput>,
+        before: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<mr_list::MergeRequestConnection> {
+        dashboard_merge_requests::Filters {
+            sort,
+            state,
+            approved_by,
+            assignee_usernames,
+            assignee_wildcard_id,
+            reviewer_username,
+            reviewer_wildcard_id,
+            author_username,
+            draft,
+            label_name,
+            merged_by,
+            milestone_title,
+            milestone_wildcard_id,
+            my_reaction_emoji,
+            subscribed,
+            merged_before,
+            merged_after,
+            not,
+            or,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            None,
+            dashboard_merge_requests::Scope::Search,
+            mr_list::Pagination {
+                before,
+                after,
+                first,
+                last,
+            },
+        )
+        .await
+    }
+
+    async fn board_list(
+        &self,
+        ctx: &Context<'_>,
+        id: boards::label_lists::ListId,
+        issue_filters: Option<boards::label_lists::cards::CardFilters>,
+    ) -> Result<Option<boards::label_lists::ListObject>> {
+        boards::actions::detail(ctx, id, issue_filters).await
+    }
+
+    async fn organization(&self, ctx: &Context<'_>) -> Result<Option<work_items::Organization>> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(
+            (!request.actor.is_empty()).then(|| work_items::Organization {
+                id: ID("gid://gitlab/Organizations::Organization/1".into()),
+                work_item_types: work_items::WorkItemTypeConnection::project(false),
+            }),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "20 + child_complexity")]
+    async fn issues(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        sort: Option<boards::label_lists::cards::IssueSort>,
+        state: Option<work_items::IssuableState>,
+        assignee_id: Option<String>,
+        assignee_usernames: Option<Vec<String>>,
+        assignee_wildcard_id: Option<boards::label_lists::cards::AssigneeWildcard>,
+        author_username: Option<String>,
+        closed_after: Option<Time>,
+        closed_before: Option<Time>,
+        confidential: Option<bool>,
+        created_after: Option<Time>,
+        created_before: Option<Time>,
+        label_name: Option<Vec<Option<String>>>,
+        milestone_title: Option<Vec<Option<String>>>,
+        milestone_wildcard_id: Option<boards::label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        subscribed: Option<mr_list::SubscriptionStatus>,
+        work_item_type_ids: Option<Vec<work_items::WorkItemsTypeId>>,
+        #[graphql(name = "in")] search_in: Option<Vec<mr_list::IssuableSearchableField>>,
+        not: Option<work_items::NegatedIssueFilterInput>,
+        or: Option<boards::label_lists::cards::Unioned>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<boards::label_lists::cards::IssueConnection> {
+        use boards::label_lists::cards::{self, IssuePage};
+        let mut filters = work_items::CountInput {
+            search,
+            state,
+            assignee_usernames,
+            assignee_wildcard_id,
+            author_username,
+            closed_after,
+            closed_before,
+            confidential,
+            created_after,
+            created_before,
+            label_name: label_name.map(|v| v.into_iter().flatten().collect()),
+            milestone_title: milestone_title.map(|v| v.into_iter().flatten().collect()),
+            milestone_wildcard_id,
+            my_reaction_emoji,
+            subscribed,
+            work_item_type_ids,
+            search_in,
+            not: not.map(Into::into),
+            or: or.map(Into::into),
+            ..Default::default()
+        }
+        .filters()?;
+        if let Some(id) = assignee_id {
+            let request = ctx.data::<ApiRequest>()?;
+            let id = id
+                .parse::<i64>()
+                .map_err(|_| Error::new("Invalid assignee ID"))?;
+            let name: Option<String> =
+                sqlx::query_scalar("SELECT username FROM accounts WHERE api_id=$1")
+                    .bind(id)
+                    .fetch_optional(&request.app.db)
+                    .await
+                    .map_err(internal)
+                    .map_err(graphql_error)?;
+            filters.assignees.push(name.unwrap_or_default());
+        }
+        if state == Some(work_items::IssuableState::Locked) {
+            return Ok(cards::empty_issues());
+        }
+        cards::issues(
+            ctx,
+            filters,
+            IssuePage {
+                project: None,
+                after,
+                before,
+                first,
+                last,
+                sort,
+            },
+        )
+        .await
+    }
+
+    async fn work_item_description_template_content(
+        &self,
+        ctx: &Context<'_>,
+        template_content_input: work_items::create::TemplateContentInput,
+    ) -> Result<Option<work_items::create::DescriptionTemplateContent>> {
+        work_items::create::template_content(ctx, template_content_input).await
+    }
+
     async fn metadata(
         &self,
         ctx: &Context<'_>,
@@ -249,6 +506,7 @@ impl Query {
         last: Option<i32>,
     ) -> Result<Option<projects::ProjectConnection>> {
         projects::Query {
+            scope: None,
             membership,
             search,
             search_namespaces,
@@ -287,6 +545,21 @@ impl Query {
         Some(false)
     }
 
+    async fn users(
+        &self,
+        ctx: &Context<'_>,
+        usernames: Option<Vec<String>>,
+    ) -> Result<super::admin_accounts::browser::Memberships> {
+        let request = ctx.data::<ApiRequest>()?;
+        super::admin_accounts::browser::membership_counts(
+            &request.app,
+            &request.headers,
+            usernames.unwrap_or_default(),
+        )
+        .await
+        .map_err(graphql_error)
+    }
+
     async fn current_user(
         &self,
         ctx: &Context<'_>,
@@ -311,6 +584,26 @@ impl Query {
         username: Option<String>,
     ) -> Result<Option<ScheduleOwner>> {
         personal_access_tokens::user(ctx, id, username).await
+    }
+
+    async fn groups(
+        &self,
+        ctx: &Context<'_>,
+        all_available: Option<bool>,
+        active: Option<bool>,
+        search: Option<String>,
+    ) -> Result<GroupConnection> {
+        let request = ctx.data::<ApiRequest>()?;
+        let count = sqlx::query_scalar(
+            "SELECT count(*) FROM namespaces n
+             WHERE n.kind='group' AND (
+                EXISTS(SELECT FROM namespace_membership m WHERE m.namespace_id=n.id AND m.actor=$1)
+                OR ($2 AND (n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1)))))
+             AND ($3::boolean IS NULL OR (NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id))=$3)
+             AND ($4='' OR strpos(lower(n.name),lower($4))>0 OR strpos(lower(n.full_path),lower($4))>0)"
+        ).bind(&request.actor).bind(all_available.unwrap_or(false)).bind(active).bind(search.unwrap_or_default())
+        .fetch_one(&request.app.db).await.map_err(|error|graphql_error(internal(error)))?;
+        Ok(GroupConnection { count })
     }
 
     async fn group(&self, ctx: &Context<'_>, full_path: ID) -> Result<Option<boards::GroupObject>> {
@@ -345,6 +638,17 @@ impl Query {
         mr_list::by_id(ctx, id).await
     }
 
+    async fn frecent_groups(&self, ctx: &Context<'_>) -> Result<Vec<boards::GroupObject>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Ok(Vec::new());
+        }
+        let groups = super::groups::frecent_groups(&request.app.db, &request.actor)
+            .await
+            .map_err(graphql_error)?;
+        Ok(groups.into_iter().map(boards::GroupObject).collect())
+    }
+
     async fn frecent_projects(&self, ctx: &Context<'_>) -> Result<Vec<ProjectObject>> {
         let request = ctx.data::<ApiRequest>()?;
         if request.actor.is_empty() {
@@ -354,8 +658,8 @@ impl Query {
             "WITH weekly AS (
                 SELECT project_id,count(*) AS visits,
                        dense_rank() OVER(ORDER BY date_trunc('week',visited_at)) AS recency
-                FROM navigation_project_visits
-                WHERE username=$1 AND visited_at > now() - interval '3 months'
+                FROM navigation_namespace_visits
+                WHERE project_id IS NOT NULL AND username=$1 AND visited_at > now() - interval '3 months'
                 GROUP BY project_id,date_trunc('week',visited_at)
             ), scores AS (
                 SELECT project_id,sum(visits * recency) AS score FROM weekly GROUP BY project_id
@@ -410,6 +714,44 @@ impl ProjectObject {
         Self(project, Some(repo), Default::default())
     }
 
+    // CE Project#mr_can_target_upstream? requires an enabled parent with
+    // visibility no broader than this fork. Never return an inaccessible parent.
+    async fn fork_project(&self, ctx: &Context<'_>, default_target: bool) -> Result<Option<Self>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let upstream: Option<i64> = sqlx::query_scalar(
+            "SELECT p.api_id FROM project_forks f JOIN projects p ON p.id=f.parent_id
+             WHERE f.project_id=$1 AND (NOT $2 OR
+               (p.merge_requests_access_level<>'disabled' AND
+                array_position(ARRAY['private','internal','public'],p.visibility)
+                <=array_position(ARRAY['private','internal','public'],$3)))",
+        )
+        .bind(self.0.id)
+        .bind(default_target)
+        .bind(&self.0.visibility)
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        let Some(id) = upstream else {
+            return Ok(default_target.then(|| Self::new(self.0.clone())));
+        };
+        match super::find_from(
+            &request.app,
+            &request.actor,
+            &id.to_string(),
+            READABLE_PROJECTS,
+        )
+        .await
+        {
+            Ok(project) => Ok(Some(Self::new(project))),
+            Err(error) if error.0 == StatusCode::NOT_FOUND => Ok(None),
+            Err(error) => Err(graphql_error(error)),
+        }
+    }
+
     async fn overview(&self, request: &ApiRequest) -> Result<&project_overview::Metadata> {
         self.2
             .get_or_try_init(|| project_overview::Metadata::load(request, &self.0))
@@ -419,10 +761,12 @@ impl ProjectObject {
 
 #[derive(SimpleObject)]
 struct ProjectPermissions {
+    create_snippet: bool,
     create_issue: bool,
     push_code: bool,
     download_code: bool,
     create_merge_request_in: bool,
+    create_merge_request_from: bool,
     fork_project: bool,
     archive_project: bool,
     remove_project: bool,
@@ -437,6 +781,206 @@ struct ProjectPermissions {
 
 #[Object(name = "Project")]
 impl ProjectObject {
+    async fn container_repositories_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        registry::Scope::Project(self.0.id).count(ctx, "").await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn container_repositories(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+        sort: Option<registry::ContainerRepositorySort>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<Rows<registry::ContainerRepository>> {
+        let window = Window::new(first, last, after, before)?;
+        registry::Scope::Project(self.0.id)
+            .list(ctx, name, sort, window)
+            .await
+    }
+
+    async fn container_tags_expiration_policy(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<registry::ContainerTagsExpirationPolicy>> {
+        registry::expiration(ctx, &self.0).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn packages(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<package_registry::PackageSort>,
+        package_name: Option<String>,
+        package_type: Option<package_registry::PackageTypeEnum>,
+        package_version: Option<String>,
+        status: Option<package_registry::PackageStatus>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<package_registry::Packages> {
+        use async_graphql::InputType;
+        let filter = package_registry::Filter {
+            name: package_name,
+            version: package_version,
+            kind: package_type,
+            status,
+            sort: sort.map(|s| s.to_value().to_string()),
+        };
+        let window = Window::new(first, last, after, before)?;
+        package_registry::list(ctx, &self.0.api_id.to_string(), false, filter, window).await
+    }
+
+    async fn ci_cd_settings(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<ci_settings::ProjectCiCdSettings>> {
+        ci_settings::settings(ctx, &self.0).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn ci_variables(
+        &self,
+        ctx: &Context<'_>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+        sort: Option<ci_settings::CiVariableSort>,
+    ) -> Result<ci_settings::CiProjectVariableConnection> {
+        ci_settings::variables(
+            ctx,
+            &self.0,
+            ci_settings::Window {
+                after,
+                before,
+                first,
+                last,
+                sort,
+            },
+        )
+        .await
+    }
+
+    async fn web_path(&self) -> String {
+        format!("/{}/{}", self.0.owner, self.0.name)
+    }
+
+    async fn available_deploy_keys(
+        &self,
+        ctx: &Context<'_>,
+        title_query: Option<String>,
+    ) -> Result<Connection<usize, branch_rules::BranchDeployKey>> {
+        branch_rules::available(ctx, &self.0, title_query).await
+    }
+
+    async fn protectable_branches(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
+        branch_rules::protectable(ctx, &self.0).await
+    }
+
+    async fn branch_rules(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        after: Option<String>,
+    ) -> Result<Connection<OpaqueCursor<i64>, branch_rules::BranchRule>> {
+        branch_rules::list(ctx, &self.0, first, after).await
+    }
+
+    async fn group(&self, ctx: &Context<'_>) -> Result<Option<boards::GroupObject>> {
+        if self.0.namespace_kind != "group" {
+            return Ok(None);
+        }
+        boards::group(ctx, ID(self.0.owner.clone())).await
+    }
+
+    async fn namespace(&self) -> home::ProjectNamespace {
+        home::ProjectNamespace::from(&self.0)
+    }
+
+    async fn fork_targets(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+    ) -> Result<fork_targets::NamespaceConnection> {
+        fork_targets::resolve(ctx, &self.0, search).await
+    }
+
+    async fn description(&self) -> &str {
+        &self.0.description
+    }
+
+    async fn release(
+        &self,
+        ctx: &Context<'_>,
+        tag_name: String,
+    ) -> Result<Option<releases::Release>> {
+        let page = self
+            .release_page(
+                ctx,
+                Some(tag_name),
+                releases::ReleaseSort::default(),
+                |_| (0, 1),
+            )
+            .await?;
+        Ok(page.edges.into_iter().next().map(|edge| edge.node))
+    }
+
+    #[graphql(complexity = "20 + child_complexity")]
+    async fn releases(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<releases::ReleaseSort>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<releases::ReleaseConnection> {
+        releases::list(self, ctx, sort, after, before, first, last).await
+    }
+
+    async fn labels(
+        &self,
+        ctx: &Context<'_>,
+        search_in: Option<Vec<work_items::create::LabelSearchIn>>,
+        search_term: Option<String>,
+        include_ancestor_groups: Option<bool>,
+        #[graphql(name = "fuzzySearch")] _fuzzy_search: Option<bool>,
+    ) -> Result<mr_list::item::LabelConnection> {
+        work_items::create::labels(
+            ctx,
+            &self.0,
+            search_term,
+            include_ancestor_groups.unwrap_or_default(),
+            search_in,
+        )
+        .await
+    }
+
+    async fn milestones(
+        &self,
+        ctx: &Context<'_>,
+        search_title: Option<String>,
+        state: Option<work_items::create::MilestoneStateEnum>,
+        #[graphql(name = "sort")] _sort: Option<work_items::create::MilestoneSort>,
+        first: Option<i32>,
+        include_ancestors: Option<bool>,
+    ) -> Result<work_items::create::MilestoneConnection> {
+        work_items::create::milestones(
+            ctx,
+            &self.0,
+            search_title,
+            state,
+            include_ancestors.unwrap_or_default(),
+            first,
+        )
+        .await
+    }
+
     async fn id(&self) -> ID {
         ID(format!("gid://gitlab/Project/{}", self.0.api_id))
     }
@@ -456,6 +1000,51 @@ impl ProjectObject {
 
     async fn name(&self) -> &str {
         &self.0.display_name
+    }
+
+    async fn forked_from(&self, ctx: &Context<'_>) -> Result<Option<ProjectObject>> {
+        self.fork_project(ctx, false).await
+    }
+
+    async fn default_merge_request_target(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<ProjectObject>> {
+        self.fork_project(ctx, true).await
+    }
+
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn sourced_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        state: Option<blob_merge_requests::State>,
+        #[graphql(validator(max_items = 100))] source_branches: Vec<String>,
+        first: Option<i32>,
+    ) -> Result<Option<mr_list::MergeRequestConnection>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        if source_branches.is_empty() {
+            return Ok(Some(mr_list::MergeRequestConnection::from_nodes(vec![])));
+        }
+        dashboard_merge_requests::Filters {
+            source_branches: Some(source_branches),
+            state: Some(state.unwrap_or(blob_merge_requests::State::All)),
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            None,
+            dashboard_merge_requests::Scope::Source(self.0.id),
+            mr_list::Pagination {
+                first,
+                last: None,
+                after: None,
+                before: None,
+            },
+        )
+        .await
+        .map(Some)
     }
 
     async fn is_forked(&self, ctx: &Context<'_>) -> Result<bool> {
@@ -498,7 +1087,7 @@ impl ProjectObject {
     }
 
     async fn edit_path(&self) -> String {
-        format!("/{}/{}?view=settings", self.0.owner, self.0.name)
+        format!("/{}/{}/edit", self.0.owner, self.0.name)
     }
 
     async fn description_html(&self) -> Option<String> {
@@ -599,8 +1188,26 @@ impl ProjectObject {
         ctx: &Context<'_>,
         after: Option<String>,
         first: Option<i32>,
+        search: Option<String>,
+        sort: Option<boards::label_lists::cards::IssueSort>,
     ) -> Result<boards::label_lists::cards::IssueConnection> {
-        boards::label_lists::cards::project_issues(ctx, self.0.id, None, after, first).await
+        use boards::label_lists::cards::{self, IssuePage};
+        let filters = super::work_items::Filters {
+            search,
+            ..Default::default()
+        };
+        cards::issues(
+            ctx,
+            filters,
+            IssuePage {
+                project: Some(self.0.id),
+                after,
+                first,
+                sort,
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     async fn work_items(
@@ -696,6 +1303,22 @@ impl ProjectObject {
                 .await?
                 .permanent_deletion_date,
         ))
+    }
+
+    async fn recent_issue_boards(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<Connection<OpaqueCursor<i64>, boards::BoardObject>>> {
+        if !self
+            .overview(ctx.data::<ApiRequest>()?)
+            .await?
+            .issues_available
+        {
+            return Ok(None);
+        }
+        boards::recent(ctx, super::group_planning::Scope::Project(self.0.id))
+            .await
+            .map(Some)
     }
 
     async fn boards(
@@ -797,12 +1420,29 @@ impl ProjectObject {
         } else {
             false
         };
+        let create_snippet = if fields.field("createSnippet").exists() && level >= Some(20) {
+            let mut db = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            super::snippets::can_create(&mut db, self.0.id)
+                .await
+                .map_err(graphql_error)?
+        } else {
+            false
+        };
         Ok(ProjectPermissions {
+            create_snippet,
             create_issue,
             push_code: writable
                 && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
             download_code,
             create_merge_request_in,
+            create_merge_request_from: create_merge_request_in
+                && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
             fork_project: contributes,
             archive_project: owner,
             remove_project: owner,
@@ -815,6 +1455,23 @@ impl ProjectObject {
             move_design: design,
             generate_description: false,
         })
+    }
+
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn commit_references(
+        &self,
+        ctx: &Context<'_>,
+        commit_sha: String,
+    ) -> Result<Option<commit_references::CommitReferences>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let (_, repo) = super::open_repository(&request.app, request.actor.clone(), self.0.clone())
+            .map_err(graphql_error)?;
+        commit_references::CommitReferences::load(&repo, &commit_sha)
+            .await
+            .map(Some)
     }
 
     async fn repository(&self, ctx: &Context<'_>) -> Result<Option<repository::RepositoryObject>> {
@@ -927,6 +1584,39 @@ impl ProjectObject {
         mr_list::by_iid(ctx, self, &iid).await
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn pipelines(
+        &self,
+        ctx: &Context<'_>,
+        scope: Option<super::pipeline_index::Scope>,
+        source: Option<String>,
+        #[graphql(name = "ref")] reference: Option<String>,
+        status: Option<pipeline_header::Status>,
+        username: Option<String>,
+        ids: Option<Vec<ID>>,
+        first: Option<i32>,
+        last: Option<i32>,
+        before: Option<String>,
+        after: Option<String>,
+    ) -> Result<Option<PipelineConnection>> {
+        pipeline_list::Query {
+            scope: scope.unwrap_or_default(),
+            source,
+            reference,
+            status,
+            username,
+            ids,
+            paging: mr_list::Pagination {
+                first,
+                last,
+                before,
+                after,
+            },
+        }
+        .load(ctx, &self.0)
+        .await
+    }
+
     async fn pipeline(&self, ctx: &Context<'_>, iid: Option<ID>) -> Result<Option<Pipeline>> {
         let Some(iid) = iid else {
             return project_overview::latest_pipeline(ctx, &self.0).await;
@@ -945,10 +1635,15 @@ impl ProjectObject {
         pipeline_needs::project_job(ctx, &self.0, id).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn jobs(
         &self,
         ctx: &Context<'_>,
         with_artifacts: Option<bool>,
+        statuses: Option<Vec<pipeline_needs::CiJobStatus>>,
+        sources: Option<Vec<pipeline_needs::CiJobSource>>,
+        name: Option<String>,
+        kind: Option<pipeline_needs::CiJobKind>,
         first: Option<i32>,
         last: Option<i32>,
         after: Option<String>,
@@ -957,11 +1652,19 @@ impl ProjectObject {
         pipeline_needs::artifact_management::jobs(
             ctx,
             &self.0,
-            with_artifacts,
-            first,
-            last,
-            after,
-            before,
+            pipeline_needs::artifact_management::Filter {
+                with_artifacts,
+                statuses,
+                sources,
+                name,
+                kind,
+            },
+            mr_list::Pagination {
+                first,
+                last,
+                after,
+                before,
+            },
         )
         .await
     }
@@ -1541,6 +2244,10 @@ impl Pipeline {
         .await
     }
 
+    async fn pipeline_schedule(&self, ctx: &Context<'_>) -> Result<Option<PipelineSchedule>> {
+        pipeline_list::schedule(ctx, self.number).await
+    }
+
     async fn downstream(
         &self,
         ctx: &Context<'_>,
@@ -1571,6 +2278,7 @@ impl Pipeline {
 #[graphql(complex)]
 struct PipelineConnection {
     nodes: Vec<Pipeline>,
+    #[graphql(skip)]
     count: i32,
     page_info: connection::PageInfo,
 }
@@ -1592,6 +2300,9 @@ impl PipelineConnection {
 
 #[ComplexObject]
 impl PipelineConnection {
+    async fn count(&self, limit: Option<i32>) -> i32 {
+        limit.map_or(self.count, |n| self.count.min(n.max(0).saturating_add(1)))
+    }
     async fn edges(&self) -> Vec<PipelineEdge<'_>> {
         self.nodes
             .iter()
@@ -1673,6 +2384,7 @@ impl DetailedStatus {
 
 #[derive(SimpleObject)]
 struct StatusAction {
+    method: &'static str,
     id: String,
     icon: &'static str,
     path: String,
@@ -1824,6 +2536,9 @@ struct UserCallout {
 enum UserCalloutFeatureNameEnum {
     InlineBlamePopover,
     FileTreeBrowserPopover,
+    UseGitlabLocallyHomepageWidget,
+    MergeRequestDashboardDisplayPreferencesPopover,
+    MergeRequestDashboardShowDrafts,
 }
 
 impl UserCalloutFeatureNameEnum {
@@ -1831,6 +2546,11 @@ impl UserCalloutFeatureNameEnum {
         match name {
             "inline_blame_popover" => Some(Self::InlineBlamePopover),
             "file_tree_browser_popover" => Some(Self::FileTreeBrowserPopover),
+            "use_gitlab_locally_homepage_widget" => Some(Self::UseGitlabLocallyHomepageWidget),
+            "merge_request_dashboard_display_preferences_popover" => {
+                Some(Self::MergeRequestDashboardDisplayPreferencesPopover)
+            }
+            "merge_request_dashboard_show_drafts" => Some(Self::MergeRequestDashboardShowDrafts),
             _ => None,
         }
     }
@@ -1839,6 +2559,19 @@ impl UserCalloutFeatureNameEnum {
 #[derive(InputObject)]
 struct UserCalloutCreateInput {
     feature_name: String,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(InputObject)]
+struct UserCalloutDeleteInput {
+    feature_name: String,
+    client_mutation_id: Option<String>,
+}
+
+#[derive(SimpleObject)]
+struct UserCalloutDeletePayload {
+    user_callout: Option<UserCallout>,
+    errors: Vec<String>,
     client_mutation_id: Option<String>,
 }
 
@@ -2090,6 +2823,10 @@ fn mutation_payload<T>(ctx: &Context<'_>, result: Result<T>) -> Option<T> {
 
 #[derive(InputObject)]
 struct CreateIssueInput {
+    move_after_id: Option<ID>,
+    label_ids: Option<Vec<ID>>,
+    assignee_ids: Option<Vec<personal_access_tokens::UserId>>,
+    milestone_id: Option<ID>,
     project_path: ID,
     title: String,
     description: Option<String>,
@@ -2110,11 +2847,30 @@ async fn create_issue(ctx: &Context<'_>, input: CreateIssueInput) -> Result<Crea
         return Err(Error::new(DENIED));
     }
     let request = ctx.data::<ApiRequest>()?;
-    let item = issues::NewIssue::report(
+    let mut item = issues::NewIssue::report(
         input.title,
         input.description,
         input.confidential.unwrap_or_default(),
     );
+    item.move_after_id = input
+        .move_after_id
+        .map(|id| work_items::create::global_id(&id, &["Issue"]))
+        .transpose()?;
+    let assignees = input.assignee_ids.unwrap_or_default();
+    if assignees.len() > 1 {
+        return Err(Error::new("Only one assignee is supported"));
+    }
+    item.assignment = super::members::Assignment::single(assignees.first().map(|user| user.0));
+    item.label_ids = input
+        .label_ids
+        .unwrap_or_default()
+        .iter()
+        .map(|id| work_items::create::global_id(id, &["ProjectLabel", "GroupLabel"]))
+        .collect::<Result<_>>()?;
+    item.milestone_id = input
+        .milestone_id
+        .map(|id| work_items::create::global_id(&id, &["Milestone"]))
+        .transpose()?;
     let mut payload = CreateIssuePayload {
         issue: None,
         errors: Vec::new(),
@@ -2150,6 +2906,147 @@ struct Mutation;
 
 #[Object]
 impl Mutation {
+    async fn destroy_packages(
+        &self,
+        ctx: &Context<'_>,
+        input: package_registry::DeletePackages,
+    ) -> Result<package_registry::Deleted> {
+        package_registry::delete_packages(ctx, input).await
+    }
+    async fn destroy_package_files(
+        &self,
+        ctx: &Context<'_>,
+        input: package_registry::DeleteFiles,
+    ) -> Result<package_registry::Deleted> {
+        package_registry::delete_files(ctx, input).await
+    }
+
+    async fn project_ci_cd_settings_update(
+        &self,
+        ctx: &Context<'_>,
+        input: ci_settings::ProjectCiCdSettingsUpdateInput,
+    ) -> Result<ci_settings::ProjectCiCdSettingsUpdatePayload> {
+        ci_settings::update(ctx, input).await
+    }
+
+    async fn wiki_page_subscribe(
+        &self,
+        ctx: &Context<'_>,
+        input: wiki::WikiPageSubscribeInput,
+    ) -> Result<wiki::WikiPageSubscribePayload> {
+        wiki::subscribe(ctx, input).await
+    }
+
+    async fn branch_rule_create(
+        &self,
+        ctx: &Context<'_>,
+        input: branch_rules::BranchRuleCreateInput,
+    ) -> Result<branch_rules::BranchRulePayload> {
+        branch_rules::create(ctx, input).await
+    }
+    async fn branch_rule_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: branch_rules::BranchRuleDeleteInput,
+    ) -> Result<branch_rules::BranchRulePayload> {
+        branch_rules::delete(ctx, input).await
+    }
+    async fn branch_rule_update(
+        &self,
+        ctx: &Context<'_>,
+        input: branch_rules::BranchRuleUpdateInput,
+    ) -> Result<branch_rules::BranchRulePayload> {
+        branch_rules::update(ctx, input).await
+    }
+
+    async fn todo_create(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoCreateInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::create(ctx, input).await
+    }
+
+    async fn todo_mark_done(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::mark_done(ctx, input).await
+    }
+
+    async fn todo_restore(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::change_one(ctx, input, todos::Change::Restore).await
+    }
+
+    async fn todo_snooze(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoSnoozeInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::snooze(ctx, input).await
+    }
+
+    async fn todo_un_snooze(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::change_one(ctx, input, todos::Change::Unsnooze).await
+    }
+
+    async fn todo_resolve_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Resolve).await
+    }
+
+    async fn todo_restore_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Restore).await
+    }
+
+    async fn todo_snooze_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Snooze).await
+    }
+
+    async fn todo_unsnooze_many(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodosInput,
+    ) -> Result<todos::TodosPayload> {
+        todos::change_many(ctx, input, todos::Change::Unsnooze).await
+    }
+
+    async fn commit_create(
+        &self,
+        ctx: &Context<'_>,
+        input: super::pages::wizard::CommitCreateInput,
+    ) -> Result<super::pages::wizard::CommitCreatePayload> {
+        super::pages::wizard::commit(ctx, input).await
+    }
+
+    async fn pages_mark_onboarding_complete(
+        &self,
+        ctx: &Context<'_>,
+        input: super::pages::wizard::PagesMarkOnboardingCompleteInput,
+    ) -> Result<super::pages::wizard::PagesMarkOnboardingCompletePayload> {
+        super::pages::wizard::onboarding(ctx, input).await
+    }
+
     async fn delete_pages_deployment(
         &self,
         ctx: &Context<'_>,
@@ -2192,6 +3089,14 @@ impl Mutation {
         )
         .await
     }
+    async fn work_item_create(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::create::WorkItemCreateInput,
+    ) -> Result<work_items::create::WorkItemCreatePayload> {
+        work_items::create::create(ctx, input).await
+    }
+
     async fn work_item_update(
         &self,
         ctx: &Context<'_>,
@@ -2249,6 +3154,30 @@ impl Mutation {
             errors: Vec::new(),
             client_mutation_id: None,
         }))
+    }
+
+    async fn pipeline_cancel(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_list::PipelineCancelInput,
+    ) -> Result<pipeline_list::PipelineActionPayload> {
+        pipeline_list::cancel(ctx, input).await
+    }
+
+    async fn pipeline_retry(
+        &self,
+        ctx: &Context<'_>,
+        input: pipeline_list::PipelineRetryInput,
+    ) -> Result<pipeline_list::PipelineActionPayload> {
+        pipeline_list::retry(ctx, input).await
+    }
+
+    async fn job_cancel(
+        &self,
+        ctx: &Context<'_>,
+        input: job_actions::JobCancelInput,
+    ) -> Result<job_actions::JobCancelPayload> {
+        job_actions::cancel(ctx, input).await
     }
 
     async fn job_unschedule(
@@ -2315,12 +3244,28 @@ impl Mutation {
         mutation_payload(ctx, work_items::detail::notes::destroy(ctx, input).await)
     }
 
+    async fn merge_request_set_reviewers(
+        &self,
+        ctx: &Context<'_>,
+        input: mr_list::reviewers::MergeRequestSetReviewersInput,
+    ) -> Result<mr_list::reviewers::MergeRequestSetReviewersPayload> {
+        mr_list::reviewers::set(ctx, input).await
+    }
+
     async fn award_emoji_toggle(
         &self,
         ctx: &Context<'_>,
         input: work_items::detail::awards::AwardEmojiToggleInput,
     ) -> Result<work_items::detail::awards::AwardEmojiTogglePayload> {
         work_items::detail::awards::toggle(ctx, input).await
+    }
+
+    async fn discussion_toggle_resolve(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::detail::notes::wiki::DiscussionToggleResolveInput,
+    ) -> Result<work_items::detail::notes::wiki::DiscussionToggleResolvePayload> {
+        work_items::detail::notes::wiki::resolve(ctx, input).await
     }
 
     async fn create_note(
@@ -2395,6 +3340,35 @@ impl Mutation {
         work_items::preferences::update_user(ctx, input).await
     }
 
+    async fn user_callout_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: UserCalloutDeleteInput,
+    ) -> Result<UserCalloutDeletePayload> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Err(Error::new(DENIED));
+        }
+        let feature = UserCalloutFeatureNameEnum::from_feature(&input.feature_name)
+            .ok_or_else(|| Error::new("Invalid callout feature name"))?;
+        let dismissed_at = sqlx::query_scalar(
+            "DELETE FROM user_callout_dismissals WHERE username=$1 AND feature_name=$2 RETURNING dismissed_at",
+        )
+        .bind(&request.actor)
+        .bind(input.feature_name)
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(|error| graphql_error(internal(error)))?;
+        Ok(UserCalloutDeletePayload {
+            user_callout: dismissed_at.map(|timestamp| UserCallout {
+                feature_name: Some(feature),
+                dismissed_at: Some(Time::millis(timestamp)),
+            }),
+            errors: Vec::new(),
+            client_mutation_id: input.client_mutation_id,
+        })
+    }
+
     async fn user_callout_create(
         &self,
         ctx: &Context<'_>,
@@ -2450,12 +3424,44 @@ impl Mutation {
         snippet_content::mutations::destroy(ctx, input).await
     }
 
+    async fn label_update(
+        &self,
+        ctx: &Context<'_>,
+        input: label_update::LabelUpdateInput,
+    ) -> Option<label_update::LabelUpdatePayload> {
+        mutation_payload(ctx, label_update::update(ctx, input).await)
+    }
+
     async fn release_create(
         &self,
         ctx: &Context<'_>,
         input: release_create::ReleaseCreateInput,
     ) -> Option<release_create::ReleaseCreatePayload> {
         mutation_payload(ctx, release_create::create(ctx, input).await)
+    }
+
+    async fn release_asset_link_create(
+        &self,
+        ctx: &Context<'_>,
+        input: release_create::ReleaseAssetLinkCreateInput,
+    ) -> Option<release_create::ReleaseAssetLinkPayload> {
+        mutation_payload(ctx, release_create::create_link(ctx, input).await)
+    }
+
+    async fn release_asset_link_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: release_create::ReleaseAssetLinkDeleteInput,
+    ) -> Option<release_create::ReleaseAssetLinkPayload> {
+        mutation_payload(ctx, release_create::delete_link(ctx, input).await)
+    }
+
+    async fn release_delete(
+        &self,
+        ctx: &Context<'_>,
+        input: release_update::ReleaseDeleteInput,
+    ) -> Option<release_update::ReleaseUpdatePayload> {
+        mutation_payload(ctx, release_update::delete(ctx, input).await)
     }
 
     async fn release_update(
@@ -2472,6 +3478,46 @@ impl Mutation {
         input: CreateIssueInput,
     ) -> Option<CreateIssuePayload> {
         mutation_payload(ctx, create_issue(ctx, input).await)
+    }
+
+    async fn board_list_create(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::BoardListCreateInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::create_list(ctx, input).await
+    }
+
+    async fn update_board_list(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::UpdateBoardListInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::update_list(ctx, input).await
+    }
+
+    async fn destroy_board_list(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::DestroyBoardListInput,
+    ) -> Result<boards::actions::BoardListPayload> {
+        boards::actions::destroy_list(ctx, input).await
+    }
+
+    async fn update_board(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::UpdateBoardInput,
+    ) -> Result<boards::actions::BoardPayload> {
+        boards::actions::update_board(ctx, input).await
+    }
+
+    async fn destroy_board(
+        &self,
+        ctx: &Context<'_>,
+        input: boards::actions::DestroyBoardInput,
+    ) -> Result<boards::actions::BoardPayload> {
+        boards::actions::destroy_board(ctx, input).await
     }
 
     async fn create_board(

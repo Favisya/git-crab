@@ -1,6 +1,10 @@
+mod appearance;
 mod notifications;
+mod preferences;
 mod primary_email;
 mod stock;
+
+pub(crate) use appearance::Appearance;
 
 use crate::{
     App,
@@ -11,14 +15,14 @@ use crate::{
         lock_browser_account, redirect_to_login, same_origin,
     },
     v4::user_status::{Changes, StatusChange},
-    web::{accepts_html, auxiliary_page, escape},
+    web::{accepts_html, escape},
 };
 use axum::{
     Form, Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, FromRequest, Multipart, OriginalUri, Path, Request, State},
     http::{HeaderMap, Method, StatusCode, header},
-    response::{IntoResponse, Redirect, Response},
+    response::{IntoResponse, Response},
     routing::{delete, get},
 };
 use serde_json::{Value, json};
@@ -28,12 +32,6 @@ use std::collections::HashMap;
 const PATH: &str = "/-/user_settings/profile";
 const AVATAR: &str = "/-/profile/avatar";
 const NOTIFICATIONS: &str = "/-/profile/notifications";
-const ASSETS: &str = concat!(
-    r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-    r#"<link rel="stylesheet" href="/assets/dashboard.css">"#,
-    r#"<script defer src="/assets/dashboard.js"></script>"#,
-    r#"<script type="module" src="/assets/gitlab-ui/profile-settings.js"></script>"#,
-);
 const SAVED: &str = "Profile was successfully updated";
 
 pub(crate) fn routes() -> Router<App> {
@@ -44,6 +42,13 @@ pub(crate) fn routes() -> Router<App> {
                 .put(update)
                 .post(update)
                 .layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            preferences::PATH,
+            get(show)
+                .put(preferences::update)
+                .post(preferences::update)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             NOTIFICATIONS,
@@ -119,52 +124,39 @@ async fn show(
         }
         Err(error) => return Err(error),
     };
+    if uri.path() == preferences::PATH {
+        return preferences::show(&app, &headers, &actor).await;
+    }
     if uri.path() == NOTIFICATIONS {
         let account = load(&app, &actor).await?;
         let browser = has_browser_authorization(&headers);
-        let stock = browser && notifications::enabled(&app);
-        let scoped = if browser {
-            let number = uri
-                .query()
-                .and_then(|query| {
-                    url::form_urlencoded::parse(query.as_bytes())
-                        .find(|(key, _)| key == "page")
-                        .and_then(|(_, value)| value.parse::<u32>().ok())
-                })
-                .unwrap_or(1)
-                .max(1);
-            scoped_notifications(&app, &actor, &account, number, stock).await?
+        let page = uri
+            .query()
+            .and_then(|query| {
+                url::form_urlencoded::parse(query.as_bytes())
+                    .find(|(key, _)| key == "page")
+                    .and_then(|(_, value)| value.parse::<u32>().ok())
+            })
+            .unwrap_or(1)
+            .max(1);
+        let notice = if browser && method == Method::GET {
+            take_flash(&app, &headers, &actor, NOTIFICATIONS)
+                .await?
+                .map_or_else(String::new, |(error, text)| stock::flash(error, &text))
         } else {
             String::new()
         };
-        if stock {
-            let notice = if method == Method::GET {
-                take_flash(&app, &headers, &actor, NOTIFICATIONS)
-                    .await?
-                    .map_or_else(String::new, |(error, text)| stock::flash(error, &text))
-            } else {
-                String::new()
-            };
-            return notifications::render(&app, &headers, &actor, &account, &scoped, &notice).await;
-        }
-        let preferences = if browser {
-            notification_fields(&account)
-        } else {
-            String::new()
-        };
-        return Ok(auxiliary_page(
+        return notifications::render(
+            &app,
             &headers,
-            "Notifications · User Settings",
-            &format!(
-                include_str!("../web/settings/notifications.html"),
-                preferences = preferences,
-                scoped = scoped
-            ),
-            false,
-            ASSETS,
-        ));
+            &actor,
+            browser.then_some(&account),
+            page,
+            &notice,
+        )
+        .await;
     }
-    let notice = if method == Method::GET && stock::enabled(&app) {
+    let notice = if method == Method::GET {
         take_flash(&app, &headers, &actor, PATH).await?
     } else {
         None
@@ -390,8 +382,7 @@ async fn update(
                 .split(',')
                 .any(|mime| mime.split(';').next().unwrap_or_default().trim() == "application/json")
         });
-    let redirect =
-        !wants_json && stock::enabled(&app) && browser_session_digest(&headers).is_some();
+    let redirect = !wants_json && browser_session_digest(&headers).is_some();
     let (actor, digest) = if avatar_changed
         || ["user[public_email]", "user[email]", "user[commit_email]"]
             .iter()
@@ -638,17 +629,18 @@ async fn remove_avatar(
         .await
         .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    if stock::enabled(&app) {
-        return Ok((
-            StatusCode::FOUND,
-            [
-                (header::LOCATION, PATH),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-        )
-            .into_response());
-    }
-    Ok(Redirect::to(PATH).into_response())
+    Ok(settings_redirect(PATH))
+}
+
+fn settings_redirect(path: &'static str) -> Response {
+    (
+        StatusCode::FOUND,
+        [
+            (header::LOCATION, path),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+    )
+        .into_response()
 }
 
 fn email_options(account: &Account, selected: Option<&str>) -> String {
@@ -691,19 +683,6 @@ fn email_fields(headers: &HeaderMap, account: &Account) -> String {
         commit_options = email_options(account, account.commit_email.as_deref()),
         private_selected = if account.commit_email.is_none() {
             " selected"
-        } else {
-            ""
-        },
-    )
-}
-
-fn notification_fields(account: &Account) -> String {
-    format!(
-        include_str!("../web/settings/profile_notification_fields.html"),
-        options = email_options(account, account.notification_email.as_deref()),
-        primary = escape(account.primary_email.as_deref().unwrap_or_default()),
-        checked = if account.notified_of_own_activity {
-            "checked"
         } else {
             ""
         },
@@ -759,105 +738,7 @@ async fn update_notifications(
             .await
             .map_err(internal)?;
     }
-    finish_notifications(&app, tx, &actor, &digest, "Notification settings saved").await
-}
-
-#[derive(FromRow)]
-struct ScopedNotification {
-    id: i64,
-    name: String,
-    path: String,
-    level: String,
-    notification_email: Option<String>,
-    total: i64,
-}
-
-async fn scoped_notifications(
-    app: &App,
-    actor: &str,
-    account: &Account,
-    page: u32,
-    stock: bool,
-) -> WebResult<String> {
-    let groups: Vec<ScopedNotification> = sqlx::query_as(
-        "SELECT n.id,n.name,n.full_path AS path,coalesce(s.level,'global') AS level,s.notification_email,count(*) OVER() AS total
-         FROM namespace_membership m JOIN namespaces n ON n.id=m.namespace_id
-         LEFT JOIN account_scoped_notification_settings s ON s.username=m.actor AND s.namespace_id=n.id
-         WHERE m.actor=$1 AND n.kind='group' ORDER BY lower(n.name),n.full_path LIMIT 21 OFFSET $2",
-    ).bind(actor).bind(i64::from(page-1)*20).fetch_all(&app.db).await.map_err(internal)?;
-    let projects: Vec<ScopedNotification> = sqlx::query_as(
-        "SELECT p.api_id AS id,p.display_name AS name,p.owner||'/'||p.name AS path,s.level,s.notification_email,count(*) OVER() AS total
-         FROM account_scoped_notification_settings s JOIN forge_visible_projects($1) p ON p.id=s.project_id
-         WHERE s.username=$1 ORDER BY lower(p.display_name),p.api_id",
-    ).bind(actor).fetch_all(&app.db).await.map_err(internal)?;
-    let row = if stock {
-        notifications::row
-    } else {
-        notification_row
-    };
-    let group_rows = groups
-        .iter()
-        .take(20)
-        .map(|setting| row(setting, Some(account)))
-        .collect::<String>();
-    let project_rows = projects
-        .iter()
-        .map(|setting| row(setting, None))
-        .collect::<String>();
-    let previous = if page > 1 {
-        format!(r#"<a href="?page={}">Previous</a>"#, page - 1)
-    } else {
-        String::new()
-    };
-    let next = if groups.len() > 20 {
-        format!(r#"<a href="?page={}">Next</a>"#, page.saturating_add(1))
-    } else {
-        String::new()
-    };
-    if stock {
-        return Ok(notifications::scoped_sections(
-            &group_rows,
-            &project_rows,
-            &previous,
-            &next,
-            groups.first().map_or(0, |row| row.total),
-            projects.len(),
-        ));
-    }
-    Ok(format!(
-        include_str!("../web/settings/profile_scoped_notifications.html"),
-        groups = group_rows,
-        projects = project_rows,
-        previous = previous,
-        next = next,
-    ))
-}
-
-fn notification_row(row: &ScopedNotification, group: Option<&Account>) -> String {
-    let id = row.id;
-    let name = escape(&row.name);
-    let path = escape(&row.path);
-    let level = escape(&row.level);
-    let (attribute, prefix, email_form) = match group {
-        Some(account) => (
-            "data-group-id",
-            "/groups/",
-            format!(
-                include_str!("../web/settings/profile_group_notification_email.html"),
-                path = path,
-                options = email_options(account, row.notification_email.as_deref()),
-            ),
-        ),
-        None => ("data-project-id", "/", String::new()),
-    };
-    format!(
-        r#"<li class="gl-flex gl-flex-wrap gl-justify-between gl-gap-3 gl-py-3">
-        <a href="{prefix}{path}">{name}</a>
-        <div class="gl-flex gl-flex-wrap gl-gap-3">
-          <div class="js-vue-notification-dropdown" {attribute}="{id}" data-notification-level="{level}"></div>
-          {email_form}
-        </div></li>"#
-    )
+    finish_notifications(tx, &actor, &digest, "Notification settings saved").await
 }
 
 async fn update_group_notifications(
@@ -907,7 +788,6 @@ async fn update_group_notifications(
         ));
     };
     finish_notifications(
-        &app,
         tx,
         &actor,
         &digest,
@@ -917,28 +797,14 @@ async fn update_group_notifications(
 }
 
 async fn finish_notifications(
-    app: &App,
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     actor: &str,
     digest: &[u8; 32],
     message: &str,
 ) -> WebResult<Response> {
-    let stock = notifications::enabled(app);
-    if stock {
-        set_flash(&mut tx, actor, digest, NOTIFICATIONS, (false, message)).await?;
-    }
+    set_flash(&mut tx, actor, digest, NOTIFICATIONS, (false, message)).await?;
     tx.commit().await.map_err(internal)?;
-    if stock {
-        return Ok((
-            StatusCode::FOUND,
-            [
-                (header::LOCATION, NOTIFICATIONS),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-        )
-            .into_response());
-    }
-    Ok(Redirect::to(NOTIFICATIONS).into_response())
+    Ok(settings_redirect(NOTIFICATIONS))
 }
 
 async fn page(
@@ -948,13 +814,8 @@ async fn page(
     notice: Option<(bool, &str)>,
 ) -> WebResult<Response> {
     let account = load(app, actor).await?;
-    let stock = stock::enabled(app);
     let browser = has_browser_authorization(headers);
-    let status = if stock {
-        Some(crate::v4::user_status::read(app, actor).await?)
-    } else {
-        None
-    };
+    let status = crate::v4::user_status::read(app, actor).await?;
     let email_fields = email_fields(headers, &account);
     let empty_profile = Profile::default();
     let profile = account
@@ -962,41 +823,8 @@ async fn page(
         .as_ref()
         .map_or(&empty_profile, |details| &details.0);
     let text = |value: &Option<String>| escape(value.as_deref().unwrap_or_default());
-    let notice = notice.map_or_else(String::new, |(error, message)| {
-        if stock {
-            return stock::flash(error, message);
-        }
-        let variant = if error { "danger" } else { "info" };
-        format!(
-            r#"<div class="gl-alert gl-alert-{variant} gl-mb-4" role="alert">{}</div>"#,
-            escape(message),
-        )
-    });
-    let legacy_notice = if stock {
-        String::new()
-    } else {
-        format!(
-            r#"<div data-testid="flash-container" aria-live="polite"><div id="profile-notice" role="status">{notice}</div></div>"#
-        )
-    };
-    let (avatar_controls, avatar_crop) = if stock {
-        stock::avatar_controls(app, browser, account.has_avatar)
-    } else if browser {
-        (
-            format!(
-                include_str!("../web/settings/profile_avatar.html"),
-                remove_avatar_hidden = if account.has_avatar { "" } else { "hidden" },
-            ),
-            String::new(),
-        )
-    } else {
-        (String::new(), String::new())
-    };
-    let status_control = status.as_ref().map_or_else(
-        || r#"<button type="button" class="btn btn-default btn-md gl-button" data-profile-status aria-haspopup="dialog">Set status</button>
-          <span class="gl-ml-3" data-profile-current-status></span>"#.to_owned(),
-        stock::status_fields,
-    );
+    let notice = notice.map_or_else(String::new, |(error, message)| stock::flash(error, message));
+    let (avatar_controls, avatar_crop) = stock::avatar_controls(app, browser, account.has_avatar);
     let timezone = profile.timezone.as_deref().unwrap_or_default();
     let timezones = chrono_tz::TZ_VARIANTS
         .iter()
@@ -1011,12 +839,7 @@ async fn page(
         avatar_url = format_args!("/api/v4/users/{}/avatar", account.api_id),
         avatar_controls = avatar_controls,
         avatar_crop = avatar_crop,
-        status_control = status_control,
-        status_fields = if !stock && browser {
-            "data-profile-status-fields"
-        } else {
-            ""
-        },
+        status_control = stock::status_fields(&status),
         full_name = escape(&account.name),
         id = account.api_id,
         pronouns = text(&profile.pronouns),
@@ -1050,18 +873,8 @@ async fn page(
         } else {
             ""
         },
-        notice = legacy_notice,
     );
-    if stock {
-        return stock::render(app, headers, actor, &content, &notice).await;
-    }
-    Ok(auxiliary_page(
-        headers,
-        "Edit Profile · User Settings",
-        &content,
-        false,
-        ASSETS,
-    ))
+    stock::render(app, headers, actor, &content, &notice).await
 }
 
 #[cfg(test)]

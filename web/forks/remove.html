@@ -1,0 +1,15 @@
+<div class="gl-card" data-testid="remove-fork">
+  <div class="gl-card-header">
+    <div class="gl-flex gl-grow">
+      <h4 class="gl-text-base gl-leading-24 gl-m-0 gl-text-danger">{title}</h4>
+    </div>
+    <p class="gl-text-subtle gl-text-sm gl-m-0">{message}</p>
+  </div>
+  <div class="gl-card-body">
+    <form action="/{path}/-/remove_fork" method="post" id="js-remove-project-fork-form">
+      <input name="_method" type="hidden" value="delete">
+      <p><strong>{warning}</strong></p>
+      <div class="js-confirm-danger" data-remove-form-id="js-remove-project-fork-form" data-button-text="{title}" data-confirm-danger-message="{question}" data-phrase="{slug}"></div>
+    </form>
+  </div>
+</div>

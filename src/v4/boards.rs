@@ -28,35 +28,8 @@ pub(crate) enum Parent {
     Group,
 }
 
-pub(crate) async fn page(
-    app: &App,
-    headers: &HeaderMap,
-    id: &str,
-    parent: Parent,
-    board: Option<&str>,
-) -> WebResult<Response> {
-    let actor = super::viewer(app, headers).await?;
-    let mut tx = snapshot(&app.db).await?;
-    let (scope, _) = reader(&mut tx, &actor, id, parent)
-        .await
-        .map_err(|error| match error.0 {
-            StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => missing(),
-            _ => error,
-        })?;
-    if let Some(board) = board {
-        let board = board
-            .parse::<i64>()
-            .ok()
-            .filter(|id| *id > 0)
-            .ok_or_else(missing)?;
-        find(&mut tx, scope, board).await?.ok_or_else(missing)?;
-    }
-    tx.commit().await.map_err(internal)?;
-    Ok(crate::web::render_page(
-        headers,
-        if actor.is_empty() { "guest=1" } else { "" },
-    ))
-}
+mod page;
+pub(crate) use page::page;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -306,10 +279,10 @@ struct Fields {
 }
 
 #[derive(Deserialize)]
-struct Update {
-    name: Option<String>,
-    hide_backlog_list: Option<bool>,
-    hide_closed_list: Option<bool>,
+pub(super) struct Update {
+    pub(super) name: Option<String>,
+    pub(super) hide_backlog_list: Option<bool>,
+    pub(super) hide_closed_list: Option<bool>,
 }
 
 pub(super) fn invalid_name(name: &str) -> Option<&'static str> {
@@ -390,6 +363,18 @@ async fn update(
     if let Some(reason) = fields.name.as_deref().and_then(invalid_name) {
         return Ok(name_error(reason));
     }
+    let board = edit(&mut tx, scope, board_id, fields).await?;
+    let result = response_body(&app, &mut tx, scope, project.as_ref(), board).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(result).into_response())
+}
+
+pub(super) async fn edit(
+    db: &mut PgConnection,
+    scope: Scope,
+    board_id: i64,
+    fields: Update,
+) -> WebResult<Board> {
     let board: Board = sqlx::query_as(
         "UPDATE project_boards SET name=coalesce($4,name),
          hide_backlog_list=coalesce($5,hide_backlog_list),hide_closed_list=coalesce($6,hide_closed_list)
@@ -397,10 +382,8 @@ async fn update(
          RETURNING id,name,hide_backlog_list,hide_closed_list",
     ).bind(scope.project()).bind(scope.group()).bind(board_id).bind(fields.name)
     .bind(fields.hide_backlog_list).bind(fields.hide_closed_list)
-    .fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
-    let result = response_body(&app, &mut tx, scope, project.as_ref(), board).await?;
-    tx.commit().await.map_err(internal)?;
-    Ok(Json(result).into_response())
+    .fetch_optional(db).await.map_err(internal)?.ok_or_else(missing)?;
+    Ok(board)
 }
 
 async fn remove(
@@ -409,15 +392,50 @@ async fn remove(
     Path((id, board_id)): Path<(String, i64)>,
 ) -> WebResult<StatusCode> {
     let (scope, _, mut tx) = writer(&app, &headers, &id, Parent::Project).await?;
+    delete(&mut tx, scope, board_id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn delete(db: &mut PgConnection, scope: Scope, board_id: i64) -> WebResult<()> {
     let deleted = sqlx::query("DELETE FROM project_boards WHERE project_id=$1 AND id=$2")
         .bind(scope.project())
         .bind(board_id)
-        .execute(&mut *tx)
+        .execute(db)
         .await
         .map_err(internal)?;
     if deleted.rows_affected() == 0 {
         return Err(missing());
     }
-    tx.commit().await.map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+// The CE inline form supplies the first issue as moveAfterId, without a board
+// ID. Keep the new issue before that visible neighbor on shared boards. A stale
+// anchor must not prevent issue creation. Existing positions remain unchanged.
+pub(super) async fn position_new(
+    db: &mut PgConnection,
+    ctx: &Context,
+    issue: i64,
+    anchor: i64,
+) -> WebResult<()> {
+    sqlx::query(
+        "INSERT INTO board_issue_positions(board_id,issue_id,position)
+         SELECT b.id,$2,coalesce(pos.position,0)-1 FROM project_boards b
+         JOIN issues a ON a.id=$3 AND NOT a.is_closed
+         JOIN LATERAL forge_readable_issues($1,a.project_id) i ON i.id=a.id
+         LEFT JOIN board_issue_positions pos ON pos.board_id=b.id AND pos.issue_id=a.id
+         WHERE (b.project_id=$4 AND b.project_id=a.project_id)
+            OR (forge_project_in_group($4,b.group_id) AND forge_project_in_group(a.project_id,b.group_id)
+              AND EXISTS(SELECT FROM namespace_membership m WHERE m.namespace_id=b.group_id
+                  AND m.actor=$1 AND m.access_level>=15))",
+    )
+    .bind(&ctx.actor)
+    .bind(issue)
+    .bind(anchor)
+    .bind(ctx.project.id)
+    .execute(db)
+    .await
+    .map_err(internal)?;
+    Ok(())
 }

@@ -1,0 +1,7 @@
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<form action="/{path}/-/pages" method="post">
+<input type="hidden" name="authenticity_token" value="{token}">
+<input type="hidden" name="action" value="regenerate">
+<button data-confirm="Are you sure you want to regenerate the unique domain? The previous URL will stop working." data-confirm-btn-variant="danger" type="submit" class="gl-button btn btn-sm btn-default" aria-label="Regenerate unique domain"><span class="gl-button-text">Regenerate unique domain</span></button>
+</form>
+</div>

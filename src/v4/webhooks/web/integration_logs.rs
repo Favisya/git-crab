@@ -1,3 +1,4 @@
+use super::super::forms::{Delivery, deliveries};
 use super::integration_settings as settings;
 use super::{
     App, Fields, Form, HeaderMap, OriginalUri, PAGE_SIZE, PageQuery, Path, Project, Query,
@@ -34,14 +35,14 @@ pub(super) fn routes() -> Router<App> {
 
 // CE's integration settings use the model's to_param. Two of these names
 // differ from the REST slugs used to store and deliver the integration.
-fn service(param: &str) -> WebResult<(&'static str, &'static str)> {
+fn service(param: &str) -> WebResult<&'static str> {
     match param {
-        "jenkins" => Ok(("jenkins", "Jenkins")),
-        "datadog" => Ok(("datadog", "Datadog")),
-        "packagist" => Ok(("packagist", "Packagist")),
-        "drone_ci" => Ok(("drone-ci", "Drone")),
-        "buildkite" => Ok(("buildkite", "Buildkite")),
-        "squash_tm" => Ok(("squash-tm", "Squash TM")),
+        "jenkins" => Ok("jenkins"),
+        "datadog" => Ok("datadog"),
+        "packagist" => Ok("packagist"),
+        "drone_ci" => Ok("drone-ci"),
+        "buildkite" => Ok("buildkite"),
+        "squash_tm" => Ok("squash-tm"),
         _ => Err(missing()),
     }
 }
@@ -91,50 +92,25 @@ async fn index(
         Ok(auth) => auth,
         Err(redirect) => return Ok(redirect),
     };
-    let active = history::services(&mut auth.tx, auth.project.id).await?;
+    let services = history::services(&mut auth.tx, auth.project.id).await?;
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
-    let mut body =
-        String::from(r#"<h1 class="gl-heading-1">Integrations</h1><h2>Active integrations</h2>"#);
-    if active.is_empty() {
-        body.push_str("<p>No active integrations.</p>");
-    } else {
-        body.push_str(r#"<table class="table"><thead><tr><th>Integration</th><th>Source</th><th>Delivery history</th></tr></thead><tbody>"#);
-        for (slug, title, inherited) in &active {
-            let param = slug.replace('-', "_");
-            let path = escape(&root(&app, &auth.project, &param)?);
-            let source = if *inherited { "Group" } else { "Project" };
-            let history = if service(&param).is_ok() {
-                format!(r#"<a href="{path}/edit#events">Recent events</a>"#)
-            } else {
-                String::from("—")
-            };
-            write!(
-                body,
-                r#"<tr><td><a href="{path}/edit">{}</a></td><td>{source}</td><td>{history}</td></tr>"#,
-                escape(title)
-            )
-            .unwrap();
-        }
-        body.push_str("</tbody></table>");
-    }
-    body.push_str(r#"<h2 class="gl-heading-2">Add an integration</h2><table class="table gl-table gl-w-full"><thead><tr><th>Integration</th><th>Settings</th></tr></thead><tbody>"#);
+    let view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
+    let mut integrations = vec![];
     for (slug, spec) in catalog::settings() {
-        if active.iter().any(|(s, _, _)| s == slug) {
-            continue;
-        }
         let param = slug.replace('-', "_");
-        let path = escape(&root(&app, &auth.project, &param)?);
-        let scope = if slug == "zentao" { "Group" } else { "Project" };
-        write!(
-            body,
-            r#"<tr><td><a href="{path}/edit">{}</a></td><td>{scope}</td></tr>"#,
-            escape(&spec.title)
-        )
-        .unwrap();
+        let path = root(&app, &auth.project, &param)?;
+        let service = services.iter().find(|row| row.slug == slug);
+        integrations.push(serde_json::json!({
+            "name":param,"title":spec.title,"description":settings::description(slug),
+            "edit_path":format!("{path}/edit"),"icon":null,"active":service.is_some_and(|s|s.active),
+            "configured":service.is_some(),"id":service.map(|s|s.id),"updated_at":service.map(|s|s.updated_at)
+        }));
     }
-    body.push_str("</tbody></table>");
+    let body = format!(
+        include_str!("../../../../web/integrations/index.html"),
+        hooks = view.root,
+        integrations = escape(&serde_json::json!(integrations).to_string())
+    );
     view.render(
         "Integrations",
         "projects:settings:integrations:index",
@@ -190,10 +166,20 @@ pub(super) async fn render_edit(
         Vec::new()
     };
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(app, headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
+    let view = View::new(app, headers, &auth.project, &auth.actor, &auth.session)?;
     let root = escape(&root(app, &auth.project, param)?);
-    let mut body = format!(r#"<h1 class="gl-heading-1">{}</h1>"#, escape(title));
+    let mut body = format!(
+        include_str!("../../../../web/integrations/edit.html"),
+        title = escape(title),
+        initial = escape(
+            &title
+                .chars()
+                .next()
+                .unwrap_or_default()
+                .to_uppercase()
+                .to_string()
+        )
+    );
     if let Some(reason) = error {
         write!(
             body,
@@ -219,24 +205,26 @@ pub(super) async fn render_edit(
     if query.notice.as_deref() == Some("resent") {
         body.push_str(r#"<p class="gl-alert gl-alert-success" role="status">Request queued for delivery.</p>"#);
     }
-    body.push_str(
-        r#"<section id="events" class="settings-section"><h2 class="gl-heading-3">Recent events</h2>"#,
-    );
-    if events.is_empty() {
-        body.push_str("<p>No webhook events</p>");
-    } else {
-        body.push_str(r#"<table class="gl-table gl-w-full"><thead><tr><th>Status</th><th>Trigger</th><th>Elapsed time</th><th>Request time</th><th>Attempt</th><th></th></tr></thead><tbody>"#);
-        for event in events.iter().take(PAGE_SIZE as usize) {
-            write!(body, r#"<tr><td>{}</td><td>{}</td><td>{:.2} sec</td><td>{}</td><td>Attempt {}</td><td><a href="{root}/hook_logs/{}">View details</a></td></tr>"#,
-                escape(&event.response_status), trigger(slug, &event.event_type), event.execution_duration,
-                event.created_at.format("%Y-%m-%d %H:%M:%S UTC"), event.attempt, event.id).unwrap();
-        }
-        body.push_str("</tbody></table>");
-    }
-    body.push_str(&query.links(&format!("{root}/edit"), events.len() > PAGE_SIZE as usize));
-    body.push_str("</section>");
+    let rows = events
+        .iter()
+        .take(PAGE_SIZE as usize)
+        .map(|event| delivery(&root, slug, event).row())
+        .collect();
+    let links = query.links(&format!("{root}/edit"), events.len() > PAGE_SIZE as usize);
+    body.push_str(&deliveries(rows, &links));
     view.render(title, "projects:settings:integrations:edit", &body)
         .await
+}
+
+fn delivery<'a>(root: &str, slug: &str, event: &'a history::Log) -> Delivery<'a> {
+    Delivery {
+        path: format!("{root}/hook_logs/{}", event.id),
+        at: event.created_at,
+        duration: event.execution_duration,
+        status: &event.response_status,
+        trigger: trigger(slug, &event.event_type),
+        attempt: Some(event.attempt),
+    }
 }
 
 async fn details(
@@ -249,25 +237,14 @@ async fn details(
         Ok(auth) => auth,
         Err(redirect) => return Ok(redirect),
     };
-    let (slug, title) = service(&param)?;
+    let slug = service(&param)?;
     let event = history::get(&mut auth.tx, auth.project.id, slug, event_id).await?;
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
+    let view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
     let root = escape(&root(&app, &auth.project, &param)?);
     // history::get exposes only allowlisted metadata. Never render the replay
     // payload, integration settings, destination URL or transport headers.
-    let metadata = serde_json::to_string_pretty(&event.request_data).map_err(internal)?;
-    let body = format!(
-        r#"<h1 class="gl-heading-1">Request details</h1><form action="{root}/hook_logs/{event_id}/retry" method="post">{}<button class="btn gl-button btn-confirm" type="submit">Resend Request</button> <a href="{root}/edit">Back to {title}</a></form><p>POST · {} · Attempt {}</p><p>Completed in {:.2} seconds ({})</p><hr><h2>Response</h2><p>{}</p><h2>Request</h2><p class="gl-text-subtle">Only request metadata is shown.</p><pre>{}</pre>"#,
-        view.token_input(),
-        trigger(slug, &event.event_type),
-        event.attempt,
-        event.execution_duration,
-        event.created_at.format("%Y-%m-%d %H:%M:%S UTC"),
-        escape(&event.response_status),
-        escape(&metadata),
-    );
+    let body = delivery(&root, slug, &event).details(&view.token, &event.request_data, None, None);
     view.render(
         "Webhook logs",
         "projects:settings:integration_hook_logs:show",
@@ -286,7 +263,7 @@ async fn retry(
     // write_context commits after checking CSRF. Authorize the same project
     // again by ID and hold membership and token locks until the enqueue commits.
     let mut auth = authorized(&app, &headers, &project.api_id.to_string()).await?;
-    let (slug, _) = service(&param)?;
+    let slug = service(&param)?;
     let root = root(&app, &auth.project, &param)?;
     history::resend(&mut auth.tx, auth.project.id, slug, event_id, &auth.actor).await?;
     auth.tx.commit().await.map_err(internal)?;

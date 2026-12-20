@@ -243,9 +243,11 @@ fn pages_publish_stop_restore_and_unpublish() {
     let ui = || request(&base, path, &["--cookie", jar, "-H", "Accept: text/html"]);
     let (status, page) = ui();
     assert_eq!(status, 200);
-    assert!(page.contains(r#"<input type="hidden" name="action" value="stop">"#));
+    assert!(page.contains(r#"id="js-pages" data-full-path="publisher/site""#));
+    assert!(page.contains(r#"data-page="projects:pages:show""#));
+    assert!(page.contains(r#"aria-controls="domains-settings""#));
     let csrf = field(&page, r#"name="authenticity_token" value=""#);
-    let deployment = field(&page, r#"name="deployment" value=""#);
+    let deployment = node["id"].as_str().unwrap().rsplit('/').next().unwrap();
     let action = |verb, token| {
         let file = body(&[
             ("authenticity_token", token),

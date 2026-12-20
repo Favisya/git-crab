@@ -83,7 +83,7 @@ fn escape(value: &str) -> String {
         .replace('\n', "&#x000A;")
 }
 
-fn render_message(text: &str) -> String {
+pub(super) fn render_message(text: &str) -> String {
     let mut out = String::new();
     let mut index = 0;
     while index < text.len() {
@@ -149,10 +149,29 @@ fn entity(row: Option<Status>) -> Value {
     }
 }
 
+async fn current(app: &App, user: &str) -> WebResult<Option<Status>> {
+    sqlx::query_as("SELECT * FROM user_statuses WHERE username=$1 AND (clear_status_at IS NULL OR clear_status_at>now())")
+        .bind(user).fetch_optional(&app.db).await.map_err(internal)
+}
+
 pub(crate) async fn read(app: &App, user: &str) -> WebResult<Value> {
-    let row=sqlx::query_as("SELECT * FROM user_statuses WHERE username=$1 AND (clear_status_at IS NULL OR clear_status_at>now())")
-        .bind(user).fetch_optional(&app.db).await.map_err(internal)?;
-    Ok(entity(row))
+    current(app, user).await.map(entity)
+}
+
+/// Bootstrap for CE's super_sidebar/components/user_menu.vue.
+pub(crate) async fn sidebar(app: &App, user: &str) -> WebResult<Value> {
+    let Some(status) = current(app, user).await? else {
+        return Ok(json!({"can_update": true, "busy": false, "customized": false}));
+    };
+    Ok(json!({
+        "can_update": true,
+        "busy": status.availability == "busy",
+        "customized": true,
+        "emoji": status.emoji,
+        "message": status.message,
+        "availability": status.availability,
+        "clear_after": status.clear_status_at,
+    }))
 }
 
 async fn own_status(State(app): State<App>, headers: HeaderMap) -> WebResult<Json<Value>> {

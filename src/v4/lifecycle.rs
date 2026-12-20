@@ -19,7 +19,7 @@ use std::fs::File;
 use uuid::Uuid;
 
 #[derive(Clone)]
-enum Change {
+pub(super) enum Change {
     Mark,
     Purge(String),
     Restore,
@@ -120,7 +120,7 @@ pub(crate) async fn lock(app: &App, project: Uuid, exclusive: bool) -> WebResult
     .await
 }
 
-async fn transition(
+pub(super) async fn transition(
     app: &App,
     headers: &HeaderMap,
     id: &str,

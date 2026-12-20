@@ -1,6 +1,7 @@
 mod archive;
 mod lifecycle;
 pub(crate) mod mfa;
+mod settings;
 mod transfer;
 use super::{Pagination, Project, VISIBLE_PROJECTS, bad_request, issues, project_page_sql};
 use crate::{
@@ -88,6 +89,7 @@ pub(super) fn routes() -> Router<App> {
             "/namespaces",
             get(list).layer(Extension(Collection::Namespaces)),
         )
+        .route("/namespaces/{group}/exists", get(namespace_exists))
         .route(
             "/namespaces/{group}",
             get(detail).layer(Extension(Collection::Namespaces)),
@@ -135,21 +137,21 @@ pub(super) fn routes() -> Router<App> {
 pub(super) struct Namespace {
     pub(super) id: i64,
     pub(super) archived: bool,
-    description: Option<String>,
-    deletion_marked_at: Option<chrono::DateTime<chrono::Utc>>,
-    pending_deletion: bool,
-    permanent_deletion_date: Option<chrono::NaiveDate>,
-    created_at: Option<chrono::DateTime<chrono::Utc>>,
-    path: String,
+    pub(super) description: Option<String>,
+    pub(super) deletion_marked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) pending_deletion: bool,
+    pub(super) permanent_deletion_date: Option<chrono::NaiveDate>,
+    pub(super) created_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) path: String,
     pub(super) name: String,
     pub(super) full_path: String,
     kind: String,
-    visibility: String,
-    parent_id: Option<i64>,
+    pub(super) visibility: String,
+    pub(super) parent_id: Option<i64>,
     pub(super) access_level: i32,
     pub(super) full_name: String,
-    project_creation_level: String,
-    subgroup_creation_level: String,
+    pub(super) project_creation_level: String,
+    pub(super) subgroup_creation_level: String,
     require_two_factor_authentication: bool,
     two_factor_grace_period: i32,
     lfs_enabled: bool,
@@ -163,6 +165,10 @@ pub(super) fn web_url(app: &App, kind: &str, path: &str) -> String {
     }
 }
 impl Namespace {
+    pub(super) fn can_push_initial_commit(&self) -> bool {
+        !self.archived && !self.pending_deletion && self.access_level >= 30
+    }
+
     fn json(&self, app: &App) -> Value {
         let mut value = json!({"id":self.id,"name":self.name,"path":self.path,"full_path":self.full_path,"full_name":self.full_name,"kind":self.kind,
             "parent_id":self.parent_id,"visibility":self.visibility,"web_url":web_url(app,&self.kind,&self.full_path),"access_level":self.access_level});
@@ -194,7 +200,7 @@ const FROM: &str =
 const READABLE: &str =
     "FROM namespaces n LEFT JOIN namespace_access a ON a.namespace_id=n.id AND a.actor=$1
     WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1)))))";
-const VISIBLE_GROUPS: &str =
+pub(crate) const VISIBLE_GROUPS: &str =
     "FROM namespaces n LEFT JOIN namespace_membership a ON a.namespace_id=n.id AND a.actor=$1
     WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (
         n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1))
@@ -221,6 +227,40 @@ async fn viewer(app: &App, headers: &HeaderMap, groups: bool) -> WebResult<Strin
     identify_v4(&app.db, headers).await
 }
 
+#[derive(Deserialize)]
+struct NamespaceParent {
+    parent_id: Option<String>,
+}
+
+async fn namespace_exists(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+    Query(query): Query<NamespaceParent>,
+) -> WebResult<Json<Value>> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    if path.contains('/') {
+        return Err(bad_request("Invalid namespace path"));
+    }
+    let mut conn = app.db.acquire().await.map_err(internal)?;
+    let full_path = match query.parent_id.filter(|value| !value.is_empty()) {
+        Some(id) => format!(
+            "{}/{}",
+            lookup(&mut conn, &actor, &id, true).await?.full_path,
+            path
+        ),
+        None => path,
+    };
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM namespaces WHERE lower(full_path)=lower($1))",
+    )
+    .bind(full_path)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(internal)?;
+    Ok(Json(json!({"exists":exists})))
+}
+
 pub(super) async fn lookup(
     conn: &mut PgConnection,
     actor: &str,
@@ -228,6 +268,36 @@ pub(super) async fn lookup(
     groups: bool,
 ) -> WebResult<Namespace> {
     lookup_from(conn, actor, id, groups, FROM).await
+}
+
+pub(super) async fn web_group(db: &sqlx::PgPool, actor: &str, path: &str) -> WebResult<Namespace> {
+    sqlx::query_as(&format!(
+        "{SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND n.full_path=$2"
+    ))
+    .bind(actor)
+    .bind(path)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)
+}
+
+pub(super) async fn frecent_groups(db: &sqlx::PgPool, actor: &str) -> WebResult<Vec<Namespace>> {
+    // Include both direct group visits and visits to visible projects.
+    // Recheck access after revocation even for recently visited groups.
+    sqlx::query_as(&format!(
+        "WITH activity AS (
+            SELECT coalesce(v.group_id,p.namespace_id) AS namespace_id,
+                   count(*) AS visits, max(v.visited_at) AS latest
+            FROM navigation_namespace_visits v
+            LEFT JOIN forge_visible_projects($1) p ON p.id=v.project_id
+            WHERE v.username=$1 AND v.visited_at > now() - interval '3 months'
+              AND (v.group_id IS NOT NULL OR p.id IS NOT NULL)
+            GROUP BY coalesce(v.group_id,p.namespace_id)
+        ) {SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND n.id IN (SELECT namespace_id FROM activity)
+        ORDER BY (SELECT visits FROM activity WHERE namespace_id=n.id) DESC,
+                 (SELECT latest FROM activity WHERE namespace_id=n.id) DESC,n.id LIMIT 5"
+    )).bind(actor).fetch_all(db).await.map_err(internal)
 }
 
 pub(super) async fn profile_group_nodes(
@@ -416,7 +486,7 @@ async fn detail(
         .json(&app),
     ))
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewGroup {
     #[serde(default, deserialize_with = "super::boolean")]
@@ -435,7 +505,7 @@ struct NewGroup {
     #[serde(flatten)]
     levels: CreationLevels,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EditGroup {
     name: Option<String>,
@@ -450,7 +520,7 @@ struct EditGroup {
     #[serde(flatten)]
     levels: CreationLevels,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreationLevels {
     project_creation_level: Option<String>,
@@ -485,6 +555,47 @@ pub(crate) fn validate_name(name: &str) -> WebResult<()> {
     }
     Ok(())
 }
+#[derive(Deserialize)]
+pub(super) struct GroupForm {
+    #[serde(rename = "group[name]")]
+    name: String,
+    #[serde(rename = "group[path]")]
+    path: String,
+    #[serde(rename = "group[parent_id]")]
+    parent: Option<String>,
+    #[serde(rename = "group[visibility_level]")]
+    visibility: super::dashboard::Visibility,
+    #[serde(rename = "group[setup_for_company]")]
+    company: Option<bool>,
+    #[serde(rename = "group[jobs_to_be_done]")]
+    purpose: Option<String>,
+}
+
+pub(super) async fn create_from_form(
+    app: State<App>,
+    headers: HeaderMap,
+    axum::Form(form): axum::Form<GroupForm>,
+) -> WebResult<axum::response::Redirect> {
+    let input = NewGroup {
+        name: form.name,
+        path: form.path,
+        visibility: Some(form.visibility.name()),
+        parent_id: form
+            .parent
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse())
+            .transpose()
+            .map_err(|_| bad_request("Invalid group ID"))?,
+        setup_for_company: form.company,
+        jobs_to_be_done: form.purpose.filter(|s| !s.is_empty()),
+        ..Default::default()
+    };
+    let (_, Json(group)) = create(app, headers, super::input::Input(input)).await?;
+    Ok(axum::response::Redirect::to(
+        group["web_url"].as_str().ok_or_else(missing)?,
+    ))
+}
+
 async fn create(
     State(app): State<App>,
     headers: HeaderMap,
@@ -661,7 +772,7 @@ fn member_from(all: bool) -> &'static str {
     }
 }
 #[derive(sqlx::FromRow, serde::Serialize)]
-struct Member {
+pub(super) struct Member {
     id: i64,
     username: String,
     name: String,
@@ -696,7 +807,7 @@ struct MemberFilter {
     pagination: Pagination,
     query: Option<String>,
 }
-async fn visible_members_group(
+pub(super) async fn visible_members_group(
     db: &mut PgConnection,
     actor: &str,
     id: &str,
@@ -781,7 +892,7 @@ struct Level {
     expires_at: crate::membership::Expiry,
     access_level: i32,
 }
-enum Change {
+pub(super) enum Change {
     Add(i32),
     Set(i32),
     Remove { skip_subresources: bool },
@@ -835,7 +946,7 @@ pub(super) async fn accept_invitation(
     .map(|_| ())
 }
 
-async fn change_membership(
+pub(super) async fn change_membership(
     conn: &mut PgConnection,
     actor: &str,
     id: &str,

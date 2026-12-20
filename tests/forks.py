@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 import gitlab
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 import lfs
 import smoke
@@ -79,6 +79,7 @@ def exercise(root):
             assert lfs.request(actions["objects"][0]["actions"]["upload"]["href"], auth["owner"], "PUT", extra)[0]==200
 
             assert post({"path":"copy"},"outside")[0]==404
+            assert post({"path":"wrong-source","id":str(source.id+1)})[0]==400
             assert post({"namespace_id":hidden.id})[0]==403
             assert post({"namespace_path":"contributors","branches":"absent"})[0]==404
             assert post({"branches":"bad..ref"})[0]==400
@@ -124,20 +125,52 @@ def exercise(root):
             smoke.git(ssh,"lfs","fsck",cwd=checkout)
             assert smoke.git(ssh,"push","origin","HEAD:new-topic",cwd=checkout,check=False).returncode
 
-            # UI can fork a single branch. The new HEAD and LFS content follow that branch.
+            # The CE form offers all branches or the default branch. The REST API
+            # additionally accepts arbitrary branch names, including paths with slashes.
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=env.get("CHROMIUM","chromium"), args=["--no-sandbox"])
                 page = browser.new_page()
                 sign_in(page,base,"reader",password(env,"reader"))
-                page.goto(source.web_url+"/-/forks/new")
-                form=page.locator("#fork-form")
-                form.locator('[name="path"]').fill("topic-only")
-                form.locator('[name="branch"]').fill("design/topic")
-                form.locator('[type="submit"]').click()
-                page.wait_for_url("**/reader/topic-only")
-                assert page.locator("#fork-parent a").inner_text()==source.path_with_namespace
+                page_errors=[]
+                page.on("pageerror",lambda error: page_errors.append(str(error)))
+                page.goto(source.web_url+"/-/forks")
+                expect(page.locator("body")).to_have_attribute("data-page","projects:forks:index")
+                expect(page.get_by_test_id("project-content")).to_have_count(1)
+                page.get_by_role("link",name="Fork",exact=True).click()
+                expect(page.locator("body")).to_have_attribute("data-page","projects:forks:new")
+                expect(page.get_by_test_id("fork-name-input")).to_have_value(source.name)
+                for width in (390,1280):
+                    page.set_viewport_size({"width":width,"height":844})
+                    expect(page.get_by_test_id("fork-project-button")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+                assert not page_errors, page_errors
+                page.get_by_role("button",name="Select a namespace").click()
+                expect(page.get_by_role("option",name="contributors",exact=True)).to_be_visible()
+                expect(page.get_by_role("option",name="restricted",exact=True)).to_have_count(0)
+                page.get_by_role("option",name="reader",exact=True).click()
+                page.get_by_test_id("fork-slug-input").fill("web-only")
+                page.get_by_text("Only the default branch",exact=False).first.click()
+                expect(page.get_by_test_id("radio-trunk")).to_be_checked()
+                expect(page.get_by_test_id("radio-public")).to_be_disabled()
+                page.get_by_test_id("fork-project-button").click()
+                page.wait_for_url("**/reader/web-only")
+                page.goto(source.web_url+"?view=forks")
+                page.wait_for_url(source.web_url+"/-/forks")
+                expect(page.get_by_test_id("project-content")).to_have_count(2)
+                page.locator("#filter_projects").fill("web-only")
+                page.locator("#filter_projects").press("Enter")
+                expect(page.get_by_test_id("project-content")).to_have_count(1)
+                expect(page.locator('a[href="/reader/web-only"] .project-name')).to_have_text(source.name)
+                page.locator(".reverse-sort-btn").click()
+                page.wait_for_url("**/forks?filter_projects=web-only&sort=created_asc")
+                expect(page.get_by_test_id("project-content")).to_have_count(1)
                 browser.close()
-            selected=reader.projects.get("reader/topic-only")
+            web=reader.projects.get("reader/web-only")
+            assert web.forked_from_project["id"]==source.id
+            assert web.default_branch=="trunk" and [b.name for b in web.branches.list()]==["trunk"]
+            assert web.tags.list()==[] and web.visibility=="private"
+            web.delete_fork_relation()
+            selected=reader.projects.get(origins.forks.create({"path":"topic-only","branches":"design/topic"}).id)
             assert selected.default_branch=="design/topic"
             assert [b.name for b in selected.branches.list()]==["design/topic"] and selected.tags.list()==[]
             assert smoke.git(env,"ls-remote",selected.http_url_to_repo,"HEAD",credentials=auth["reader"]).stdout.split()[0]==topic

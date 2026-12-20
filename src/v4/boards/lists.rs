@@ -226,13 +226,29 @@ async fn create(
             .into_response());
     };
     lock_board(&mut tx, scope, board_id).await?;
+    let id = match insert(&mut tx, scope, board_id, label_id).await? {
+        Ok(id) => id,
+        Err(reason) => return Ok(list_error(reason)),
+    };
+    let row = one(&mut tx, board_id, id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok((StatusCode::CREATED, Json(row.json())).into_response())
+}
+
+// Caller holds a row lock on the board for all positional changes.
+pub(in crate::v4) async fn insert(
+    db: &mut PgConnection,
+    scope: Scope,
+    board_id: i64,
+    label_id: i64,
+) -> WebResult<Result<i64, &'static str>> {
     let visible = sqlx::query("SELECT l.id FROM project_labels l WHERE l.id=$3 AND NOT l.archived AND
         (forge_planning_scope($1,l.project_id,l.group_id) OR EXISTS(
           SELECT FROM namespaces n WHERE n.id=$2 AND n.traversal_ids @> ARRAY[l.group_id])) FOR KEY SHARE")
         .bind(scope.project()).bind(scope.group()).bind(label_id)
-        .fetch_optional(&mut *tx).await.map_err(internal)?.is_some();
+        .fetch_optional(&mut *db).await.map_err(internal)?.is_some();
     if !visible {
-        return Ok(list_error("Label not found"));
+        return Ok(Err("Label not found"));
     }
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO project_board_lists(project_id,group_id,board_id,label_id,position)
@@ -243,15 +259,13 @@ async fn create(
     .bind(scope.group())
     .bind(board_id)
     .bind(label_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *db)
     .await
     .map_err(internal)?;
     let Some(id) = id else {
-        return Ok(list_error("Label has already been taken"));
+        return Ok(Err("Label has already been taken"));
     };
-    let row = one(&mut tx, board_id, id).await?;
-    tx.commit().await.map_err(internal)?;
-    Ok((StatusCode::CREATED, Json(row.json())).into_response())
+    Ok(Ok(id))
 }
 
 #[derive(Deserialize)]
@@ -275,12 +289,26 @@ async fn move_list(
             .into_response());
     };
     lock_board(&mut tx, scope, board_id).await?;
+    if !reorder(&mut tx, board_id, list_id, position).await? {
+        return Ok(list_error("List could not be moved!"));
+    }
+    let row = one(&mut tx, board_id, list_id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(row.json()).into_response())
+}
+
+pub(in crate::v4) async fn reorder(
+    db: &mut PgConnection,
+    board_id: i64,
+    list_id: i64,
+    position: i64,
+) -> WebResult<bool> {
     let (previous,last): (i64,i64) = sqlx::query_as(
         "SELECT x.position,(SELECT max(y.position) FROM project_board_lists y WHERE y.board_id=x.board_id)
          FROM project_board_lists x WHERE x.board_id=$1 AND x.id=$2 AND x.kind='label'",
-    ).bind(board_id).bind(list_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    ).bind(board_id).bind(list_id).fetch_optional(&mut *db).await.map_err(internal)?.ok_or_else(missing)?;
     if position == previous || !(0..=last).contains(&position) {
-        return Ok(list_error("List could not be moved!"));
+        return Ok(false);
     }
     sqlx::query(
         "UPDATE project_board_lists
@@ -291,12 +319,10 @@ async fn move_list(
     .bind(list_id)
     .bind(position)
     .bind(previous)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await
     .map_err(internal)?;
-    let row = one(&mut tx, board_id, list_id).await?;
-    tx.commit().await.map_err(internal)?;
-    Ok(Json(row.json()).into_response())
+    Ok(true)
 }
 
 async fn remove(
@@ -307,17 +333,26 @@ async fn remove(
 ) -> WebResult<StatusCode> {
     let (scope, _, mut tx) = writer(&app, &headers, &id, parent).await?;
     lock_board(&mut tx, scope, board_id).await?;
+    delete(&mut tx, board_id, list_id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(in crate::v4) async fn delete(
+    db: &mut PgConnection,
+    board_id: i64,
+    list_id: i64,
+) -> WebResult<()> {
     let position: i64 = sqlx::query_scalar(
         "DELETE FROM project_board_lists WHERE board_id=$1 AND id=$2 AND kind='label' RETURNING position",
-    ).bind(board_id).bind(list_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    ).bind(board_id).bind(list_id).fetch_optional(&mut *db).await.map_err(internal)?.ok_or_else(missing)?;
     sqlx::query(
         "UPDATE project_board_lists SET position=position-1 WHERE board_id=$1 AND position>$2",
     )
     .bind(board_id)
     .bind(position)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await
     .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }

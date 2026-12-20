@@ -1,4 +1,9 @@
-<section class="pipeline-schedules gl-@container/panel">
-  {heading}
-  <div id="{selector}" data-pipeline-schedules="{data}"></div>
-</section>
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+  <div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+    <h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">{heading}</h1>
+  </div>
+</header>
+<div id="pipeline-schedules-form-{action}" data-can-set-pipeline-variables="{allow_variables}"
+     data-default-branch="{branch}" data-project-id="{project_id}" data-project-path="{path}"
+     data-schedules-path="/{path}/-/pipeline_schedules" data-settings-link="/{path}/-/settings/ci_cd"
+     data-timezone-data="{zones}" data-worker-cron-expression="{cron}"{schedule}></div>

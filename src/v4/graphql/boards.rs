@@ -1,4 +1,10 @@
+use super::group_overview::{
+    GroupPermissions, GroupSort, SharedGroups, SharedProjects, empty_page,
+};
+use super::web_connection::{Rows, Window};
 use super::{ApiRequest, Context, Result, graphql_error, internal};
+use crate::v4::packages::web as package_registry;
+use crate::v4::registry_repositories::web as registry;
 use crate::v4::{boards as storage, group_planning::Scope, groups};
 use async_graphql::{
     ComplexObject, ID, InputObject, InputValueError, InputValueResult, Object, Scalar, ScalarType,
@@ -6,6 +12,7 @@ use async_graphql::{
     connection::{self, Connection, Edge, OpaqueCursor},
 };
 
+pub(super) mod actions;
 pub(super) mod label_lists;
 pub(super) use label_lists::cards::{MoveInput, MovePayload, move_card};
 
@@ -154,6 +161,27 @@ pub(super) async fn list(
     ).await
 }
 
+pub(super) async fn recent(
+    ctx: &Context<'_>,
+    scope: Scope,
+) -> Result<Connection<OpaqueCursor<i64>, BoardObject>> {
+    let request = ctx.data::<ApiRequest>()?;
+    let boards:Vec<storage::Board>=sqlx::query_as(
+        "SELECT b.id,b.name,b.hide_backlog_list,b.hide_closed_list FROM project_boards b
+         JOIN board_visits v ON v.board_id=b.id
+         WHERE v.username=$1 AND (b.project_id=$2 OR b.group_id=$3) ORDER BY v.visited_at DESC LIMIT 10"
+    ).bind(&request.actor).bind(scope.project()).bind(scope.group())
+        .fetch_all(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
+    let mut page = Connection::new(false, false);
+    page.edges.extend(
+        boards
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| Edge::new(OpaqueCursor(index as i64 + 1), BoardObject::new(row))),
+    );
+    Ok(page)
+}
+
 pub(super) struct GroupObject(pub(super) groups::Namespace);
 
 #[derive(SimpleObject)]
@@ -178,8 +206,157 @@ pub(super) async fn group(ctx: &Context<'_>, full_path: ID) -> Result<Option<Gro
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "CE group query arguments are part of the GraphQL schema"
+)]
 #[Object(name = "Group")]
 impl GroupObject {
+    async fn container_repositories_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        registry::Scope::Group(self.0.id).count(ctx, "").await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn container_repositories(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+        sort: Option<registry::ContainerRepositorySort>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<Rows<registry::ContainerRepository>> {
+        let window = Window::new(first, last, after, before)?;
+        registry::Scope::Group(self.0.id)
+            .list(ctx, name, sort, window)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn packages(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<package_registry::PackageGroupSort>,
+        package_name: Option<String>,
+        package_type: Option<package_registry::PackageTypeEnum>,
+        package_version: Option<String>,
+        status: Option<package_registry::PackageStatus>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<package_registry::Packages> {
+        use async_graphql::InputType;
+        let filter = package_registry::Filter {
+            name: package_name,
+            version: package_version,
+            kind: package_type,
+            status,
+            sort: sort.map(|s| s.to_value().to_string()),
+        };
+        let window = Window::new(first, last, after, before)?;
+        package_registry::list(ctx, &self.0.full_path, true, filter, window).await
+    }
+
+    #[graphql(complexity = "50 + child_complexity")]
+    #[allow(clippy::too_many_arguments)]
+    async fn merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        state: Option<super::blob_merge_requests::State>,
+        target_branches: Option<Vec<String>>,
+        include_subgroups: Option<bool>,
+        sort: Option<super::mr_list::Sort>,
+        search: Option<String>,
+        #[graphql(name = "in")] search_in: Option<Vec<super::mr_list::IssuableSearchableField>>,
+        approved_by: Option<Vec<String>>,
+        assignee_username: Option<String>,
+        assignee_wildcard_id: Option<label_lists::cards::AssigneeWildcard>,
+        reviewer_username: Option<String>,
+        reviewer_wildcard_id: Option<super::mr_list::ReviewerWildcard>,
+        author_username: Option<String>,
+        draft: Option<bool>,
+        label_name: Option<Vec<String>>,
+        release_tag: Option<String>,
+        merged_by: Option<String>,
+        milestone_title: Option<String>,
+        milestone_wildcard_id: Option<label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        source_branches: Option<Vec<String>>,
+        deployed_before: Option<super::Time>,
+        deployed_after: Option<super::Time>,
+        environment_name: Option<String>,
+        subscribed: Option<super::mr_list::SubscriptionStatus>,
+        merged_before: Option<super::Time>,
+        merged_after: Option<super::Time>,
+        not: Option<super::mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<super::mr_list::UnionedMergeRequestFilterInput>,
+        before: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<super::mr_list::MergeRequestConnection> {
+        use super::dashboard_merge_requests::{Filters, Scope as ReviewScope};
+        if release_tag.is_some()
+            || deployed_before.is_some()
+            || deployed_after.is_some()
+            || environment_name.is_some()
+        {
+            return Err(async_graphql::Error::new(
+                "Release and deployment filters are unavailable",
+            ));
+        }
+        Filters {
+            state,
+            target_branches,
+            sort,
+            search,
+            search_in,
+            approved_by,
+            assignee_usernames: assignee_username.map(|name| vec![name]),
+            assignee_wildcard_id,
+            reviewer_username,
+            reviewer_wildcard_id,
+            author_username,
+            draft,
+            label_name,
+            merged_by,
+            milestone_title,
+            milestone_wildcard_id,
+            my_reaction_emoji,
+            source_branches,
+            subscribed,
+            merged_before,
+            merged_after,
+            not,
+            or,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            None,
+            ReviewScope::Group {
+                id: self.0.id,
+                include_subgroups: include_subgroups.unwrap_or_default(),
+            },
+            super::mr_list::Pagination {
+                before,
+                after,
+                first,
+                last,
+            },
+        )
+        .await
+    }
+
+    async fn visibility(&self) -> &str {
+        &self.0.visibility
+    }
+
+    async fn can_push_initial_commit(&self) -> bool {
+        self.0.can_push_initial_commit()
+    }
+
     async fn package_settings(
         &self,
         ctx: &Context<'_>,
@@ -188,7 +365,7 @@ impl GroupObject {
         super::package_settings::read(ctx, scope).await
     }
 
-    async fn id(&self) -> ID {
+    pub(super) async fn id(&self) -> ID {
         ID(format!("gid://gitlab/Group/{}", self.0.id))
     }
 
@@ -200,23 +377,138 @@ impl GroupObject {
         super::autocomplete::users(ctx, Scope::Group(self.0.id), search).await
     }
 
-    async fn full_path(&self) -> &str {
+    pub(super) async fn full_path(&self) -> &str {
         &self.0.full_path
     }
 
-    async fn name(&self) -> &str {
+    pub(super) async fn name(&self) -> &str {
         &self.0.name
     }
-    async fn full_name(&self) -> &str {
+    pub(super) async fn full_name(&self) -> &str {
         &self.0.full_name
     }
-    async fn avatar_url(&self) -> Option<&str> {
+    pub(super) async fn avatar_url(&self) -> Option<&str> {
         None
     }
 
-    async fn web_url(&self, ctx: &Context<'_>) -> Result<String> {
+    pub(super) async fn web_url(&self, ctx: &Context<'_>) -> Result<String> {
         let request = ctx.data::<ApiRequest>()?;
         Ok(groups::web_url(&request.app, "group", &self.0.full_path))
+    }
+
+    pub(super) async fn user_permissions(&self) -> GroupPermissions {
+        let owner = self.0.access_level == 50;
+        GroupPermissions {
+            archive_group: owner,
+            can_leave: false,
+            change_group: owner,
+            remove_group: owner,
+            view_edit_page: owner,
+        }
+    }
+    async fn path(&self) -> &str {
+        &self.0.path
+    }
+    async fn edit_path(&self) -> String {
+        format!("/groups/{}/-/edit", self.0.full_path)
+    }
+    async fn parent(&self, ctx: &Context<'_>) -> Result<Option<GroupObject>> {
+        let Some((parent, _)) = self.0.full_path.rsplit_once('/') else {
+            return Ok(None);
+        };
+        group(ctx, ID(parent.into())).await
+    }
+    async fn description_html(&self) -> Option<String> {
+        self.0
+            .description
+            .as_deref()
+            .map(crate::v4::web_repository::markdown::render)
+    }
+    async fn group_members_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        let req = ctx.data::<ApiRequest>()?;
+        sqlx::query_scalar("SELECT count(*) FROM namespace_membership WHERE namespace_id=$1")
+            .bind(self.0.id)
+            .fetch_one(&req.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)
+    }
+    async fn created_at(&self) -> Option<String> {
+        self.0.created_at.map(|t| t.to_rfc3339())
+    }
+    async fn updated_at(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let req = ctx.data::<ApiRequest>()?;
+        let time: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT updated_at FROM namespaces WHERE id=$1")
+                .bind(self.0.id)
+                .fetch_one(&req.app.db)
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+        Ok(time.map(|t| t.to_rfc3339()))
+    }
+    async fn max_access_level(&self) -> super::project_overview::AccessLevel {
+        super::project_overview::AccessLevel {
+            integer_value: Some(self.0.access_level),
+        }
+    }
+    async fn is_linked_to_subscription(&self) -> bool {
+        false
+    }
+    async fn archived(&self) -> bool {
+        self.0.archived
+    }
+    async fn is_self_archived(&self, ctx: &Context<'_>) -> Result<bool> {
+        let req = ctx.data::<ApiRequest>()?;
+        sqlx::query_scalar("SELECT archived FROM namespaces WHERE id=$1")
+            .bind(self.0.id)
+            .fetch_one(&req.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)
+    }
+    async fn marked_for_deletion(&self) -> bool {
+        self.0.pending_deletion
+    }
+    async fn is_self_deletion_in_progress(&self) -> bool {
+        false
+    }
+    async fn is_self_deletion_scheduled(&self) -> bool {
+        self.0.deletion_marked_at.is_some()
+    }
+    async fn permanent_deletion_date(&self) -> Option<String> {
+        self.0.permanent_deletion_date.map(|d| d.to_string())
+    }
+
+    async fn shared_groups(
+        &self,
+        #[graphql(name = "first")] _first: Option<i32>,
+        #[graphql(name = "last")] _last: Option<i32>,
+        #[graphql(name = "before")] _before: Option<String>,
+        #[graphql(name = "after")] _after: Option<String>,
+        #[graphql(name = "sort")] _sort: Option<GroupSort>,
+        #[graphql(name = "search")] _search: Option<String>,
+    ) -> SharedGroups {
+        SharedGroups {
+            nodes: vec![],
+            count: 0,
+            page_info: empty_page(),
+        }
+    }
+    async fn shared_projects(
+        &self,
+        #[graphql(name = "first")] _first: Option<i32>,
+        #[graphql(name = "last")] _last: Option<i32>,
+        #[graphql(name = "before")] _before: Option<String>,
+        #[graphql(name = "after")] _after: Option<String>,
+        #[graphql(name = "sort")] _sort: Option<String>,
+        #[graphql(name = "search")] _search: Option<String>,
+    ) -> SharedProjects {
+        SharedProjects {
+            nodes: vec![],
+            count: 0,
+            page_info: empty_page(),
+        }
     }
 
     async fn projects_count(&self, ctx: &Context<'_>) -> Result<i64> {
@@ -253,6 +545,122 @@ impl GroupObject {
     ) -> Option<Connection<OpaqueCursor<i64>, CustomEmoji>> {
         // GitCrab does not store group custom emoji. The ordinary picker can use the built-in catalog.
         None
+    }
+
+    async fn recent_issue_boards(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Connection<OpaqueCursor<i64>, BoardObject>> {
+        recent(ctx, Scope::Group(self.0.id)).await
+    }
+
+    async fn projects(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        include_subgroups: Option<bool>,
+        with_issues_enabled: Option<bool>,
+    ) -> Result<super::projects::ProjectConnection> {
+        let mut query = super::projects::Query {
+            search,
+            with_issues_enabled,
+            ..Default::default()
+        };
+        if include_subgroups.unwrap_or_default() {
+            query.scope = Some(super::projects::UserScope::Group(self.0.id));
+        } else {
+            query.namespace_path = Some(ID(self.0.full_path.clone()));
+        }
+        query.load(ctx, after, None, first, None).await
+    }
+
+    async fn labels(
+        &self,
+        ctx: &Context<'_>,
+        search_term: Option<String>,
+        include_ancestor_groups: Option<bool>,
+        include_descendant_groups: Option<bool>,
+        only_group_labels: Option<bool>,
+        search_in: Option<Vec<super::work_items::create::LabelSearchIn>>,
+    ) -> Result<super::mr_list::item::LabelConnection> {
+        let req = ctx.data::<ApiRequest>()?;
+        let (title, description) = super::work_items::create::LabelSearchIn::fields(search_in);
+        let rows = sqlx::query_as(
+            "SELECT l.id,l.group_id,l.name,l.color,l.description,l.archived FROM project_labels l
+             JOIN namespaces n ON n.id=$1
+             WHERE (l.group_id=n.id OR ($2 AND n.traversal_ids @> ARRAY[l.group_id])
+             OR ($4 AND EXISTS(SELECT FROM namespaces g WHERE g.id=l.group_id
+                 AND g.traversal_ids @> ARRAY[n.id]
+                 AND (g.visibility='public' OR (g.visibility='internal' AND forge_can_read_internal($6))
+                    OR EXISTS(SELECT FROM namespace_membership a WHERE a.namespace_id=g.id AND a.actor=$6))))
+             OR (NOT $5 AND EXISTS(SELECT FROM forge_visible_projects($6) p
+                 WHERE p.id=l.project_id AND forge_project_in_group(p.id,n.id))))
+             AND NOT l.archived AND (($7 AND strpos(lower(l.name),lower($3))>0)
+                OR ($8 AND strpos(lower(l.description),lower($3))>0))
+             ORDER BY lower(l.name),l.id LIMIT 100",
+        )
+        .bind(self.0.id)
+        .bind(include_ancestor_groups.unwrap_or_default())
+        .bind(search_term.unwrap_or_default())
+        .bind(include_descendant_groups.unwrap_or_default())
+        .bind(only_group_labels.unwrap_or_default())
+        .bind(&req.actor)
+        .bind(title)
+        .bind(description)
+        .fetch_all(&req.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        Ok(super::work_items::create::Label::connection(rows))
+    }
+
+    async fn milestones(
+        &self,
+        ctx: &Context<'_>,
+        search_title: Option<String>,
+        include_ancestors: Option<bool>,
+        include_descendants: Option<bool>,
+        #[graphql(name = "sort")] _sort: Option<super::work_items::create::MilestoneSort>,
+        state: Option<super::work_items::create::MilestoneStateEnum>,
+    ) -> Result<super::work_items::create::MilestoneConnection> {
+        use super::work_items::create::{MilestoneConnection, MilestoneStateEnum};
+        let req = ctx.data::<ApiRequest>()?;
+        let state = match state {
+            Some(MilestoneStateEnum::Active) => Some("active"),
+            Some(MilestoneStateEnum::Closed) => Some("closed"),
+            _ => None,
+        };
+        let rows: Vec<(serde_json::Value, String)> = sqlx::query_as(
+            "SELECT m.data,coalesce(p.owner||'/'||p.name,g.full_path) FROM milestone_details m
+             JOIN namespaces n ON n.id=$1
+             LEFT JOIN namespaces g ON g.id=m.group_id
+             LEFT JOIN forge_visible_projects($6) p ON $3 AND p.id=m.project_id
+             WHERE (g.id=n.id OR ($2 AND n.traversal_ids @> ARRAY[g.id])
+              OR (p.id IS NOT NULL AND forge_project_in_group(p.id,n.id))
+              OR ($3 AND g.traversal_ids @> ARRAY[n.id] AND
+                   (g.visibility='public' OR (g.visibility='internal' AND forge_can_read_internal($6))
+                    OR EXISTS(SELECT FROM namespace_membership a WHERE a.namespace_id=g.id AND a.actor=$6))))
+             AND ($4::text IS NULL OR m.state=$4) AND strpos(lower(m.title),lower($5))>0
+             ORDER BY (m.data->>'expired')::boolean, m.due_date,m.id LIMIT 100",
+        )
+        .bind(self.0.id)
+        .bind(include_ancestors.unwrap_or_default())
+        .bind(include_descendants.unwrap_or_default())
+        .bind(state)
+        .bind(search_title.unwrap_or_default())
+        .bind(&req.actor)
+        .fetch_all(&req.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        Ok(MilestoneConnection {
+            nodes: rows
+                .iter()
+                .filter_map(|(row, path)| label_lists::cards::CardMilestone::from_data(path, row))
+                .collect(),
+        })
     }
 
     async fn board(&self, ctx: &Context<'_>, id: BoardId) -> Result<Option<BoardObject>> {

@@ -1,9 +1,13 @@
-<form action="/users/unlock" method="post">
-    <input type="hidden" name="authenticity_token" value="{{csrf}}">
-    <div class="group">
-        <label for="user_email">{{email}}</label>
-        <input id="user_email" type="email" name="user[email]" maxlength="254" autocomplete="email" autofocus required>
-    </div>
-    <button class="primary" type="submit">{{title}}</button>
+<ul class="-gl-mx-5 gl-my-5 nav-justified nav gl-tabs-nav" role="tablist">
+<li role="presentation" class="nav-item"><a class="!gl-cursor-default nav-link gl-tab-nav-item active gl-tab-nav-item-active" tabindex="-1" data-testid="sign-in-tab" role="tab" href="#">{{title}}</a></li>
+</ul>
+<form class="gl-show-field-errors" id="new_user" aria-live="assertive" action="/users/unlock" accept-charset="UTF-8" method="post">
+<input type="hidden" name="authenticity_token" value="{{csrf}}" autocomplete="off">
+<div class="devise-errors"></div>
+<div class="form-group">
+<label for="user_email">{{email}}</label>
+<input class="form-control gl-form-input" autofocus autocapitalize="off" autocorrect="off" title="{{email-rule}}" type="email" name="user[email]" id="user_email" maxlength="254" required>
+</div>
+<button type="submit" class="gl-button btn btn-block btn-md btn-confirm"><span class="gl-button-text">{{title}}</span></button>
 </form>
-<p class="register"><a href="/users/sign_in">{{sign_in}}</a></p>
+{{sign-in-link}}

@@ -16,9 +16,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
+pub(super) mod statistics;
+
 pub(in crate::v4) fn instance_routes() -> Router<App> {
     Router::new()
         .route("/application/settings", get(settings).put(update))
+        .route("/application/statistics", get(statistics::application))
+        .route("/audit_events", get(statistics::audit_events))
         .route("/users/{id}/block", post(block).layer(Extension(true)))
         .route("/users/{id}/unblock", post(block).layer(Extension(false)))
         .route("/users/{id}/custom_attributes", get(attributes))

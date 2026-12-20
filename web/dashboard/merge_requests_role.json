@@ -1,0 +1,44 @@
+[
+  [
+    {
+      "id": "reviews",
+      "title": "Review requested",
+      "helpContent": "Merge requests awaiting your review.",
+      "query": "reviewRequestedMergeRequests",
+      "variables": {
+        "reviewStates": [
+          "UNREVIEWED",
+          "REVIEW_STARTED",
+          "UNAPPROVED"
+        ],
+        "updatedAt": true,
+        "perPage": 10
+      }
+    },
+    {
+      "id": "assigned",
+      "title": "Your merge requests",
+      "helpContent": "Your merge requests",
+      "query": "authorOrAssigneeMergeRequests",
+      "variables": {
+        "draft": "@SHOW_DRAFTS@",
+        "perPage": 10
+      }
+    },
+    {
+      "id": "reviews_inactive",
+      "title": "Reviewed",
+      "hideCount": true,
+      "helpContent": "Merge requests you've reviewed.",
+      "query": "reviewRequestedMergeRequests",
+      "variables": {
+        "reviewStates": [
+          "APPROVED",
+          "REQUESTED_CHANGES",
+          "REVIEWED"
+        ],
+        "perPage": 10
+      }
+    }
+  ]
+]

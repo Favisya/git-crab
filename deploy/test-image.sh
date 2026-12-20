@@ -14,6 +14,10 @@ start() {
     curl -fsS -c "$tmp/cookies" "$base/users/sign_in" > "$tmp/login"
     grep -q 'data-testid="login-page"' "$tmp/login"
     grep -q 'GitCrab</title>' "$tmp/login"
+    grep -q '/assets/webpack/pages.sessions.new.' "$tmp/login"
+    curl -fsS "$base/explore/projects" > "$tmp/explore"
+    grep -q 'id="js-explore-projects"' "$tmp/explore"
+    grep -q '/assets/webpack/pages.explore.projects.' "$tmp/explore"
 }
 base="http://127.0.0.1:$GITCRAB_HTTP_PORT"
 tmp=$(mktemp -d)
@@ -24,7 +28,7 @@ start
     test /usr/local/bin/gitcrab -ef /usr/local/bin/forge-server
     test -s /usr/share/doc/gitcrab/LICENSE
     test -s /usr/share/doc/gitcrab/docs/GitLab-LICENSE
-    test -s /usr/share/doc/gitcrab/web/gitlab-ui/THIRD_PARTY.txt
+    test -s /usr/share/doc/gitcrab/web/shell/icons-LICENSE.txt
 '
 token=$("${compose[@]}" run --rm -T --no-deps app create-user imagecheck)
 [[ -n $token ]]

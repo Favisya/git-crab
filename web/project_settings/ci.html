@@ -1,0 +1,122 @@
+<div class="gl-my-2">
+<div class="js-search-settings-app">
+<input aria-label="Search settings" class="gl-form-input form-control" disabled="" placeholder="Search settings" type="text">
+</div>
+</div>
+<h1 class="gl-sr-only">CI/CD Settings</h1>
+<section class="settings no-animate" id="js-general-pipeline-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand General pipelines" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+
+</span>
+
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+General pipelines
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Customize your pipeline configuration.
+
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div class="row gl-mt-3">
+<div class="gl-col-lg-12">
+<form class="edit_project" id="edit_project_{id}" action="/{path}/-/settings/ci_cd#js-general-pipeline-settings" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off">
+<fieldset class="builds-feature">
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="project[public_builds]" type="hidden" value="0" autocomplete="off"><input class="custom-control-input" type="checkbox" value="1"{public_jobs} name="project[public_builds]" id="project_public_builds">
+<label class="custom-control-label" for="project_public_builds"><span>Project-based pipeline visibility</span><p class="help-text" data-testid="pajamas-component-help-text">Allow access to pipelines and job details, including output logs and artifacts, based on your project's visibility settings. <a target="_blank" rel="noopener noreferrer" href="/help/ci/pipelines/settings.md#change-which-users-can-view-your-pipelines"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a></p></label>
+</div>
+
+</div>
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="project[ci_cd_settings_attributes][forward_deployment_enabled]" type="hidden" value="0" autocomplete="off"><input class="custom-control-input" type="checkbox" value="1"{forward} name="project[ci_cd_settings_attributes][forward_deployment_enabled]" id="project_ci_cd_settings_attributes_forward_deployment_enabled">
+<label class="custom-control-label" for="project_ci_cd_settings_attributes_forward_deployment_enabled"><span>Prevent outdated deployment jobs</span><p class="help-text" data-testid="pajamas-component-help-text">When a deployment job is successful, prevent older deployment jobs that are still pending. <a target="_blank" rel="noopener noreferrer" href="/help/ci/pipelines/settings.md#prevent-outdated-deployment-jobs"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a></p></label>
+</div>
+
+<div class="gl-pl-6">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="project[ci_cd_settings_attributes][forward_deployment_rollback_allowed]" type="hidden" value="0" autocomplete="off"><input class="custom-control-input gl-pl-6" type="checkbox" value="1"{rollback} name="project[ci_cd_settings_attributes][forward_deployment_rollback_allowed]" id="project_ci_cd_settings_attributes_forward_deployment_rollback_allowed">
+<label class="custom-control-label" for="project_ci_cd_settings_attributes_forward_deployment_rollback_allowed"><span>Allow job retries for rollback deployments</span><p class="help-text" data-testid="pajamas-component-help-text">Allow job retries even if the deployment job is outdated. <a target="_blank" rel="noopener noreferrer" href="/help/ci/environments/deployment_safety.md#job-retries-for-rollback-deployments"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a></p></label>
+</div>
+
+</div>
+</div>
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="project[ci_separated_caches]" type="hidden" value="0" autocomplete="off"><input class="custom-control-input" type="checkbox" value="1"{caches} name="project[ci_separated_caches]" id="project_ci_separated_caches">
+<label class="custom-control-label" for="project_ci_separated_caches"><span>Use separate caches for protected branches</span><p class="help-text" data-testid="pajamas-component-help-text">Unprotected branches will not have access to the cache from protected branches. <a target="_blank" rel="noopener noreferrer" href="/help/ci/caching/_index.md#cache-key-names"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a></p></label>
+</div>
+
+</div>
+<hr>
+<div class="form-group">
+<label class="label-bold" for="project_build_timeout_human_readable">Timeout</label>
+<input class="form-control gl-form-input" type="text" value="{timeout}" name="project[build_timeout_human_readable]" id="project_build_timeout_human_readable">
+<p class="form-text gl-text-subtle">
+Jobs fail if they run longer than the timeout time. Input value is in seconds by default. Human readable input is also accepted, for example <code>1 hour</code>.
+<a target="_blank" rel="noopener noreferrer" href="/help/ci/pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a>
+</p>
+</div>
+<button type="submit" class="gl-button btn btn-md btn-confirm "><span class="gl-button-text">
+Save changes
+</span>
+
+</button>
+</fieldset>
+</form></div>
+</div>
+</div>
+</div>
+</section>
+{artifacts}
+<section class="settings no-animate" data-testid="variables-settings-content" id="js-cicd-variables-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Variables" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+
+</span>
+
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Variables
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Variables store information that you can use in job scripts.
+<a target="_blank" rel="noopener noreferrer" href="/help/ci/variables/_index.md">Learn more.</a>
+
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div data-full-path="{path}" id="js-ci-variables-minimum-override-role-app"></div>
+<h5>
+Project variables
+</h5>
+<p>
+Variables can be accidentally exposed in a job log, or maliciously sent to a third party server. The masked variable feature can help reduce the risk of accidentally exposing variable values, but is not a guaranteed method to prevent malicious users from accessing variables.
+<a target="_blank" rel="noopener noreferrer" href="/help/ci/variables/_index.md#cicd-variable-security">How can I make my variables more secure?</a>
+</p>
+
+<div data-endpoint="/{path}/-/variables" data-group-id="" data-is-group="false" data-is-project="true" data-maskable-raw-regex="^\S{{8,}}$" data-maskable-regex="^[a-zA-Z0-9_+=/@:.~-]{{8,}}$" data-project-full-path="{path}" data-project-id="{id}" data-protected-by-default="true" id="js-ci-variables"></div>
+
+</div>
+</div>
+</section>

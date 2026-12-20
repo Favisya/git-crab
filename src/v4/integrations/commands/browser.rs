@@ -4,7 +4,7 @@ use crate::{
     access::{WebError, WebResult, internal, missing},
     sessions,
     v4::lifecycle,
-    web::{auxiliary_page, escape},
+    web::{escape, stock_settings},
 };
 use axum::{
     Form, Router,
@@ -39,13 +39,22 @@ fn forbidden() -> WebError {
     WebError(StatusCode::FORBIDDEN, "Forbidden")
 }
 
-fn page(headers: &HeaderMap, html: &str) -> Response {
-    let mut response = auxiliary_page(headers, "Integration accounts", html, false, "");
+async fn page(
+    app: &App,
+    headers: &HeaderMap,
+    user: &str,
+    page: stock_settings::Page,
+    html: &str,
+) -> WebResult<Response> {
+    let mut response =
+        stock_settings::render(app, headers, user, page, stock_settings::Body::html(html)).await?;
+    // Send no challenge path or query in Referer. A no-referrer document
+    // produces Origin: null on form submissions and fails the same-origin check.
     response.headers_mut().insert(
         header::REFERRER_POLICY,
-        header::HeaderValue::from_static("no-referrer"),
+        header::HeaderValue::from_static("strict-origin"),
     );
-    response
+    Ok(response)
 }
 
 fn redirect() -> Response {
@@ -174,25 +183,25 @@ async fn new(
     let mut db = app.db.begin().await.map_err(internal)?;
     groups::lock_shared(&mut db).await?;
     let (request, path) = pending(&mut db, &form.token, &user).await?;
-    let name = escape(&request.chat_name);
-    let team = escape(&request.team_domain);
-    let path = escape(&path);
-    let actor = escape(&user);
-    let token = form.token;
-    let csrf = sign(&digest, &token);
+    db.commit().await.map_err(internal)?;
     let html = format!(
-        r#"<h1>Authorize Mattermost slash commands</h1>
-<p>Connect <strong>{name}</strong> on <strong>{team}</strong> to your GitCrab account <strong>{actor}</strong> for <strong>{path}</strong>?</p>
-<p>This chat account can view, create, comment on and close issues, start manual deployments and run CI jobs with your current project permissions. Job arguments are saved as pipeline variables. Non-confidential issue and deployment details may appear in the channel.</p>
-<p>Authorize only if you requested this link in Mattermost and trust this integration. Revoke access in Integration accounts.</p>
-<form method="post" action="{ACCOUNTS}">
-<input type="hidden" name="token" value="{token}">
-<input type="hidden" name="authenticity_token" value="{csrf}">
-<button type="submit">Authorize</button>
-<button type="submit" formaction="{ACCOUNTS}/deny">Deny</button>
-</form>"#
+        include_str!("../../../../web/settings/integration_accounts/new.html"),
+        name = escape(&request.chat_name),
+        team = escape(&request.team_domain),
+        actor = escape(&user),
+        path = escape(&path),
+        accounts = ACCOUNTS,
+        token = form.token,
+        csrf = sign(&digest, &form.token),
     );
-    Ok(page(&headers, &html))
+    page(
+        &app,
+        &headers,
+        &user,
+        stock_settings::INTEGRATION_ACCOUNT_NEW,
+        &html,
+    )
+    .await
 }
 
 async fn confirm(
@@ -253,24 +262,44 @@ async fn index(
         FROM mattermost_command_accounts c LEFT JOIN project_membership p ON p.actor=c.username AND p.id=c.project_id
         WHERE c.username=$1 ORDER BY c.id")
         .bind(&user).fetch_all(&app.db).await.map_err(internal)?;
-    let mut html = String::from("<h1>Integration accounts</h1><h2>Mattermost slash commands</h2>");
-    if rows.is_empty() {
-        html.push_str("<p>No connected accounts.</p>")
-    }
-    for (id, name, team, path) in rows {
-        let csrf = sign(&digest, &format!("revoke:{id}"));
-        let (name, team, path) = (
-            escape(&name),
-            escape(&team),
-            escape(path.as_deref().unwrap_or("Unavailable project")),
-        );
-        html.push_str(&format!(
-            r#"<form method="post" action="{ACCOUNTS}/{id}"><p>{name} on {team} · {path}</p>
-<input type="hidden" name="authenticity_token" value="{csrf}">
-<button type="submit">Revoke</button></form>"#
-        ));
-    }
-    Ok(page(&headers, &html))
+    let count = rows.len();
+    let accounts = if rows.is_empty() {
+        r#"<div class="gl-text-subtle">You do not have any connected integration accounts.</div>"#
+            .to_string()
+    } else {
+        let rows = rows
+            .into_iter()
+            .map(|(id, name, team, path)| {
+                format!(
+                    include_str!("../../../../web/settings/integration_accounts/chat_name.html"),
+                    id = id,
+                    name = escape(&name),
+                    team = escape(&team),
+                    path = escape(path.as_deref().unwrap_or("Unavailable project")),
+                    accounts = ACCOUNTS,
+                    csrf = sign(&digest, &format!("revoke:{id}")),
+                )
+            })
+            .collect::<String>();
+        format!(
+            include_str!("../../../../web/settings/integration_accounts/table.html"),
+            rows = rows
+        )
+    };
+    let html = format!(
+        include_str!("../../../../web/settings/integration_accounts/index.html"),
+        count = count,
+        accounts = accounts,
+        sprite = stock_settings::SPRITE,
+    );
+    page(
+        &app,
+        &headers,
+        &user,
+        stock_settings::INTEGRATION_ACCOUNTS,
+        &html,
+    )
+    .await
 }
 
 async fn revoke(

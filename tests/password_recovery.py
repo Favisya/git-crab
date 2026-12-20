@@ -40,6 +40,7 @@ def test(root, env):
             page = ctx.new_page()
             page.goto(base + "/users/sign_in")
             page.get_by_text("Forgot your password?").click()
+            expect(page.locator("body")).to_have_attribute("data-page", "passwords:new")
             expect(page.get_by_label("Email")).to_be_focused()
             page.get_by_label("Email").fill("missing@example.test")
             page.get_by_role("button", name="Reset password").click()
@@ -58,6 +59,8 @@ def test(root, env):
             token = link.split("=")[-1]
             assert ctx.request.post(base + "/users/password", form={"user[email]": "alice@example.test"}).status == 403
             page.goto(link)
+            expect(page.locator("body")).to_have_attribute("data-page", "passwords:edit")
+            expect(page.get_by_test_id("sign-in-tab")).to_have_text("Change your password")
             page.get_by_test_id("password-field").fill(changed)
             page.get_by_test_id("password-confirmation-field").fill("does not match")
             page.get_by_test_id("change-password-button").click()

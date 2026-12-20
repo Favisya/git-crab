@@ -19,12 +19,22 @@ def verify(root, env):
             page.goto(base+"/users/sign_in")
             page.get_by_test_id("register-link").click()
             page.wait_for_url(base+"/users/sign_up")
+            expect(page.locator("body")).to_have_attribute("data-page","registrations:new")
+            expect(page.get_by_test_id("new-user-password-field")).to_have_attribute("type","password")
             fields={"first-name":"Alice","last-name":"Example","username":"alice","email":"alice@example.test","password":pwd}
             for key,val in fields.items():page.get_by_test_id(f"new-user-{key}-field").fill(val)
+            expect(page.get_by_text("Username is available.",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Reveal password").click()
+            expect(page.get_by_test_id("new-user-password-field")).to_have_attribute("type","text")
+            page.get_by_role("button",name="Hide password").click()
             page.get_by_test_id("new-user-register-button").click()
             expect(page.get_by_role("status")).to_contain_text("awaiting approval")
             assert [cookie["name"] for cookie in page.context.cookies()] == ["forge_login_form"]
             assert b"alice\talice@example.test" in smoke.run(smoke.BINARY,"list-registrations",env=env).stdout
+            assert page.request.get(base+"/users/ALICE/exists").json()=={"exists":True}
+            page.goto(base+"/users/sign_up?invite_email=invite%40example.test")
+            expect(page.get_by_test_id("invite-email")).to_have_text("invite@example.test")
+            expect(page.get_by_test_id("new-user-email-field")).to_have_count(0)
             def login(secret):
                 page.goto(base+"/users/sign_in")
                 page.get_by_test_id("username-field").fill("alice@example.test")
@@ -68,6 +78,7 @@ def verify(root, env):
             html=urlopen(base+"/users/sign_in").read()
             assert b'data-testid="register-link"' not in html
             assert smoke.api(base,"/users/sign_up",{})[0]==404
+            assert smoke.api(base,"/users/alice/exists",{})[0]==404
     print("PASS: registration through Chromium, pending-login policy, duplicate address/name handling, approval/rejection and closed registration")
 
 

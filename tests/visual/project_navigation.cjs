@@ -16,6 +16,9 @@ async function exercise(browser, options, config, role, locale) {
   const ru = locale === 'ru-RU';
   const root = '/' + fixture.path;
   const context = await openContext(browser, config, locale, 'desktop');
+  if (side === 'forge' && locale === 'ru-RU') {
+    await context.addCookies([{ name: 'preferred_language', value: 'ru', url: config.base }]);
+  }
   const page = await context.newPage();
   const sidebar = page.getByTestId('super-sidebar');
   const breadcrumbs = page.getByTestId('breadcrumb-links');

@@ -1,0 +1,14 @@
+<div class="gl-card">
+<div class="gl-card-header">
+<h4 class="gl-text-base gl-leading-24 gl-m-0">Restore group</h4>
+</div>
+<div class="gl-card-body">
+<p>This group is scheduled for deletion on <strong>{date}</strong>.</p>
+<form action="/{path}" method="post">
+<input type="hidden" name="authenticity_token" value="{csrf}">
+<input type="hidden" name="_method" value="put">
+<input type="hidden" name="restore" value="true">
+<button class="gl-button btn btn-md btn-default" data-event-tracking="trigger_restore_on_group" data-event-label="setting" type="submit"><span class="gl-button-text">Restore</span></button>
+</form>
+</div>
+</div>

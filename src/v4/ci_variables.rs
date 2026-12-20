@@ -1,4 +1,5 @@
 pub(crate) mod import;
+pub(super) mod web;
 
 use super::{
     Pagination, admin_accounts, bad_request, groups, input::NestedInput, issues, refs::write,
@@ -509,14 +510,19 @@ async fn remove(
         f.scope.as_deref(),
     )
     .await?;
-    let (table, _, _, _) = owner.store();
-    sqlx::query(&format!("DELETE FROM {table} WHERE id=$1"))
-        .bind(row.id)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal)?;
+    delete_row(&mut tx, owner, row.id).await?;
     tx.commit().await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_row(conn: &mut PgConnection, owner: Owner, id: i64) -> WebResult<()> {
+    let (table, _, _, _) = owner.store();
+    sqlx::query(&format!("DELETE FROM {table} WHERE id=$1"))
+        .bind(id)
+        .execute(conn)
+        .await
+        .map_err(internal)?;
+    Ok(())
 }
 
 pub(super) fn maskable(value: &str, raw: bool) -> bool {
@@ -568,6 +574,19 @@ async fn create(
     NestedInput(data): NestedInput<Changes>,
 ) -> WebResult<Response> {
     let (owner, mut tx) = authorized(&app, &headers, id.as_deref(), kind).await?;
+    let row = create_row(&mut tx, &app, owner, data).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(private(
+        (StatusCode::CREATED, Json(row.entity(&app, owner)?)).into_response(),
+    ))
+}
+
+async fn create_row(
+    conn: &mut PgConnection,
+    app: &App,
+    owner: Owner,
+    data: Changes,
+) -> WebResult<Variable> {
     let instance = matches!(owner, Owner::Instance);
     let hidden = !instance && data.masked_and_hidden.unwrap_or(false);
     let mut row = Variable {
@@ -587,16 +606,13 @@ async fn create(
     };
     let value = data.value.ok_or_else(|| bad_request("Missing value"))?;
     validate(&row, &value, instance)?;
-    row.encrypt(&app, owner, &value)?;
+    row.encrypt(app, owner, &value)?;
     let (table, column, ty, id) = owner.store();
     sqlx::query(&format!("INSERT INTO {table}({column},key,encrypted_value,variable_type,protected,raw,masked,hidden,description,environment_scope)
         VALUES($1::text::{ty},$2,$3,$4,$5,$6,$7,$8,$9,$10)")).bind(id).bind(&row.key).bind(&row.encrypted_value).bind(&row.variable_type)
         .bind(row.protected).bind(row.raw).bind(row.masked).bind(row.hidden).bind(&row.description).bind(&row.environment_scope)
-        .execute(&mut *tx).await.map_err(write_error)?;
-    tx.commit().await.map_err(internal)?;
-    Ok(private(
-        (StatusCode::CREATED, Json(row.entity(&app, owner)?)).into_response(),
-    ))
+        .execute(conn).await.map_err(write_error)?;
+    Ok(row)
 }
 fn write_error(error: sqlx::Error) -> WebError {
     if error
@@ -617,14 +633,31 @@ async fn update(
     NestedInput(data): NestedInput<Changes>,
 ) -> WebResult<Response> {
     let (owner, mut tx) = authorized(&app, &headers, id.as_deref(), kind).await?;
-    let scope = data.filter.and_then(|v| v.environment_scope).or(f.scope);
-    let mut row = find(
+    let mut data = data;
+    let scope = data
+        .filter
+        .take()
+        .and_then(|v| v.environment_scope)
+        .or(f.scope);
+    let row = find(
         &mut tx,
         owner,
         key.as_deref().ok_or_else(missing)?,
         scope.as_deref(),
     )
     .await?;
+    let row = update_row(&mut tx, &app, owner, row, data).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(private(Json(row.entity(&app, owner)?).into_response()))
+}
+
+async fn update_row(
+    conn: &mut PgConnection,
+    app: &App,
+    owner: Owner,
+    mut row: Variable,
+    data: Changes,
+) -> WebResult<Variable> {
     let instance = matches!(owner, Owner::Instance);
     if (!instance && data.masked_and_hidden.is_some()) || (row.hidden && data.masked == Some(false))
     {
@@ -632,7 +665,7 @@ async fn update(
     }
     let value = match data.value {
         Some(v) => v,
-        None => row.plain(&app, owner)?,
+        None => row.plain(app, owner)?,
     };
     if !instance {
         row.key = data.key.unwrap_or(row.key);
@@ -644,11 +677,10 @@ async fn update(
     row.protected = data.protected.unwrap_or(row.protected);
     row.raw = data.raw.unwrap_or(row.raw);
     validate(&row, &value, instance)?;
-    row.encrypt(&app, owner, &value)?;
+    row.encrypt(app, owner, &value)?;
     let (table, _, _, _) = owner.store();
     sqlx::query(&format!("UPDATE {table} SET key=$2,encrypted_value=$3,variable_type=$4,protected=$5,raw=$6,masked=$7,description=$8,environment_scope=$9 WHERE id=$1"))
         .bind(row.id).bind(&row.key).bind(&row.encrypted_value).bind(&row.variable_type).bind(row.protected).bind(row.raw).bind(row.masked)
-        .bind(&row.description).bind(&row.environment_scope).execute(&mut *tx).await.map_err(write_error)?;
-    tx.commit().await.map_err(internal)?;
-    Ok(private(Json(row.entity(&app, owner)?).into_response()))
+        .bind(&row.description).bind(&row.environment_scope).execute(conn).await.map_err(write_error)?;
+    Ok(row)
 }

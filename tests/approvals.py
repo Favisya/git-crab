@@ -63,13 +63,13 @@ def exercise(root):
                 browser=playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=browser.new_page(http_credentials={"username":"owner","password":tokens["owner"],"origin":base})
                 page.goto(mr.web_url)
-                page.get_by_role("button",name="Одобрить изменения").click()
-                page.get_by_role("button",name="Отозвать одобрение").wait_for()
+                page.get_by_role("button",name="Approve").click()
+                page.get_by_role("button",name="Revoke approval").wait_for()
                 assert "owner" in page.locator("#approval-status").inner_text()
-                page.get_by_role("button",name="Отозвать одобрение").click()
-                page.get_by_role("button",name="Одобрить изменения").wait_for()
+                page.get_by_role("button",name="Revoke approval").click()
+                page.get_by_role("button",name="Approve").wait_for()
                 next_head=push("Second revision")
-                page.get_by_role("button",name="Одобрить изменения").click()
+                page.get_by_role("button",name="Approve").click()
                 page.locator("#notice",has_text="409").wait_for()
                 assert request("/approvals?sha="+head)[0]==409
                 assert not state()["approved"]

@@ -1,3 +1,4 @@
+pub(in crate::v4::graphql) mod wiki;
 use crate::{
     access::internal,
     v4::{
@@ -47,9 +48,23 @@ enum NotesFilterType {
 
 #[derive(SimpleObject)]
 #[graphql(complex)]
-struct DiscussionConnection {
+pub(in crate::v4::graphql) struct DiscussionConnection {
     edges: Vec<Edge<OpaqueCursor<i64>, WorkItemDiscussion, EmptyFields>>,
     page_info: PageInfo,
+}
+
+impl DiscussionConnection {
+    pub(in crate::v4::graphql) fn empty() -> Self {
+        Self {
+            edges: vec![],
+            page_info: PageInfo {
+                start_cursor: None,
+                end_cursor: None,
+                has_previous_page: false,
+                has_next_page: false,
+            },
+        }
+    }
 }
 
 #[ComplexObject]
@@ -169,6 +184,8 @@ fn discussion_object(
         resolved: group.resolved.unwrap_or(false),
         resolvable: group.resolvable,
         resolved_by: None,
+        reply_id: ID(group.id),
+        resolved_at: None,
         user_permissions: DiscussionPermissions {
             resolve_note: false,
         },
@@ -221,6 +238,8 @@ fn note_object(
         award_emoji: AwardEmojiConnection::new(false, false),
         user_permissions: NotePermissions {
             admin_note: !row.system && editable,
+            create_note: false,
+            resolve_note: false,
             award_emoji: false,
         },
         system_note_metadata: None,
@@ -256,6 +275,8 @@ struct WorkItemDiscussion {
     resolved: bool,
     resolvable: bool,
     resolved_by: Option<PipelineUser>,
+    reply_id: ID,
+    resolved_at: Option<Time>,
     user_permissions: DiscussionPermissions,
     notes: NoteConnection,
 }
@@ -298,6 +319,8 @@ pub(in crate::v4::graphql) struct WorkItemNote {
 #[derive(SimpleObject)]
 struct NotePermissions {
     admin_note: bool,
+    create_note: bool,
+    resolve_note: bool,
     award_emoji: bool,
 }
 
@@ -307,24 +330,50 @@ struct SystemNoteMetadata {
 }
 
 #[derive(Clone, Copy)]
-struct NoteableId(i64);
+pub(super) enum Target {
+    Item(i64),
+    Wiki(i64),
+    Note(i64),
+}
+
+impl Target {
+    pub(super) fn parse(text: &str) -> Option<Self> {
+        let (kind, id) = text.strip_prefix("gid://gitlab/")?.split_once('/')?;
+        let id = id.parse::<i64>().ok().filter(|id| *id > 0)?;
+        match kind {
+            "WorkItem" => Some(Self::Item(id)),
+            "WikiPage::Meta" => Some(Self::Wiki(id)),
+            "Note" => Some(Self::Note(id)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn value(self) -> Value {
+        let (kind, id) = match self {
+            Self::Item(id) => ("WorkItem", id),
+            Self::Wiki(id) => ("WikiPage::Meta", id),
+            Self::Note(id) => ("Note", id),
+        };
+        Value::String(format!("gid://gitlab/{kind}/{id}"))
+    }
+}
+
+struct NoteableId(Target);
 
 #[Scalar(name = "NoteableID")]
 impl ScalarType for NoteableId {
     fn parse(value: Value) -> InputValueResult<Self> {
-        let Value::String(value) = value else {
+        let Value::String(text) = value else {
             return Err(InputValueError::expected_type(value));
         };
-        value
-            .strip_prefix("gid://gitlab/WorkItem/")
-            .and_then(|id| id.parse().ok())
-            .filter(|id| *id > 0)
+        Target::parse(&text)
+            .filter(|target| !matches!(target, Target::Note(_)))
             .map(Self)
-            .ok_or_else(|| InputValueError::custom("Invalid work item noteable ID"))
+            .ok_or_else(|| InputValueError::custom("Invalid noteable ID"))
     }
 
     fn to_value(&self) -> Value {
-        Value::String(format!("gid://gitlab/WorkItem/{}", self.0))
+        self.0.value()
     }
 }
 
@@ -356,7 +405,12 @@ pub(in crate::v4::graphql) async fn create(
     input: CreateNoteInput,
 ) -> Result<CreateNotePayload> {
     let request = ctx.data::<ApiRequest>()?;
-    let (project, iid) = readable_path(request, input.noteable_id.0)
+    let id = match input.noteable_id.0 {
+        Target::Item(id) => id,
+        Target::Wiki(page) => return wiki::create(request, page, input).await,
+        Target::Note(_) => return Err(Error::new(DENIED)),
+    };
+    let (project, iid) = readable_path(request, id)
         .await?
         .ok_or_else(|| Error::new(DENIED))?;
     let destination = match input.discussion_id.as_ref() {
@@ -455,6 +509,9 @@ pub(in crate::v4::graphql) async fn update(
     input: UpdateNoteInput,
 ) -> Result<UpdateNotePayload> {
     let request = ctx.data::<ApiRequest>()?;
+    if let Some(page) = wiki::note_page(request, input.id.0).await? {
+        return wiki::update(request, page, input).await;
+    }
     let (project, iid) = note_path(request, input.id).await?;
     let (issue, note) = issue_notes::update(
         &request.app,
@@ -504,6 +561,9 @@ pub(in crate::v4::graphql) async fn destroy(
     input: DestroyNoteInput,
 ) -> Result<DestroyNotePayload> {
     let request = ctx.data::<ApiRequest>()?;
+    if let Some(page) = wiki::note_page(request, input.id.0).await? {
+        return wiki::destroy(request, page, input).await;
+    }
     let (project, iid) = note_path(request, input.id).await?;
     issue_notes::delete(
         &request.app,

@@ -42,8 +42,9 @@ def exercise(root,env):
 
             def enroll(name):
                 page.get_by_text("Add passkey").click()
-                page.get_by_label("Name",exact=True).fill(name)
-                page.get_by_label("Current password").fill(password)
+                expect(page.get_by_test_id("passkey-registration-success")).to_be_visible()
+                page.get_by_test_id("device-name-input").fill(name)
+                page.get_by_test_id("current-password-input").fill(password)
                 page.get_by_role("button",name="Add passkey").click()
                 page.wait_for_url(base+manage)
                 expect(page.get_by_role("cell",name=name)).to_be_visible()
@@ -53,7 +54,7 @@ def exercise(root,env):
             page.get_by_test_id("edit-profile-link").click()
             page.get_by_role("button", name="Access", exact=True).click()
             page.get_by_role("link", name="Password and authentication", exact=True).click()
-            expect(page.get_by_role("heading", name="Password and authentication")).to_be_visible()
+            expect(page.get_by_role("heading", name="Manage authentication")).to_be_visible()
             expect(page.get_by_text("No passkeys added.")).to_be_visible()
             enroll("Chromium test device")
             keys=cdp.send("WebAuthn.getCredentials",device)["credentials"]
@@ -71,9 +72,9 @@ def exercise(root,env):
             assert "forge_session" in cookie_names and "forge_login_form" not in cookie_names, cookie_names
             assert ctx.request.post(base+"/users/passkeys/sign_in",form={"remember_me":"0"},headers={"Origin":"https://different.example"}).status==403
             page.goto(base+manage)
-            page.get_by_text("Delete",exact=True).click()
+            page.get_by_role("button",name="Disable passkey sign-in").click()
             page.get_by_label("Current password").fill(password)
-            page.get_by_role("button",name="Delete passkey").click()
+            page.get_by_test_id("2fa-action-primary").click()
             expect(page.get_by_text("No passkeys added.")).to_be_visible()
             assert ctx.request.get(base+"/api/v4/user").status==200
             other=browser.new_context()
@@ -91,7 +92,9 @@ def exercise(root,env):
             login(password)
             page.goto(base+manage)
             enroll("API removal test device")
-            action = page.locator('form[action^="/-/profile/passkeys/"]').get_attribute("action")
+            page.get_by_role("button",name="Disable passkey sign-in").click()
+            action = page.get_by_role("dialog").locator('form[action^="/-/profile/passkeys/"]').get_attribute("action")
+            page.get_by_role("button",name="Cancel",exact=True).click()
             live_cookie = next(c["value"] for c in ctx.cookies() if c["name"] == "forge_session")
             stale_cookie = next(c["value"] for c in old_cookies if c["name"] == "forge_session")
             replacement = smoke.run(smoke.BINARY,"rotate-token","alice",env=env).stdout.decode().strip()

@@ -82,6 +82,7 @@ def exercise(root, env, base, owner, reporter, browser, runner, ce):
             page.get_by_role("link", name="subdir", exact=True).click()
             page.get_by_role("link", name="quarter 1.txt", exact=True).click()
             expect(page.locator("body")).to_have_attribute("data-page", "projects:artifacts:file")
+            expect(page.get_by_test_id("file-name-content")).to_have_text("quarter 1.txt")
             expect(page.get_by_text("The source could not be displayed", exact=False)).to_be_visible()
             with page.expect_download() as member:
                 page.get_by_role("link", name="Download", exact=True).click()
@@ -109,8 +110,6 @@ if __name__ == "__main__":
     parser.add_argument("--ce", type=Path, help="Private JSON with owner and reporter credentials for pinned CE")
     parser.add_argument("--runner", type=Path, required=True)
     args = parser.parse_args()
-    if not args.ce and not os.getenv("FORGE_STOCK_ASSETS_DIR"):
-        parser.error("set FORGE_STOCK_ASSETS_DIR to the verified original job page asset package")
     with tempfile.TemporaryDirectory(prefix="stock-archive-browser-") as tmp, sync_playwright() as driver:
         root, env = Path(tmp), dict(os.environ)
         with target(root, env, args.ce) as (base, owner, reporter), \

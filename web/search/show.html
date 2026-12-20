@@ -1,0 +1,21 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+<div id="js-search-topbar"></div>
+<div class="results @md/panel:gl-flex">
+<div data-advanced-search-available="false" data-group-initial-json="{group}" data-navigation-json="{navigation}"
+ data-project-initial-json="{project}" data-search-level="{level}" data-search-type="basic"
+ data-work-item-types-json="[]" data-zoekt-available="false" id="js-search-sidebar"></div>
+<div class="gl-w-full gl-grow gl-min-w-0">
+<div class="search-results-status gl-items-start gl-justify-between gl-my-4 @sm/panel:gl-flex{hidden}">
+{status}
+<div class="gl-flex gl-gap-3 gl-mt-3 @sm/panel:gl-mt-0">
+<button id="js-open-mobile-filters" class="gl-button btn btn-md btn-default @md/panel:gl-hidden gl-grow @md/panel:gl-grow-0" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="filter-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#filter"></use></svg>
+<span class="gl-button-text">
+Filters
+</span>
+</button></div>
+</div>
+{results}
+</div>
+</div>

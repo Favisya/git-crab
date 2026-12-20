@@ -1,3 +1,4 @@
+use super::forms::{Delivery, HookForm, SECRET_MASK, Transport, badge, deliveries};
 use super::{Changes, Event, Hook, get_hook, maintain};
 use crate::{
     App,
@@ -26,13 +27,7 @@ use uuid::Uuid;
 
 const ROOT: &str = "/{owner}/{project}/-/hooks";
 const PAGE_SIZE: u32 = 20;
-const SECRET_MASK: &str = "************";
 const SETTINGS_STYLE: &str = "/assets/page_bundles/settings-0a85475764aef5d8a80b73119c49c8580f964282e87b0e6ba3802792c53f78e9.css";
-const FORM_ASSETS: &[&str] = &[
-    "/assets/webpack/25175.a007eca4.chunk.js",
-    "/assets/webpack/34844.bacb95fb.chunk.js",
-    "/assets/webpack/pages.projects.hooks.4fc1c1a5.chunk.js",
-];
 const TRIGGERS: &[(&str, &str, &str)] = &[
     ("push_events", "push_hooks", "Push events"),
     ("tag_push_events", "tag_push_hooks", "Tag push events"),
@@ -241,7 +236,6 @@ struct View<'a> {
     actor: &'a str,
     token: String,
     root: String,
-    stock_form: bool,
 }
 
 impl<'a> View<'a> {
@@ -252,11 +246,6 @@ impl<'a> View<'a> {
         actor: &'a str,
         session: &[u8; 32],
     ) -> WebResult<Self> {
-        let stock_form = stock_shell::enabled(app)
-            && app
-                .stock_ce_assets
-                .as_ref()
-                .is_some_and(|assets| FORM_ASSETS.iter().all(|asset| assets.contains(asset)));
         Ok(Self {
             app,
             headers,
@@ -264,28 +253,29 @@ impl<'a> View<'a> {
             actor,
             token: URL_SAFE_NO_PAD.encode(form_mac(session, project.id).finalize().into_bytes()),
             root: escape(&root(app, project)?),
-            stock_form,
         })
     }
 
     async fn render(&self, title: &str, page: &str, body: &str) -> WebResult<Response> {
-        if !stock_shell::enabled(self.app) {
-            return Ok(auxiliary_page(
-                self.headers,
-                title,
-                body,
-                false,
-                r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-            ));
-        }
-        let mut assets = format!(r#"<meta name="csrf-token" content="{}">"#, self.token);
-        if self.stock_form || page.starts_with("projects:settings:integration") {
-            write!(assets, r#"<link rel="stylesheet" href="{SETTINGS_STYLE}">"#).unwrap();
-        }
-        if self.stock_form && page != "projects:hook_logs:show" {
-            for path in FORM_ASSETS {
-                write!(assets, r#"<script defer src="{path}"></script>"#).unwrap();
+        let entry = match page {
+            "projects:hooks:index" | "projects:hooks:edit" => Some("pages.projects.hooks"),
+            "projects:settings:integrations:index" => {
+                Some("pages.projects.settings.integrations.index")
             }
+            "projects:settings:integrations:edit" => {
+                Some("pages.projects.settings.integrations.edit")
+            }
+            _ => None,
+        };
+        let mut assets = format!(
+            r#"<meta name="csrf-token" content="{}"><link rel="stylesheet" href="{SETTINGS_STYLE}">"#,
+            self.token
+        );
+        if let Some(entry) = entry {
+            assets.push_str(&stock_shell::scripts(&[entry]));
+        }
+        if !stock_shell::enabled(self.app) {
+            return Ok(auxiliary_page(self.headers, title, body, false, &assets));
         }
         stock_shell::render(
             self.app,
@@ -310,89 +300,34 @@ impl<'a> View<'a> {
         .await
     }
 
-    fn token_input(&self) -> String {
-        format!(
-            r#"<input type="hidden" name="authenticity_token" value="{}">"#,
-            self.token
-        )
-    }
-
     fn form(&self, hook: Option<&Hook>) -> String {
-        let root = &self.root;
-        let url = hook.map_or_else(|| root.to_owned(), |row| format!("{root}/{}", row.id));
-        let edit = hook.is_some();
         let initial = hook.map_or_else(
-            || json!({"branch_filter_strategy":"all_branches"}),
+            || json!({"branch_filter_strategy":"all_branches","push_events":true}),
             |row| row.resource(self.project),
         );
-        let field = |key| escape(initial[key].as_str().unwrap_or(""));
-        let present = |name| initial[name].as_bool().unwrap_or(false);
-        let checked = |value| if value { " checked" } else { "" };
-        let mask = if present("token_present") {
-            SECRET_MASK
-        } else {
-            ""
-        };
-        let ssl = checked(hook.is_none() || present("enable_ssl_verification"));
-        let mut output = format!(
-            r#"<form class="js-webhook-form" action="{url}" method="post">{}"#,
-            self.token_input()
-        );
-        if edit {
-            output.push_str(r#"<input type="hidden" name="_method" value="patch">"#);
+        let present = |name| initial[name] == true;
+        let mut triggers = serde_json::Map::new();
+        for (name, _, _) in TRIGGERS {
+            triggers.insert((*name).to_owned(), json!(present(*name)));
         }
-        if self.stock_form {
-            let mut triggers = serde_json::Map::new();
-            for (name, _, _) in TRIGGERS {
-                triggers.insert((*name).to_owned(), json!(present(*name)));
-            }
-            for name in ["branch_filter_strategy", "push_events_branch_filter"] {
-                triggers.insert(name.to_owned(), initial[name].clone());
-            }
-            write!(output, r#"<div class="js-vue-webhook-form" data-name="{}" data-description="{}" data-url="{}" data-url-variables="[]" data-custom-headers="[]" data-secret-token="{mask}" data-triggers="{}" data-is-new-hook="{}" data-is-system-hook="false" data-has-group="false" data-has-signing-token="{}" data-signing-token-docs-path="/help/user/project/integrations/webhooks.md#signing-tokens"></div>"#,
-                field("name"), field("description"), field("url"), escape(&Value::Object(triggers).to_string()), !edit, present("signing_token_present")).unwrap();
-        } else {
-            let mut triggers = String::new();
-            for (name, _, label) in TRIGGERS {
-                write!(triggers, r#"<p><input type="hidden" name="hook[{name}]" value="0"><label><input type="checkbox" name="hook[{name}]" value="1"{}> {label}</label></p>"#, checked(present(*name))).unwrap();
-            }
-            let strategy = initial["branch_filter_strategy"]
-                .as_str()
-                .unwrap_or("all_branches");
-            let mut options = String::new();
-            for (value, label) in [
-                ("all_branches", "All branches"),
-                ("wildcard", "Wildcard pattern"),
-                ("regex", "Regular expression"),
-            ] {
-                let selected = if strategy == value { " selected" } else { "" };
-                write!(
-                    options,
-                    r#"<option value="{value}"{selected}>{label}</option>"#
-                )
-                .unwrap();
-            }
-            write!(
-                output,
-                include_str!("../../../web/settings/project_webhook_form.html"),
-                name = field("name"),
-                description = field("description"),
-                url = field("url"),
-                filter = field("push_events_branch_filter"),
-                triggers = triggers,
-                options = options,
-                signing_hint = if present("signing_token_present") {
-                    "Signing token is set"
-                } else {
-                    "whsec_…"
-                },
-                mask = mask
-            )
-            .unwrap();
+        for name in ["branch_filter_strategy", "push_events_branch_filter"] {
+            triggers.insert(name.to_owned(), initial[name].clone());
         }
-        write!(output, r#"<div class="form-group"><input type="hidden" name="hook[enable_ssl_verification]" value="0"><label><input type="checkbox" name="hook[enable_ssl_verification]" value="1"{ssl}> Enable SSL verification</label></div><button class="btn gl-button btn-confirm" type="submit">{}</button></form>"#,
-            if edit { "Save changes" } else { "Add webhook" }).unwrap();
-        output
+        HookForm {
+            system: false,
+            root: &self.root,
+            id: hook.map(|h| h.id),
+            token: &self.token,
+            delete_token: &self.token,
+            name: initial["name"].as_str(),
+            description: initial["description"].as_str(),
+            url: initial["url"].as_str(),
+            secret: present("token_present"),
+            has_signing: present("signing_token_present"),
+            verify_ssl: hook.is_none() || present("enable_ssl_verification"),
+            triggers: Value::Object(triggers),
+        }
+        .render()
     }
 }
 
@@ -426,29 +361,53 @@ async fn index(
     tx.commit().await.map_err(internal)?;
     let view = View::new(&app, &headers, &project, &actor, &session)?;
     let root = &view.root;
-    let mut body = format!(
-        r#"{}<h1 class="gl-heading-1">Webhooks</h1><p>Webhooks send an HTTP POST request to a URL when a project event occurs.</p><details class="gl-mb-5"><summary class="btn gl-button btn-confirm" role="button">Add new webhook</summary>{}</details>"#,
-        query.notice(),
-        view.form(None)
-    );
+    let mut items = String::new();
     if hooks.is_empty() {
-        body.push_str("<p>No webhooks enabled. Select trigger events above.</p>");
+        items.push_str(r#"<span class="gl-text-subtle">No webhooks enabled. Select trigger events above.</span>"#);
     } else {
-        body.push_str(r#"<ul class="content-list" aria-label="Webhooks">"#);
+        items.push_str(r#"<ul class="content-list" aria-label="Webhooks">"#);
         for hook in hooks.iter().take(PAGE_SIZE as usize) {
-            let id = hook.id;
             let flags = hook.resource(&project);
-            let events = TRIGGERS
-                .iter()
-                .filter_map(|(field, _, label)| (flags[*field] == true).then_some(*label))
-                .collect::<Vec<_>>()
-                .join(", ");
-            write!(body, r#"<li class="gl-border-b gl-py-4"><strong>{}</strong><p>{}</p><p>{}</p><p>{}</p><a class="btn gl-button btn-default" href="{root}/{id}/edit">Edit</a></li>"#,
-                escape(hook.name.as_deref().unwrap_or("")), escape(&hook.url), escape(hook.description.as_deref().unwrap_or("")), events).unwrap();
+            let mut badges = String::new();
+            for (field, _, label) in TRIGGERS {
+                if flags[*field] == true {
+                    badges.push_str(&badge(label, "neutral"));
+                }
+            }
+            badges.push_str(&badge(
+                if flags["enable_ssl_verification"] == true {
+                    "SSL Verification: enabled"
+                } else {
+                    "SSL Verification: disabled"
+                },
+                "neutral",
+            ));
+            write!(
+                items,
+                include_str!("../../../web/hooks/item.html"),
+                root = root,
+                id = hook.id,
+                name = escape(hook.name.as_deref().unwrap_or_default()),
+                url = escape(&hook.url),
+                description = escape(hook.description.as_deref().unwrap_or_default()),
+                badges = badges
+            )
+            .unwrap();
         }
-        body.push_str("</ul>");
-        body.push_str(&query.links(root, hooks.len() > PAGE_SIZE as usize));
+        items.push_str("</ul>");
+        items.push_str(&query.links(root, hooks.len() > PAGE_SIZE as usize));
     }
+    let body = format!(
+        include_str!("../../../web/hooks/index.html"),
+        id = "webhooks",
+        title = "Webhooks",
+        docs = "/help/user/project/integrations/webhooks.md",
+        tracking = "",
+        notice = query.notice(),
+        count = hooks.len().min(PAGE_SIZE as usize),
+        items = items,
+        form = view.form(None)
+    );
     view.render("Webhooks", "projects:hooks:index", &body).await
 }
 
@@ -487,27 +446,33 @@ async fn edit(
     tx.commit().await.map_err(internal)?;
     let view = View::new(&app, &headers, &project, &actor, &session)?;
     let root = &view.root;
-    let mut body = format!(
-        r#"{}<h1 class="gl-heading-1">Webhook</h1>{}<form method="post" action="{root}/{hook_id}" class="gl-mt-3">{}<input type="hidden" name="_method" value="delete"><button type="submit" class="btn gl-button btn-danger" aria-label="Delete webhook" data-confirm="Are you sure you want to delete this project hook?" data-confirm-btn-variant="danger">Delete</button> <a class="btn gl-button btn-default" href="{root}">Close</a></form><hr><h2 class="gl-heading-3">Recent events</h2>"#,
-        query.notice(),
-        view.form(Some(&hook)),
-        view.token_input()
-    );
-    if events.is_empty() {
-        body.push_str("<p>No webhook events</p>");
-    } else {
-        body.push_str(r#"<table class="gl-table gl-w-full"><thead><tr><th>Status</th><th>Trigger</th><th>Elapsed time</th><th>Request time</th><th></th></tr></thead><tbody>"#);
-        for event in events.iter().take(PAGE_SIZE as usize) {
-            write!(body, r#"<tr><td>{}</td><td>{}</td><td>{:.2} sec</td><td>{}</td><td><a href="{root}/{hook_id}/hook_logs/{}">View details</a></td></tr>"#,
-                escape(&event.response_status), trigger(&event.trigger), event.execution_duration,
-                event.created_at.format("%Y-%m-%d %H:%M:%S UTC"), event.id).unwrap();
-        }
-        body.push_str("</tbody></table>");
-        body.push_str(&query.links(
-            &format!("{root}/{hook_id}/edit"),
-            events.len() > PAGE_SIZE as usize,
-        ));
+    let mut rows = String::new();
+    for event in events.iter().take(PAGE_SIZE as usize) {
+        rows.push_str(
+            &Delivery {
+                path: format!("{root}/{hook_id}/hook_logs/{}", event.id),
+                at: event.created_at,
+                duration: event.execution_duration,
+                status: &event.response_status,
+                trigger: trigger(&event.trigger),
+                attempt: None,
+            }
+            .row(),
+        );
     }
+    let links = query.links(
+        &format!("{root}/{hook_id}/edit"),
+        events.len() > PAGE_SIZE as usize,
+    );
+    let body = format!(
+        include_str!("../../../web/hooks/history.html"),
+        title = "Webhook",
+        docs = "/help/user/project/integrations/webhooks.md",
+        tracking = "",
+        notice = query.notice(),
+        form = view.form(Some(&hook)),
+        deliveries = deliveries(rows, &links)
+    );
     view.render("Webhook", "projects:hooks:edit", &body).await
 }
 
@@ -520,9 +485,19 @@ fn trigger(value: &str) -> &str {
 
 async fn details(
     State(app): State<App>,
-    Path((owner, name, hook_id, event_id)): Path<EventPath>,
+    Path(path): Path<EventPath>,
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
+) -> WebResult<Response> {
+    render_details(app, path, uri, headers, None).await
+}
+
+async fn render_details(
+    app: App,
+    (owner, name, hook_id, event_id): EventPath,
+    uri: Uri,
+    headers: HeaderMap,
+    error: Option<&str>,
 ) -> WebResult<Response> {
     let mut auth = match read_context(&app, &headers, &uri, &format!("{owner}/{name}")).await? {
         Ok(auth) => auth,
@@ -540,24 +515,34 @@ async fn details(
     tx.commit().await.map_err(internal)?;
     let view = View::new(&app, &headers, &project, &actor, &session)?;
     let root = &view.root;
-    let pretty = |data: &Value| {
-        serde_json::to_string_pretty(data)
-            .map(|text| escape(&text))
-            .map_err(internal)
-    };
-    let body = format!(
-        r#"<h1 class="gl-heading-1">Request details</h1><form action="{root}/{hook_id}/hook_logs/{event_id}/retry" method="post">{}<button class="btn gl-button btn-confirm" type="submit">Resend Request</button> <a href="{root}/{hook_id}/edit">Back to webhook</a></form><p>POST {} · {}</p><p>Completed in {:.2} seconds ({})</p><hr><h2>Response</h2><p>{}</p><pre>{}</pre><h3>Headers</h3><pre>{}</pre><h2>Request</h2><pre>{}</pre><h3>Headers</h3><pre>{}</pre>"#,
-        view.token_input(),
-        escape(&event.url),
-        trigger(&event.trigger),
-        event.execution_duration,
-        event.created_at.format("%Y-%m-%d %H:%M:%S UTC"),
-        escape(&event.response_status),
-        escape(&event.response_body),
-        pretty(&event.response_headers)?,
-        pretty(&super::journal_payload(&event.request_data))?,
-        pretty(&event.request_headers)?
+    let mut body = Delivery {
+        path: format!("{root}/{hook_id}/hook_logs/{event_id}"),
+        trigger: trigger(&event.trigger),
+        at: event.created_at,
+        duration: event.execution_duration,
+        status: &event.response_status,
+        attempt: None,
+    }
+    .details(
+        &view.token,
+        &super::journal_payload(&event.request_data),
+        Some(Transport {
+            url: &event.url,
+            response: &event.response_body,
+            request_headers: &event.request_headers,
+            response_headers: &event.response_headers,
+        }),
+        None,
     );
+    if let Some(message) = error {
+        body.insert_str(
+            0,
+            &format!(
+                r#"<p class="gl-alert gl-alert-danger" role="alert">{}</p>"#,
+                escape(message)
+            ),
+        );
+    }
     view.render("Webhook logs", "projects:hook_logs:show", &body)
         .await
 }
@@ -656,6 +641,7 @@ async fn change(
 async fn retry(
     State(app): State<App>,
     Path((owner, name, hook, event)): Path<EventPath>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(fields): Form<Vec<(String, String)>>,
 ) -> WebResult<Response> {
@@ -663,8 +649,8 @@ async fn retry(
     let project = write_context(&app, &headers, &format!("{owner}/{name}"), &fields).await?;
     let root = root(&app, &project)?;
     let response = super::resend(
-        State(app),
-        headers,
+        State(app.clone()),
+        headers.clone(),
         Path((project.api_id.to_string(), hook, event)),
     )
     .await
@@ -677,19 +663,13 @@ async fn retry(
             .await
             .map_err(internal)?;
         let reason: Value = serde_json::from_slice(&payload).map_err(internal)?;
-        let message = escape(
-            reason["message"]
-                .as_str()
-                .unwrap_or("Webhook delivery failed."),
-        );
-        let body = format!(
-            r#"<h1>Request details</h1><p role="alert">{message}</p><a href="{root}/{hook}/hook_logs/{event}">Return to request details</a>"#
-        );
-        return Ok((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            auxiliary_page(&HeaderMap::new(), "Webhook logs", &body, false, ""),
-        )
-            .into_response());
+        let message = reason["message"]
+            .as_str()
+            .unwrap_or("Webhook delivery failed.");
+        let mut response =
+            render_details(app, (owner, name, hook, event), uri, headers, Some(message)).await?;
+        *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+        return Ok(response);
     }
     Ok(response)
 }

@@ -152,7 +152,6 @@ async fn render(
     if action == "show" {
         assets.push_str(r#"<link rel="stylesheet" href="/assets/page_bundles/ci_status-a006c60710290cfcd08d0078175fd4a707bd5222916575db6bd236cbd8a8bbe8.css">"#);
     }
-    append_chunks(&mut assets, &["tracker.663eadd4"]);
     match action {
         "index" | "folder" => {
             append_chunks(&mut assets, COMMON);

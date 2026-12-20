@@ -147,7 +147,7 @@ def exercise(root):
                 page=b.new_page()
                 sign_in(page,base,"reader",reader_password)
                 page.goto(release._links["self"])
-                with page.expect_download() as pending:page.get_by_role("link",name="Скачать zip",exact=True).click()
+                with page.expect_download() as pending:page.get_by_role("link",name="Download zip",exact=True).click()
                 dl=pending.value
                 assert dl.suggested_filename=="archive-version-1.zip"
                 assert unpack(Path(dl.path()).read_bytes(),"zip")["folder/asset.bin"][1]==content

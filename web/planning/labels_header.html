@@ -1,0 +1,21 @@
+<h1 class="gl-sr-only">Labels</h1>
+<div class="top-area adjust">
+<ul class="gl-grow gl-border-0 nav gl-tabs-nav" role="tablist"><li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{active}" href="/{path}/-/labels">Active</a></li>
+<li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{archived_class}" href="/{path}/-/labels?archived=true">Archived</a></li>
+</ul><div class="nav-controls">
+<form action="/{path}/-/labels" accept-charset="UTF-8" method="get"><input type="hidden" name="subscribed" id="subscribed" autocomplete="off">
+<input type="hidden" name="archived" id="archived" value="{archived}" autocomplete="off">
+<input type="hidden" name="sort" id="sort" value="{sort}" autocomplete="off">
+<div class="input-group gl-flex-nowrap">
+<input type="search" name="search" id="label-search" value="{search}" placeholder="Search" aria-label="Search labels" class="form-control search-text-input input-short !gl-mb-0" spellcheck="false" autofocus="autofocus">
+<span class="input-group-append">
+<button type="submit" aria-label="Submit search" class="gl-button btn btn-icon btn-md btn-default "><svg class="s16 gl-icon gl-button-icon " data-testid="search-icon"><use href="{icons}#search"></use></svg>
+</button>
+</span>
+</div>
+</form><div class="gl-new-dropdown js-redirect-listbox gl-text-left" data-placement="right" data-header-text="Sort by" data-items="{sort_options}" data-selected="{sort}"><button class="gl-button btn btn-md btn-default gl-new-dropdown-toggle" type="button"><span class="gl-button-text">
+<span class="gl-new-dropdown-button-text">{sort_label}</span><svg class="s16 gl-button-icon gl-new-dropdown-chevron gl-icon" data-testid="chevron-down-icon"><use href="{icons}#chevron-down"></use></svg>
+</span>
+</button></div>
+{create}</div>
+</div>

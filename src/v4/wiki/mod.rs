@@ -3,6 +3,7 @@ pub(crate) mod import;
 pub(crate) mod receive;
 mod search;
 pub(crate) mod storage;
+pub(crate) mod web;
 
 use super::{Project, READABLE_PROJECTS, bad_request, find, find_from, input::Input, viewer};
 use crate::{
@@ -86,7 +87,7 @@ async fn delete_attachment_page(
 ) -> WebResult<Response> {
     remove(State(app), headers, Path((id, "attachments".into()))).await
 }
-async fn access(db: &mut sqlx::PgConnection, id: Uuid, actor: &str) -> WebResult<()> {
+pub(super) async fn access(db: &mut sqlx::PgConnection, id: Uuid, actor: &str) -> WebResult<()> {
     let allowed:bool=sqlx::query_scalar("SELECT wiki_access_level='enabled' OR (wiki_access_level='private' AND
        EXISTS(SELECT FROM project_access WHERE id=$1 AND actor=$2)) FROM projects WHERE id=$1 FOR SHARE")
         .bind(id).bind(actor).fetch_optional(db).await.map_err(internal)?.ok_or_else(missing)?;
@@ -126,13 +127,6 @@ async fn writable(app: &App, headers: &HeaderMap, id: &str) -> WebResult<(Repo, 
         return Err(WebError(StatusCode::FORBIDDEN, "Write access required"));
     }
     Ok((repo, digest))
-}
-
-pub(crate) async fn web_owner(app: &App, headers: &HeaderMap, path: &str) -> WebResult<String> {
-    let (project, repo) = readable_repository(app, headers, path).await?;
-    let mut connection = app.db.acquire().await.map_err(internal)?;
-    access(&mut connection, repo.id, &repo.actor).await?;
-    Ok(project.owner)
 }
 
 pub(crate) async fn git_read(app: &App, id: Uuid, actor: &str) -> WebResult<()> {
@@ -201,16 +195,24 @@ async fn list(
     let (_, repo) = readable_repository(&app, &headers, &id).await?;
     let mut db = app.db.acquire().await.map_err(internal)?;
     access(&mut db, repo.id, &repo.actor).await?;
-    let sql=format!("SELECT {FIELDS} FROM (SELECT DISTINCT ON (slug) file_path,page_id,slug,title,format,
-        CASE WHEN $2 THEN content ELSE '' END AS content,CASE WHEN $2 THEN front_matter ELSE '{{}}'::jsonb END AS front_matter,removed
-        FROM wiki_edits WHERE project_id=$1 ORDER BY slug,seq DESC) AS current WHERE NOT removed ORDER BY slug COLLATE \"C\"");
-    let rows = sqlx::query_as::<_, Page>(&sql)
-        .bind(repo.id)
-        .bind(q.with_content)
-        .fetch_all(&mut *db)
-        .await
-        .map_err(internal)?;
+    let rows = pages(&mut db, repo.id, q.with_content).await?;
     Ok(Json(rows.iter().map(|p| p.data(q.with_content)).collect()))
+}
+
+async fn pages(
+    db: &mut sqlx::PgConnection,
+    project: Uuid,
+    with_content: bool,
+) -> WebResult<Vec<Page>> {
+    let sql=format!("SELECT {FIELDS} FROM (SELECT DISTINCT ON (slug) file_path,page_id,slug,title,format,
+        CASE WHEN $2 THEN content ELSE '' END AS content,CASE WHEN $2 THEN front_matter ELSE jsonb_build_object('title',front_matter->'title') END AS front_matter,removed
+        FROM wiki_edits WHERE project_id=$1 ORDER BY slug,seq DESC) AS current WHERE NOT removed ORDER BY slug COLLATE \"C\"");
+    sqlx::query_as::<_, Page>(&sql)
+        .bind(project)
+        .bind(with_content)
+        .fetch_all(db)
+        .await
+        .map_err(internal)
 }
 async fn detail(
     State(app): State<App>,
@@ -239,10 +241,11 @@ async fn detail(
     let row = page(&mut db, repo.id, &slug, version)
         .await?
         .ok_or_else(missing)?;
+    let mut result = row.data(true);
     if q.render_html {
-        return Err(bad_request("Rendered wiki HTML is unavailable"));
+        result["content"] = json!(web::rendered(&row));
     }
-    Ok(Json(row.data(true)))
+    Ok(Json(result))
 }
 
 #[derive(Default, Deserialize)]
@@ -367,6 +370,45 @@ async fn mutate(
     slug: Option<&str>,
     edit: Option<Edit>,
 ) -> WebResult<Response> {
+    let new = change(app, headers, id, slug, edit, None).await?;
+    Ok(match new {
+        Some(p) => (
+            if slug.is_some() {
+                StatusCode::OK
+            } else {
+                StatusCode::CREATED
+            },
+            Json(p.data(true)),
+        )
+            .into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+async fn last_version(
+    db: &mut sqlx::PgConnection,
+    project: Uuid,
+    slug: &str,
+) -> WebResult<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT c.sha FROM wiki_edits e JOIN wiki_commits c ON e.seq=c.seq
+         WHERE e.project_id=$1 AND e.slug=$2 ORDER BY e.seq DESC LIMIT 1",
+    )
+    .bind(project)
+    .bind(slug)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)
+}
+
+async fn change(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    slug: Option<&str>,
+    edit: Option<Edit>,
+    expected: Option<&str>,
+) -> WebResult<Option<Page>> {
     let (repo, token) = writable(app, headers, id).await?;
     let _guard = storage::locked(&app.repos, repo.id).await?;
     let (mut tx, level) =
@@ -386,6 +428,14 @@ async fn mutate(
     .map_err(internal)?;
     storage::publish(&repo, parent.as_deref()).await?;
     let old = if let Some(slug) = slug {
+        if let Some(expected) = expected
+            && last_version(&mut tx, repo.id, slug).await?.as_deref() != Some(expected)
+        {
+            return Err(WebError(
+                StatusCode::CONFLICT,
+                "The wiki page changed since you opened it.",
+            ));
+        }
         Some(
             page(&mut tx, repo.id, slug, None)
                 .await?
@@ -500,16 +550,54 @@ async fn mutate(
     }
     tx.commit().await.map_err(internal)?;
     storage::publish(&repo, Some(&sha)).await?;
-    Ok(match new {
-        Some(p) => (
-            if old.is_some() {
-                StatusCode::OK
-            } else {
-                StatusCode::CREATED
-            },
-            Json(p.data(true)),
-        )
-            .into_response(),
-        None => StatusCode::NO_CONTENT.into_response(),
-    })
+    Ok(new)
+}
+
+/// Resolve a readable, current wiki page by slug (queries) or stable ID
+/// (subscriptions). Never let a historic version grant access to a removed page.
+pub(super) async fn metadata(
+    app: &App,
+    headers: &HeaderMap,
+    project: i64,
+    slug: &str,
+) -> WebResult<Option<(i64, String, bool)>> {
+    let (_, repo) = readable_repository(app, headers, &project.to_string()).await?;
+    let mut db = app.db.acquire().await.map_err(internal)?;
+    access(&mut db, repo.id, &repo.actor).await?;
+    let Some(row) = page(&mut db, repo.id, slug, None).await? else {
+        return Ok(None);
+    };
+    let subscribed=sqlx::query_scalar("SELECT EXISTS(SELECT FROM wiki_page_subscriptions WHERE project_id=$1 AND page_id=$2 AND username=$3)")
+        .bind(repo.id).bind(row.page_id).bind(&repo.actor).fetch_one(&mut *db).await.map_err(internal)?;
+    Ok(Some((row.page_id, row.title, subscribed)))
+}
+
+pub(super) async fn subscribe(
+    app: &App,
+    headers: &HeaderMap,
+    id: i64,
+    subscribed: bool,
+) -> WebResult<String> {
+    let (actor, token) = authenticated_v4(&app.db, headers).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    crate::access::lock_token(&mut tx, &actor, &token).await?;
+    let (project,title):(Uuid,String)=sqlx::query_as("SELECT project_id,title FROM
+        (SELECT project_id,title,removed FROM wiki_edits WHERE page_id=$1 ORDER BY seq DESC,removed ASC LIMIT 1) e
+        WHERE NOT removed AND EXISTS(SELECT FROM forge_readable_projects($2) p WHERE p.id=e.project_id)")
+        .bind(id).bind(&actor).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    access(&mut tx, project, &actor).await?;
+    let query = if subscribed {
+        "INSERT INTO wiki_page_subscriptions(project_id,page_id,username) VALUES($1,$2,$3) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM wiki_page_subscriptions WHERE project_id=$1 AND page_id=$2 AND username=$3"
+    };
+    sqlx::query(query)
+        .bind(project)
+        .bind(id)
+        .bind(&actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(title)
 }

@@ -18,12 +18,12 @@ pub(in crate::v4::graphql) struct NamespaceAvailableFeatures {
     has_duo_remote_flows_feature: bool,
 }
 
-#[derive(SimpleObject)]
+#[derive(Default, SimpleObject)]
 pub(in crate::v4::graphql) struct NamespacePermissions {
     pub(in crate::v4::graphql) create_work_item: bool,
     set_new_work_item_metadata: bool,
     create_label: bool,
-    create_projects: bool,
+    pub(in crate::v4::graphql) create_projects: bool,
     admin_issue: bool,
     admin_project: bool,
     import_work_items: bool,
@@ -33,6 +33,16 @@ pub(in crate::v4::graphql) struct NamespacePermissions {
 }
 
 impl NamespacePermissions {
+    pub(in crate::v4::graphql) fn group(group: &crate::v4::groups::Namespace) -> Self {
+        let writable = !group.archived;
+        Self {
+            set_new_work_item_metadata: writable && group.access_level >= 10,
+            create_label: writable && group.access_level >= 30,
+            admin_issue: writable && group.access_level >= 15,
+            ..Default::default()
+        }
+    }
+
     pub(in crate::v4::graphql) async fn project(
         db: &sqlx::PgPool,
         project: &Project,
@@ -159,6 +169,57 @@ pub(in crate::v4::graphql) struct ProjectNamespaceLinks {
 )]
 pub(in crate::v4::graphql) enum NamespacesLinkPaths {
     Project(ProjectNamespaceLinks),
+    Group(GroupNamespaceLinks),
+}
+
+#[derive(SimpleObject)]
+pub(in crate::v4::graphql) struct GroupNamespaceLinks {
+    issues_list: String,
+    new_issue_path: String,
+    sign_in: String,
+    register: String,
+    namespace_full_path: String,
+    group_path: Option<String>,
+    contribution_guide_path: Option<String>,
+    labels_manage: Option<String>,
+    new_project: Option<String>,
+    report_abuse: Option<String>,
+    user_export_email: Option<String>,
+    emails_help_page_path: Option<String>,
+    markdown_help_path: Option<String>,
+    quick_actions_help_path: Option<String>,
+    calendar_path: Option<String>,
+    rss_path: Option<String>,
+    autocomplete_award_emojis_path: Option<String>,
+}
+
+impl NamespacesLinkPaths {
+    pub(in crate::v4::graphql) fn group(
+        group: &crate::v4::groups::Namespace,
+        user_export_email: Option<String>,
+    ) -> Self {
+        let path = format!("/groups/{}/-", group.full_path);
+        GroupNamespaceLinks {
+            issues_list: format!("{path}/issues"),
+            new_issue_path: format!("{path}/work_items"),
+            sign_in: "/users/sign_in?redirect_to_referer=yes".to_owned(),
+            register: "/users/sign_up?redirect_to_referer=yes".to_owned(),
+            namespace_full_path: group.full_path.clone(),
+            group_path: Some(group.full_path.clone()),
+            contribution_guide_path: None,
+            labels_manage: Some(format!("{path}/labels")),
+            new_project: Some(format!("/projects/new?namespace_id={}", group.id)),
+            report_abuse: Some("/-/abuse_reports/add_category".to_owned()),
+            user_export_email,
+            emails_help_page_path: Some("/help/development/emails.md#email-namespace".to_owned()),
+            markdown_help_path: Some("/help/user/markdown.md".to_owned()),
+            quick_actions_help_path: Some("/help/user/project/quick_actions.md".to_owned()),
+            calendar_path: None,
+            rss_path: None,
+            autocomplete_award_emojis_path: Some("/-/autocomplete/award_emojis".to_owned()),
+        }
+        .into()
+    }
 }
 
 impl ProjectNamespaceLinks {
@@ -227,6 +288,18 @@ pub(in crate::v4::graphql) enum Metadata {
 }
 
 impl Metadata {
+    pub(in crate::v4::graphql) fn group(has_projects: bool) -> Self {
+        // CE creates issues inside the selected project, never on a group.
+        GroupNamespaceMetadata {
+            time_tracking_limit_to_hours: false,
+            is_issue_repositioning_disabled: false,
+            show_new_work_item: false,
+            max_attachment_size: format!("{} MiB", crate::v4::uploads::SIZE_LIMIT / (1024 * 1024)),
+            has_projects,
+        }
+        .into()
+    }
+
     pub(in crate::v4::graphql) fn project(project: &Project, show_new_work_item: bool) -> Self {
         ProjectNamespaceMetadata {
             time_tracking_limit_to_hours: false,

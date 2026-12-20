@@ -16,7 +16,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -387,8 +387,48 @@ pub(crate) async fn read(
     }
 }
 
+async fn index(
+    State(app): State<App>,
+    Path((owner, name)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> WebResult<Response> {
+    let path = format!("{owner}/{name}");
+    let ctx = issues::Context::load(&app, &headers, &path).await?;
+    ci_visibility::existing_reader(&app.db, &ctx.project).await?;
+    if ctx.project.direct_level.max(ctx.project.group_level) < Some(20) {
+        return Err(missing());
+    }
+    let body = format!(
+        include_str!("../../../web/jobs.html"),
+        path = escape(&path),
+        project_id = ctx.project.api_id,
+    );
+    let assets = format!(
+        r#"<link rel="stylesheet" href="/assets/page_bundles/ci_status-a006c60710290cfcd08d0078175fd4a707bd5222916575db6bd236cbd8a8bbe8.css">{}"#,
+        stock_shell::scripts(&["pages.projects.jobs.index"])
+    );
+    stock_shell::render(
+        &app,
+        &ctx.project,
+        &ctx.actor,
+        stock_shell::Page {
+            lang: sessions::page_locale(&headers),
+            active: "build/jobs",
+            body: &body,
+            assets: &assets,
+            id: "projects:jobs:index",
+            type_id: "",
+            title: "Jobs",
+            reference: None,
+            globals: None,
+        },
+    )
+    .await
+}
+
 pub(crate) fn routes() -> Router<App> {
     Router::new()
+        .route("/{owner}/{project}/-/jobs", get(index))
         .route("/{owner}/{project}/-/jobs/{id}/cancel", post(cancel))
         .route("/{owner}/{project}/-/jobs/{id}/retry", post(retry))
         .route(

@@ -18,11 +18,12 @@ use std::sync::Arc;
 pub(super) mod item;
 pub(super) use item::MergeRequestObject;
 pub(super) mod pipeline_tab;
+pub(super) mod reviewers;
 pub(super) mod todos;
 
 const GLOBAL_PREFIX: &str = "gid://gitlab/MergeRequest/";
 
-pub(super) struct MergeRequestId(i64);
+pub(super) struct MergeRequestId(pub(super) i64);
 
 #[Scalar(name = "MergeRequestID")]
 impl ScalarType for MergeRequestId {
@@ -119,19 +120,19 @@ pub(super) enum MergeRequestReviewState {
 
 #[derive(InputObject)]
 pub(super) struct MergeRequestsResolverNegatedParams {
-    approved_by: Option<Vec<String>>,
-    assignee_usernames: Option<Vec<String>>,
-    author_username: Option<String>,
-    label_name: Option<Vec<String>>,
-    labels: Option<Vec<String>>,
-    milestone_title: Option<String>,
-    my_reaction_emoji: Option<String>,
-    only_reviewer: Option<bool>,
-    release_tag: Option<String>,
-    review_states: Option<Vec<MergeRequestReviewState>>,
-    reviewer_username: Option<String>,
-    source_branches: Option<Vec<String>>,
-    target_branches: Option<Vec<String>>,
+    pub(super) approved_by: Option<Vec<String>>,
+    pub(super) assignee_usernames: Option<Vec<String>>,
+    pub(super) author_username: Option<String>,
+    pub(super) label_name: Option<Vec<String>>,
+    pub(super) labels: Option<Vec<String>>,
+    pub(super) milestone_title: Option<String>,
+    pub(super) my_reaction_emoji: Option<String>,
+    pub(super) only_reviewer: Option<bool>,
+    pub(super) release_tag: Option<String>,
+    pub(super) review_states: Option<Vec<MergeRequestReviewState>>,
+    pub(super) reviewer_username: Option<String>,
+    pub(super) source_branches: Option<Vec<String>>,
+    pub(super) target_branches: Option<Vec<String>>,
 }
 
 impl MergeRequestsResolverNegatedParams {
@@ -174,10 +175,10 @@ impl MergeRequestsResolverNegatedParams {
 
 #[derive(InputObject)]
 pub(super) struct UnionedMergeRequestFilterInput {
-    reviewer_wildcard: Option<ReviewerWildcard>,
-    only_reviewer_username: Option<String>,
-    assignee_usernames: Option<Vec<String>>,
-    review_states: Option<Vec<MergeRequestReviewState>>,
+    pub(super) reviewer_wildcard: Option<ReviewerWildcard>,
+    pub(super) only_reviewer_username: Option<String>,
+    pub(super) assignee_usernames: Option<Vec<String>>,
+    pub(super) review_states: Option<Vec<MergeRequestReviewState>>,
 }
 
 impl UnionedMergeRequestFilterInput {
@@ -388,9 +389,13 @@ pub(super) struct MergeRequestConnection {
 
 impl MergeRequestConnection {
     pub(super) fn from_nodes(nodes: Vec<MergeRequestObject>) -> Self {
+        Self::page(nodes.len() as i64, 0, nodes)
+    }
+
+    pub(super) fn page(total: i64, offset: i64, nodes: Vec<MergeRequestObject>) -> Self {
         Self {
-            total: nodes.len() as i64,
-            offset: 0,
+            total,
+            offset,
             nodes,
         }
     }

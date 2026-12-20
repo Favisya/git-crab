@@ -2,8 +2,7 @@ use super::Setting;
 use crate::{
     App,
     access::{WebResult, internal, missing},
-    v4::{self, Project, web_repository::stock_shell},
-    web,
+    v4::{self, Project, web_repository::stock_shell, wiki::web as wiki},
 };
 use axum::{
     extract::{Path, State},
@@ -153,46 +152,32 @@ pub(crate) async fn confluence(app: &App, headers: &HeaderMap, path: &str) -> We
     let (title, description, button) = if lang == "ru" {
         (
             "Confluence включён",
-            "Вики проекта доступна в Confluence.",
+            r#"Интеграция с рабочей областью Confluence включена. Вики проекта доступна в Confluence. Следите за обновлениями в <a href="https://gitlab.com/groups/gitlab-org/-/epics/3629" target="_blank" rel="noopener noreferrer">эпике Confluence</a>."#,
             "Перейти в Confluence",
         )
     } else {
         (
             "Confluence is enabled",
-            "Your project wiki is available in Confluence.",
+            r#"You've enabled the Confluence Workspace integration. Your wiki will be viewable directly within Confluence. If you'd like to stay up to date, follow the <a href="https://gitlab.com/groups/gitlab-org/-/epics/3629" target="_blank" rel="noopener noreferrer">Confluence epic</a>."#,
             "Go to Confluence",
         )
     };
-    let body = format!(
-        r#"<section class="gl-text-center gl-my-8" data-testid="wiki-empty-state">
-<h1>{title}</h1><p>{description}</p>
-<a class="gl-button btn btn-confirm" rel="noopener noreferrer" href="{}">{button}</a></section>"#,
-        web::escape(&href)
-    );
-    if stock_shell::enabled(app) {
-        return stock_shell::render(
-            app,
-            &project,
-            &actor,
-            stock_shell::Page {
-                lang,
-                active: "confluence",
-                id: "projects:confluences:show",
-                type_id: "projects:confluences",
-                title: "Confluence",
-                body: &body,
-                assets: "",
-                reference: None,
-                globals: None,
-            },
-        )
-        .await;
-    }
-    Ok(web::auxiliary_page(
-        headers,
-        "Confluence",
-        &body,
-        actor.is_empty(),
-        "",
-    ))
+    let body = wiki::empty_state(title, description, Some((button, &href)));
+    stock_shell::render(
+        app,
+        &project,
+        &actor,
+        stock_shell::Page {
+            lang,
+            active: "confluence",
+            id: "projects:confluences:show",
+            type_id: "projects:confluences",
+            title: "Confluence",
+            body: &body,
+            assets: wiki::STYLESHEET,
+            reference: None,
+            globals: None,
+        },
+    )
+    .await
 }

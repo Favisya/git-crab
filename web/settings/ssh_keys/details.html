@@ -1,5 +1,5 @@
 <!-- GitLab CE user_settings/ssh_keys/show.html.haml, _key_details.html.haml, shared/ssh_keys/_key_delete.html.haml -->
-<div class="ssh-key-settings gl-@container/panel" data-ssh-key-title="{title}">
+<div class="ssh-key-settings gl-@container/panel">
   <header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
     <div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
       <h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">SSH Key: {title}</h1>
@@ -29,8 +29,7 @@
     <div class="crud-body gl-bg-default gl-rounded-lg gl-p-3" data-testid="crud-body">
       <div class="gl-flex gl-gap-3 gl-items-center">
         <pre id="ssh-public-key" class="gl-p-0 gl-mb-0 gl-border-0">{public_key}</pre>
-        <button type="button" class="btn btn-default-tertiary btn-md gl-button gl-button-icon" data-copy-ssh-key {clipboard_target} title="Copy SSH key" aria-label="Copy SSH key"><svg class="gl-icon s16" width="16" height="16" aria-hidden="true"><use href="/assets/gitlab-ui/icons.svg#copy-to-clipboard"></use></svg></button>
-        <span class="gl-sr-only" role="status" data-copy-ssh-status></span>
+        <button type="button" class="btn btn-default-tertiary btn-md gl-button gl-button-icon" data-clipboard-target="#ssh-public-key" title="Copy SSH key" aria-label="Copy SSH key"><svg class="gl-icon s16" width="16" height="16" aria-hidden="true"><use href="{sprite}#copy-to-clipboard"></use></svg></button>
       </div>
     </div>
   </section>

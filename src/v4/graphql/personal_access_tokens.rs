@@ -2,7 +2,13 @@ pub(super) mod granular;
 
 use super::{
     ApiRequest, DENIED, ScheduleOwner, Time, UserCallout, UserCalloutConnection,
-    UserCalloutFeatureNameEnum, graphql_error, pipeline_header, work_items,
+    UserCalloutFeatureNameEnum, graphql_error,
+    mr_list::todos::TodoState,
+    pipeline_header, projects,
+    todo_dashboard::{
+        self, Filters as TodoFilters, TodoActionEnum, TodoConnection, TodoSort, TodoTargetEnum,
+    },
+    work_items,
 };
 use crate::{
     access::internal,
@@ -20,7 +26,7 @@ use serde_json::Value as JsonValue;
 const USER_PREFIX: &str = "gid://gitlab/User/";
 const CURSOR_TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S%.9f %z";
 
-pub(super) struct UserId(i64);
+pub(super) struct UserId(pub(super) i64);
 
 #[Scalar(name = "UserID")]
 impl ScalarType for UserId {
@@ -257,8 +263,216 @@ struct ProfileGroupNodes {
     nodes: Vec<super::boards::GroupObject>,
 }
 
+#[derive(Clone, Copy, Enum, Eq, PartialEq)]
+enum GroupPermissionScope {
+    CreateProjects,
+}
+
+#[derive(SimpleObject)]
+struct EmailConnection {
+    nodes: Vec<Email>,
+}
+
+#[derive(SimpleObject)]
+struct Email {
+    id: ID,
+    email: String,
+}
+
 #[ComplexObject]
 impl ScheduleOwner {
+    async fn emails(&self, ctx: &Context<'_>) -> Result<EmailConnection> {
+        let actor = &ctx.data::<ApiRequest>()?.actor;
+        let nodes = self
+            .email
+            .as_ref()
+            .filter(|_| !actor.is_empty() && actor == &self.username)
+            .map(|email| Email {
+                id: self.id.clone(),
+                email: email.clone(),
+            })
+            .into_iter()
+            .collect();
+        Ok(EmailConnection { nodes })
+    }
+
+    async fn user_permissions(&self, ctx: &Context<'_>) -> Result<UserPermissions> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(UserPermissions {
+            create_snippet: !request.actor.is_empty() && request.actor == self.username,
+        })
+    }
+
+    async fn recently_viewed_items(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Vec<super::home::RecentlyViewedItem>> {
+        super::home::recent(ctx, &self.username).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn authored_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        after: Option<String>,
+        sort: Option<super::mr_list::Sort>,
+        state: Option<super::blob_merge_requests::State>,
+        review_state: Option<super::mr_list::MergeRequestReviewState>,
+        review_states: Option<Vec<super::mr_list::MergeRequestReviewState>>,
+        merged_after: Option<Time>,
+        not: Option<super::mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<super::mr_list::UnionedMergeRequestFilterInput>,
+        reviewer_wildcard_id: Option<super::mr_list::ReviewerWildcard>,
+        ignored_reviewer_username: Option<String>,
+        draft: Option<bool>,
+        include_assigned: Option<bool>,
+    ) -> Result<super::mr_list::MergeRequestConnection> {
+        use super::dashboard_merge_requests::{Filters, Scope};
+        Filters {
+            sort,
+            state,
+            review_state,
+            review_states,
+            merged_after,
+            not,
+            or,
+            reviewer_wildcard_id,
+            ignored_reviewer_username,
+            draft,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            Some(&self.username),
+            Scope::Authored(include_assigned.unwrap_or_default()),
+            super::mr_list::Pagination {
+                first,
+                after,
+                before: None,
+                last: None,
+            },
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn review_requested_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        after: Option<String>,
+        sort: Option<super::mr_list::Sort>,
+        state: Option<super::blob_merge_requests::State>,
+        review_state: Option<super::mr_list::MergeRequestReviewState>,
+        review_states: Option<Vec<super::mr_list::MergeRequestReviewState>>,
+        merged_after: Option<Time>,
+        not: Option<super::mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<super::mr_list::UnionedMergeRequestFilterInput>,
+    ) -> Result<super::mr_list::MergeRequestConnection> {
+        use super::dashboard_merge_requests::{Filters, Scope};
+        Filters {
+            sort,
+            state,
+            review_state,
+            review_states,
+            merged_after,
+            not,
+            or,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            Some(&self.username),
+            Scope::Requested,
+            super::mr_list::Pagination {
+                first,
+                after,
+                before: None,
+                last: None,
+            },
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn contributed_projects(
+        &self,
+        ctx: &Context<'_>,
+        active: Option<bool>,
+        search: Option<String>,
+        sort: Option<projects::ProjectSort>,
+        min_access_level: Option<projects::AccessLevelEnum>,
+        programming_language_name: Option<String>,
+        include_personal: Option<bool>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<projects::ProjectConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        projects::Query {
+            active,
+            search,
+            min_access_level,
+            programming_language_name,
+            sort: sort.map(|s| {
+                async_graphql::InputType::to_value(&s)
+                    .to_string()
+                    .to_ascii_lowercase()
+            }),
+            scope: Some(projects::UserScope::Contributed {
+                include_personal: include_personal.unwrap_or(true),
+            }),
+            ..Default::default()
+        }
+        .load(ctx, after, before, first, last)
+        .await
+        .map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn starred_projects(
+        &self,
+        ctx: &Context<'_>,
+        active: Option<bool>,
+        search: Option<String>,
+        sort: Option<projects::ProjectSort>,
+        min_access_level: Option<projects::AccessLevelEnum>,
+        programming_language_name: Option<String>,
+
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<projects::ProjectConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        projects::Query {
+            active,
+            search,
+            min_access_level,
+            programming_language_name,
+            sort: sort.map(|s| {
+                async_graphql::InputType::to_value(&s)
+                    .to_string()
+                    .to_ascii_lowercase()
+            }),
+            scope: Some(projects::UserScope::Starred),
+            ..Default::default()
+        }
+        .load(ctx, after, before, first, last)
+        .await
+        .map(Some)
+    }
+
     async fn user_preferences(
         &self,
         ctx: &Context<'_>,
@@ -294,16 +508,20 @@ impl ScheduleOwner {
             return Ok(Some(status.clone()));
         }
         let request = ctx.data::<ApiRequest>()?;
-        let row: Option<(String, Option<String>, String)> = sqlx::query_as(
-            "SELECT emoji,message,availability::text FROM user_statuses WHERE username=$1
+        type StatusRow = (String, Option<String>, String, Option<DateTime<Utc>>);
+        let row: Option<StatusRow> = sqlx::query_as(
+            "SELECT emoji,message,availability::text,clear_status_at FROM user_statuses WHERE username=$1
              AND (clear_status_at IS NULL OR clear_status_at>now())",
         )
         .bind(&self.username)
         .fetch_optional(&request.app.db)
         .await
         .map_err(|error| graphql_error(internal(error)))?;
-        Ok(row.map(|(emoji, message, availability)| {
-            pipeline_header::UserStatus::from_storage(emoji, message, &availability)
+        Ok(row.map(|(emoji, message, availability, expires)| {
+            let mut status =
+                pipeline_header::UserStatus::from_storage(emoji, message, &availability);
+            status.clear_status_at = expires.map(Time::millis);
+            status
         }))
     }
 
@@ -341,19 +559,79 @@ impl ScheduleOwner {
         Ok(Some(UserCalloutConnection { nodes }))
     }
 
+    async fn namespace(&self, ctx: &Context<'_>) -> Result<Option<super::sidebar::Namespace>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        super::sidebar::project(ctx, &self.username).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn todos(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+        state: Option<Vec<TodoState>>,
+        is_snoozed: Option<bool>,
+        project_id: Option<Vec<ID>>,
+        group_id: Option<Vec<ID>>,
+        author_id: Option<Vec<ID>>,
+        action: Option<Vec<TodoActionEnum>>,
+        #[graphql(name = "type")] kind: Option<Vec<TodoTargetEnum>>,
+        sort: Option<TodoSort>,
+    ) -> Result<Option<TodoConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        let filters = TodoFilters {
+            state,
+            is_snoozed,
+            project_id,
+            group_id,
+            author_id,
+            action,
+            kind,
+            sort,
+        };
+        todo_dashboard::list(ctx, filters, first, last, before, after)
+            .await
+            .map(Some)
+    }
+
     async fn groups(
         &self,
         ctx: &Context<'_>,
+        permission_scope: Option<GroupPermissionScope>,
         search: Option<String>,
     ) -> Result<Option<ProfileGroupNodes>> {
         let request = ctx.data::<ApiRequest>()?;
         if request.actor != self.username {
             return Ok(None);
         }
-        let groups =
+        let mut groups =
             crate::v4::groups::profile_group_nodes(&request.app.db, &request.actor, search)
                 .await
                 .map_err(graphql_error)?;
+        if let Some(GroupPermissionScope::CreateProjects) = permission_scope {
+            let ids = groups.iter().map(|g| g.id).collect::<Vec<_>>();
+            let mut conn = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            let allowed = crate::projects::creation_permissions(&mut conn, &request.actor, &ids)
+                .await
+                .map_err(graphql_error)?;
+            groups.retain(|g| allowed.get(&g.id) == Some(&true));
+        }
         Ok(Some(ProfileGroupNodes {
             nodes: groups.into_iter().map(super::boards::GroupObject).collect(),
         }))
@@ -582,4 +860,9 @@ pub(super) async fn rotate(
         errors,
         client_mutation_id: input.client_mutation_id,
     })
+}
+
+#[derive(SimpleObject)]
+struct UserPermissions {
+    create_snippet: bool,
 }

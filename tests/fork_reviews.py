@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 
 import gitlab
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 import smoke
 from work_item_session import password, sign_in
@@ -17,6 +18,32 @@ def urlsplit_review(url):
     location=urlsplit(url)
     project, iid = location.path.strip("/").split("/-/merge_requests/")
     return f"/api/projects/{project}/reviews/{iid}"
+
+
+def branch_merge_request(base, token, project):
+    query = """
+    query getBranchMergeRequest($projectPath: ID!, $sourceBranch: String!, $targetBranch: String!) {
+      project(fullPath: $projectPath) {
+        id
+        userPermissions { createMergeRequestFrom createMergeRequestIn }
+        defaultMergeRequestTarget @gl_introduced(version: "19.5.0") {
+          id
+          userPermissions { createMergeRequestIn }
+        }
+        mergeRequests(state: opened, sourceBranches: [$sourceBranch], targetBranches: [$targetBranch], first: 1) {
+          nodes { id webPath }
+        }
+        sourcedMergeRequests(state: opened, sourceBranches: [$sourceBranch], first: 1)
+          @gl_introduced(version: "19.5.0") { nodes { id webPath } }
+        forkedFrom { id }
+      }
+    }
+    """
+    variables = {"projectPath": project.path_with_namespace, "sourceBranch": "main", "targetBranch": "main"}
+    status, data = smoke.api(base, "/api/graphql", "Bearer " + token, "POST", {"query": query, "variables": variables})
+    payload = json.loads(data)
+    assert status == 200 and not payload.get("errors"), payload.get("errors")
+    return payload["data"]["project"]
 
 
 def exercise(root):
@@ -69,6 +96,20 @@ def exercise(root):
             assert mr.assignee is None and mr.milestone is None and mr.labels==[]
             assert src.mergerequests.list()==[] and len(target.mergerequests.list())==1
             assert target.mergerequests.get(mr.iid).web_url.startswith(target.web_url+"/-/merge_requests/")
+            # CE's commit list must find an outgoing review on its actual
+            # target without exposing that target to a fork-only reporter.
+            source = branch_merge_request(base, tokens["author"], src)
+            assert source["userPermissions"]["createMergeRequestFrom"]
+            assert source["forkedFrom"]["id"] == source["defaultMergeRequestTarget"]["id"] == f"gid://gitlab/Project/{target.id}"
+            assert source["defaultMergeRequestTarget"]["userPermissions"]["createMergeRequestIn"]
+            assert source["mergeRequests"]["nodes"] == []
+            assert [node["webPath"] for node in source["sourcedMergeRequests"]["nodes"]] == [mr.web_url.removeprefix(base)]
+            src.members.create({"user_id": clients["outside"].user.id, "access_level": 20})
+            restricted = branch_merge_request(base, tokens["outside"], src)
+            assert not restricted["userPermissions"]["createMergeRequestFrom"]
+            assert restricted["forkedFrom"] is None and restricted["defaultMergeRequestTarget"] is None
+            assert restricted["sourcedMergeRequests"]["nodes"] == []
+            src.members.delete(clients["outside"].user.id)
             route=f"/api/v4/projects/{target.id}/merge_requests/{mr.iid}"
             def api(suffix="", user="owner", method="GET", payload=None):
                 return smoke.api(base,route+suffix,auth[user],method,payload)
@@ -119,16 +160,23 @@ def exercise(root):
                 page=browser.new_page()
                 sign_in(page,base,"author",password(env,"author"))
                 page.goto(src.web_url+"?view=reviews")
-                form=page.locator("#draft-review")
-                form.wait_for()
-                assert form.locator('[name=target_project_id]').input_value()==str(target.id)
-                assert form.locator('[name=target]').input_value()=="main"
-                assert not form.locator('[name=remove_source_branch]').is_visible()
-                form.locator('[name=title]').fill("Created in Chromium")
-                form.get_by_role("button",name="Открыть запрос").click()
-                page.wait_for_url(target.web_url+"/-/merge_requests/*")
-                page.locator(".mr-detail-summary").wait_for()
-                assert page.locator(".mr-detail-summary .mr-branch-chip").first.get_attribute("href") == "/author/copy/-/tree/main"
+                expect(page).to_have_url(src.web_url+"/-/merge_requests")
+                page.get_by_test_id("new-merge-request-button").click()
+                source=page.locator('[data-qa-compare-side="source"]')
+                source.get_by_test_id("base-dropdown-toggle").click()
+                page.get_by_role("option",name="main",exact=True).click()
+                page.locator(".js-target-project").click()
+                page.get_by_role("option",name=target.path_with_namespace,exact=True).click()
+                page.get_by_test_id("compare-branches-button").click()
+                form=page.locator("#new_merge_request")
+                expect(form.locator("#merge_request_target_project_id")).to_have_value(str(target.id))
+                expect(form.locator('[name="merge_request[target_branch]"]')).to_have_value("main")
+                expect(form.locator("#merge_request_force_remove_source_branch")).to_be_disabled()
+                form.get_by_test_id("issuable-form-title-field").fill("Created in Chromium")
+                form.get_by_test_id("issuable-create-button").click()
+                page.wait_for_url(target.web_url+"/-/merge_requests/2")
+                expect(page.get_by_role("heading",name="Created in Chromium",exact=True)).to_be_visible()
+                expect(page.locator("main").get_by_role("link",name="main",exact=True).first).to_have_attribute("href","/author/copy/-/tree/main")
                 browser.close()
             web=target.mergerequests.get(2)
             assert web.sha==web_sha and web.source_project_id==src.id
@@ -163,10 +211,20 @@ def exercise(root):
             accept=f"/api/v4/projects/{target.id}/merge_requests/{diverged.iid}/merge"
             assert smoke.api(base,accept,auth["owner"],"PUT",{"sha":proposed,"base_sha":divergent})[0]==409
             git("push","origin",":proposed")
-            blocked=json.loads(smoke.api(base,urlsplit_review(diverged.web_url)+"/mergeability",auth["owner"])[1])
-            assert blocked["status"]=="source_unavailable"
+            # The push worker closes the MR after Git acknowledges deletion.
+            check=urlsplit_review(diverged.web_url)+"/mergeability"
+            deadline=time.monotonic()+10
+            while True:
+                blocked=json.loads(smoke.api(base,check,auth["owner"])[1])
+                if blocked["status"]!="source_unavailable" or time.monotonic()>=deadline:
+                    break
+                time.sleep(.05)
+            assert blocked["status"]=="closed"
             assert smoke.api(base,accept,auth["owner"],"PUT",{"sha":proposed,"strategy":"merge_commit"})[0]==409
+            # Deleting a source branch closes the MR. Recreating it requires an explicit reopen.
             git("push","origin","proposed")
+            assert target.mergerequests.get(diverged.iid).state=="closed"
+            target.mergerequests.update(diverged.iid,{"state_event":"reopen"})
             status,body=smoke.api(base,accept,auth["owner"],"PUT",{"sha":proposed,"base_sha":divergent,"strategy":"merge_commit"})
             assert status==200,(status,body)
             smoke.git(env,"fetch","origin","integration",cwd=clone,credentials=auth["viewer"])

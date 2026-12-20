@@ -52,6 +52,15 @@ fn integration_settings_require_a_browser_grant_and_never_copy_parent_credential
         assert!(!html.contains("project-private"));
         assert!(!html.contains("synthetic-password"));
     };
+    let fields = |page: &str| {
+        let data = field(page, r#" data-fields=""#)
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        serde_json::from_str::<Vec<Value>>(&data).unwrap()
+    };
     let get = |url: &str, status| {
         let (code, page) = request(&base, url, &["--cookie", jar, "-H", "Accept: text/html"]);
         assert_eq!(code, status, "GET {url}");
@@ -82,13 +91,14 @@ fn integration_settings_require_a_browser_grant_and_never_copy_parent_credential
         if slug == "zentao" {
             assert!(form.contains("managed by the group"));
         } else {
+            assert!(form.contains("js-vue-integration-settings"), "{slug}");
+            let inputs = fields(&form);
             for required in spec["required"].as_array().unwrap() {
                 assert!(
-                    form.contains(&format!(
-                        "name=\"integration[{}]\"",
-                        required.as_str().unwrap()
-                    )),
-                    "{slug}"
+                    inputs
+                        .iter()
+                        .any(|f| f["name"] == *required && f["required"] == true),
+                    "{slug} {required}"
                 );
             }
         }
@@ -101,8 +111,9 @@ fn integration_settings_require_a_browser_grant_and_never_copy_parent_credential
         200,
     );
     let inherited = get(&edit, 200);
-    assert!(inherited.contains("Inherited from the group"));
-    let csrf = field(&inherited, r#"name="authenticity_token" value=""#);
+    assert!(inherited.contains("js-vue-default-integration-settings"));
+    assert!(!field(&inherited, r#"data-inherit-from-id=""#).is_empty());
+    let csrf = field(&inherited, r#"name="csrf-token" content=""#);
     let post = |slug: &str, source: &str, token: &str, params: &[(&str, &str)], status| {
         let mut values = vec![("authenticity_token", token)];
         values.extend_from_slice(params);
@@ -135,7 +146,11 @@ fn integration_settings_require_a_browser_grant_and_never_copy_parent_credential
     post("mattermost", &base, csrf, &[(channel, "")], 422);
     post("mattermost", &base, csrf, &custom, 302);
     let page = get(&edit, 200);
-    assert!(page.contains("Stored") && page.contains("&lt;b&gt;Label&lt;/b&gt;"));
+    let inputs = fields(&page);
+    assert!(inputs.iter().any(|f| f["name"] == "webhook"
+        && f["type"] == "password"
+        && f["value"] == "************"));
+    assert!(page.contains("&lt;b&gt;Label&lt;/b&gt;"));
     post(
         "mattermost",
         &base,
@@ -174,7 +189,9 @@ fn integration_settings_require_a_browser_grant_and_never_copy_parent_credential
     assert_eq!(saved()["inherited"], true);
     post("mattermost", &base, csrf, &[("_method", "delete")], 302);
     assert_eq!(saved()["active"], false);
-    assert!(get(&edit, 200).contains("Use inherited settings"));
+    let disabled = get(&edit, 200);
+    assert!(disabled.contains("js-vue-default-integration-settings"));
+    assert!(field(&disabled, r#"data-inherit-from-id=""#).is_empty());
     let jenkins = "integration[jenkins_url]";
     post(
         "jenkins",

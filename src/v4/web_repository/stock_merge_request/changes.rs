@@ -41,9 +41,9 @@ pub(super) fn supports_query(uri: &Uri) -> bool {
             || match key.as_ref() {
                 "diff_id" | "start_sha" | "commit_id" | "version_page" | "skip_old_path"
                 | "skip_new_path" => false,
-                "w" => value == "0",
-                "view" => value == "inline",
-                "ignore_whitespace_changes" | "full" => value == "false" || value == "0",
+                "w" => matches!(value.as_ref(), "0" | "1"),
+                "view" => matches!(value.as_ref(), "inline" | "parallel"),
+                "full" => value == "false" || value == "0",
                 _ => true,
             }
     })
@@ -56,7 +56,46 @@ fn may_start_review(view: &View) -> bool {
         && view.state.revisions.is_some()
 }
 
-pub(super) fn mount(view: &View, writable: bool) -> String {
+#[derive(Clone, Copy, Default)]
+pub(in crate::v4::web_repository) struct DiffOptions {
+    pub parallel: bool,
+    pub ignore_space: bool,
+}
+
+impl DiffOptions {
+    pub fn from_uri(uri: &Uri) -> Self {
+        let mut options = Self::default();
+        for (key, value) in url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        {
+            match key.as_ref() {
+                "view" => options.parallel = value == "parallel",
+                "w" | "ignore_whitespace_changes" => {
+                    options.ignore_space = matches!(value.as_ref(), "1" | "true")
+                }
+                _ => {}
+            }
+        }
+        options
+    }
+
+    pub fn view(self) -> &'static str {
+        if self.parallel { "parallel" } else { "inline" }
+    }
+    pub fn stream(self, path: &str) -> String {
+        let mut path = path.to_owned();
+        if self.parallel || self.ignore_space {
+            path.push(if path.contains('?') { '&' } else { '?' });
+            path.push_str(&format!(
+                "view={}&w={}",
+                self.view(),
+                u8::from(self.ignore_space)
+            ));
+        }
+        path
+    }
+}
+
+pub(super) fn mount(view: &View, writable: bool, options: DiffOptions) -> String {
     let path = &view.path;
     let can_comment = writable && may_start_review(view);
     let preview = format!(
@@ -64,11 +103,11 @@ pub(super) fn mount(view: &View, writable: bool) -> String {
         view.project_path, view.row.iid
     );
     let data = escape(&json!({
-        "reload_stream_url":format!("{path}/diffs_stream"),
+        "reload_stream_url":options.stream(&format!("{path}/diffs_stream")),
         "diffs_stats_endpoint":format!("{path}/diffs_stats"),
         "diff_files_endpoint":format!("{path}/diff_files_metadata"),
         "diff_file_endpoint":format!("{path}/diff_file"),
-        "should_sort_metadata_files":true,"show_whitespace":true,"diff_view_type":"inline",
+        "should_sort_metadata_files":true,"show_whitespace":!options.ignore_space,"diff_view_type":options.view(),
         "lazy":true,"file_by_file_mode":false,"mr_path":path,"project_path":view.project_path,
         "project_name":view.project.display_name,"source_branch":view.row.source_branch,
         "iid":view.row.iid,"code_review_enabled":false,"user_permissions":{"can_create_note":can_comment},
@@ -87,7 +126,7 @@ pub(super) fn mount(view: &View, writable: bool) -> String {
         r#"<article aria-label="Changes view" class="rd-app" data-rapid-diffs="true" data-app-data="{data}">
   <header class="rd-app-header" aria-label="View controls">
     <div class="rd-app-file-browser-toggle"><div data-file-browser-toggle></div></div>
-    <div data-after-browser-toggle></div><div class="rd-app-settings" hidden><div data-view-settings></div></div>
+    <div data-after-browser-toggle></div><div class="rd-app-settings"><div data-view-settings></div></div>
   </header>
   <div class="rd-app-body">
     <div class="rd-app-sidebar" data-file-browser></div>
@@ -104,7 +143,7 @@ pub(super) fn mount(view: &View, writable: bool) -> String {
     )
 }
 
-fn sha1(value: &str) -> String {
+pub(in crate::v4) fn sha1(value: &str) -> String {
     data_encoding::HEXLOWER.encode(digest(&SHA1_FOR_LEGACY_USE_ONLY, value.as_bytes()).as_ref())
 }
 
@@ -181,7 +220,15 @@ impl View {
     ) -> WebResult<Response> {
         let Query(query) = Query::<FilesQuery>::try_from_uri(uri)
             .map_err(|_| crate::v4::bad_request("Invalid change selection"))?;
-        let bytes = review_changes::review_diff(app, &self.repo, self.row.id, &self.state).await?;
+        let options = DiffOptions::from_uri(uri);
+        let bytes = review_changes::review_diff_for_view(
+            app,
+            &self.repo,
+            self.row.id,
+            &self.state,
+            options.ignore_space,
+        )
+        .await?;
         let (mut files, _) = first_page(&bytes)?;
         if one {
             let (Some(old), Some(new)) = (query.old_path.as_deref(), query.new_path.as_deref())
@@ -255,6 +302,7 @@ impl View {
                 refs.as_ref(),
                 within_budget,
                 can_comment,
+                options.parallel,
             )?;
         }
         if files.is_empty() {
@@ -290,6 +338,7 @@ pub(in crate::v4::web_repository) fn write_file(
     refs: Option<&Snapshot>,
     within_budget: bool,
     can_comment: bool,
+    parallel: bool,
 ) -> WebResult<()> {
     let title = if file.renamed_file {
         format!("{} → {}", escape(&file.old_path), escape(&file.new_path))
@@ -310,7 +359,7 @@ pub(in crate::v4::web_repository) fn write_file(
     let is_text = file.diff.starts_with("@@ ") && within_budget;
     let file_data = escape(
         &json!({
-            "viewer":if is_text {"text_inline"} else {"no_preview"},"old_path":file.old_path,
+            "viewer":if !is_text {"no_preview"} else if parallel {"text_parallel"} else {"text_inline"},"old_path":file.old_path,
             "new_path":file.new_path,"code_review_id":code_review_id,
             "diff_refs":refs,
         })
@@ -343,7 +392,11 @@ pub(in crate::v4::web_repository) fn write_file(
       <div class="flash-container rd-diff-file-error"></div><div class="rd-diff-file-discussions" data-file-discussions></div><div class="rd-diff-file-body" data-testid="rd-diff-file-body">"#);
     if is_text {
         html.push_str(r#"<table class="rd-text-view-root code-syntax-highlight-theme"><thead class="gl-sr-only"><tr><th scope="col">Original line number</th><th scope="col">Diff line number</th><th scope="col">Diff line</th></tr></thead><tbody class="rd-text-view-content">"#);
-        write_lines(html, short, &file.diff)?;
+        if parallel {
+            write_parallel(html, short, &file.diff)?;
+        } else {
+            write_lines(html, short, &file.diff)?;
+        }
         html.push_str("</tbody></table>");
     } else {
         let label = if !within_budget {
@@ -405,7 +458,71 @@ fn write_lines(html: &mut String, hash: &str, text: &str) -> WebResult<()> {
     Ok(())
 }
 
-fn hunk_start(line: &str) -> Option<(u64, u64)> {
+// CE's ParallelHunkComponent pairs adjacent removal and addition runs by
+// index. A missing side is an empty cell, not a new numbered context line.
+fn write_parallel(html: &mut String, hash: &str, text: &str) -> WebResult<()> {
+    let (mut old, mut new) = (0, 0);
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.peek().copied() {
+        if line.starts_with("@@ ") {
+            lines.next();
+            (old, new) = hunk_start(line).ok_or_else(|| internal("Invalid Git hunk header"))?;
+            if old > 1 || new > 1 {
+                write!(html,r#"<tr class="rd-hunk-header rd-hunk-header-parallel" data-hunk-header><td class="rd-hunk-header-buttons"></td><td class="rd-hunk-header-content" colspan="3">{}</td></tr>"#,escape(line)).map_err(internal)?;
+            }
+            continue;
+        }
+        let (left, right) = if line.starts_with(['-', '+']) {
+            let mut removed = Vec::new();
+            let mut added = Vec::new();
+            while let Some(line) = lines.next_if(|line| line.starts_with(['-', '+'])) {
+                let (cells, change) = if line.starts_with('-') {
+                    (&mut removed, "removed")
+                } else {
+                    (&mut added, "added")
+                };
+                cells.push((&line[1..], change));
+            }
+            (removed, added)
+        } else {
+            lines.next();
+            if let Some(body) = line.strip_prefix(' ') {
+                (vec![(body, "")], vec![(body, "")])
+            } else if line.starts_with('\\') {
+                write!(html,r#"<tr class="rd-hunk-lines rd-hunk-lines-parallel"><td colspan="4" class="rd-line-content" data-change="meta"><pre class="rd-line-text">{}</pre></td></tr>"#,escape(line)).map_err(internal)?;
+                continue;
+            } else {
+                continue;
+            }
+        };
+        for index in 0..left.len().max(right.len()) {
+            let key = if index < left.len() {
+                old.to_string()
+            } else {
+                format!("A{new}")
+            };
+            let id = format!("line_{hash}_{key}");
+            write!(html,r#"<tr class="rd-hunk-lines rd-hunk-lines-parallel" data-hunk-lines data-testid="hunk-lines-parallel" id="{id}">"#).map_err(internal)?;
+            for (side, number, entry) in [
+                ("old", &mut old, left.get(index)),
+                ("new", &mut new, right.get(index)),
+            ] {
+                if let Some((body, change)) = entry {
+                    write_line_number(html, side, *number, change, &id)?;
+                    *number += 1;
+                    write!(html,r#"<td class="rd-line-content" data-change="{change}" data-position="{side}" data-gfm-source="true"><pre class="rd-line-text"><span class="line">{}</span></pre></td>"#,escape(body)).map_err(internal)?;
+                } else {
+                    write_line_number(html, side, 0, "", &id)?;
+                    write!(html,r#"<td class="rd-line-content rd-line-number-empty" data-position="{side}" data-gfm-source="true"></td>"#).map_err(internal)?;
+                }
+            }
+            html.push_str("</tr>");
+        }
+    }
+    Ok(())
+}
+
+pub(in crate::v4) fn hunk_start(line: &str) -> Option<(u64, u64)> {
     let mut fields = line.strip_prefix("@@ -")?.split_whitespace();
     let old = fields.next()?.split(',').next()?.parse().ok()?;
     let new = fields
@@ -430,4 +547,45 @@ fn write_line_number(
     } else {
         write!(html,r#"<td class="rd-line-number rd-line-number-empty" data-change="{change}" data-position="{side}"></td>"#)
     }.map_err(internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_hunks_pair_replacements_and_preserve_line_numbers() {
+        let mut html = String::new();
+        write_parallel(
+            &mut html,
+            "file",
+            "@@ -10,3 +20,4 @@\n before\n-old\n+new\n+<extra>\n after\n",
+        )
+        .unwrap();
+        let rows: Vec<_> = html
+            .split("data-testid=\"hunk-lines-parallel\"")
+            .skip(1)
+            .collect();
+        assert_eq!(rows.len(), 4);
+        assert!(rows[1].contains(">old<") && rows[1].contains(">new<"));
+        assert!(rows[2].contains("rd-line-number-empty") && rows[2].contains("&lt;extra&gt;"));
+        assert!(
+            rows[3].contains("data-line-number=\"12\"")
+                && rows[3].contains("data-line-number=\"23\"")
+        );
+    }
+
+    #[test]
+    fn stream_options_preserve_the_revision_query() {
+        let uri = Uri::from_static("/diffs?view=parallel&w=1");
+        assert!(supports_query(&uri));
+        assert_eq!(
+            DiffOptions::from_uri(&uri).stream("/diffs_stream?from=a&to=b"),
+            "/diffs_stream?from=a&to=b&view=parallel&w=1"
+        );
+        assert_eq!(
+            DiffOptions::default().stream("/diffs_stream"),
+            "/diffs_stream"
+        );
+    }
 }

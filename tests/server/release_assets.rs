@@ -428,7 +428,13 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     for path in [prefix, &tag_page, &tag_page.replace("%2F", "/")] {
         let (status, html) = request(&base, path, &reader_session);
         assert_eq!(status, 200);
-        assert!(html.contains("id=\"release-view\""));
+        let mount = if path == prefix {
+            "js-releases-page"
+        } else {
+            "js-show-release-page"
+        };
+        assert!(html.contains(&format!("id=\"{mount}\"")));
+        assert!(!html.contains("data-new-release-path="));
         assert_redirect(path, "/users/sign_in", &[]);
     }
     assert_redirect(&latest_page, "/users/sign_in", &[]);
@@ -462,6 +468,23 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     assert_eq!(return_path.split_once('?').unwrap().1, "view=files");
     assert_redirect(&tagged_link, &archive, &reader_auth);
     assert_redirect(&tagged_link.replace("%2F", "/"), &archive, &reader_auth);
+    post(
+        &format!("{releases}/stable%2Fcurrent/assets/links"),
+        json!({"name":"Manual","url":"https://example.invalid/manual","direct_asset_path":"/manual"}),
+    );
+    let warning = format!("{tag_page}/downloads/manual");
+    assert_redirect(&warning, "/users/sign_in", &[]);
+    assert_eq!(request(&base, &warning, &["--header", &outsider]).0, 404);
+    let (status, html) = request(&base, &warning, &reader_session);
+    assert_eq!(status, 200);
+    assert!(html.contains("user-logged-in") && html.contains("https://example.invalid/manual"));
+    let (status, html) = request(
+        &base,
+        &format!("{warning}?private_token=local-marker"),
+        &reader_auth,
+    );
+    assert_eq!(status, 200);
+    assert!(html.contains("user-logged-out") && !html.contains("local-marker"));
     let api_latest_asset = format!("/api/v4{releases}/permalink/latest/downloads/bin");
     let api_tagged_asset = format!("/api/v4{releases}/stable%2Fcurrent/downloads/bin");
     assert_redirect(
@@ -660,7 +683,7 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     );
     let (status, html) = request(&base, &format!("{public_page}/v1"), &[]);
     assert_eq!(status, 200);
-    assert!(html.contains("id=\"release-view\"") && html.contains("guest=true"));
+    assert!(html.contains("id=\"js-show-release-page\"") && html.contains("user-logged-out"));
     assert_redirect(
         &format!("{public_page}/permalink/latest"),
         &format!("{base}{public_page}/v1"),
@@ -694,6 +717,10 @@ fn release_asset_bookmarks_follow_the_live_tag_and_project_permissions() {
     );
     let (status, body) = request(&base, link, &[]);
     assert_eq!(status, 200);
+    assert!(body.contains(r#"data-page="projects:releases:downloads""#));
+    assert!(body.contains("js-super-sidebar") && body.contains("user-logged-out"));
+    assert!(body.contains("<h2>You are being redirected away from GitCrab</h2>"));
+    assert!(body.contains("Do not continue unless you trust the author and source."));
     assert!(
         body.contains("href=\"https://example.invalid/release?x=1&amp;y=2\" target=\"_blank\" rel=\"noopener noreferrer\"")
     );

@@ -50,7 +50,7 @@ FORGE_GRAVATAR_ENABLED=false python3 tests/visual/candidate.py --binary target/d
 
 With `--local-origin-only`, Chromium bypasses the HTTP cache, disables service workers and blocks off-origin HTTP and WebSocket requests, including redirects. A blocked request fails the run. Set `FORGE_GRAVATAR_ENABLED=false` to disable external avatars.
 
-For the [original CE browser assets](../../frontend/README.md#prepare-ce-assets-for-development), set `FORGE_STOCK_ASSETS_DIR` to the verified unpacked directory. Select a suite in `candidate.py` according to the package you prepared.
+The default binary includes the [CE browser assets](../../docs/ce-assets.md). For an optional external package, set `FORGE_STOCK_ASSETS_DIR` to its verified directory. Choose a suite in `candidate.py` according to the pages under test.
 
 | Asset package | Test options | Checks |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ For the [original CE browser assets](../../frontend/README.md#prepare-ce-assets-
 
 ## CE page contracts
 
-Set `CE_CHECKOUT` to the [pinned CE source](../../docs/upstream.md). Set `FORGE_STOCK_ASSETS_DIR` to the unpacked [project assets](../../frontend/README.md#project-overview-assets). Capture request methods, paths, statuses, GraphQL operation names and asset headers. Use `--locale ru-RU` on both runs to compare Russian pages.
+Run `npm --prefix frontend run upstream` and set `CE_CHECKOUT="$PWD/frontend/upstream"` to use the [pinned CE source](../../frontend/README.md#open-the-gitlab-ce-sources). Capture request methods, paths, statuses, GraphQL operation names and asset headers. Use `--locale ru-RU` on both runs to compare Russian pages.
 
 ```sh
 python3 tests/visual/capture.py --side ce --config "$OUT/ce.json" --fixture "$OUT/fixture.json" \
@@ -95,7 +95,7 @@ node tests/visual/check_web_inventory.cjs "$CE_CHECKOUT" "$OUT/routes.tsv" > "$O
 
 ## User page and Releases
 
-Use dedicated `webparity` accounts with that display name, no bio and the same avatar, such as [the default avatar](../../web/gitlab-ui/no_avatar.png). Disable external avatars on both servers. Use the private project and fixture above, with no releases. Install the Node test dependencies outside the checkout and point `CHROMIUM` to the same binary for both sides.
+Use dedicated `webparity` accounts with that display name, no bio and the same avatar. Disable external avatars on both servers. Use the private project and fixture above, with no releases. Install the Node test dependencies outside the checkout and point `CHROMIUM` to the same binary for both sides.
 
 ```sh
 export CHROMIUM=/usr/bin/chromium

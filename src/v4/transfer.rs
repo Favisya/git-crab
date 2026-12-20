@@ -44,7 +44,7 @@ pub(crate) async fn redirect_browser_alias(
         };
         let suffix = segments.next();
         let scope = match suffix {
-            Some(path) if path.starts_with("-/") => READABLE_PROJECTS,
+            Some(path) if path.starts_with("-/") || path == "edit" => READABLE_PROJECTS,
             None if home => VISIBLE_PROJECTS,
             _ => return Ok(None),
         };
@@ -175,7 +175,7 @@ pub(super) struct Input {
 }
 #[derive(Deserialize)]
 pub(super) struct Params {
-    namespace: Option<String>,
+    pub(super) namespace: Option<String>,
 }
 
 pub(super) async fn transfer(
@@ -350,15 +350,18 @@ pub(super) async fn locations(
         .fetch_one(&mut *tx)
         .await
         .map_err(internal)?;
-    let rows:Vec<(i64,String,String,String)>=sqlx::query_as(&format!("SELECT n.id,n.path,n.name,n.full_path {filter}
+    let rows:Vec<(i64,String,String,String,String)>=sqlx::query_as(&format!("SELECT n.id,n.path,n.name,n.full_path,
+        (SELECT string_agg(ancestor.name,' / ' ORDER BY k.ordinality)
+         FROM unnest(n.traversal_ids) WITH ORDINALITY k(id,ordinality)
+         JOIN namespaces ancestor ON ancestor.id=k.id) {filter}
         ORDER BY (lower(n.name)=lower($3) OR lower(n.full_path)=lower($3)) DESC,n.full_path,n.id LIMIT $4 OFFSET $5"))
         .bind(&actor).bind(current).bind(&term).bind(i64::from(page.size)).bind(page.offset() as i64).fetch_all(&mut *tx).await.map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     let result = rows
         .into_iter()
-        .map(|(id, path, name, full)| {
+        .map(|(id, path, name, full, full_name)| {
             serde_json::json!({"id":id,"name":name,"path":path,
-        "full_path":full,"avatar_url":Value::Null,"web_url":groups::web_url(&app,"group",&full)})
+        "full_path":full,"full_name":full_name,"avatar_url":Value::Null,"web_url":groups::web_url(&app,"group",&full)})
         })
         .collect();
     page.response(&app.origin, &uri, result, total as u64)

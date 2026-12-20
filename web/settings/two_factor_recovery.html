@@ -1,14 +1,11 @@
-<section class="profile-settings" data-recovery-code-page>
-  <h1 class="gl-heading-1">Two-factor Authentication Recovery codes</h1>
-  <p>Each of these recovery codes can be used once to regain access to your account if you lose access to your authenticator.</p>
-  <p role="status">Please copy, download, or print your recovery codes before proceeding.</p>
-  <div class="gl-border gl-rounded-base gl-my-5 gl-p-4" data-testid="recovery-codes">
-    <ul class="gl-font-monospace">{codes}</ul>
-  </div>
-  <div class="gl-flex gl-flex-wrap gl-gap-3">
-    <button type="button" class="btn btn-default btn-md gl-button" data-testid="copy-button">Copy codes</button>
-    <button type="button" class="btn btn-default btn-md gl-button" data-download-codes>Download codes</button>
-    <button type="button" class="btn btn-default btn-md gl-button" data-print-codes>Print codes</button>
-    <a class="btn btn-confirm btn-md gl-button" href="{proceed}" data-testid="proceed-button">Proceed</a>
+<section data-testid="haml-crud" class="gl-mt-5 crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" id="recovery-codes">
+  <header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+    <div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+      <h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Recovery codes</h2>
+    </div>
+    <div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">{action}</div>
+  </header>
+  <div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+    If you lose your recovery codes you can generate new ones, invalidating all previous codes.
   </div>
 </section>

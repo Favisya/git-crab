@@ -1,0 +1,114 @@
+<!-- admin/dashboard/index.html.haml -->
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+<h1 class="gl-sr-only">Dashboard</h1>
+<div class="admin-dashboard gl-mt-3" data-event-tracking="view_admin_dashboard_pageload" data-event-tracking-load="true">
+<h2 class="gl-heading-2">Instance overview</h2>
+<div class="gl-grid gl-gap-5 @md/panel:gl-grid-cols-2 @lg/panel:gl-grid-cols-3">
+<section class="gl-flex gl-flex-col crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="haml-crud" id="projects"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Projects
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<span class="gl-badge badge badge-pill badge-neutral gl-self-baseline"><span class="gl-badge-content">{projects_count}</span></span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<a class="gl-button btn btn-sm btn-default" href="/projects/new"><span class="gl-button-text">
+New project
+</span>
+</a>
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border gl-mt-0" data-testid="crud-body">
+{projects}
+</div>
+<div class="gl-rounded-b-lg gl-px-3 gl-pt-3 gl-pb-2" data-testid="crud-footer">
+<a class="gl-button btn btn-block btn-md btn-default" href="/dashboard/projects?sort=created_desc"><span class="gl-button-text">
+View latest projects
+</span>
+</a>
+</div>
+</section>
+<section class="gl-flex gl-flex-col crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="haml-crud" id="total-users"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Total Users
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<span class="gl-badge badge badge-pill badge-neutral gl-self-baseline"><span class="gl-badge-content">{users_count}</span></span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<a class="gl-button btn btn-sm btn-default" href="/admin/users/new"><span class="gl-button-text">
+New user
+</span>
+</a>
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border gl-mt-0" data-testid="crud-body">
+{users}
+</div>
+<div class="gl-rounded-b-lg gl-px-3 gl-pt-3 gl-pb-2" data-testid="crud-footer">
+<div class="gl-flex gl-gap-3">
+<a class="gl-button btn btn-block btn-md btn-default" href="/admin/users?sort=created_desc"><span class="gl-button-text">
+View latest users
+</span>
+</a><a class="gl-button btn btn-block btn-md btn-default !gl-mt-0" href="/admin/dashboard/stats"><span class="gl-button-text">
+Users statistics
+</span>
+</a></div>
+</div>
+</section>
+<section class="gl-flex gl-flex-col crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="haml-crud" id="groups"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Groups
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<span class="gl-badge badge badge-pill badge-neutral gl-self-baseline"><span class="gl-badge-content">{groups_count}</span></span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<a class="gl-button btn btn-sm btn-default" href="/groups/new"><span class="gl-button-text">
+New group
+</span>
+</a>
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border gl-mt-0" data-testid="crud-body">
+{groups}
+</div>
+<div class="gl-rounded-b-lg gl-px-3 gl-pt-3 gl-pb-2" data-testid="crud-footer">
+<a class="gl-button btn btn-block btn-md btn-default" href="/dashboard/groups?sort=created_desc"><span class="gl-button-text">
+View latest groups
+</span>
+</a>
+</div>
+</section>
+<div id="js-admin-statistics-container"></div>
+<section class="gl-flex gl-flex-col crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="haml-crud" id="features"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Features
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border gl-py-0" data-testid="crud-body">
+{features}
+</div>
+</section>
+<section class="gl-flex gl-flex-col crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="haml-crud" id="components"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Components
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+</div>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border gl-py-0" data-testid="crud-body">
+<p class="gl-py-4 gl-m-0 gl-border-b">GitCrab version
+<span class="gl-float-right gl-font-monospace">v{version}</span></p>
+<p class="gl-py-4 gl-m-0 gl-border-b">GitCrab API
+<span class="gl-float-right gl-font-monospace">v4</span></p>
+<p class="gl-py-4 gl-m-0">PostgreSQL (main)
+<span class="gl-float-right gl-font-monospace">{database}</span></p>
+</div>
+</section>
+</div>
+</div>

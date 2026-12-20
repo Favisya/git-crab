@@ -11,6 +11,7 @@ use async_graphql::{
     Result, Scalar, ScalarType, SimpleObject, Value,
 };
 
+pub(super) mod create;
 pub(super) mod detail;
 mod metadata;
 pub(super) mod preferences;
@@ -154,6 +155,41 @@ pub(super) struct UnionedWorkItemFilterInput {
     label_names: Option<Vec<String>>,
 }
 
+#[derive(SimpleObject)]
+pub(super) struct Organization {
+    pub(super) id: async_graphql::ID,
+    pub(super) work_item_types: WorkItemTypeConnection,
+}
+
+#[derive(InputObject)]
+pub(super) struct NegatedIssueFilterInput {
+    assignee_usernames: Option<Vec<String>>,
+    author_username: Option<Vec<String>>,
+    label_name: Option<Vec<String>>,
+    milestone_title: Option<Vec<String>>,
+}
+impl From<NegatedIssueFilterInput> for NegatedWorkItemFilterInput {
+    fn from(value: NegatedIssueFilterInput) -> Self {
+        Self {
+            assignee_usernames: value.assignee_usernames,
+            author_username: value.author_username,
+            label_name: value.label_name,
+            milestone_title: value.milestone_title,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<super::boards::label_lists::cards::Unioned> for UnionedWorkItemFilterInput {
+    fn from(value: super::boards::label_lists::cards::Unioned) -> Self {
+        Self {
+            label_names: value.label_names,
+            assignee_usernames: value.assignee_usernames,
+            author_usernames: value.author_usernames,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct CountInput {
     pub(super) iid: Option<String>,
@@ -189,7 +225,8 @@ pub(super) struct CountInput {
 }
 
 pub(super) struct WorkItemConnection {
-    project: Project,
+    scope: Scope,
+    descendants: bool,
     first: i32,
     filters: data::Filters,
     empty: bool,
@@ -197,6 +234,30 @@ pub(super) struct WorkItemConnection {
 
 impl WorkItemConnection {
     pub(super) fn new(project: Project, first: Option<i32>, input: CountInput) -> Result<Self> {
+        Self::for_scope(Scope::Project(project.id), true, first, input)
+    }
+
+    pub(super) fn for_scope(
+        scope: Scope,
+        descendants: bool,
+        first: Option<i32>,
+        input: CountInput,
+    ) -> Result<Self> {
+        let empty =
+            input.exclude_projects == Some(true) || input.state == Some(IssuableState::Locked);
+        Ok(Self {
+            scope,
+            descendants,
+            first: first.unwrap_or(20).clamp(0, 100),
+            empty,
+            filters: input.filters()?,
+        })
+    }
+}
+
+impl CountInput {
+    pub(super) fn filters(self) -> Result<data::Filters> {
+        let input = self;
         let not = input.not.unwrap_or_default();
         let or = input.or.unwrap_or_default();
         if input.subscribed.is_some()
@@ -260,50 +321,44 @@ impl WorkItemConnection {
             Some(IssuableState::Closed) => Some(true),
             _ => None,
         };
-        Ok(Self {
-            project,
-            first: first.unwrap_or(20).clamp(0, 100),
-            empty: input.exclude_projects == Some(true)
-                || input.state == Some(IssuableState::Locked),
-            filters: data::Filters {
-                state,
-                iids,
-                types,
-                assignee_wildcard,
-                milestone_wildcard,
-                search: input.search,
-                search_fields: input
-                    .search_in
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|field| match field {
-                        IssuableSearchableField::Title => "title".to_owned(),
-                        IssuableSearchableField::Description => "description".to_owned(),
-                    })
-                    .collect(),
-                author: input.author_username,
-                assignees: input.assignee_usernames.unwrap_or_default(),
-                labels: input.label_name.unwrap_or_default(),
-                milestones: input.milestone_title.unwrap_or_default(),
-                confidential: input.confidential,
-                reaction: input.my_reaction_emoji,
-                created_after: input.created_after.map(|time| time.0),
-                created_before: input.created_before.map(|time| time.0),
-                updated_after: input.updated_after.map(|time| time.0),
-                updated_before: input.updated_before.map(|time| time.0),
-                closed_after: input.closed_after.map(|time| time.0),
-                closed_before: input.closed_before.map(|time| time.0),
-                due_after: input.due_after.map(|time| time.0.date_naive()),
-                due_before: input.due_before.map(|time| time.0.date_naive()),
-                exclude_labels: not.label_name.unwrap_or_default(),
-                exclude_assignees: not.assignee_usernames.unwrap_or_default(),
-                exclude_authors: not.author_username.unwrap_or_default(),
-                exclude_milestones: not.milestone_title.unwrap_or_default(),
-                union_labels: or.label_names.unwrap_or_default(),
-                union_assignees: or.assignee_usernames.unwrap_or_default(),
-                union_authors: or.author_usernames.unwrap_or_default(),
-                ..data::Filters::default()
-            },
+        Ok(data::Filters {
+            state,
+            iids,
+            types,
+            assignee_wildcard,
+            milestone_wildcard,
+            search: input.search,
+            search_fields: input
+                .search_in
+                .unwrap_or_default()
+                .into_iter()
+                .map(|field| match field {
+                    IssuableSearchableField::Title => "title".to_owned(),
+                    IssuableSearchableField::Description => "description".to_owned(),
+                })
+                .collect(),
+            author: input.author_username,
+            assignees: input.assignee_usernames.unwrap_or_default(),
+            labels: input.label_name.unwrap_or_default(),
+            milestones: input.milestone_title.unwrap_or_default(),
+            confidential: input.confidential,
+            reaction: input.my_reaction_emoji,
+            created_after: input.created_after.map(|time| time.0),
+            created_before: input.created_before.map(|time| time.0),
+            updated_after: input.updated_after.map(|time| time.0),
+            updated_before: input.updated_before.map(|time| time.0),
+            closed_after: input.closed_after.map(|time| time.0),
+            closed_before: input.closed_before.map(|time| time.0),
+            due_after: input.due_after.map(|time| time.0.date_naive()),
+            due_before: input.due_before.map(|time| time.0.date_naive()),
+            exclude_labels: not.label_name.unwrap_or_default(),
+            exclude_assignees: not.assignee_usernames.unwrap_or_default(),
+            exclude_authors: not.author_username.unwrap_or_default(),
+            exclude_milestones: not.milestone_title.unwrap_or_default(),
+            union_labels: or.label_names.unwrap_or_default(),
+            union_assignees: or.assignee_usernames.unwrap_or_default(),
+            union_authors: or.author_usernames.unwrap_or_default(),
+            ..data::Filters::default()
         })
     }
 }
@@ -553,35 +608,52 @@ impl WorkItemConnection {
         let mut query = self
             .filters
             .matching(
-                "SELECT i.iid",
+                "SELECT p.api_id,i.iid",
                 &request.actor,
-                Scope::Project(self.project.id),
-                true,
+                self.scope,
+                self.descendants,
                 true,
             )
             .map_err(graphql_error)?;
         query
             .push(" ORDER BY i.created_at DESC,i.id DESC LIMIT ")
             .push_bind(self.first);
-        let ids: Vec<i64> = query
-            .build_query_scalar()
+        let matches: Vec<(i64, i64)> = query
+            .build_query_as()
             .fetch_all(&request.app.db)
             .await
             .map_err(crate::access::internal)
             .map_err(graphql_error)?;
-        if ids.is_empty() {
-            return Ok(Vec::new());
+        // IIDs are unique within each project. Read each project's
+        // metadata and visible details once, then restore the original order.
+        let mut projects = std::collections::BTreeMap::<i64, Vec<i64>>::new();
+        for &(project, iid) in &matches {
+            projects.entry(project).or_default().push(iid);
         }
-        let rows = data::details(&request.app, &request.actor, self.project.id, &ids)
+        let mut items = std::collections::HashMap::new();
+        for (id, iids) in projects {
+            let project = crate::v4::find_from(
+                &request.app,
+                &request.actor,
+                &id.to_string(),
+                crate::v4::VISIBLE_PROJECTS,
+            )
             .await
             .map_err(graphql_error)?;
-        let tracker = crate::v4::integrations::tracker::load(&request.app, &self.project)
-            .await
-            .map_err(graphql_error)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| detail::WorkItem::new(request, &self.project, row, tracker.as_ref()))
-            .collect())
+            let rows = data::details(&request.app, &request.actor, project.id, &iids)
+                .await
+                .map_err(graphql_error)?;
+            let tracker = crate::v4::integrations::tracker::load(&request.app, &project)
+                .await
+                .map_err(graphql_error)?;
+            for row in rows {
+                items.insert(
+                    (id, row.row.iid),
+                    detail::WorkItem::new(request, &project, row, tracker.as_ref()),
+                );
+            }
+        }
+        Ok(matches.iter().filter_map(|key| items.remove(key)).collect())
     }
 
     async fn count(&self, ctx: &Context<'_>, limit: Option<i32>) -> Result<i32> {
@@ -595,9 +667,9 @@ impl WorkItemConnection {
         data::count(
             &request.app,
             &request.actor,
-            Scope::Project(self.project.id),
+            self.scope,
             &self.filters,
-            true,
+            self.descendants,
             // CE returns one extra match when more results exist than requested.
             limit.map(|n| n.saturating_add(1)),
         )

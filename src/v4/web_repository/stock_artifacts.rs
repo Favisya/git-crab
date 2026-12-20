@@ -14,7 +14,6 @@ use axum::{
 
 const ENTRY: &str = "/assets/webpack/pages.projects.artifacts.635ded8f.chunk.js";
 const ASSETS: &str = r#"
-<script defer src="/assets/webpack/tracker.663eadd4.chunk.js"></script>
 <script defer src="/assets/webpack/31663.61673d72.chunk.js"></script>
 <script defer src="/assets/webpack/40766.1f98c195.chunk.js"></script>
 <script defer src="/assets/webpack/pages.projects.artifacts.635ded8f.chunk.js"></script>

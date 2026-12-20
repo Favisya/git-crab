@@ -175,8 +175,8 @@ def exercise(browser, stock, root, env, base, owner, peer, label, output):
             wait_for(lambda: bool(call(route + '/pipelines')), 'manual play did not create a pipeline')
             pipeline, = call(route + '/pipelines')
             assert pipeline['sha'] == fixture['sha'] and pipeline['ref'] == 'main'
-            if stock:
-                assert page.reload().ok
+            # Exercise the same CE reload after the asynchronous play on both servers.
+            assert page.reload().ok
             last_pipeline = schedule_row(page, TITLE).get_by_test_id('last-pipeline-status')
             expect(last_pipeline.get_by_test_id('pipeline-schedule-status-text')).to_have_count(0)
             expect(last_pipeline).to_have_text(re.compile(r'\w+'))

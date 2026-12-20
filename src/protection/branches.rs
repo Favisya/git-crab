@@ -437,6 +437,13 @@ fn permits(required: u8, level: u8) -> bool {
     required != 0 && level >= required
 }
 
+/// REST adds individual grants. CE branch rule forms submit the selected set,
+/// including existing grants. A role-only edit leaves the key list unchanged.
+pub enum DeployKeys {
+    Add(BTreeSet<i64>),
+    Selected(BTreeSet<i64>),
+}
+
 pub enum Change {
     Ensure,
     Create(Access),
@@ -447,7 +454,8 @@ pub enum Change {
         push: Option<u8>,
         merge: Option<u8>,
         force: Option<bool>,
-        deploy_key_ids: BTreeSet<i64>,
+        keys: DeployKeys,
+        target: Option<String>,
     },
 }
 pub async fn change(repo: &Repo, pattern: String, change: Change) -> WebResult<Option<Access>> {
@@ -458,12 +466,20 @@ pub async fn change(repo: &Repo, pattern: String, change: Change) -> WebResult<O
         ));
     }
     validate_pattern(repo, "refs/heads/", &pattern).await?;
+    if let Change::Edit {
+        target: Some(target),
+        ..
+    } = &change
+    {
+        validate_pattern(repo, "refs/heads/", target).await?;
+    }
     let path = repo.path.clone();
     tokio::task::spawn_blocking(move || {
         let dir = File::open(&path).map_err(internal)?;
         dir.lock().map_err(internal)?;
         let (mut rules, receipt) = load_with_receipt(&path).map_err(internal)?;
         let existing = rules.get(&pattern).cloned();
+        let mut pattern = pattern;
         let value = match change {
             Change::Ensure if existing.is_some() => return Ok(existing),
             Change::Ensure => Some(Access::legacy()),
@@ -486,16 +502,32 @@ pub async fn change(repo: &Repo, pattern: String, change: Change) -> WebResult<O
                 push,
                 merge,
                 force,
-                deploy_key_ids,
+                keys,
+                target,
             } => {
                 let mut access = existing.ok_or_else(missing)?;
-                if !access.deploy_key_ids.is_disjoint(&deploy_key_ids) {
-                    return Err(WebError(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "Push access levels deploy key has already been taken",
-                    ));
+                if let Some(target) = target.filter(|name| name != &pattern) {
+                    if rules.contains_key(&target) {
+                        return Err(WebError(
+                            StatusCode::CONFLICT,
+                            "Branch protection rule already exists",
+                        ));
+                    }
+                    rules.remove(&pattern);
+                    pattern = target;
                 }
-                access.deploy_key_ids.extend(deploy_key_ids);
+                match keys {
+                    DeployKeys::Add(ids) => {
+                        if !access.deploy_key_ids.is_disjoint(&ids) {
+                            return Err(WebError(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                "Push access levels deploy key has already been taken",
+                            ));
+                        }
+                        access.deploy_key_ids.extend(ids);
+                    }
+                    DeployKeys::Selected(ids) => access.deploy_key_ids = ids,
+                }
                 if let Some(level) = push {
                     access.push_access_level = level;
                 }

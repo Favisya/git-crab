@@ -1,9 +1,8 @@
-use super::{branch_sort, branch_values, dated_references, one};
+use super::{branch_sort, branch_values, dated_references};
 use crate::{
     App,
     access::{Permission, WebResult, internal, missing},
     v4::{bad_request, readable_repository, web_repository},
-    web::render_page,
 };
 use axum::{
     Extension, Json, Router,
@@ -25,38 +24,8 @@ enum Kind {
     Tags,
 }
 
-async fn asset(Path(name): Path<String>) -> Response {
-    let (kind, body): (&str, &'static [u8]) = match name.as_str() {
-        "refs.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../../../web/refs/pages.css"),
-        ),
-        "refs.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../../web/refs/pages.js"),
-        ),
-        "empty.svg" => (
-            "image/svg+xml",
-            include_bytes!("../../../web/refs/empty.svg"),
-        ),
-        "empty-tags.svg" => (
-            "image/svg+xml",
-            include_bytes!("../../../web/refs/empty-tags.svg"),
-        ),
-        _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
-    };
-    (
-        [
-            (header::CONTENT_TYPE, kind),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        body,
-    )
-        .into_response()
-}
 pub(crate) fn routes(stock_compare: bool) -> Router<App> {
     let routes = Router::new()
-        .route("/assets/refs/{name}", get(asset))
         .route(
             "/{owner}/{project}/-/branches",
             get(page)
@@ -213,22 +182,12 @@ async fn page(
         {
             return Err(missing());
         }
-    } else {
-        match kind {
-            Kind::Branches if !matches!(action, "" | "overview" | "active" | "stale" | "all") => {
-                return Err(missing());
-            }
-            Kind::Tags if !action.is_empty() && !stock::enabled(&app, kind, action) => {
-                let repo = web_repository::open(&app, &headers, owner, name).await?;
-                one(&repo, "refs/tags/", action).await?;
-            }
-            _ => {}
-        }
+    } else if matches!(kind, Kind::Branches)
+        && !matches!(action, "" | "overview" | "active" | "stale" | "all")
+    {
+        return Err(missing());
     }
-    if stock::enabled(&app, kind, action) {
-        return stock::page(&app, &headers, owner, name, kind, action, &uri).await;
-    }
-    Ok(render_page(&headers, web_repository::guest(&headers)))
+    stock::page(&app, &headers, owner, name, kind, action, &uri).await
 }
 
 #[derive(Default, Deserialize)]

@@ -1,0 +1,38 @@
+<li class="!gl-py-3 milestone milestone-{state}" id="milestone_{id}">
+<div class="gl-flex gl-gap-3 gl-px-4">
+<div class="gl-flex gl-gap-4 gl-grow gl-flex-wrap @sm/panel:gl-flex-nowrap">
+<div class="gl-flex gl-flex-wrap gl-grow gl-gap-4 gl-gap-y-0 gl-items-center @xl/panel:gl-basis-1/2 gl-w-full @sm/panel:gl-w-auto">
+<div class="gl-shrink gl-font-bold" data-qa-milestone-title="{title}" data-testid="milestone-link">
+<a href="/{path}/-/milestones/{iid}">{title}</a>
+</div>
+<div class="gl-flex gl-shrink-0 gl-items-center gl-gap-2 gl-text-subtle gl-text-sm">
+<svg class="s16" data-testid="{icon}-icon"><use href="{icons}#{icon}"></use></svg>
+<div>
+{project}
+</div>
+</div>
+</div>
+<div class="gl-flex gl-shrink-0 gl-gap-4 gl-items-center gl-justify-end gl-text-sm gl-whitespace-nowrap @xl/panel:gl-basis-[17rem]">{dates}
+<div>
+<span class="gl-badge badge badge-pill badge-{variant}"><span class="gl-badge-content">{status}</span></span>
+</div>
+</div>
+<div class="gl-flex gl-shrink-0 gl-items-center gl-gap-3 gl-justify-end gl-text-subtle gl-text-sm @xl/panel:gl-basis-1/5">
+<div class="gl-text-right gl-w-[6.5rem] gl-hidden @md/panel:gl-block">
+{done}/{issues} complete
+</div>
+<div class="gl-w-11">
+<div class="gl-progress-bar progress">
+<div class="gl-progress gl-progress-bar-primary" style="width: {progress}%;"></div>
+</div>
+</div>
+<div class="gl-whitespace-nowrap gl-shrink-0 gl-w-8">
+{progress}%
+</div>
+</div>
+</div>
+<div class="gl-w-6 gl-flex gl-items-center">
+{actions}
+</div>
+</div>
+</li>

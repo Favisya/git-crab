@@ -1,0 +1,28 @@
+<li class="project-row">
+  <div class="project-cell gl-w-11">
+    <a class="project" href="{path}">
+      <span class="gl-sr-only">{view}</span>
+      <img aria-hidden="true" alt="" class="gl-avatar gl-avatar-s48" src="/api/v4/users/{creator}/avatar">
+    </a>
+  </div>
+  <div class="project-cell">
+    <div class="project-details gl-pr-9 gl-sm-pr-0 gl-w-full gl-flex gl-flex-col" data-qa-project-name="{name}" data-testid="project-content">
+      <div class="gl-flex gl-items-baseline gl-flex-wrap">
+        <h2 class="gl-text-base gl-leading-20 gl-my-0 gl-wrap-anywhere">
+          <a class="gl-text-default hover:gl-text-default gl-mr-3 js-prefetch-document" title="{name}" href="{path}"><span class="namespace-name gl-font-normal">{namespace} /</span> <span class="project-name">{name}</span></a>
+        </h2>
+        <button class="has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit gl-mr-2" data-container="body" data-placement="top" title="{visibility}" type="button" aria-label="{visibility}"><svg class="s16 gl-fill-icon-subtle" data-testid="{icon}-icon"><use href="{icons}#{icon}"></use></svg></button>
+        {role}
+      </div>
+      {description}
+      <div class="gl-flex gl-items-center gl-mt-3 @sm/panel:!gl-hidden">
+        <div class="controls gl-flex gl-items-center">{stars}</div>
+        <div class="updated-note gl-text-sm gl-ml-3 gl-sm-ml-0">{updated}</div>
+      </div>
+    </div>
+  </div>
+  <div class="project-cell project-controls gl-text-subtle !gl-hidden @sm/panel:!gl-table-cell" data-testid="project_controls">
+    <div class="controls gl-flex gl-items-center gl-mb-2 gl-gap-4 !gl-pr-0 !gl-justify-end">{stars}{forks}{issues}</div>
+    <div class="updated-note gl-text-sm gl-whitespace-nowrap gl-justify-end">{updated}</div>
+  </div>
+</li>

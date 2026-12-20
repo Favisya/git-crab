@@ -16,13 +16,13 @@ RUN cp --parents Cargo.lock frontend/vendor/gitlab/LICENSE /usr/share/doc/gitcra
 
 # Keep relative links between bundled asset notices and their licenses intact.
 RUN install -d /usr/share/doc/gitcrab \
-    && cp --parents LICENSE docs/GitLab-LICENSE web/gitlab-ui/THIRD_PARTY.txt \
+    && cp --parents LICENSE docs/GitLab-LICENSE \
         web/*/*LICENSE* web/*/*NOTICE* web/*/SOURCES.md \
         src/v4/templates/*-LICENSE src/v4/templates/SOURCES.md /usr/share/doc/gitcrab/ \
     && chmod -R a+rX /usr/share/doc/gitcrab/
 
 FROM rust-build AS ce-web-build
-COPY Cargo.toml Cargo.lock build.rs ./
+COPY Cargo.toml Cargo.lock ./
 COPY src/main.rs src/main.rs
 COPY interop/ce-web/ interop/ce-web/
 RUN --mount=type=cache,id=forge-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \

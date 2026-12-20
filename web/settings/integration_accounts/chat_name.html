@@ -1,0 +1,15 @@
+<tr>
+  <td>{team}</td>
+  <td>{name}</td>
+  <td>{path}</td>
+  <td>
+    <form method="post" action="{accounts}/{id}">
+      <input type="hidden" name="_method" value="delete">
+      <input type="hidden" name="authenticity_token" value="{csrf}">
+      <button class="gl-button btn btn-md btn-danger gl-float-right" type="submit" aria-label="Remove"
+              data-confirm="Are you sure you want to remove this nickname?" data-confirm-btn-variant="danger">
+        <span class="gl-button-text">Remove</span>
+      </button>
+    </form>
+  </td>
+</tr>
