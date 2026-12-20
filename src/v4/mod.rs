@@ -87,6 +87,7 @@ pub(crate) use profile_emails::{
     CONFIRM as PROFILE_EMAIL_CONFIRMATION, browser_routes as browser_email_routes,
 };
 mod project_creation;
+pub(crate) mod project_settings;
 mod project_summary;
 mod protected_branches;
 mod protected_tags;

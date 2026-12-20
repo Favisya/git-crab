@@ -1,0 +1,148 @@
+<div class="form-group">
+<label for="merge_request_title">Title (required)
+</label><div data-testid="issue-title-input-field">
+<input required="required" aria-required="true" maxlength="255" autofocus="autofocus" autocomplete="off" class="form-control pad js-issuable-title" dir="auto" data-testid="issuable-form-title-field" size="255" type="text" value="{title}" name="merge_request[title]" id="merge_request_title">
+<div class="gl-pt-3">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input type="checkbox" name="mark_as_draft" id="mark_as_draft" value="1" class="custom-control-input js-toggle-draft"{draft}>
+<label class="custom-control-label" value="1" for="mark_as_draft"><span>Mark as draft
+</span><p class="help-text" data-testid="pajamas-component-help-text">Drafts cannot be merged until marked ready.
+</p></label>
+</div>
+</div>
+</div>
+
+</div>
+<div class="form-group">
+<div class="gl-flex">
+<label class="gl-block" for="merge_request_description">Description</label>
+</div>
+<input type="hidden" name="merge_request_diff_head_sha" id="merge_request_diff_head_sha" value="{head}" autocomplete="off">
+
+<div class="form-group row js-template-warning hidden js-issuable-template-warning">
+<div class="gl-col-sm-12">
+<div class="warning_message !gl-mb-0" role="alert">
+<btn aria-hidden="true" aria-label="Close" class="js-close-btn js-dismiss-btn close" type="button">
+<svg class="s16" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg>
+</btn>
+<p>
+Applying a template will replace the existing description. Any changes you have made will be lost.
+</p>
+<button class="gl-button btn btn-md btn-confirm gl-mr-3 js-override-template" type="button"><span class="gl-button-text">
+Apply template
+
+</span>
+
+</button><button class="gl-button btn btn-md btn-default js-close-btn js-cancel-btn" type="button"><span class="gl-button-text">
+Cancel
+
+</span>
+
+</button></div>
+</div>
+</div>
+
+<div class="form-group row js-ai-description-warning hidden js-issuable-ai-description-warning">
+<div class="gl-col-sm-12">
+<div class="warning_message !gl-mb-0" role="alert">
+<btn aria-hidden="true" aria-label="Close" class="js-close-btn js-dismiss-btn close" type="button">
+<svg class="s16" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg>
+</btn>
+<p>
+Replace the existing description with an AI-generated description? Any changes you have made will be lost.
+</p>
+<button class="gl-button btn btn-md btn-confirm gl-mr-3 js-ai-override-description" type="button"><span class="gl-button-text">
+Apply AI-generated description
+
+</span>
+
+</button><button class="gl-button btn btn-md btn-default js-cancel-btn" type="button"><span class="gl-button-text">
+Cancel
+
+</span>
+
+</button></div>
+</div>
+</div>
+
+<div class="js-markdown-editor" data-autofocus="false" data-can-summarize="false" data-form-field-classes="js-gfm-input markdown-area note-textarea rspec-issuable-form-description" data-form-field-placeholder="Describe the goal of the changes and what reviewers should be aware of." data-markdown-docs-path="/help/user/markdown.md" data-project-id="{project_id}" data-quick-actions-docs-path="/help/user/project/quick_actions.md" data-render-markdown-path="/{project}/-/preview_markdown?target_type=MergeRequest" data-source-branch="{source}" data-supports-table-of-contents="true" data-target-branch="{target}" data-testid="issuable-form-description-field">
+<input autocomplete="off" type="hidden" value="{description}" name="merge_request[description]" id="merge_request_description">
+</div>
+<div class="gl-mt-3 gl-text-subtle">
+Add <a target="_blank" rel="noopener noreferrer" href="/help/user/project/description_templates.md"> description templates </a> to help your contributors to communicate effectively!
+</div>
+
+</div>
+
+<div class="row gl-pt-4">
+<div class="gl-col-12">
+<div class="form-group row" data-testid="merge-request-assignee">
+<label class="gl-col-12" for="merge_request_assignee_id">Assignee</label>
+<div class="gl-col-12">
+<div class="issuable-form-select-holder selectbox">
+<input type="hidden" name="merge_request[assignee_ids][]" value="{assignee_id}" data-meta="{assignee}" autocomplete="off">
+<div class="dropdown "><button class="dropdown-menu-toggle js-user-search js-assignee-search js-multiselect js-save-user-data" type="button" data-first-user="{actor}" data-null-user="true" data-current-user="true" data-project-id="{project_id}" data-field-name="merge_request[assignee_ids][]" data-default-label="Unassigned" data-max-select="1" data-dropdown-header="Assignee" data-multi-select="true" data-input-meta="name" data-always-show-selectbox="true" data-current-user-info="{user}" data-testid="assignee-ids-dropdown-toggle" data-toggle="dropdown"><span class="dropdown-toggle-text is-default">{assignee_label}</span><svg class="s16 dropdown-menu-toggle-icon" data-testid="chevron-down-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#chevron-down"></use></svg></button><div class="dropdown-menu dropdown-select dropdown-menu-user dropdown-menu-selectable dropdown-menu-assignee"><div class="dropdown-title gl-flex"><span class="gl-ml-auto">Select assignee</span><button class="dropdown-title-button dropdown-menu-close gl-ml-auto" aria-label="Close" type="button"><svg class="s16 dropdown-menu-close-icon" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg></button></div><div class="dropdown-input"><input type="search" data-testid="dropdown-input-field" class="dropdown-input-field" placeholder="Search users" autocomplete="off"><svg class="s16 dropdown-input-search" data-testid="search-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#search"></use></svg><svg class="s16 dropdown-input-clear js-dropdown-input-clear" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg></div><div data-testid="dropdown-list-content" class="dropdown-content "></div><div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div></div></div>
+</div>
+<a class="assign-to-me-link gl-whitespace-nowrap @md/panel:gl-pl-3 " data-testid="assign-to-me-link" href="#">Assign to me</a>
+</div>
+
+</div>
+<div class="form-group row merge-request-reviewer">
+<label class="gl-col-12" for="merge_request_reviewer_id">Reviewer</label>
+<div class="gl-col-12">
+<div class="issuable-form-select-holder selectbox">
+<input type="hidden" name="merge_request[reviewer_ids][]" value="{reviewer_id}" data-meta="{reviewer}" autocomplete="off">
+<div class="dropdown "><button class="dropdown-menu-toggle js-reviewer-search js-multiselect js-save-user-data" type="button" data-first-user="{actor}" data-null-user="true" data-current-user="true" data-project-id="{project_id}" data-field-name="merge_request[reviewer_ids][]" data-default-label="Unassigned" data-max-select="1" data-dropdown-header="Reviewer" data-multi-select="true" data-input-meta="name" data-always-show-selectbox="true" data-current-user-info="{user}" data-target-branch="{target}" data-toggle="dropdown"><span class="dropdown-toggle-text is-default">{reviewer_label}</span><svg class="s16 dropdown-menu-toggle-icon" data-testid="chevron-down-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#chevron-down"></use></svg></button><div class="dropdown-menu dropdown-select dropdown-menu-user dropdown-menu-selectable dropdown-menu-reviewer"><div class="dropdown-title gl-flex"><span class="gl-ml-auto">Request review from</span><button class="dropdown-title-button dropdown-menu-close gl-ml-auto" aria-label="Close" type="button"><svg class="s16 dropdown-menu-close-icon" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg></button></div><div class="dropdown-input"><input type="search" data-testid="dropdown-input-field" class="dropdown-input-field" placeholder="Search users" autocomplete="off"><svg class="s16 dropdown-input-search" data-testid="search-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#search"></use></svg><svg class="s16 dropdown-input-clear js-dropdown-input-clear" data-testid="close-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#close"></use></svg></div><div data-testid="dropdown-list-content" class="dropdown-content "></div><div class="dropdown-loading"><div class="gl-spinner-container gl-mt-7" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div></div></div></div>
+</div>
+
+</div>
+
+</div>
+<div class="form-group row issue-milestone">
+<label class="gl-col-12" for="merge_request_milestone_id">Milestone</label>
+<div class="gl-col-12">
+<div class="issuable-form-select-holder">
+<div class="js-milestone-dropdown-root" data-can-admin-milestone=""{milestone} data-full-path="{project}" data-input-name="merge_request[milestone_id]" data-project-milestones-path="/{project}/-/milestones" data-workspace-type="project"></div>
+
+</div>
+</div>
+</div>
+<input type="hidden" name="merge_request[label_ids][]" value="">
+<div class="js-issuable-form-label-selector" data-allow-scoped-labels="false" data-field-name="merge_request[label_ids][]" data-full-path="{project}" data-initial-labels="{labels}" data-issuable-type="merge_request" data-labels-filter-base-path="/{project}/-/merge_requests" data-labels-manage-path="/{project}/-/labels" data-supports-lock-on-merge="false"></div>
+
+
+</div>
+</div>
+
+<div class="form-group row gl-mb-7">
+<div class="gl-col-12">
+<label>
+Merge options
+</label>
+<div class="form-check gl-pl-0">
+<input type="hidden" name="merge_request[force_remove_source_branch]" value="0" autocomplete="off">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input type="checkbox" name="merge_request[force_remove_source_branch]" id="merge_request_force_remove_source_branch" value="1" class="custom-control-input js-form-update"{remove}>
+<label class="custom-control-label" value="1" for="merge_request_force_remove_source_branch"><span>Delete source branch when merge request is accepted.
+</span></label>
+</div>
+</div>
+<div class="form-check gl-pl-0">
+<input type="hidden" name="merge_request[squash]" value="0" autocomplete="off">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input type="checkbox" name="merge_request[squash]" id="merge_request_squash" value="1" class="custom-control-input js-form-update"{squash}{squash_disabled}>
+<label class="custom-control-label" value="1" for="merge_request_squash"><span>Squash commits when merge request is accepted.
+<button class="gl-button btn btn-icon btn-md btn-link -gl-mt-1" data-container="body" data-toggle="popover" data-placement="top" data-html="true" data-triggers="hover focus" data-title="What is squashing?" data-content="&lt;p class=&quot;gl-mb-0&quot;&gt;
+Squashing combines multiple commits into a single commit on merge. This keeps your repository history clean and makes it easier to revert changes.
+&lt;/p&gt;
+&lt;a target=&quot;_blank&quot; rel=&quot;noopener noreferrer&quot; href=&quot;/help/user/project/merge_requests/squash_and_merge.md&quot;&gt;Learn more&lt;/a&gt;
+" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg>
+
+</button>
+</span></label>
+</div>
+</div>
+</div>
+</div>

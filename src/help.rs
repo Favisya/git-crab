@@ -1,4 +1,8 @@
-use crate::{App, access::identify, web::auxiliary_page};
+use crate::{
+    App,
+    access::identify,
+    web::{Content, escape},
+};
 use axum::{
     Router,
     extract::{Path, State},
@@ -6,8 +10,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-
-const ASSETS: &str = r#"<link rel="stylesheet" href="/assets/help.css"><script defer src="/assets/help.js"></script>"#;
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -20,24 +22,6 @@ pub(crate) fn routes() -> Router<App> {
         .route("/help/shortcuts", get(|| async { StatusCode::NOT_FOUND }))
         .route("/help/instance_configuration", get(configuration))
         .route("/help/{*path}", get(documentation))
-        .route(
-            "/assets/help.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../web/help/style.css"),
-                )
-            }),
-        )
-        .route(
-            "/assets/help.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/help/actions.js"),
-                )
-            }),
-        )
 }
 
 fn found(destination: &str) -> Response {
@@ -94,42 +78,59 @@ async fn documentation(Path(path): Path<String>) -> Response {
     }
 }
 
+fn page(headers: &HeaderMap, title: &str, body: String, guest: bool) -> Response {
+    axum::Extension(Content {
+        title: title.into(),
+        body,
+        guest,
+        assets: String::new(),
+        lang: crate::sessions::page_locale(headers),
+    })
+    .into_response()
+}
+
 async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
     let guest = identify(&app.db, &headers).await.is_err();
-    let body = include_str!("../web/help/landing.html")
-        .replace("<!-- article -->", include_str!("../web/help/index.html"));
-    auxiliary_page(
-        &headers,
-        "Help",
-        &format!(r#"<div class="help-body">{body}</div>"#),
-        guest,
-        ASSETS,
-    )
+    let version = if guest {
+        ""
+    } else {
+        concat!(
+            r#" <a href="https://github.com/git-rust/git-crab">v"#,
+            env!("CARGO_PKG_VERSION"),
+            "</a>"
+        )
+    };
+    let body = format!(
+        include_str!("../web/help/landing.html"),
+        brand = crate::web::brand::current().name_html(),
+        version = version,
+        article = include_str!("../web/help/index.html")
+    );
+    page(&headers, "Help", body, guest)
 }
 
 async fn configuration(State(app): State<App>, headers: HeaderMap) -> Response {
     let guest = identify(&app.db, &headers).await.is_err();
-    let fingerprint = app.ssh_info.as_ref().map_or_else(
-        || "SSH is disabled.".to_owned(),
-        |info| format!("ED25519 <code>{}</code>", info.fingerprint),
+    let ssh = app.ssh_info.as_ref().map_or_else(
+        || "<p>SSH is disabled.</p>".to_owned(),
+        |info| {
+            format!(
+                r#"<p>Below are the fingerprints for the current instance SSH host keys.</p>
+<div class="table-responsive"><table>
+<thead><tr><th>Algorithm</th><th>SHA256</th></tr></thead>
+<tbody><tr><td>ED25519</td><td><code>{}</code></td></tr></tbody>
+</table></div>"#,
+                escape(&info.fingerprint)
+            )
+        },
     );
-    let content = include_str!("../web/help/configuration.html")
-        .replace("{{fingerprint}}", &fingerprint)
-        .replace(
-            "{{git-request-bytes}}",
-            &app.max_git_request_bytes.to_string(),
-        )
-        .replace(
-            "{{generic-bytes}}",
-            &crate::v4::GENERIC_PACKAGE_MAX_BYTES.to_string(),
-        );
-    auxiliary_page(
-        &headers,
-        "Instance Configuration · Help",
-        &format!(r#"<div class="help-body">{content}</div>"#),
-        guest,
-        ASSETS,
-    )
+    let body = format!(
+        include_str!("../web/help/configuration.html"),
+        ssh = ssh,
+        git_bytes = app.max_git_request_bytes,
+        package_bytes = crate::v4::GENERIC_PACKAGE_MAX_BYTES,
+    );
+    page(&headers, "Instance Configuration", body, guest)
 }
 
 #[cfg(test)]

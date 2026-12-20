@@ -1,3 +1,4 @@
+mod overview;
 use crate::{
     App,
     access::{WebResult, identify_v4, internal, missing},
@@ -9,6 +10,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
+pub(in crate::v4) use overview::legacy_group;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -167,6 +169,12 @@ pub(super) async fn page(
     }
     let actor = super::super::viewer(&app, &headers).await?;
     if let Some((group, section)) = path.rsplit_once("/-/") {
+        if section == "children.json" {
+            return overview::children(&app, &actor, group, &uri).await;
+        }
+        if matches!(section, "shared" | "shared_groups" | "inactive") {
+            return overview::page(&app, &actor, group, &headers).await;
+        }
         if matches!(
             section,
             "group_members" | "group_members/invite_search.json"
@@ -218,23 +226,34 @@ pub(super) async fn page(
         }
         if section == "merge_requests" {
             let mut conn = app.db.acquire().await.map_err(internal)?;
-            super::super::groups::planning(&mut conn, &actor, group).await?;
-            return Ok(web::render_page(
-                &headers,
-                if actor.is_empty() { "guest=1" } else { "" },
-            ));
+            let ns = super::super::groups::planning(&mut conn, &actor, group).await?;
+            let (any, can_create):(bool,bool) = sqlx::query_as(
+                "SELECT coalesce(bool_or(EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id)),false),
+                 coalesce(bool_or(p.role IN ('writer','maintainer','owner')),false)
+                 FROM forge_readable_projects($1) p WHERE forge_project_in_group(p.id,$2)
+                  AND forge_merge_requests_available(p.id,$1) AND forge_repository_code_readable(p.id,$1)",
+            ).bind(&actor).bind(ns.id).fetch_one(&mut *conn).await.map_err(internal)?;
+            let lang = crate::sessions::page_locale(&headers);
+            let title = if lang == "ru" {
+                "Запросы на слияние"
+            } else {
+                "Merge requests"
+            };
+            return Ok(axum::Extension(web::Content {
+                title: format!("{title} · {}", ns.name),
+                body: format!(
+                    r#"<div class="js-merge-request-list-root" data-full-path="{}" data-namespace-id="{}"
+ data-is-signed-in="{}" data-has-any-merge-requests="{any}" data-issuable-type="merge_request"
+ data-autocomplete-award-emojis-path="/-/autocomplete/award_emojis"
+ data-can-bulk-update="false" data-show-new-resource-dropdown="{can_create}"></div>"#,
+                    web::escape(&ns.full_path),ns.id,!actor.is_empty()
+                ),
+                assets: r#"<link rel="stylesheet" href="/assets/page_bundles/issuable_list-2011c09d156c199953618a4f91d5e4977cbe0e55950809e0520ff63f69a4a658.css">"#.to_owned(),
+                guest: actor.is_empty(),
+                lang,
+            }).into_response());
         }
         return Err(missing());
     }
-    let access = super::super::groups::visible_access(&app.db, &actor, &path).await?;
-    Ok(web::render_page(
-        &headers,
-        if actor.is_empty() {
-            "guest=1"
-        } else if access == 50 {
-            "group-settings=1"
-        } else {
-            ""
-        },
-    ))
+    overview::page(&app, &actor, &path, &headers).await
 }

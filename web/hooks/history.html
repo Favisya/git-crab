@@ -1,0 +1,29 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+{notice}
+<section class="settings-section js-search-settings-section"{tracking}>
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+{title}
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Use <a target="_blank" rel="noopener noreferrer" href="{docs}">webhooks</a> to send notifications to external applications in response to events in a GitCrab project or group.
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+{form}
+<hr>
+<div class="settings-section">
+<div class="settings-sticky-header"><div class="settings-sticky-header-inner"><h4 class="gl-my-0">Recent events</h4></div></div>
+<p class="gl-text-subtle">GitCrab events trigger webhooks. Use the request details of a webhook to help troubleshoot problems. <a href="/help/user/project/integrations/webhooks_troubleshooting.md" target="_blank" rel="noopener noreferrer">How do I troubleshoot?</a></p>
+<table class="gl-table gl-w-full">
+<thead><tr><th>Status</th><th class="gl-hidden @sm/panel:gl-table-cell">Trigger</th><th>Elapsed time</th><th>Request time</th><th></th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+{empty}
+</div>
+</div>
+</section>

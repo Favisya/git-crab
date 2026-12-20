@@ -290,8 +290,8 @@ pub(super) fn parameters<T: DeserializeOwned>(
 #[derive(Deserialize)]
 pub(super) struct Removal {
     #[serde(default, deserialize_with = "crate::v4::boolean")]
-    permanently_remove: bool,
-    full_path: Option<String>,
+    pub(super) permanently_remove: bool,
+    pub(super) full_path: Option<String>,
 }
 
 pub(super) async fn delete(

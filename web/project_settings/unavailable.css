@@ -1,0 +1,25 @@
+/*
+ * CE 19.6 project_general_settings.vue and settings_panel.vue render these
+ * inputs unconditionally. Hide only fields with no GitCrab write service.
+ * Select direct labels so the nested Forks row cannot hide Repository.
+ */
+.js-general-settings-form > .gl-mt-3:has(input[name="project[avatar]"]),
+#js-shared-permissions .gl-mt-4:has(input:is([name="project[request_access_enabled]"], [name$="[enforce_auth_checks_on_uploads]"])),
+#js-shared-permissions .project-feature-row:has(> label:is(
+  [for="forking_access_level"],
+  [for="analytics_access_level"],
+  [for="security_and_compliance_access_level"],
+  [for="model_experiments_access_level"],
+  [for="model_registry_access_level"],
+  [for="monitor_access_level"],
+  [for="environments_access_level"],
+  [for="feature_flags_access_level"],
+  [for="infrastructure_access_level"]
+)),
+#js-shared-permissions fieldset.project-feature-row:has(input:is(
+  [name$="[show_default_award_emojis]"],
+  [name$="[warn_about_potentially_unwanted_characters]"],
+  [name$="[extended_prat_expiry_webhooks_execute]"]
+)) {
+  display: none;
+}

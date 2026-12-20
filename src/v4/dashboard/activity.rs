@@ -40,6 +40,28 @@ fn event_filter(headers: &HeaderMap) -> &'static str {
         .map_or("all", |f| f.0)
 }
 
+fn event_links(headers: &HeaderMap, lang: &str, href: &str) -> String {
+    let choice = event_filter(headers);
+    let mut filters = String::new();
+    for &(key, en, ru) in FILTERS {
+        let class = if key == choice {
+            r#" class="active""#
+        } else {
+            ""
+        };
+        let label = if lang == "ru" { ru } else { en };
+        filters.push_str(&format!(r#"<li{class}><a class="event-filter-link" id="{key}_event_filter" title="Filter by {}" href="{href}"><span> {label}</span></a></li>"#,en.to_ascii_lowercase()));
+    }
+    filters
+}
+
+pub(in crate::v4) fn project_page(headers: &HeaderMap, lang: &str, root: &str) -> String {
+    let links = event_links(headers, lang, root);
+    include_str!("../../../web/dashboard/activity_list.html")
+        .replace("@FILTERS@", &links)
+        .replace("@ATTRS@", &format!(r#"data-href="{root}/-/activity""#))
+}
+
 pub(in crate::v4) fn page(headers: &HeaderMap, uri: &Uri, lang: &str) -> String {
     let active = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
         .find(|(k, _)| k == "filter")
@@ -65,17 +87,7 @@ pub(in crate::v4) fn page(headers: &HeaderMap, uri: &Uri, lang: &str) -> String 
         let label = if lang == "ru" { ru } else { en };
         tabs.push_str(&format!(r#"<li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item{class}" href="/dashboard/activity{href}">{label}</a></li>"#));
     }
-    let choice = event_filter(headers);
-    let mut filters = String::new();
-    for &(key, en, ru) in FILTERS {
-        let class = if key == choice {
-            r#" class="active""#
-        } else {
-            ""
-        };
-        let label = if lang == "ru" { ru } else { en };
-        filters.push_str(&format!(r#"<li{class}><a class="event-filter-link" id="{key}_event_filter" title="Filter by {}" href="/dashboard/activity"><span> {label}</span></a></li>"#,en.to_ascii_lowercase()));
-    }
+    let filters = event_links(headers, lang, "/dashboard/activity");
     include_str!("../../../web/dashboard/activity.html")
         .replace(
             "@TITLE@",
@@ -86,7 +98,12 @@ pub(in crate::v4) fn page(headers: &HeaderMap, uri: &Uri, lang: &str) -> String 
             },
         )
         .replace("@TABS@", &tabs)
-        .replace("@FILTERS@", &filters)
+        .replace(
+            "@LIST@",
+            &include_str!("../../../web/dashboard/activity_list.html")
+                .replace("@FILTERS@", &filters)
+                .replace("@ATTRS@", ""),
+        )
 }
 
 #[derive(Deserialize)]
@@ -126,6 +143,7 @@ async fn events(
     kind: &str,
     profile: Option<&str>,
     date: Option<NaiveDate>,
+    project: Option<&str>,
 ) -> WebResult<Vec<Event>> {
     let filter = match q.filter.as_deref().unwrap_or("your_activity") {
         "projects" | "your_projects" => "your_projects",
@@ -134,8 +152,11 @@ async fn events(
         "followed" => "followed",
         _ => return Err(bad_request("Invalid activity query")),
     };
-    let filter = if profile.is_some() { "profile" } else { filter };
-    let subject = profile.or_else(|| (filter == "your_activity").then_some(actor));
+    let (filter, subject) = match (project, profile) {
+        (Some(id), _) => ("project", Some(id)),
+        (_, Some(user)) => ("profile", Some(user)),
+        _ => (filter, (filter == "your_activity").then_some(actor)),
+    };
     let limit = q.limit.unwrap_or(20).clamp(1, 100);
     let page = q
         .page
@@ -167,7 +188,9 @@ pub(super) async fn list(
     Query(q): Query<Params>,
 ) -> WebResult<Json<Vec<Event>>> {
     let actor = identify_v4(&app.db, &headers).await?;
-    events(&app, &actor, q, "all", None, None).await.map(Json)
+    events(&app, &actor, q, "all", None, None, None)
+        .await
+        .map(Json)
 }
 
 pub(in crate::v4) async fn calendar(
@@ -201,7 +224,7 @@ pub(in crate::v4) async fn personal(
 ) -> WebResult<Json<Value>> {
     q.filter = None;
     let first = q.offset.unwrap_or_default() == 0;
-    let rows = events(app, actor, q, "all", Some(username), None).await?;
+    let rows = events(app, actor, q, "all", Some(username), None, None).await?;
     if first && !homepage && rows.is_empty() {
         return Ok(Json(
             json!({"html":include_str!("../../../web/dashboard/empty_activity.html"),"count":0}),
@@ -226,16 +249,48 @@ pub(in crate::v4) async fn daily(
         r#"<h4 class="gl-mt-5">Contributions for <strong>{}</strong></h4>"#,
         date.format("%b %-d, %Y")
     );
-    for row in events(app, actor, q, "all", Some(username), Some(date)).await? {
+    for row in events(app, actor, q, "all", Some(username), Some(date), None).await? {
         html.push_str(&row.partial(app, true, true)?);
     }
     Ok(html)
 }
 
+pub(super) async fn project_feed(
+    State(app): State<App>,
+    headers: HeaderMap,
+    axum::extract::Path((owner, name)): axum::extract::Path<(String, String)>,
+    Query(q): Query<Params>,
+) -> WebResult<Json<Value>> {
+    let actor = crate::v4::viewer(&app, &headers).await?;
+    let project = crate::v4::find_from(
+        &app,
+        &actor,
+        &format!("{owner}/{name}"),
+        crate::v4::VISIBLE_PROJECTS,
+    )
+    .await?;
+    let first = q.offset.unwrap_or_default() == 0;
+    let rows = events(
+        &app,
+        &actor,
+        q,
+        event_filter(&headers),
+        None,
+        None,
+        Some(&project.id.to_string()),
+    )
+    .await?;
+    if first && rows.is_empty() {
+        let html = include_str!("../../../web/dashboard/empty_activity.html");
+        return Ok(Json(json!({"html":html,"count":0})));
+    }
+    render(&app, rows, false)
+}
+
 pub(super) async fn feed(app: &App, headers: &HeaderMap, q: Params) -> WebResult<Json<Value>> {
     let actor = identify_v4(&app.db, headers).await?;
     let first = q.offset.unwrap_or_default() == 0;
-    let rows = events(app, &actor, q, event_filter(headers), None, None).await?;
+    let rows = events(app, &actor, q, event_filter(headers), None, None, None).await?;
     if first && rows.is_empty() {
         let html = include_str!("../../../web/dashboard/empty_activity.html");
         return Ok(Json(json!({"html":html,"count":0})));

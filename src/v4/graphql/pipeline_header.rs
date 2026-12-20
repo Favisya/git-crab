@@ -14,9 +14,9 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use sqlx::PgConnection;
 
-#[derive(Clone, Copy, Enum, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Enum, PartialEq, Eq)]
 #[graphql(name = "PipelineStatusEnum")]
-enum Status {
+pub(super) enum Status {
     Created,
     Pending,
     Running,

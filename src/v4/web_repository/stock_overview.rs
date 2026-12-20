@@ -17,40 +17,45 @@ pub(super) struct Overview {
     pub actions: String,
 }
 
+pub(super) enum View<'a> {
+    Files(&'a Repo, &'a str),
+    Empty(&'a Repo),
+    Activity(&'a axum::http::HeaderMap),
+}
+
 pub(super) async fn build(
     app: &App,
     project: &Project,
-    repo: &Repo,
+    actor: &str,
     lang: &str,
-    repository: Option<&str>,
+    view: View<'_>,
 ) -> WebResult<Overview> {
     let full_path = format!("{}/{}", project.owner, project.name);
     let root = with_path(&app.origin, full_path.split('/'))?;
-    let empty = repository.is_none();
+    let empty = matches!(view, View::Empty(_));
+    let can_read = project.code_visible();
     let instructions;
-    let repository = if let Some(content) = repository {
-        content
-    } else {
-        let writable = repo.permission >= Permission::Write && {
-            let mut connection = app.db.acquire().await.map_err(internal)?;
-            crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
-        };
-        instructions = empty_repository(app, project, lang, writable)?;
-        &instructions
+    let (repository, stats) = match view {
+        View::Files(repo, body) => (body, statistics(repo, project).await?),
+        View::Empty(repo) => {
+            let writable = repo.permission >= Permission::Write && {
+                let mut connection = app.db.acquire().await.map_err(internal)?;
+                crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+            };
+            instructions = empty_repository(app, project, lang, writable)?;
+            (instructions.as_str(), [0; 3])
+        }
+        View::Activity(headers) => {
+            instructions = crate::v4::dashboard::activity::project_page(headers, lang, root.path());
+            (instructions.as_str(), [0; 3])
+        }
     };
-    let (meta, stats) =
-        tokio::try_join!(project_summary::full(app, &repo.actor, project), async {
-            if empty {
-                Ok([0; 3])
-            } else {
-                statistics(repo, project).await
-            }
-        },)?;
+    let meta = project_summary::full(app, actor, project).await?;
     let starred: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM project_stars WHERE project_id=$1 AND username=$2)",
     )
     .bind(project.id)
-    .bind(&repo.actor)
+    .bind(actor)
     .fetch_one(&app.db)
     .await
     .map_err(internal)?;
@@ -132,6 +137,20 @@ pub(super) async fn build(
         )
         .expect("writing HTML to a String");
     }
+    let statistics = if can_read {
+        format!(
+            r#"<div class="project-page-sidebar-block gl-py-4 gl-border-b gl-border-b-subtle">
+<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}</ul></nav></div>
+"#
+        )
+    } else {
+        String::new()
+    };
+    let content_class = if can_read {
+        "project-show-files"
+    } else {
+        "project-show-activity"
+    };
     let name = escape(&project.display_name);
     let initial = escape(
         &project
@@ -188,17 +207,16 @@ pub(super) async fn build(
 <h2 class="gl-text-base gl-font-bold gl-leading-reset gl-text-heading gl-m-0 gl-mb-1">{information}</h2>
 <span class="gl-sr-only" itemprop="identifier" data-testid="project-id-content">{identifier}: {project_id}</span>
 {description}{topics}</div>
-<div class="project-page-sidebar-block gl-py-4 gl-border-b gl-border-b-subtle">
-<nav class="project-stats"><ul class="nav gl-gap-y-2 gl-gap-x-5">{entries}</ul></nav></div>
+{statistics}
 <div class="project-page-sidebar-block gl-pt-4">
 <p class="gl-font-bold gl-text-strong gl-m-0 gl-mb-1">{created_label}</p><span>{date}</span></div>
 </aside></div></div>
-<div class="gl-detail-layout-content" data-testid="detail-layout-content"><div class="project-show-files">{repository}</div></div>
+<div class="gl-detail-layout-content" data-testid="detail-layout-content"><div class="{content_class}">{repository}</div></div>
 </div></div></div>"#
     );
     let actions = format!(
         r#"<div class="js-show-on-project-root"><div id="js-home-panel"
- data-can-read-project="true" data-can-read-code="true" data-is-project-empty="{empty}"
+ data-can-read-project="true" data-can-read-code="{can_read}" data-is-project-empty="{empty}"
  data-project-id="{project_id}" data-project-full-path="{full_path}"
  data-can-request-access="false" data-can-withdraw-access-request="false"
  data-request-access-path="" data-withdraw-access-request-path="" data-dashboard-path="/dashboard/projects"
@@ -208,7 +226,7 @@ pub(super) async fn build(
  data-starred="{starred}" data-star-count="{stars}" data-sign-in-path="/users/sign_in?redirect_to_referer=yes"></div></div>"#,
         full_path = escape(&full_path),
         root = escape(root.path()),
-        can_fork = crate::project_contribution::allowed(&repo.actor, project.code_visible()),
+        can_fork = crate::project_contribution::allowed(actor, can_read),
         stars = meta["star_count"].as_u64().unwrap_or_default(),
         forks = meta["forks_count"].as_u64().unwrap_or_default(),
     );

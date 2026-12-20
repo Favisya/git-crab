@@ -1,4 +1,4 @@
-mod browser;
+pub(super) mod browser;
 mod instance;
 mod token_settings;
 

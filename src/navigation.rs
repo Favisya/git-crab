@@ -26,7 +26,7 @@ pub fn routes() -> Router<App> {
         .route("/api/account/navigation/pins", get(show))
         .route(
             "/-/track_namespace_visits",
-            post(track_project_visit).layer(DefaultBodyLimit::max(8 * 1024)),
+            post(track_namespace_visit).layer(DefaultBodyLimit::max(8 * 1024)),
         )
         .route(
             "/-/users/pins",
@@ -52,14 +52,14 @@ struct NamespaceVisit {
     id: i64,
 }
 
-async fn track_project_visit(
+async fn track_namespace_visit(
     State(app): State<App>,
     headers: HeaderMap,
     Json(visit): Json<NamespaceVisit>,
 ) -> WebResult<StatusCode> {
     let actor = identify(&app.db, &headers).await?;
-    if visit.kind != "projects" || visit.id <= 0 {
-        return Err(WebError(StatusCode::BAD_REQUEST, "Invalid project visit"));
+    if !matches!(visit.kind.as_str(), "projects" | "groups") || visit.id <= 0 {
+        return Err(WebError(StatusCode::BAD_REQUEST, "Invalid namespace visit"));
     }
     let mut tx = app.db.begin().await.map_err(internal)?;
     sqlx::query("SELECT FROM accounts WHERE username=$1 FOR UPDATE")
@@ -68,25 +68,37 @@ async fn track_project_visit(
         .await
         .map_err(internal)?;
     sqlx::query(
-        "DELETE FROM navigation_project_visits WHERE username=$1
+        "DELETE FROM navigation_namespace_visits WHERE username=$1
          AND visited_at <= now() - interval '3 months'",
     )
     .bind(&actor)
     .execute(&mut *tx)
     .await
     .map_err(internal)?;
-    sqlx::query(
-        "INSERT INTO navigation_project_visits(username,project_id,visited_at)
+    let insert = if visit.kind == "groups" {
+        format!(
+            "INSERT INTO navigation_namespace_visits(username,group_id,visited_at)
+             SELECT $1,n.id,now() {} AND n.kind='group' AND n.id=$2 AND NOT EXISTS (
+                 SELECT FROM navigation_namespace_visits v WHERE v.username=$1
+                   AND v.project_id IS NULL AND v.group_id=n.id
+                   AND v.visited_at >= now() - interval '15 minutes')",
+            crate::v4::groups::VISIBLE_GROUPS
+        )
+    } else {
+        "INSERT INTO navigation_namespace_visits(username,project_id,visited_at)
          SELECT $1,p.id,now() FROM forge_visible_projects($1) p
          WHERE p.api_id=$2 AND NOT EXISTS (
-            SELECT FROM navigation_project_visits v WHERE v.username=$1 AND v.project_id=p.id
-              AND v.visited_at >= now() - interval '15 minutes')",
-    )
-    .bind(actor)
-    .bind(visit.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(internal)?;
+            SELECT FROM navigation_namespace_visits v WHERE v.username=$1
+              AND v.project_id=p.id AND v.group_id IS NULL
+              AND v.visited_at >= now() - interval '15 minutes')"
+            .to_owned()
+    };
+    sqlx::query(&insert)
+        .bind(actor)
+        .bind(visit.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     Ok(StatusCode::OK)
 }

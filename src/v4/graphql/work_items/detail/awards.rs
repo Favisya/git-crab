@@ -15,10 +15,10 @@ use uuid::Uuid;
 
 use super::WidgetType;
 
-pub(super) type AwardEmojiConnection = Connection<OpaqueCursor<i64>, AwardEmoji>;
+pub(in crate::v4::graphql) type AwardEmojiConnection = Connection<OpaqueCursor<i64>, AwardEmoji>;
 
 #[derive(SimpleObject)]
-pub(super) struct AwardEmoji {
+pub(in crate::v4::graphql) struct AwardEmoji {
     name: String,
     user: PipelineUser,
 }

@@ -1,4 +1,4 @@
-//! CE's personal merge request lists and the dashboard Search tab.
+//! Data for CE’s personal and group merge request lists, including Search.
 //! Count and page queries use the same permission, Git state and reviewer filters.
 use super::{
     ApiRequest, DENIED, Time,
@@ -26,11 +26,16 @@ pub(super) enum Scope {
     Authored(bool),
     Requested,
     Search,
+    Group { id: i64, include_subgroups: bool },
 }
 
 #[derive(Default)]
 pub(super) struct Filters {
     pub(super) state: Option<State>,
+    pub(super) search: Option<String>,
+    pub(super) search_in: Option<Vec<mr_list::IssuableSearchableField>>,
+    pub(super) source_branches: Option<Vec<String>>,
+    pub(super) target_branches: Option<Vec<String>>,
     pub(super) sort: Option<Sort>,
     pub(super) review_state: Option<Review>,
     pub(super) review_states: Option<Vec<Review>>,
@@ -74,8 +79,53 @@ impl Filters {
             Scope::Authored(true) => query.push(" AND (r.author=$1 OR r.assignee_name=$1)"),
             Scope::Authored(false) => query.push(" AND r.author=$1"),
             Scope::Requested => query.push(" AND v.username=$1"),
+            Scope::Group {
+                id,
+                include_subgroups: true,
+            } => query
+                .push(" AND forge_project_in_group(r.project_id,")
+                .push_bind(id)
+                .push(")"),
+            Scope::Group {
+                id,
+                include_subgroups: false,
+            } => query.push(" AND p.namespace_id=").push_bind(id),
             Scope::Search => &mut *query,
         };
+        if let Some(search) = self
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|term| !term.is_empty())
+        {
+            use mr_list::IssuableSearchableField::{Description, Title};
+            let fields = self.search_in.as_deref().unwrap_or_default();
+            query
+                .push(" AND ((")
+                .push_bind(fields.is_empty() || fields.contains(&Title))
+                .push(" AND strpos(lower(r.title),lower(")
+                .push_bind(search.to_owned())
+                .push("))>0) OR (")
+                .push_bind(fields.is_empty() || fields.contains(&Description))
+                .push(" AND strpos(lower(r.description),lower(")
+                .push_bind(search.to_owned())
+                .push("))>0))");
+        }
+        for (field, branches) in [
+            ("r.source_branch", &self.source_branches),
+            ("r.target_branch", &self.target_branches),
+        ] {
+            if let Some(branches) = branches
+                && !branches.is_empty()
+            {
+                query
+                    .push(" AND ")
+                    .push(field)
+                    .push("=ANY(")
+                    .push_bind(branches.clone())
+                    .push(")");
+            }
+        }
         if let Some(value) = self.draft {
             query
                 .push(" AND (forge_ready_title(r.title)<>r.title)=")
@@ -172,11 +222,22 @@ impl Filters {
             if let Some(emoji) = &not.my_reaction_emoji {
                 query.push(" AND NOT EXISTS(SELECT FROM review_awards WHERE review_id=r.api_id AND username=$1 AND name=").push_bind(emoji.clone()).push(")");
             }
-            if not.only_reviewer.unwrap_or_default()
-                || not.release_tag.is_some()
-                || not.source_branches.is_some()
-                || not.target_branches.is_some()
-            {
+            for (field, branches) in [
+                ("r.source_branch", &not.source_branches),
+                ("r.target_branch", &not.target_branches),
+            ] {
+                if let Some(branches) = branches
+                    && !branches.is_empty()
+                {
+                    query
+                        .push(" AND ")
+                        .push(field)
+                        .push("<>ALL(")
+                        .push_bind(branches.clone())
+                        .push(")");
+                }
+            }
+            if not.only_reviewer.unwrap_or_default() || not.release_tag.is_some() {
                 return Err(Error::new("This merge request exclusion is unavailable"));
             }
         }
@@ -325,7 +386,9 @@ impl Filters {
         paging: Pagination,
     ) -> Result<MergeRequestConnection> {
         let request = ctx.data::<ApiRequest>()?;
-        if request.actor.is_empty() || username.is_some_and(|u| u != request.actor) {
+        if (request.actor.is_empty() && !matches!(scope, Scope::Group { .. }))
+            || username.is_some_and(|u| u != request.actor)
+        {
             return Err(Error::new(DENIED));
         }
         let window = Window::new(paging)?;
@@ -352,33 +415,35 @@ impl Filters {
             .await
             .map_err(internal)
             .map_err(graphql_error)?;
-        let mut repos = HashMap::new();
+        let mut project_states = HashMap::new();
         let mut ids = Vec::new();
         let state = self.state.unwrap_or(State::Opened);
         for row in candidates {
-            let entry = match repos.entry(row.project_id) {
+            // Cache Git refs, not repository permits. A namespace may span
+            // more repositories than the server's concurrent transfer limit.
+            let repo = Repo::authorized(
+                &request.app,
+                request.actor.clone(),
+                row.project_id,
+                Permission::Read,
+            )
+            .map_err(graphql_error)?;
+            let states = match project_states.entry(row.project_id) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    let repo = Repo::authorized(
-                        &request.app,
-                        request.actor.clone(),
-                        row.project_id,
-                        Permission::Read,
-                    )
-                    .map_err(graphql_error)?;
                     let states = merge_requests::states(&request.app.db, &repo)
                         .await
                         .map_err(graphql_error)?;
-                    e.insert((repo, states))
+                    e.insert(states)
                 }
             };
-            let current = match entry.1.get(&row.id) {
+            let current = match states.get(&row.id) {
                 Some(&"merged") => State::Merged,
                 Some(_) => State::Closed,
                 None => State::Opened,
             };
             if (state == State::All || state == current)
-                && self.matches(request, &entry.0, &row).await?
+                && self.matches(request, &repo, &row).await?
             {
                 ids.push(row.api_id);
             }

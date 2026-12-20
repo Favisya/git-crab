@@ -1,19 +1,5 @@
 "use strict";
 
-function dashboardRoute() {
-  const path = location.pathname;
-  if (path.startsWith("/groups/")) {
-    const route = path.match(/^\/groups\/(.+?)\/-\/merge_requests$/);
-    if (route) {
-      const group = route[1].split("/").map(decodeURIComponent).join("/");
-      return () => groupReviews(group);
-    }
-    params.set("group", path.slice("/groups/".length).split("/").map(decodeURIComponent).join("/"));
-    return dashboard.groupDetail;
-  }
-  return null;
-}
-
 const dashboard = (() => {
   function element(tag, parent, text = "", className = "") {
     const e = document.createElement(tag);
@@ -21,11 +7,6 @@ const dashboard = (() => {
     if (text) e.textContent = text;
     parent.append(e);
     return e;
-  }
-  function anchor(parent, label, href, className) {
-    const a = element("a", parent, label, className);
-    a.href = href;
-    return a;
   }
   function button(parent, label, fn, className = "dash-button") {
     const b = element("button", parent, label, className);
@@ -44,19 +25,6 @@ const dashboard = (() => {
     parent.append(svg);
   }
   function testId(el, id) { el.dataset.testid = id; return el; }
-  function start(title, kind) {
-    const root = byId("dashboard");
-    root.hidden = false;
-    root.replaceChildren();
-    root.className = "dash-" + kind;
-    document.title = title + " · GitCrab";
-    return root;
-  }
-  function heading(root, title) {
-    const row = element("div", root, "", "dash-heading");
-    testId(element("h1", row, title), "page-heading");
-    return testId(element("div", row, "", "dash-actions"), "page-heading-actions");
-  }
   function recordView(kind,projectId,targetNumber) {
     // Browsing remains usable for signed-out visitors and if recent history is unavailable.
     const guest = document.body.dataset.repositoryGuest === "true" ||
@@ -202,21 +170,6 @@ const dashboard = (() => {
     modal.addEventListener("close",()=>{modal.remove();opener?.focus();},{once:true});
     modal.showModal();input.focus();
   }
-  const groupUrl=path=>"/groups/"+path.split("/").map(encodeURIComponent).join("/");
-  async function groupDetail() {
-    const group=await json("/api/v4/groups/"+encodeURIComponent(params.get("group")));
-    if (group.access_level && !group.archived && !group.pending_deletion) return groupPage(group);
-    const root=start(group.full_name,"index");heading(root,group.name);
-    if (group.description) element("p",root,group.description);
-    if (group.archived) element("p",root,"This group is archived and is read-only.");
-    if (group.pending_deletion) element("p",root,group.permanent_deletion_date?
-      "This group is scheduled for deletion on "+group.permanent_deletion_date+".":"A parent group is scheduled for deletion.");
-    if (group.access_level===50) anchor(root,"General settings",groupUrl(group.full_path)+"/-/edit","dash-button");
-    element("h2",root,"Subgroups and projects");
-    const [children,projects]=await Promise.all([json(`/api/v4/groups/${group.id}/subgroups`),json(`/api/v4/groups/${group.id}/projects`)]);
-    const list=element("ul",root,"","dash-list");
-    for (const item of [...children,...projects]) anchor(element("li",list,"","dash-group-row"),item.name,item.web_url);
-  }
   const profileStatus = document.querySelector("[data-profile-status-fields]");
   if (profileStatus) profileStatusFields(profileStatus).catch(error => {
     document.dispatchEvent(new CustomEvent("forge:status-error", {detail:error.message}));
@@ -224,5 +177,5 @@ const dashboard = (() => {
   document.addEventListener("forge:set-status",()=>statusDialog().catch(error=>{
     document.dispatchEvent(new CustomEvent("forge:status-error",{detail:error.message}));
   }));
-  return {groupDetail,recordView};
+  return {recordView};
 })();

@@ -190,6 +190,9 @@ pub(crate) async fn web_page(
         }
     }
     if ctx.project.owner == owner {
+        if kind == "pipelines" && !is_new && number.is_none() {
+            return super::web_repository::stock_pipeline::index(app, headers, &ctx, uri).await;
+        }
         if let Some(role) = creation
             && super::web_repository::stock_pipeline::new_enabled(app)
         {

@@ -1,0 +1,18 @@
+<form class="js-webhook-form" id="{form_id}" action="{path}" accept-charset="UTF-8" method="post">
+<input type="hidden" name="authenticity_token" value="{token}">
+<div class="js-vue-webhook-form" data-name="{name}" data-description="{description}" data-url="{url}"
+ data-url-variables="[]" data-custom-headers="[]" data-has-group="false" data-is-system-hook="{system}"
+ data-is-new-hook="{new}" data-has-signing-token="{has_signing}" data-secret-token="{secret}"
+ data-signing-token-docs-path="/help/user/project/integrations/webhooks.md#signing-token"
+ data-triggers="{triggers}"></div>
+<input type="hidden" name="hook[enable_ssl_verification]" value="0">
+<div class="form-group">
+<label class="label-bold" for="hook_enable_ssl_verification">SSL verification</label>
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input class="custom-control-input" type="checkbox" value="1" {ssl_checked} name="hook[enable_ssl_verification]" id="hook_enable_ssl_verification">
+<label class="custom-control-label" for="hook_enable_ssl_verification"><span>Enable SSL verification</span></label>
+</div>
+</div>
+{actions}
+</form>
+{delete_form}

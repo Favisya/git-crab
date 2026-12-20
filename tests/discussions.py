@@ -135,11 +135,10 @@ def exercise(root, browser):
                     chromium = driver.chromium.launch(executable_path=os.environ["CHROMIUM"])
                     page = chromium.new_page(locale="ru")
                     work_item_session.sign_in(page, base, "owner", password)
-                    page.goto(base+"/owner/discussions?view=settings")
-                    policy = page.get_by_label("Require all discussions to be resolved before merging")
-                    policy.check()
-                    page.get_by_role("button",name="Save merge rules").click()
-                    page.get_by_text("Merge rules saved.").wait_for()
+                    page.goto(base+"/owner/discussions/-/settings/merge_requests")
+                    page.locator('label[for="project_only_allow_merge_if_all_discussions_are_resolved"]').click()
+                    with page.expect_navigation():
+                        page.get_by_test_id("save-merge-request-changes-button").click()
                     assert gl.projects.get(project.id).only_allow_merge_if_all_discussions_are_resolved
                     page.goto(mr.web_url)
                     page.get_by_text("Resolve all open discussions before merging.",exact=True).wait_for()

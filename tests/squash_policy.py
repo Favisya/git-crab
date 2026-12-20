@@ -83,11 +83,10 @@ exec {q(shutil.which("git"))} "$@"
                 chromium=playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=chromium.new_page()
                 sign_in(page,base,"owner",password(env,"owner"))
-                page.goto(project.web_url+"?view=settings")
-                settings=page.locator("#discussion-policy")
-                settings.get_by_label("Squash commits when merging").select_option("always")
-                settings.get_by_role("button",name="Save merge rules").click()
-                page.get_by_text("Merge rules saved.").wait_for()
+                page.goto(project.web_url+"/-/settings/merge_requests")
+                page.locator('label[for="project_project_setting_attributes_squash_option_always"]').click()
+                with page.expect_navigation():
+                    page.get_by_test_id("save-merge-request-changes-button").click()
                 assert project.mergerequests.get(automatic.iid).squash_on_merge and admin.projects.get(project.id).squash_option=="always"
                 page.goto(explicit.web_url)
                 page.locator("#strategy-box").wait_for()

@@ -103,6 +103,8 @@ def exercise(root, env):
                 review=page.get_by_test_id("merge-request").get_by_role("link",name="Review topic",exact=True)
                 expect(review).to_be_visible()
                 review.click()
+                # CE resolves the pending reminder after the MR sidebar first renders.
+                page.wait_for_url(base+"/owner/team/-/merge_requests/1",wait_until="networkidle")
                 page.get_by_role("button",name="Add to To-Do List",exact=True).click()
                 expect(page.get_by_role("button",name="Mark as done",exact=True)).to_be_visible()
                 page.get_by_test_id("todos-shortcut-button").filter(visible=True).click()

@@ -80,7 +80,42 @@ fn deploy_ids(input: Vec<PushAccess>) -> WebResult<BTreeSet<i64>> {
     Ok(ids)
 }
 
-async fn validate_deploy_keys(
+#[derive(sqlx::FromRow)]
+pub(super) struct BranchKey {
+    pub id: i64,
+    pub title: String,
+    pub fingerprint: String,
+    pub user_id: i64,
+    pub username: String,
+    pub name: String,
+}
+
+pub(super) async fn available_keys(
+    app: &App,
+    repo: &Repo,
+    search: &str,
+) -> WebResult<Vec<BranchKey>> {
+    if repo.permission < Permission::Maintain {
+        return Err(missing());
+    }
+    sqlx::query_as(
+        "SELECT k.api_id id,k.title,k.fingerprint,a.api_id user_id,a.username,
+                coalesce(a.display_name,a.username) AS name
+         FROM project_deploy_keys g JOIN ssh_keys k ON k.id=g.key_id
+         JOIN accounts a ON a.username=k.username
+         WHERE g.project_id=$1 AND g.can_push AND k.deploy
+         AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp())
+         AND EXISTS (SELECT FROM project_access m WHERE m.id=g.project_id AND m.actor=k.username)
+         AND strpos(lower(k.title),lower($2))>0 ORDER BY k.api_id LIMIT 20",
+    )
+    .bind(repo.id)
+    .bind(search)
+    .fetch_all(&app.db)
+    .await
+    .map_err(internal)
+}
+
+pub(super) async fn validate_deploy_keys(
     app: &App,
     repo: &Repo,
     ids: &BTreeSet<i64>,
@@ -232,7 +267,8 @@ pub(super) async fn edit(
             push: None,
             merge: None,
             force: data.allow_force_push,
-            deploy_key_ids,
+            keys: branches::DeployKeys::Add(deploy_key_ids),
+            target: None,
         },
     )
     .await?

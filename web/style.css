@@ -30,9 +30,6 @@ textarea { min-height:60px; }
 .patch { background:#fff; border:1px solid #cfd8d3; border-radius:8px; padding:16px; max-height:55vh; }
 #review-view h2 { margin-top:16px; }
 
-#settings-view li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-#settings-view form { margin:16px 0 28px; }
-#settings-view li button { background:white; color:#304c42; padding:3px 9px; }
 
 #key-form { margin:16px 0; }
 #key-form label { display:grid; gap:4px; }
@@ -64,6 +61,4 @@ textarea { min-height:60px; }
 #blame-groups small { margin:0 10px; }
 #personal-list li { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 
-#wiki-editor { min-height: 12rem; padding: .8rem; border: 1px solid currentColor; border-radius: .3rem; }
-#wiki-content img, #wiki-editor img { max-width: 100%; height: auto; }
 }

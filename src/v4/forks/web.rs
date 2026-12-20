@@ -13,7 +13,7 @@ use crate::{
             stock_shell::{self, scripts},
         },
     },
-    web::{Content, escape},
+    web::escape,
 };
 use axum::{
     Form,
@@ -438,13 +438,10 @@ pub(in crate::v4) async fn settings(
     app: &App,
     project: &Project,
     actor: &str,
-    content: &mut Content,
-) -> WebResult<()> {
-    if project.role != "owner"
-        || actor.is_empty()
-        || !content.body.contains("<!-- projects/remove_fork -->")
-    {
-        return Ok(());
+    lang: &str,
+) -> WebResult<String> {
+    if project.role != "owner" || actor.is_empty() {
+        return Ok(String::new());
     }
     let linked: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM project_forks f WHERE f.project_id=$1
@@ -456,14 +453,14 @@ pub(in crate::v4) async fn settings(
     .await
     .map_err(internal)?;
     if !linked {
-        return Ok(());
+        return Ok(String::new());
     }
     let path = escape(&format!("{}/{}", project.owner, project.name));
     let full_name = escape(&format!(
         "{} / {}",
         project.namespace_full_name, project.display_name
     ));
-    let ru = content.lang == "ru";
+    let ru = lang == "ru";
     let card = format!(
         include_str!("../../../web/forks/remove.html"),
         path = path,
@@ -491,11 +488,7 @@ pub(in crate::v4) async fn settings(
             )
         }
     );
-    content.body = content
-        .body
-        .replacen("<!-- projects/remove_fork -->", &card, 1);
-    content.assets.push_str(&scripts(&["pages.projects.edit"]));
-    Ok(())
+    Ok(card)
 }
 
 #[derive(Deserialize)]
@@ -518,5 +511,5 @@ pub(super) async fn remove_fork(
     }
     let path = format!("{owner}/{name}");
     unlink(State(app), Path(path.clone()), headers).await?;
-    Ok(Redirect::to(&format!("/{path}?view=settings")))
+    Ok(Redirect::to(&format!("/{path}/edit")))
 }

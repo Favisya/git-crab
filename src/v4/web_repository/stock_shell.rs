@@ -124,6 +124,7 @@ fn document(
         "relative_url_root": "",
         "asset_host": null,
         "webpack_public_path": "/assets/webpack/",
+        "keyboard_shortcuts_enabled": id == "help:index",
         "features": {},
         "locale": lang,
         "gitlab_url": app.origin.origin().ascii_serialization(),
@@ -176,14 +177,31 @@ fn document(
         bootstrap["current_user_fullname"] = viewer["name"].clone();
         bootstrap["current_user_avatar_url"] = viewer["avatar_url"].clone();
     }
-    let bootstrap = bootstrap.to_string().replace('<', "\\u003c");
     let mut globals = globals.unwrap_or_else(|| json!({}));
+    if id == "projects:settings:repository:show"
+        && let Some(fields) = globals.as_object_mut()
+    {
+        bootstrap
+            .as_object_mut()
+            .expect("gon object")
+            .append(fields);
+    }
+    let bootstrap = bootstrap.to_string().replace('<', "\\u003c");
     globals["onlySendDuoEvents"] = json!(true);
     globals["duoEvents"] = json!([]);
     let globals = globals.to_string().replace('<', "\\u003c");
     let nonce = uuid::Uuid::new_v4().simple();
     // Monaco loads additional inline styles from the CE editor chunks.
     let editor_styles = match id {
+        "projects:merge_requests:creations:new" | "projects:merge_requests:edit" => concat!(
+            "'sha256-0HgRyXgd8PYkC6Vxi+vy0FUyCnC5Cg7ZvjtLN88hGUo=' ",
+            "'sha256-k7eGffyf7vvCxuWbL3XSoKzUQprJJSDctcqIaePGmds=' ",
+            "'sha256-aaeS/fLI9FUTimBKSDWZMT+ZnP1WDoQri9umZCJktNc=' ",
+            "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4='",
+        ),
+        "projects:wikis:show" | "projects:wikis:pages" => {
+            "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='"
+        }
         "snippets:new"
         | "snippets:edit"
         | "projects:snippets:new"
@@ -204,13 +222,21 @@ fn document(
             format!(r#"<script defer src="{}"></script>"#, escape(source))
         });
     // CE initializes Jed once from window.translations before the page bundle runs.
-    let translations = if id == "dashboard:home" && lang == "en" {
+    let translations = if lang == "en"
+        && matches!(
+            id,
+            "dashboard:home" | "admin:hooks:index" | "admin:hooks:edit"
+        ) {
         let brand = crate::web::brand::current().name_html();
         let data = json!({"domain":"messages","locale_data":{"messages":{
             "":{"domain":"messages","lang":"en","plural_forms":"nplurals=2; plural=(n != 1);"},
             "Homepage|Use GitLab locally":[format!("Use {brand} locally")],
             "Homepage|Remove Use GitLab locally widget":[format!("Remove Use {brand} locally widget")],
-            "Homepage|Use GitLab locally widget was removed.":[format!("Use {brand} locally widget was removed.")]
+            "Homepage|Use GitLab locally widget was removed.":[format!("Use {brand} locally widget was removed.")],
+            "Webhooks|Used to validate requests from GitLab. Sent in the %{codeStart}X-Gitlab-Token%{codeEnd} HTTP header.":
+                [format!("Used to validate requests from {brand}. Sent in the %{{codeStart}}X-Gitlab-Token%{{codeEnd}} HTTP header.")],
+            "Webhooks|Used to validate requests from GitLab. Sent in the %{codeStart}webhook-signature%{codeEnd} HTTP header. %{linkStart}How to use a signing token?%{linkEnd}":
+                [format!("Used to validate requests from {brand}. Sent in the %{{codeStart}}webhook-signature%{{codeEnd}} HTTP header. %{{linkStart}}How to use a signing token?%{{linkEnd}}")]
         }}});
         format!("window.translations={data};")
     } else {
@@ -243,7 +269,11 @@ fn document(
         );
     }
     // shared/boards/show supplies a full-width content wrapper and a sidebar target.
-    let (page_classes, container, portal) = if boards_page(id) {
+    let (page_classes, container, portal) = if id == "projects:wikis:show" {
+        ("", "project-highlight-puc", "")
+    } else if id == "projects:wikis:pages" {
+        ("", "container-fluid container-limited", "")
+    } else if boards_page(id) {
         (
             " issue-boards-page gl-overflow-auto",
             "issue-boards-content js-focus-mode-board",
@@ -633,7 +663,19 @@ async fn project(
                 item(
                     "general",
                     text("General", "Общие"),
-                    &format!("{path}?view=settings"),
+                    &format!("{path}/edit"),
+                    active,
+                ),
+                item(
+                    "ci_cd",
+                    "CI/CD",
+                    &format!("{path}/-/settings/ci_cd"),
+                    active,
+                ),
+                item(
+                    "merge_request_settings",
+                    text("Merge requests", "Запросы на слияние"),
+                    &format!("{path}/-/settings/merge_requests"),
                     active,
                 ),
                 item(
@@ -781,7 +823,9 @@ fn navigation(
     let sidebar = escape(&sidebar.to_string());
     let command_palette = escape(&command_palette.to_string());
     let breadcrumbs = escape(&json!(breadcrumbs).to_string());
-    let layout = if id.ends_with(":milestones:show") {
+    let layout = if id.starts_with("projects:wikis:") {
+        " page-gutter has-wiki-sidebar"
+    } else if id.ends_with(":milestones:show") {
         " right-sidebar-expanded"
     } else if id == "groups:work_items:index" {
         " issuable-bulk-update-sidebar"
@@ -801,7 +845,7 @@ fn navigation(
  data-command-palette="{command_palette}" data-is-saas="false"></aside>
 <div class="broadcast-wrapper gl-rounded-lg gl-overflow-hidden"></div>
 <div class="panels-container gl-flex gl-gap-3">
-<div class="content-panels gl-flex-1 gl-w-full gl-flex gl-relative js-content-panels">
+<div class="content-panels gl-flex-1 gl-w-full gl-flex gl-gap-0 gl-relative js-content-panels gl-@container/content-panels">
 <div class="paneled-view static-panel js-static-panel js-paneled-view content-wrapper{panel}">
 <div class="panel-header gl-@container/panel"><div class="panel-header-inner js-panel-header-inner">
 <div id="js-vue-page-breadcrumbs-wrapper" data-testid="breadcrumb-links">

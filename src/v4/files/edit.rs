@@ -419,3 +419,43 @@ async fn publish(
     .await?;
     Ok((repo, new.to_owned()))
 }
+
+pub(in crate::v4) struct WebChange<'a> {
+    pub branch: &'a str,
+    pub start: &'a str,
+    pub path: String,
+    pub message: String,
+    pub content: Option<String>,
+    pub expected: Option<String>,
+}
+
+pub(in crate::v4) async fn web_change(
+    app: &App,
+    headers: &HeaderMap,
+    project: &str,
+    change: WebChange<'_>,
+) -> WebResult<()> {
+    let edit = CommitInput {
+        branch: change.branch.to_owned(),
+        start_branch: Some(change.start.to_owned()),
+        commit_message: change.message,
+        author_name: None,
+        author_email: None,
+    };
+    let action = Action {
+        action: if change.content.is_some() {
+            Operation::Create
+        } else {
+            Operation::Delete
+        },
+        file_path: change.path,
+        file: Content {
+            last_commit_id: change.expected,
+            content: change.content,
+            encoding: None,
+            execute_filemode: None,
+        },
+    };
+    publish(app, headers, project, edit, vec![action]).await?;
+    Ok(())
+}

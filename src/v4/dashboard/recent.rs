@@ -57,6 +57,7 @@ pub(in crate::v4) async fn record_page(
         return;
     }
     let kind = match page {
+        "projects:wikis:show" => Kind::Wiki,
         "projects:work_items:show" => Kind::Issue,
         "projects:merge_requests:show" => Kind::Review,
         _ => return,

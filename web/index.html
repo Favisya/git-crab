@@ -1,20 +1,4 @@
   <p id="notice" role="status" hidden></p>
-  <section id="planning-collection" class="work-items" hidden>
-    <h1 id="planning-collection-title"></h1>
-    <form id="planning-collection-form" class="planning-toolbar">
-      <label><span data-work-en="Search">Поиск</span><input name="search" type="search"></label>
-      <label><span data-work-en="State">Состояние</span><select name="state"><option value="" data-work-en="All">Все</option><option value="active" data-work-en="Active">Активные</option><option value="closed" data-work-en="Closed">Закрытые</option></select></label>
-      <div id="planning-collection-review-filters" class="planning-toolbar">
-        <label><span data-work-en="Labels">Метки</span><input name="labels"></label>
-        <label><span data-work-en="Milestone">Этап</span><input name="milestone"></label>
-        <label><span data-work-en="Sort by">Сортировка</span><select name="order_by"><option value="created_at" data-work-en="Created">Создание</option><option value="updated_at" data-work-en="Updated">Обновление</option><option value="title" data-work-en="Title">Название</option></select></label>
-        <label><span data-work-en="Direction">Порядок</span><select name="sort"><option value="desc" data-work-en="Descending">По убыванию</option><option value="asc" data-work-en="Ascending">По возрастанию</option></select></label>
-      </div>
-      <button data-work-en="Apply">Применить</button>
-    </form>
-    <ul class="panel" id="planning-collection-list"></ul><button id="planning-collection-more" data-work-en="Show more" hidden>Показать ещё</button>
-  </section>
-  <section id="repository-settings-page" hidden></section>
   <section id="ref-page" hidden></section>
   <section id="keys" hidden>
     <div class="heading"><h1>SSH keys</h1></div>
@@ -30,7 +14,6 @@
     </form>
     <p id="host-fingerprint" class="meta"></p>
   </section>
-  <section id="dashboard" aria-live="polite" hidden></section>
   <section id="projects" hidden>
     <div class="heading"><h1>Projects</h1><a id="new" href="/projects/new">Create project</a></div>
     <ul class="panel" id="list"></ul>
@@ -38,23 +21,6 @@
   <section id="group-index" hidden>
     <div class="heading"><h2>Groups</h2><a id="new-group" href="/groups/new">Create group</a></div>
     <ul id="groups-list" class="panel"></ul><button id="more-groups" hidden>More groups</button>
-  </section>
-  <section id="group-view" hidden>
-    <p class="crumb"><a href="/">Projects and groups</a> / <span id="group-parent"></span></p>
-    <h1 id="group-name"></h1>
-    <details id="group-creation-policy" hidden><summary>Creation permissions</summary>
-      <form id="group-creation-levels" class="issue-form">
-        <label>Who can create projects <select name="projects"><option value="noone">No one</option><option value="owner">Owners</option><option value="maintainer">Maintainers and Owners</option><option value="developer">Developers and above</option></select></label>
-        <label>Who can create subgroups <select name="subgroups"><option value="owner">Owners</option><option value="maintainer">Maintainers and Owners</option></select></label>
-        <button>Save creation permissions</button>
-      </form>
-    </details>
-    <section><div class="heading"><h2>Subgroups</h2><a id="new-subgroup" hidden>Create subgroup</a></div>
-      <ul id="subgroup-list" class="panel"></ul><button id="more-subgroups" hidden>More subgroups</button>
-    </section>
-    <section><div class="heading"><h2>Group projects</h2><a id="new-group-project" hidden>Create project in group</a></div>
-      <ul id="group-projects" class="panel"></ul><button id="more-group-projects" hidden>More projects</button>
-    </section>
   </section>
   <section id="project" hidden>
     <div class="heading" hidden><h1 id="project-name"></h1></div>
@@ -69,36 +35,12 @@
     </section>
     <p id="project-state" role="status" hidden></p>
     <p id="fork-parent" hidden></p>
-    <section id="wiki-view" data-testid="wiki-app" hidden>
-      <h2 id="wiki-heading" data-testid="page-heading">Wiki</h2>
-      <div id="wiki-actions">
-        <button id="wiki-edit" type="button" data-testid="wiki-edit-button" hidden>Edit</button>
-        <div id="wiki-stock-actions"></div>
-      </div>
-      <div id="wiki-empty" data-testid="wiki-empty-state" hidden>Page not found.
-        <a id="wiki-first" href="?view=wiki-new" title="Create your first page">Create the first page</a></div>
-      <article id="wiki-content" data-testid="wiki-page-content"></article>
-      <form id="wiki-form" hidden><label>Title <input name="title" data-testid="wiki-title-textbox" maxlength="1024" required></label>
-        <details><summary id="wiki-page-options">Page path</summary><label>Path from the wiki root <input name="path" data-testid="wiki-path-textbox" maxlength="1024" placeholder="The title determines the path"></label></details>
-        <button type="button" id="wiki-mode" data-testid="editing-mode-switcher">Rich text editor</button>
-        <label id="wiki-source-label">Content <textarea name="content" rows="12"></textarea></label>
-        <div id="wiki-rich" data-testid="content-editor" hidden>
-          <div class="toolbar" data-testid="formatting-toolbar"><details><summary data-testid="text-styles">Text style</summary>
-            <ul class="gl-new-dropdown-contents" id="wiki-styles"></ul></details>
-            <label>Attach a file <input type="file" data-testid="file-upload-field" id="wiki-upload"></label></div>
-          <div id="wiki-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Page content"></div>
-        </div>
-        <button type="submit" data-testid="wiki-submit-button">Save</button></form>
-      <nav aria-label="Wiki pages" class="wiki-page-details"><a id="wiki-all" data-testid="view-all-pages-button">All pages</a><ul id="wiki-pages" class="panel"></ul></nav>
-      <dialog id="wiki-commit-dialog" data-testid="commit-message-modal"><form id="wiki-confirm-form"><label>Commit message <input name="message" data-testid="wiki-message-textbox" maxlength="65536"></label><button data-testid="wiki-confirm-message">Commit changes</button><button type="button" id="wiki-cancel-commit">Cancel</button></form></dialog>
-    </section>
     <section id="packages-view" hidden>
       <h2 id="packages-heading">Package registry</h2><p id="packages-summary"></p>
       <ul id="packages-list" class="panel"></ul><button id="packages-more" type="button" hidden>Show more</button>
     </section>
     <section id="ci-view" hidden>
       <h2 id="ci-heading">Pipelines</h2><p id="ci-summary"></p><ul class="panel" id="ci-list"></ul>
-      <div id="pipelines-list-vue" class="gl-@container/panel" hidden></div>
       <button type="button" id="ci-more" hidden>Show more</button>
       <pre class="panel" id="ci-log" data-testid="job-log-content" hidden></pre>
       <div id="ci-pipeline-form" class="gl-@container/panel" hidden>
@@ -183,65 +125,6 @@
       <p id="compare-summary" aria-live="polite"></p>
       <details id="compare-history" hidden><summary>Commits</summary><ol class="panel" id="compare-commits"></ol></details>
       <div id="compare-files"></div>
-    </section>
-    <section id="settings-view" hidden>
-      <div id="project-state-actions" class="toolbar" hidden></div>
-      <!-- projects/remove_fork -->
-      <form id="project-identity" hidden>
-        <label>Project name <input name="title" maxlength="255" required></label>
-        <label>Project path <input name="path" maxlength="64" required></label>
-        <label>Project visibility
-          <select name="visibility">
-            <option value="private">Private</option>
-            <option value="internal">Internal</option>
-            <option value="public">Public</option>
-          </select>
-        </label>
-        <label>Issue access
-          <select name="issues_access_level">
-            <option value="disabled">Disabled</option>
-            <option value="private">Only project members</option>
-            <option value="enabled">Everyone with access to the project</option>
-          </select>
-        </label>
-        <button type="submit">Save project settings</button>
-      </form>
-      <form id="transfer-project" hidden><label>Destination group or personal namespace <input name="namespace" list="transfer-groups" maxlength="1299" required></label><datalist id="transfer-groups"></datalist><button>Transfer project</button></form>
-      <section id="export-project" hidden>
-        <h2>Project export</h2>
-        <p>The archive contains project data, including confidential issues. The link expires after 24 hours.</p>
-        <p role="status"></p>
-        <button type="button">Export project</button>
-        <a hidden download>Download archive</a>
-      </section>
-      <form id="discussion-policy" hidden>
-        <label>Merge method <select name="merge_method">
-          <option value="" disabled>Choose in the merge request</option>
-          <option value="ff">Fast-forward only</option>
-          <option value="merge">Merge commit</option>
-          <option value="rebase_merge">Merge commit with semi-linear history</option>
-        </select></label>
-        <label>Squash commits when merging <select name="squash_option">
-          <option value="default_off">Optional, off by default</option>
-          <option value="default_on">Optional, on by default</option>
-          <option value="always">Required</option><option value="never">Do not allow</option>
-        </select></label><label><input type="checkbox" name="required"> Require all discussions to be resolved before merging</label><button>Save merge rules</button></form>
-      <h2>Protected branches</h2>
-      <ul id="rule-list" class="panel"></ul>
-      <form id="rule-form" hidden>
-        <label>Branch or pattern <input name="pattern" maxlength="255" placeholder="release/*" required></label>
-        <label>Allowed to push <select name="push"><option value="0">No one</option><option value="30">Members with write access</option><option value="40">Maintainers and Owners</option></select></label>
-        <label>Allowed to merge <select name="merge"><option value="40">Maintainers and Owners</option><option value="30">Members with write access</option><option value="0">No one</option></select></label>
-        <label><input type="checkbox" name="force"> Allow force push</label>
-        <button>Protect</button>
-      </form>
-      <h2>Protected tags</h2>
-      <ul id="tag-rule-list" class="panel"></ul>
-      <form id="tag-rule-form" hidden>
-        <label>Tag or pattern <input name="pattern" maxlength="255" placeholder="v*" required></label>
-        <label>Allowed to create <select name="level"><option value="40">Maintainers and Owners</option><option value="30">Members with write access</option><option value="0">No one</option></select></label>
-        <button>Protect tag</button>
-      </form>
     </section>
     <section id="ce-merge-requests" class="mr-page" hidden></section>
     <section id="reviews-view" hidden>

@@ -146,8 +146,13 @@ def exercise(root, env):
                 for route in ("labels", "milestones", "milestones/1"):
                     status, _ = smoke.api(base, scope + route, "Bearer " + tokens["outsider"])
                     assert status == 404, (scope, route, status)
-            code, body = smoke.api(base, "/dashboard/milestones?state=all", "Bearer " + tokens["outsider"])
-            assert code == 200 and b"Project beta" not in body and b"Launch" not in body
+            outsider = browser.new_page(base_url=base)
+            sign_in(outsider, base, "outsider", password(env, "outsider"))
+            response = outsider.goto("/dashboard/milestones?state=all")
+            assert response.ok
+            expect(outsider.get_by_test_id("milestone-link")).to_have_count(0)
+            expect(outsider.locator("main")).not_to_contain_text("Project beta")
+            expect(outsider.locator("main")).not_to_contain_text("Launch")
             assert not errors, errors
             browser.close()
     print("PASS: CE labels, archiving, milestone dashboard, tabs, state transitions and access")

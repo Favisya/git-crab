@@ -1,5 +1,6 @@
 pub(super) mod activity;
 mod groups;
+pub(super) use groups::legacy_group;
 mod home_reviews;
 pub(super) mod recent;
 mod search;
@@ -107,6 +108,7 @@ pub fn routes() -> Router<App> {
         )
         .route("/assets/dashboard.js", get(script))
         .route("/api/dashboard/activity", get(activity::list))
+        .route("/{owner}/{project}/-/activity", get(activity::project_feed))
         .merge(super::profiles::routes())
         .route("/dashboard/groups.json", get(groups::browser_list))
         .route("/explore/groups.json", get(groups::browser_list))

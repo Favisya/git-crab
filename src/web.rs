@@ -9,6 +9,7 @@ use axum::{
 };
 
 pub(crate) mod brand;
+mod errors;
 mod pipeline_favicons;
 pub(crate) use pipeline_favicons::{asset as pipeline_favicon, path as pipeline_favicon_path};
 pub(crate) mod stock_settings;
@@ -63,9 +64,14 @@ pub(crate) fn auxiliary_page(
 pub(crate) async fn layout(
     State(app): State<App>,
     OriginalUri(uri): OriginalUri,
+    method: Method,
     headers: HeaderMap,
     mut response: Response,
 ) -> Response {
+    if response.status() == StatusCode::NOT_FOUND && method == Method::GET {
+        errors::render_not_found(&headers, uri.path(), &mut response);
+        return response;
+    }
     let Some(content) = response.extensions_mut().remove::<Content>() else {
         return response;
     };
@@ -229,8 +235,41 @@ pub async fn project(
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
         return Ok(response);
     }
+    if let Some((key, value)) =
+        url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).find(|(k, v)| {
+            k == "wiki" || (k == "view" && matches!(v.as_ref(), "wiki" | "wiki-pages" | "wiki-new"))
+        })
+    {
+        let slug = match (key.as_ref(), value.as_ref()) {
+            ("wiki", s) => Some(s),
+            (_, "wiki-pages") => Some("pages"),
+            (_, "wiki-new") => Some("new"),
+            _ => None,
+        };
+        let url = crate::v4::wiki::web::path(&app, &owner, &name, slug)?;
+        return Ok(Redirect::temporary(&url).into_response());
+    }
     // Older GitCrab bookmarks should use the same CE router as repository links.
     let filters = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    if filters
+        .clone()
+        .any(|(k, v)| k == "view" && v == "pipelines")
+    {
+        let mut destination = app
+            .origin
+            .join(&format!("{current}/{name}/-/pipelines"))
+            .map_err(internal)?;
+        destination
+            .query_pairs_mut()
+            .extend_pairs(filters.filter(|(k, _)| k != "view"));
+        return Ok(Redirect::temporary(destination.as_str()).into_response());
+    }
+    if filters.clone().any(|(k, v)| k == "view" && v == "settings") {
+        if metadata {
+            return Err(missing());
+        }
+        return Ok(Redirect::temporary(&format!("/{current}/{name}/edit")).into_response());
+    }
     if let Some((key, value)) = filters.clone().find(|(k, v)| {
         k == "milestone" || (k == "view" && matches!(v.as_ref(), "forks" | "labels" | "milestones"))
     }) {
@@ -285,8 +324,13 @@ pub async fn project(
             Some(&query.finish()),
         ));
     }
+    if !plain_home
+        && let Some(response) =
+            crate::v4::web_repository::legacy_blob(&app, &headers, &owner, &name, &uri).await?
+    {
+        return Ok(response);
+    }
     if plain_home
-        && !metadata
         && let Some(response) =
             crate::v4::web_repository::stock_project_overview(&app, &headers, &owner, &name).await?
     {
@@ -537,9 +581,21 @@ async fn review_revision(
                 (reference, None)
             }
         });
-    if page == "new" && download.is_none() {
+    if matches!(
+        page,
+        "new" | "new/diffs" | "new/branch_from" | "new/branch_to"
+    ) && download.is_none()
+    {
         return match project_owner_for(app, headers, owner, name, true).await {
-            Ok((current, _)) => Ok(review_page(headers, owner, &current, name, "/new", uri)),
+            Ok((current, _)) if current != owner => Ok(review_page(
+                headers,
+                owner,
+                &current,
+                name,
+                &format!("/{page}"),
+                uri,
+            )),
+            Ok(_) => stock::form::new_page(app, headers, &project_path, page, uri).await,
             Err(error) => {
                 repository_route_login(app, headers, method, uri, &project_path, error).await
             }
@@ -610,6 +666,9 @@ async fn review_revision(
     if !exists {
         return Err(missing());
     }
+    if tab == "edit" {
+        return stock::form::edit_page(app, headers, &project_path, iid).await;
+    }
     Ok(review_page(headers, owner, &current, name, &suffix, uri))
 }
 
@@ -652,6 +711,38 @@ async fn package_page(
         Redirect::temporary(&path),
     )
         .into_response())
+}
+
+pub(crate) async fn revision_post(
+    State(app): State<App>,
+    Path((_, _, kind, _)): Path<(String, String, String, String)>,
+    request: axum::extract::Request,
+) -> Response {
+    use axum::handler::Handler;
+    match kind.as_str() {
+        "wikis" => crate::v4::wiki::web::update.call(request, app).await,
+        "blob" => {
+            crate::v4::web_repository::stock_editor::remove
+                .call(request, app)
+                .await
+        }
+        "create" => {
+            crate::v4::web_repository::stock_editor::create
+                .call(request, app)
+                .await
+        }
+        "preview" => {
+            crate::v4::web_repository::stock_editor::preview
+                .call(request, app)
+                .await
+        }
+        "merge_requests" => {
+            crate::v4::web_repository::stock_merge_request::form::update
+                .call(request, app)
+                .await
+        }
+        _ => missing().into_response(),
+    }
 }
 
 pub async fn revision(
@@ -806,6 +897,9 @@ pub async fn revision(
             &format!("{owner}/{name}"),
         )
         .await;
+    }
+    if kind == "autocomplete_sources" && reference == "wikis" {
+        return crate::v4::wiki::web::autocomplete(&app, &headers, &owner, &name).await;
     }
     if kind == "wikis" {
         return wiki_page(&app, &headers, &owner, &name, Some(&reference), &uri).await;
@@ -1005,36 +1099,11 @@ async fn wiki_page(
     slug: Option<&str>,
     uri: &axum::http::Uri,
 ) -> WebResult<Response> {
-    let current = crate::v4::wiki::web_owner(app, headers, &format!("{owner}/{name}")).await?;
-    if current == owner {
-        return Ok(render_page(
-            headers,
-            crate::v4::web_repository::guest(headers),
-        ));
-    }
-    let mut url = app.origin.clone();
-    url.path_segments_mut()
-        .map_err(|_| internal("Invalid project URL"))?
-        .clear()
-        .extend(current.split('/'))
-        .extend([name, "-", "wikis"])
-        .extend(slug.into_iter().flat_map(|s| s.split('/')));
-    url.set_query(uri.query());
-    Ok(Redirect::temporary(url.as_str()).into_response())
-}
-pub async fn wiki_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../web/wiki.js"),
-    )
+    crate::v4::wiki::web::show(app, headers, owner, name, slug, uri).await
 }
 
 pub async fn shell_asset(Path(asset): Path<String>) -> Response {
     let (kind, body): (&str, &'static [u8]) = match asset.as_str() {
-        "group-settings.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../web/settings/group-settings.js"),
-        ),
         "brand.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../web/shell/brand.js"),
@@ -1061,11 +1130,7 @@ pub async fn work_item_css() -> impl IntoResponse {
 pub async fn work_item_script() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        concat!(
-            include_str!("../web/work-items.js"),
-            "\n",
-            include_str!("../web/boards.js")
-        ),
+        include_str!("../web/work-items.js"),
     )
 }
 

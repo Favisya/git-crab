@@ -1,0 +1,30 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5 gl-mb-3">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+<div class="gl-inline-flex gl-items-center gl-gap-3">
+{name} {badges}
+</div>
+
+</h1>
+<div class="page-heading-actions gl-self-start gl-flex gl-flex-wrap gl-items-center gl-gap-3 gl-w-full gl-shrink-0 @sm/panel:gl-w-auto @md/panel:gl-mt-1 @lg/panel:gl-mt-2" data-testid="page-heading-actions">
+<div id="js-admin-user-actions" aria-label="{actions_label}" data-user="{user}" data-paths="{paths}"></div>
+</div></div></header>
+<ul class="nav gl-tabs-nav" role="tablist">
+<li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item active gl-tab-nav-item-active" href="/admin/users/{username}">Account</a></li>
+</ul>
+<div class="gl-mb-3"></div>
+<div class="row">
+<div class="gl-col-md-6">
+<div class="gl-card gl-mb-5">
+<div class="gl-card-header">{name}</div>
+<div class="gl-card-body gl-py-2"><ul class="content-list">
+{summary}
+</ul></div></div>
+<div class="gl-card gl-mb-5">
+<div class="gl-card-header">Account</div>
+<div class="gl-card-body gl-py-2"><ul class="content-list">
+{details}
+</ul></div></div></div></div>

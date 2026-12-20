@@ -33,10 +33,12 @@ def exercise(root, env):
                 page.goto(listing)
                 main.get_by_role("link", name="New snippet").click()
                 title = main.get_by_role("textbox", name="Title", exact=True)
-                title.fill(name)
                 main.get_by_placeholder("File name (e.g. test.rb)").fill("example.txt")
                 main.locator(".monaco-editor .view-lines").first.click()
                 page.keyboard.insert_text("example")
+                expect(main.locator(".monaco-editor .view-lines").first).to_contain_text("example")
+                # CE debounces changes to its source editor for 250 ms.
+                title.press_sequentially(name, delay=35)
                 if personal:
                     main.get_by_role("radio", name="Public").check(force=True)
                 main.get_by_role("button", name="Create snippet").click()

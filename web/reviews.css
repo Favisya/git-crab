@@ -23,16 +23,11 @@
 .mr-page small { display:block; color:var(--mr-muted); font-size:12px; line-height:18px; }
 .mr-updated { position:absolute; top:12px; right:16px; }
 .mr-label { display:inline-block; background:#ececef; border-radius:12px; padding:0 6px; margin:3px; font-size:12px; }
-.mr-page-footer,.mr-form-buttons,.mr-action-bar { display:flex; align-items:center; gap:8px; }
+.mr-page-footer,.mr-action-bar { display:flex; align-items:center; gap:8px; }
 .mr-page-footer,.mr-action-bar { justify-content:flex-end; margin:20px 0; }
 .mr-page-footer select { width:auto; }
 .mr-empty { text-align:center; padding:64px 12px; }
 .mr-empty h2 { margin-bottom:16px; }
-.mr-compare-columns,.mr-compare-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; }
-.mr-compare-choices { gap:8px; }
-.mr-compare-choices button,.mr-compare-choices select { min-width:0; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; justify-content:space-between; }
-.mr-compare-columns { margin:12px 0 24px; }
-.mr-branch-note { color:var(--mr-muted); padding:20px 0; min-height:56px; }
 .mr-chooser { position:relative; display:inline-block; max-width:100%; }
 .mr-chooser>button::after { content:""; margin-left:10px; border:solid currentColor; border-width:0 1px 1px 0; width:6px; height:6px; transform:rotate(45deg); }
 .mr-popover { z-index:5; position:absolute; top:100%; left:0; min-width:240px; max-width:min(320px,88vw); padding:8px; border-radius:8px; background:#fff; border:1px solid #dcdcde; box-shadow:0 4px 12px #1f1e241f; }
@@ -40,20 +35,12 @@
 .mr-popover ul { list-style:none; padding:0; margin:4px 0 0; max-height:240px; overflow:auto; }
 .mr-popover li>button { width:100%; justify-content:flex-start; border:0; }
 .mr-popover [aria-selected=true]>button { background:#ececef; }
-.mr-new-form { display:flex; flex-direction:column; align-items:flex-start; gap:12px; margin:12px 0 24px; }
 .mr-form-label { width:100%; display:grid; gap:6px; font-weight:600; }
 .mr-form-label input,.mr-form-label textarea { font-weight:400; padding:6px 10px; border-radius:6px; width:100%; }
 .mr-form-label textarea { min-height:130px; }
-.mr-check { display:flex; align-items:center; gap:6px; }
-.mr-page .mr-help { margin:-10px 0 8px 24px; }
-.mr-metadata-fields { display:flex; flex-direction:column; gap:12px; }
-.mr-metadata-fields strong { display:block; margin-bottom:4px; }
-.mr-page .mr-text-button { border:0; color:#1068bf; background:none; }
-.mr-branch-summary a { margin-left:12px; }
-.mr-branch-summary code,.mr-branch-chip { background:#d9e9ff; color:#274d73; border-radius:4px; padding:1px 4px; font:12px/18px ui-monospace,monospace; }
-.mr-notice { border:1px solid #e4c15e; padding:12px; border-radius:6px; }
+.mr-branch-chip { background:#d9e9ff; color:#274d73; border-radius:4px; padding:1px 4px; font:12px/18px ui-monospace,monospace; }
 .mr-patch { white-space:pre; overflow:auto; }
-@media(max-width:750px) { .mr-compare-columns { grid-template-columns:1fr; gap:12px; } .mr-updated { position:static; } }
+@media(max-width:750px) { .mr-updated { position:static; } }
 #review-view.mr-detail .mr-heading { font-weight:600; color:#17171c; letter-spacing:-.038em; margin:0 0 5px; font-size:28px; line-height:36px; }
 .mr-detail-summary { display:flex; align-items:center; gap:4px; flex-wrap:wrap; color:#626168; margin-bottom:14px; }
 .mr-detail-summary strong { color:#333238; }
@@ -156,8 +143,8 @@
 .mr-side-attributes:not([open]) { text-align:right; }
 .mr-side-field a.mr-participant { display:inline-block; padding:4px 4px 0 0; }
 .mr-participant img { border-radius:50%; }
-.mr-detail .work-editor, .mr-new-form .work-editor { background:var(--gl-background-color-default, #fff); }
-.mr-detail .work-editor textarea, .mr-new-form .work-editor textarea { min-height:110px; border:0; border-radius:0; outline-offset:-2px; }
+.mr-detail .work-editor { background:var(--gl-background-color-default, #fff); }
+.mr-detail .work-editor textarea { min-height:110px; border:0; border-radius:0; outline-offset:-2px; }
 .mr-detail .work-editor textarea[hidden], .mr-page .work-editor-tools[hidden], .mr-page .work-preview[hidden] { display:none; }
 .mr-page .mr-prose { white-space:normal; color:inherit; overflow-wrap:anywhere; }
 .mr-page .mr-prose p { margin:0 0 12px; }
@@ -169,5 +156,4 @@
 .mr-page .mr-prose th, .mr-page .mr-prose td { border:1px solid #dcdcde; padding:4px 8px; }
 .mr-page .mr-prose img { max-width:100%; }
 
-.mr-new-form .work-editor { width:100%; }
 .mr-comment-actions { display:flex; gap:4px; align-items:center; }

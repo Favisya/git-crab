@@ -22,6 +22,7 @@ pub(super) mod markdown;
 pub(crate) mod stock_artifacts;
 mod stock_blob;
 pub(crate) mod stock_compare;
+pub(crate) mod stock_editor;
 pub(crate) mod stock_environment;
 pub(crate) mod stock_job;
 pub(crate) mod stock_lists;
@@ -114,10 +115,70 @@ pub(crate) async fn stock_project_overview(
     {
         return Ok(None);
     }
-    let (project, repo) = readable_repository(app, headers, &format!("{owner}/{project}")).await?;
+    let actor = viewer(app, headers).await?;
+    let project = find_from(app, &actor, &format!("{owner}/{project}"), VISIBLE_PROJECTS).await?;
+    if !project.code_visible() {
+        return stock_blob::overview(
+            app,
+            &project,
+            &actor,
+            crate::sessions::page_locale(headers),
+            stock_overview::View::Activity(headers),
+        )
+        .await
+        .map(Some);
+    }
+    let (project, repo) = open_repository(app, actor, project)?;
     stock_blob::project(app, &project, &repo, crate::sessions::page_locale(headers))
         .await
         .map(Some)
+}
+
+pub(crate) async fn legacy_blob(
+    app: &App,
+    headers: &HeaderMap,
+    owner: &str,
+    name: &str,
+    uri: &Uri,
+) -> WebResult<Option<Response>> {
+    let params = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    let param = |name: &str| params.clone().find_map(|(k, v)| (k == name).then_some(v));
+    let kind = match param("view").as_deref() {
+        Some("file") => "blob",
+        Some("tree") => "tree",
+        Some("new-file") => "new",
+        Some("edit-file") => "edit",
+        _ => return Ok(None),
+    };
+    let (project, _) = readable_repository(app, headers, &format!("{owner}/{name}")).await?;
+    let raw = param("ref");
+    let (reference, namespace) = match raw.as_deref() {
+        None | Some("HEAD") | Some("") => (project.default_branch.as_str(), Some("heads")),
+        Some(r) if r.starts_with("refs/heads/") => (&r[11..], Some("heads")),
+        Some(r) if r.starts_with("refs/tags/") => (&r[10..], Some("tags")),
+        Some(r) => (r, None),
+    };
+    let path = param("path").unwrap_or_default();
+    clean_path(&path)?;
+    let mut url = stock_shell::with_path(
+        &app.origin,
+        owner
+            .split('/')
+            .chain([name, "-", kind])
+            .chain(reference.split('/'))
+            .chain(path.split('/').filter(|s| !s.is_empty())),
+    )?;
+    if let Some(namespace) = namespace {
+        url.query_pairs_mut().append_pair("ref_type", namespace);
+    }
+    for (key, value) in
+        params.filter(|(k, _)| matches!(k.as_ref(), "blame" | "ignore_revs" | "plain" | "line"))
+    {
+        url.query_pairs_mut().append_pair(&key, &value);
+    }
+    Ok(Some(
+        Redirect::temporary(&url[url::Position::BeforePath..]).into_response(),
+    ))
 }
 
 pub(crate) async fn history_root(
@@ -597,25 +658,17 @@ pub(crate) async fn browse(
                 )
                 .await;
             }
-            let eligible =
-                kind == "blob" && (assets.repository_pages || markdown::supports_path(path));
-            if eligible {
-                match markdown::read_text(&repo, &sha, path).await {
-                    Ok(Some(_)) => {
-                        return stock_blob::page(
-                            app,
-                            &info,
-                            &repo,
-                            reference,
-                            path,
-                            ref_type.as_deref(),
-                            stock_blob::View::Blob(crate::sessions::page_locale(headers)),
-                        )
-                        .await;
-                    }
-                    Ok(None) | Err(crate::access::WebError(StatusCode::PAYLOAD_TOO_LARGE, _)) => {}
-                    Err(error) => return Err(error),
-                }
+            if kind == "blob" && (assets.repository_pages || markdown::supports_path(path)) {
+                return stock_blob::page(
+                    app,
+                    &info,
+                    &repo,
+                    reference,
+                    path,
+                    ref_type.as_deref(),
+                    stock_blob::View::Blob(crate::sessions::page_locale(headers)),
+                )
+                .await;
             }
         }
         if kind == "commits" {
@@ -635,6 +688,10 @@ pub(crate) async fn browse(
             };
             return super::web_history::page(app, headers, &info, &repo, revision).await;
         }
+    }
+    if matches!(kind, "new" | "edit") && stock_shell::enabled(app) {
+        return stock_editor::page(app, headers, &info, &repo, reference, path, kind == "edit")
+            .await;
     }
     let mut location = url::form_urlencoded::Serializer::new(String::from(guest(headers)));
     location

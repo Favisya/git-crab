@@ -3,7 +3,6 @@
 const byId = id => document.getElementById(id);
 const pathParts = location.pathname.split("/").filter(Boolean);
 const separator = pathParts.indexOf("-");
-const wikiPath = separator >= 2 && pathParts[separator + 1] === "wikis";
 const mergeRequestPath = separator >= 2 && pathParts[separator + 1] === "merge_requests";
 const params = new URLSearchParams(location.search);
 const parts = separator >= 2 ? pathParts.slice(0,separator) : pathParts;
@@ -19,11 +18,6 @@ if (repositoryPath) {
       if (repositoryLocation.has(key)) params.set(key, repositoryLocation.get(key));
     }
   }
-}
-if (wikiPath) {
-  const page = pathParts.slice(separator + 2).map(decodeURIComponent).join("/");
-  if (!page || page === "pages") params.set("view", page ? "wiki-pages" : "wiki");
-  else params.set("wiki",page);
 }
 if (mergeRequestPath) {
   const number = pathParts[separator + 2];
@@ -100,54 +94,6 @@ async function index() {
   }
   if (!list.length) node("li", "No projects available.", byId("list"));
   for (const p of list) link(node("li", "", byId("list")), p.owner + " / " + p.name, "/" + p.owner + "/" + p.name);
-}
-async function groupPage(existing) {
-  const group=existing || await json("/api/v4/groups/"+encodeURIComponent(params.get("group")));
-  const url="/api/v4/groups/"+group.id;
-  document.title=group.full_name+" · GitCrab";
-  byId("group-view").hidden=false;
-  byId("group-name").textContent=group.full_name;
-  const parent=byId("group-parent");
-  parent.textContent=group.full_path;
-  if (group.parent_id) {
-    const parentPath=group.full_path.split("/").slice(0,-1).join("/");
-    const response=await requestApi("/api/v4/groups/"+group.parent_id);
-    if (response.ok) {
-      parent.replaceChildren();link(parent,parentPath,(await response.json()).web_url);parent.append(" / "+group.path);
-    }
-  }
-  const canManage=group.access_level===50;
-  if (group.description) node("p",group.description,parent);
-  if (canManage) {
-    link(parent,"General settings",group.web_url+"/-/edit");
-    byId("group-creation-policy").hidden=false;
-    const form=byId("group-creation-levels");
-    form.elements.projects.value=group.project_creation_level;
-    form.elements.subgroups.value=group.subgroup_creation_level;
-    form.onsubmit=e=>{e.preventDefault();run(async()=>{
-      await sendJson(url,{project_creation_level:form.elements.projects.value,subgroup_creation_level:form.elements.subgroups.value},"PUT");
-      location.reload();
-    });};
-  }
-  const minimum={noone:51,owner:50,maintainer:40,developer:30};
-  if (group.access_level>=minimum[group.subgroup_creation_level]) {
-    const link=byId("new-subgroup");
-    link.href=`/groups/new?parent_id=${group.id}#create-group-pane`;
-    link.hidden=false;
-  }
-  if (group.access_level>=minimum[group.project_creation_level]) {
-    const link=byId("new-group-project");
-    link.href=`/projects/new?namespace_id=${group.id}#blank_project`;
-    link.hidden=false;
-  }
-  async function section(path,id,more,empty,render) {
-    const list=byId(id);await issuePages(url+path,list,byId(more),render);
-    if (!list.children.length) node("li",empty,list);
-  }
-  await Promise.all([
-    section("/subgroups","subgroup-list","more-subgroups","No subgroups yet.",(g,row)=>link(row,g.name,g.web_url)),
-    section("/projects","group-projects","more-group-projects","No projects yet.",(p,row)=>link(row,p.name,p.web_url))
-  ]);
 }
 function lineAuthors(fileApi,sha,source) {
   const toggle=byId("show-blame"),view=byId("blame-view"),more=byId("blame-more");
@@ -286,14 +232,9 @@ async function project() {
   const showCommit = params.get("view") === "commit";
   const showReviews = params.get("view") === "reviews";
   const showComparison = params.get("view") === "compare";
-  const showSettings = params.get("view") === "settings";
   const reviewId = params.get("review");
   const showCI=params.get("view")==="pipelines" || params.has("pipeline") || params.has("job");
   projectWikiLinks = await json("/api/project-navigation/wiki/"+encodeURIComponent(info.path_with_namespace));
-  if (params.has("wiki") || ["wiki", "wiki-pages"].includes(params.get("view"))) {
-    await wikiView(info, projectApi);
-    return;
-  }
   if (params.get("view")==="packages" || params.has("package")) {
     byId("code-view").hidden=true;
     byId("packages-view").hidden=false;
@@ -331,7 +272,6 @@ async function project() {
     const api=projectApi+"/pipelines";
     const id=params.get("pipeline");
     const writerLevel=effectiveLevel(info);
-    const canCreate=writerLevel>=30 && !info.archived && !info.marked_for_deletion_on;
     const webApi="/api/ui/projects/"+info.id+"/pipelines";
     if (id==="new") {
       const mrIid=params.get("merge_request_iid");
@@ -384,20 +324,6 @@ async function project() {
           }
           return response.json();
         },
-      });
-      return;
-    }
-    if (!id && !params.has("job")) {
-      const account = repositoryLocation.has("guest") ? {} : await json("/api/account");
-      document.title = projectTitle(info, repoText("Pipelines", "Конвейеры"));
-      byId("ci-heading").hidden=true;
-      byId("ci-summary").hidden=true;
-      byId("ci-list").hidden=true;
-      byId("pipelines-list-vue").hidden=false;
-      const {mountPipelineList}=await loadGitLabUI("pipeline-list");
-      await mountPipelineList(byId("pipelines-list-vue"), {
-        projectId:info.id, projectPath, defaultBranch:info.default_branch,
-        canCreate, username:account.username,
       });
       return;
     }
@@ -469,14 +395,11 @@ async function project() {
     }
     return;
   }
-  byId("code-view").hidden = Boolean(showCommit || reviewId || showReviews || showSettings || showComparison);
+  byId("code-view").hidden = Boolean(showCommit || reviewId || showReviews || showComparison);
   if (showCommit) await showCommitDetail(params.get("sha"), info);
-  else if (reviewId && mergeRequestPath && pathParts[separator+3]==="edit") await mrEditPage(info,reviewId);
   else if (reviewId) await renderReview(reviewId);
-  else if (showReviews && mergeRequestPath && pathParts[separator + 2] === "new") await mrNewPage(info);
   else if (showReviews && mergeRequestPath) await mrPageList(info);
   else if (showReviews) await reviewList(info);
-  else if (showSettings) await settings(info);
   else if (showComparison) await compareView();
   else await repositoryView(info);
 }
@@ -954,190 +877,6 @@ function lineComments(url, refs, add) {
   };
 }
 
-const protectionLevels={0:"No one",30:"Members with write access",40:"Maintainers and Owners"};
-async function protectionRules(url) {
-  const items=[];
-  for (let page=1; ; page++) {
-    const rules=await json(url+"?per_page=100&page="+page);
-    items.push(...rules);
-    if (rules.length<100) return items;
-  }
-}
-async function tagRules(canManage) {
-  const url=projectApi+"/protected_tags";
-  const list=byId("tag-rule-list");
-  list.replaceChildren();
-  for (const rule of await protectionRules(url)) {
-    const row=node("li","",list);
-    node("code",rule.name,row);
-    node("small",protectionLevels[rule.create_access_levels[0].access_level],row);
-    if (canManage) action(row,"Unprotect tag",async()=>{
-      await sendJson(url+"/"+encodeURIComponent(rule.name),undefined,"DELETE");
-      await tagRules(true);
-    });
-  }
-  if (!list.children.length) node("li","No protected tags yet.",list);
-  const form=byId("tag-rule-form");
-  form.hidden=!canManage;
-  form.onsubmit=event=>{
-    event.preventDefault();
-    run(async()=>{
-      await sendJson(url,{name:form.elements.pattern.value,create_access_level:Number(form.elements.level.value)});
-      form.reset();
-      await tagRules(true);
-    });
-  };
-}
-async function settings(project) {
-  if (!project) project = await json(projectApi);
-  document.title = projectTitle(project, repoText("Settings", "Настройки"));
-  const api = nativeProject;
-  const rulesUrl=projectApi+"/protected_branches";
-  configureExport(project.id, effectiveLevel(project)>=40);
-  const frozen = project.archived || Boolean(project.marked_for_deletion_on);
-  const owner = effectiveLevel(project)>=50;
-  const canManage = effectiveLevel(project)>=40 && !frozen;
-  const actions = byId("project-state-actions");
-  actions.replaceChildren();
-  actions.hidden = !owner;
-  if (owner) {
-    const target = "/api/v4/projects/" + project.id;
-    const change = async (path, method = "POST") => {
-      await sendJson(target + path, undefined, method);
-      const updated = await json(target);
-      location.href = updated.web_url + "?view=settings";
-    };
-    if (project.marked_for_deletion_on) {
-      action(actions, "Restore project", () => change("/restore"));
-      action(actions, "Permanently delete project", async () => {
-        const path = project.path_with_namespace;
-        const confirmPath = window.prompt("This action cannot be undone. Enter the full project path to confirm.\n" + path);
-        if (confirmPath === null) return;
-        if (confirmPath !== path) throw new Error("The project path does not match.");
-        await sendJson(target + "?" + new URLSearchParams({permanently_remove:"true", full_path:path}), undefined, "DELETE");
-        location.href = "/dashboard/projects";
-      });
-    } else {
-      action(actions, project.archived ? "Unarchive project" : "Archive project",
-        () => change(project.archived ? "/unarchive" : "/archive"));
-      action(actions, "Mark for deletion", async () => {
-        if (window.confirm("Mark this project for deletion and disable writes?")) await change("", "DELETE");
-      });
-    }
-  }
-  const identity=byId("project-identity");
-  identity.hidden=!canManage;
-  if (!identity.hidden) {
-    const fields=identity.elements;
-    fields.title.value=project.name;
-    fields.path.value=project.path;
-    fields.visibility.value=project.visibility;
-    for (const field of [fields.title, fields.path, fields.visibility]) {
-      field.disabled=!owner;
-      field.closest("label").hidden=!owner;
-    }
-    fields.issues_access_level.value=project.issues_access_level;
-    identity.onsubmit=event=>{
-      event.preventDefault();
-      run(async()=>{
-        const changes={};
-        if (fields.title.value!==project.name) changes.name=fields.title.value;
-        if (fields.path.value!==project.path) changes.path=fields.path.value;
-        if (fields.visibility.value!==project.visibility) changes.visibility=fields.visibility.value;
-        if (fields.issues_access_level.value!==project.issues_access_level)
-          changes.issues_access_level=fields.issues_access_level.value;
-        if (!Object.keys(changes).length) return;
-        const updated=await (await sendJson("/api/v4/projects/"+project.id,changes,"PUT")).json();
-        location.href=updated.web_url+"?view=settings";
-      });
-    };
-  }
-  const transfer=byId("transfer-project");
-  transfer.hidden=!owner || frozen;
-  if (!transfer.hidden) {
-    const input=transfer.elements.namespace;
-    let timer;
-    async function suggest() {
-      const term=input.value;
-      const groups=await json(projectApi+"/transfer_locations?"+new URLSearchParams({search:term,per_page:"20"}));
-      if(term!==input.value) return;
-      const list=byId("transfer-groups");
-      list.replaceChildren();
-      for(const group of groups) node("option",group.name,list).value=group.full_path;
-    }
-    input.onfocus=()=>run(suggest);
-    input.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>run(suggest),180);};
-  }
-  transfer.onsubmit=e=>{e.preventDefault();run(async()=>{
-    const moved=await (await sendJson("/api/v4/projects/"+project.id+"/transfer",{namespace:transfer.elements.namespace.value},"PUT")).json();
-    location.href=moved.web_url+"?view=settings";
-  });};
-  const policy=byId("discussion-policy");
-  policy.hidden=!canManage;
-  policy.elements.required.checked=project.only_allow_merge_if_all_discussions_are_resolved;
-  policy.elements.squash_option.value=project.squash_option;
-  policy.elements.merge_method.value=project.merge_method || "";
-  policy.onsubmit=e=>{e.preventDefault();run(async()=>{
-    const settings={only_allow_merge_if_all_discussions_are_resolved:policy.elements.required.checked,squash_option:policy.elements.squash_option.value};
-    if (policy.elements.merge_method.value) settings.merge_method=policy.elements.merge_method.value;
-    await sendJson(projectApi,settings,"PUT");
-    notice("Merge rules saved.");
-  });};
-  byId("settings-view").hidden = false;
-  const list = byId("rule-list");
-  list.replaceChildren();
-  const rules=await protectionRules(rulesUrl);
-  for (const rule of rules) {
-    const row = node("li", "", list);
-    node("code",rule.name,row);
-    node("small","Push · "+protectionLevels[rule.push_access_levels[0].access_level]+
-      " · Merge · "+protectionLevels[rule.merge_access_levels[0].access_level]+(rule.allow_force_push?" · Force push allowed":""),row);
-    if (canManage) action(row, "Unprotect", async () => {
-      await sendJson(rulesUrl+"/"+encodeURIComponent(rule.name),undefined,"DELETE");
-      await settings();
-    });
-  }
-  if (!rules.length) node("li", "No protection rules yet.", list);
-  const form = byId("rule-form");
-  form.hidden = !canManage;
-  await tagRules(canManage);
-  if (!canManage) return;
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      await sendJson(rulesUrl,{name:form.elements.pattern.value,push_access_level:Number(form.elements.push.value),
-        merge_access_level:Number(form.elements.merge.value),allow_force_push:form.elements.force.checked});
-      form.reset();
-      await settings();
-    });
-  };
-}
-let exportPoll;
-function configureExport(id, allowed) {
-  clearTimeout(exportPoll);
-  const panel=byId("export-project");
-  panel.hidden=!allowed;
-  if (!allowed) return;
-  const button=panel.querySelector("button");
-  const link=panel.querySelector("a");
-  const status=panel.querySelector('[role="status"]');
-  const endpoint="/api/v4/projects/"+id+"/export";
-  async function refresh() {
-    const data=await json(endpoint);
-    const state=data.export_status;
-    status.textContent=({queued:"Export queued.",started:"Preparing archive.",failed:"Failed to prepare archive.",finished:"Archive ready."})[state]||"";
-    link.hidden=state!=="finished";
-    if (!link.hidden) link.href=endpoint+"/download";
-    button.disabled=state==="started" || state==="queued";
-    if (button.disabled) exportPoll=setTimeout(()=>run(refresh),2000);
-  }
-  button.onclick=()=>run(async()=>{
-    button.disabled=true;
-    try { await sendJson(endpoint); }
-    finally { await refresh(); }
-  });
-  run(refresh);
-}
 function action(row, title, callback) {
   const button = node("button", title, row);
   button.type = "button";
@@ -1318,5 +1057,4 @@ function todoButton(button, target) {
     button.disabled = true;
   });
 }
-const repositorySettings = separator >= 2 && pathParts.slice(separator+1,separator+3).join("/") === "settings/repository";
-run(dashboardRoute() || (repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("group") ? groupPage : params.get("view")==="keys" ? keys : index));
+run(projectPath ? project : params.get("view")==="keys" ? keys : index);

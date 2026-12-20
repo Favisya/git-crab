@@ -67,7 +67,7 @@ pub(super) async fn locations(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Target {
-    group_id: Option<i64>,
+    pub(super) group_id: Option<i64>,
 }
 
 async fn validate(

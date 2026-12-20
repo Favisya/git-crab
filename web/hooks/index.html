@@ -1,0 +1,41 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+{notice}
+<section class="settings-section js-search-settings-section"{tracking}>
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">
+{title}
+</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">
+Use <a target="_blank" rel="noopener noreferrer" href="{docs}">webhooks</a> to send notifications to external applications in response to events in a GitCrab project or group.
+</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<section class="gl-mt-3 crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong js-toggle-container " data-testid="haml-crud" id="system-hooks"><header class="crud-header gl-relative gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-2 gl-rounded-t-lg gl-py-0 gl-pr-2 gl-pl-3 @md/panel:gl-flex-nowrap">
+<div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">{title}
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="hook-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#hook"></use></svg>
+<span>
+{count}
+</span>
+</span>
+</h2></div>
+<div class="gl-flex gl-gap-3 gl-items-start gl-my-3" data-testid="crud-actions">
+<button data-testid="crud-action-toggle" class="gl-button btn btn-sm btn-default  js-toggle-button js-toggle-content" type="button"><span class="gl-button-text">
+Add new webhook
+</span>
+</button></div>
+</header>
+<div class="gl-bg-default gl-mb-2 gl-rounded-lg gl-p-3 js-toggle-content gl-hidden" data-testid="crud-form">
+{form}
+</div>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+{items}
+</div>
+</section>
+</div>
+</section>

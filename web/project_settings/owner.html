@@ -1,0 +1,68 @@
+<div class="gl-card">
+<div class="gl-card-header">
+<div class="gl-flex gl-grow">
+<h4 class="gl-text-base gl-leading-24 gl-m-0">Change path</h4>
+</div>
+<p class="gl-text-subtle gl-text-sm gl-m-0">
+A project’s repository name defines its URL (the one you use to access the project via a browser). <a target="_blank" rel="noopener noreferrer" href="/help/user/project/working_with_projects.md#rename-a-repository">Learn more.</a>
+</p>
+
+</div>
+<div class="gl-card-body">
+
+<form class="edit_project" id="edit_project_{id}" action="/{path}/-/settings/general" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><div class="form-group">
+<ul>
+<li>Be careful. Renaming a project's repository can have unintended side effects.</li>
+<li>You will need to update your local repositories to point to the new location.</li>
+</ul>
+<label class="label-bold" for="project_path">Path</label>
+<div class="form-group">
+<div class="input-group">
+<div class="input-group-prepend">
+<div class="input-group-text">
+{base}
+</div>
+</div>
+<input class="form-control gl-form-input-xl" data-testid="project-path-field" type="text" value="{slug}" name="project[path]" id="project_path">
+</div>
+</div>
+</div>
+<button class="gl-button btn btn-md btn-confirm btn-danger-secondary" data-testid="change-path-button" type="submit"><span class="gl-button-text">
+Change path
+</span>
+
+</button>
+</form>
+</div>
+</div>
+<div class="gl-card" data-testid="transfer-project-content">
+<div class="gl-card-header">
+<div class="gl-flex gl-grow">
+<h4 class="gl-text-base gl-leading-24 gl-m-0">Transfer project</h4>
+</div>
+<p class="gl-text-subtle gl-text-sm gl-m-0">
+Transfer your project into another namespace. <a target="_blank" rel="noopener noreferrer" href="/help/user/project/working_with_projects.md#transfer-a-project">Learn more.</a>
+</p>
+
+</div>
+<div class="gl-card-body">
+<form class="js-project-transfer-form" id="transfer-project-form" action="/{path}/-/settings/general/transfer" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="put" autocomplete="off"><div class="form-group gl-mb-0">
+<p>
+A project’s repository name defines its URL (the one you use to access the project via a browser) and its place on the file disk where GitCrab is installed. <a target="_blank" rel="noopener noreferrer" href="/help/user/project/working_with_projects.md#rename-a-repository">Learn more.</a>
+</p>
+<p>
+Don't have a group?
+<a target="_blank" href="/groups/new">Create one</a>
+</p>
+<p class="gl-font-bold">Things to be aware of before transferring:</p>
+<ul>
+<li>Be careful. Changing the project's namespace can have unintended side effects.</li>
+<li>You can only transfer the project to namespaces you manage.</li>
+<li>You will need to update your local repositories to point to the new location.</li>
+</ul>
+<input type="hidden" name="new_namespace_id" id="new_namespace_id" autocomplete="off">
+<div class="js-transfer-project-form" data-button-text="Transfer project" data-confirm-button-text="Transfer project" data-confirm-danger-message="You are about to transfer &lt;code class=&quot;gl-whitespace-pre-wrap&quot;&gt;{path}&lt;/code&gt; to another namespace. This action changes the &lt;a target=&quot;_blank&quot; rel=&quot;noopener&quot; href=&quot;/help/user/group/manage.md#change-a-groups-path&quot;&gt;project&amp;#39;s path&lt;/a&gt; and can lead to &lt;a target=&quot;_blank&quot; rel=&quot;noopener&quot; href=&quot;/help/user/project/repository/_index.md#repository-path-changes&quot;&gt;data loss&lt;/a&gt;." data-phrase="{path}" data-project-id="{id}" data-show-user-transfer-locations="true" data-target-form-id="transfer-project-form" data-target-hidden-input-id="new_namespace_id"></div>
+</div>
+</form>
+</div>
+</div>

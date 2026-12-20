@@ -19,9 +19,7 @@ const railsImports = {
       return local('./src/ref-utilities.js');
     }
     if (source === '~/ci/common/pipeline_inputs/pipeline_inputs_form.vue') {
-      return importer?.endsWith('/ci/pipeline_schedules/components/pipeline_schedules_form.vue')
-        ? local('./vendor/gitlab/ci/common/pipeline_inputs/pipeline_inputs_form.vue')
-        : local('./src/pipeline-form-support.js');
+      return local('./src/pipeline-form-support.js');
     }
     if (source.startsWith('~/') && importer?.includes('/vendor/gitlab/')) {
       return this.resolve(local(`./vendor/gitlab/${source.slice(2)}`), importer, { skipSelf: true });
@@ -88,13 +86,11 @@ export default defineConfig({
       '~/lazy_loader': local('./src/pipeline-index-utils.js'),
       '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal': local('./src/pipeline-index-utils.js'),
       '~/duo_agent_platform/constants': local('./src/pipeline-index-utils.js'),
-      '~/ci/pipelines_page/components/failure_widget/pipeline_failed_jobs_widget.vue': local('./src/pipeline-form-support.js'),
       '~/ci/mixins/delayed_job_mixin': local('./vendor/gitlab/ci/mixins/delayed_job_mixin.js'),
       '~/ci/pipeline_mini_graph/graphql': local('./vendor/gitlab/ci/pipeline_mini_graph/graphql'),
       '~/ci/common/pipeline_inputs/utils': local('./src/pipeline-form-support.js'),
       'ee_component/vue_shared/components/pipeline_account_verification_alert.vue': local('./src/pipeline-form-support.js'),
       'ee_component/ai/shared/widgets/duo_workflow_action.vue': local('./src/pipeline-form-support.js'),
-      'ee_else_ce/ci/pipelines_page/tokens/constants': local('./vendor/gitlab/ci/pipelines_page/tokens/constants.js'),
       '~/vue_shared/components/markdown/non_gfm_markdown.vue': local('./src/pipeline-variable-description.js'),
       '~/vue_shared/components/ref/components/ref_selector.vue': local('./vendor/gitlab/vue_shared/components/ref/components/ref_selector.vue'),
       '~/vue_shared/components/ref/constants': local('./vendor/gitlab/vue_shared/components/ref/constants.js'),
@@ -125,12 +121,9 @@ export default defineConfig({
     rollupOptions: {
       input: {
         repository: local('./src/repository.js'),
-        wiki: local('./src/wiki.js'),
         ci: local('./src/ci.js'),
         issuable: local('./src/issuable.js'),
         'pipeline-new': local('./src/pipeline-new.js'),
-        'pipeline-list': local('./src/pipeline-list.js'),
-        'pipeline-schedules': local('./src/pipeline-schedules.js'),
         'ssh-keys': local('./src/ssh-keys.js'),
         'profile-settings': local('./src/profile-settings.js'),
       },

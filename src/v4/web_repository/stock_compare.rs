@@ -226,6 +226,7 @@ async fn targets(app: &App, project: &Project, repo: &Repo, input: &Params) -> W
             .map(|row| {
                 json!({"id":row.api_id,
         "full_name":format!("{} / {}", row.namespace_full_name,row.display_name),
+        "full_path":format!("{}/{}",row.owner,row.name),
         "refs_url":format!("/{}/{}/-/refs",row.owner,row.name)})
             })
             .collect::<Vec<_>>(),
@@ -441,6 +442,32 @@ impl Comparison {
             _ => Err(missing()),
         }
     }
+}
+
+// Use the same fork isolation, commit range and diff limits as Compare.
+pub(super) async fn creation_preview(
+    app: &App,
+    repo: Repo,
+    other: Option<&Project>,
+    from: &str,
+    to: &str,
+) -> WebResult<(Vec<Value>, usize, String)> {
+    let params = Params {
+        from: Some(from.to_owned()),
+        to: Some(to.to_owned()),
+        ..Default::default()
+    };
+    let comparison = Comparison::load(app, repo, other, &params).await?;
+    let commits = comparison.commits().await?;
+    let patch = review_changes::file_patch(
+        &comparison.repo,
+        Some(&comparison.tips.base_sha),
+        &comparison.tips.head_sha,
+        true,
+    )
+    .await?;
+    let (_, count) = review_changes::diff_page(&patch, &Page { number: 1, size: 0 }, false)?;
+    Ok((commits, count as usize, comparison.tips.head_sha))
 }
 
 pub(crate) async fn dispatch(

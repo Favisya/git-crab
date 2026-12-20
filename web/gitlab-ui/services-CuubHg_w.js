@@ -1,1 +1,0 @@
-function r(o){console.error(o)}const a={async get(o){const t=new URL(o,location.href);if(t.origin!==location.origin)throw new Error("Invalid API endpoint");const n=await fetch(t,{headers:{Accept:"application/json"}});if(!n.ok)throw new Error(n.statusText);return{data:await n.json()}}};export{a,r as c};

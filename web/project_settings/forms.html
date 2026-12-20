@@ -1,0 +1,60 @@
+<section class="settings no-animate expanded" data-testid="general-settings-content" id="js-general-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Collapse Naming, description, topics" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Collapse</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-on js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+
+</span>
+
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Naming, description, topics
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Update your project name, description, and topics. <a href="/help/user/project/working_with_projects.md" target="_blank">Learn more about projects</a>.
+
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div data-external-authorization-enabled="false" data-form-action="/{path}/-/settings/general" data-max-description-length="2000" data-organization-id="1" data-project-avatar-removable="false" data-project-id="{id}" data-project-name="{name}" data-project-description="{description}" data-project-topics="{topics}" data-show-repository-size-limit-cta="false" id="js-project-general-settings"></div>
+
+</div>
+</div>
+</section>
+<section class="settings no-animate" data-testid="visibility-features-permissions-content" id="js-shared-permissions">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Visibility, project features, permissions" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+
+</span>
+
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Visibility, project features, permissions
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Choose visibility level, enable/disable project features and their permissions.
+
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<form class="sharing-permissions-form" id="reduce-visibility-form" enctype="multipart/form-data" action="/{path}/-/settings/general" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><input name="update_section" type="hidden" value="js-shared-permissions">
+<template class="js-project-permissions-form-data" type="application/json">{permissions}</template>
+<div class="js-project-permissions-form" data-additional-information="Note: current forks will keep their visibility level." data-button-testid="reduce-project-visibility-button" data-confirm-button-text="Reduce project visibility" data-confirm-danger-message="You are about to reduce project visibility." data-html-confirmation-message="false" data-phrase="{path}" data-show-visibility-confirm-modal="true" data-target-form-id="reduce-visibility-form"></div>
+</form>
+</div>
+</div>
+</section>

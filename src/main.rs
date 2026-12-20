@@ -731,7 +731,7 @@ async fn run() -> Result<()> {
                 .route("/{owner}/{project}/-/commits", get(web::history_root))
                 .route(
                     "/{owner}/{project}/-/merge_requests",
-                    get(web::review_index),
+                    get(web::review_index).post(v4::web_repository::stock_merge_request::form::create),
                 )
                 .route("/{owner}/{project}/-/packages", get(web::package_index))
                 .route("/{owner}/{project}/-/work_items", get(web::issue_index))
@@ -739,9 +739,10 @@ async fn run() -> Result<()> {
                 .route("/{owner}/{project}/-/incidents", get(web::issue_index))
                 .route("/{owner}/{project}/-/boards", get(web::board_index))
                 .merge(v4::planning_pages::routes())
+                .merge(v4::project_settings::routes())
                 .route(
                     "/{owner}/{project}/-/{kind}/{*reference}",
-                    get(web::revision).put(v4::draft_event),
+                    get(web::revision).put(v4::draft_event).post(web::revision_post),
                 )
                 .merge(navigation::routes())
                 .merge(v4::reference_pages(stock_compare))
@@ -760,7 +761,7 @@ async fn run() -> Result<()> {
                 .route("/assets/shell/{asset}", get(web::shell_asset))
                 .route("/assets/style.css", get(web::css))
                 .route("/assets/repository/{name}", get(web::repository_asset))
-                .route("/{owner}/{project}/-/wikis", get(web::wiki_index))
+                .route("/{owner}/{project}/-/wikis", get(web::wiki_index).post(v4::wiki::web::create))
                 .route(
                     "/{owner}/{project}/-/pipelines",
                     get(v4::pipelines::index_page),
@@ -772,7 +773,6 @@ async fn run() -> Result<()> {
                 .route("/assets/reviews/{name}", get(web::review_illustration))
                 .route("/assets/reviews.js", get(web::review_script))
                 .route("/assets/reviews.css", get(web::review_style))
-                .route("/assets/wiki.js", get(web::wiki_script))
                 .route("/assets/app.js", get(web::script))
                 .route(
                     "/api/projects/{owner}/{project}/repository/refs",

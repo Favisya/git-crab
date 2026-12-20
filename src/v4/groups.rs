@@ -1,6 +1,7 @@
 mod archive;
 mod lifecycle;
 pub(crate) mod mfa;
+mod settings;
 mod transfer;
 use super::{Pagination, Project, VISIBLE_PROJECTS, bad_request, issues, project_page_sql};
 use crate::{
@@ -136,21 +137,21 @@ pub(super) fn routes() -> Router<App> {
 pub(super) struct Namespace {
     pub(super) id: i64,
     pub(super) archived: bool,
-    description: Option<String>,
-    deletion_marked_at: Option<chrono::DateTime<chrono::Utc>>,
-    pending_deletion: bool,
-    permanent_deletion_date: Option<chrono::NaiveDate>,
-    created_at: Option<chrono::DateTime<chrono::Utc>>,
-    path: String,
+    pub(super) description: Option<String>,
+    pub(super) deletion_marked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) pending_deletion: bool,
+    pub(super) permanent_deletion_date: Option<chrono::NaiveDate>,
+    pub(super) created_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) path: String,
     pub(super) name: String,
     pub(super) full_path: String,
     kind: String,
     pub(super) visibility: String,
-    parent_id: Option<i64>,
+    pub(super) parent_id: Option<i64>,
     pub(super) access_level: i32,
     pub(super) full_name: String,
-    project_creation_level: String,
-    subgroup_creation_level: String,
+    pub(super) project_creation_level: String,
+    pub(super) subgroup_creation_level: String,
     require_two_factor_authentication: bool,
     two_factor_grace_period: i32,
     lfs_enabled: bool,
@@ -199,7 +200,7 @@ const FROM: &str =
 const READABLE: &str =
     "FROM namespaces n LEFT JOIN namespace_access a ON a.namespace_id=n.id AND a.actor=$1
     WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1)))))";
-const VISIBLE_GROUPS: &str =
+pub(crate) const VISIBLE_GROUPS: &str =
     "FROM namespaces n LEFT JOIN namespace_membership a ON a.namespace_id=n.id AND a.actor=$1
     WHERE (a.access_level IS NOT NULL OR (n.kind='group' AND (
         n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1))
@@ -282,14 +283,17 @@ pub(super) async fn web_group(db: &sqlx::PgPool, actor: &str, path: &str) -> Web
 }
 
 pub(super) async fn frecent_groups(db: &sqlx::PgPool, actor: &str) -> WebResult<Vec<Namespace>> {
-    // Rank groups by visits to their visible projects. Exclude both revoked
-    // memberships and visits outside the window used for frecentProjects.
+    // Include both direct group visits and visits to visible projects.
+    // Recheck access after revocation even for recently visited groups.
     sqlx::query_as(&format!(
         "WITH activity AS (
-            SELECT p.namespace_id, count(*) AS visits, max(v.visited_at) AS latest
-            FROM navigation_project_visits v JOIN forge_visible_projects($1) p ON p.id=v.project_id
+            SELECT coalesce(v.group_id,p.namespace_id) AS namespace_id,
+                   count(*) AS visits, max(v.visited_at) AS latest
+            FROM navigation_namespace_visits v
+            LEFT JOIN forge_visible_projects($1) p ON p.id=v.project_id
             WHERE v.username=$1 AND v.visited_at > now() - interval '3 months'
-            GROUP BY p.namespace_id
+              AND (v.group_id IS NOT NULL OR p.id IS NOT NULL)
+            GROUP BY coalesce(v.group_id,p.namespace_id)
         ) {SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND n.id IN (SELECT namespace_id FROM activity)
         ORDER BY (SELECT visits FROM activity WHERE namespace_id=n.id) DESC,
                  (SELECT latest FROM activity WHERE namespace_id=n.id) DESC,n.id LIMIT 5"
@@ -501,7 +505,7 @@ struct NewGroup {
     #[serde(flatten)]
     levels: CreationLevels,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EditGroup {
     name: Option<String>,

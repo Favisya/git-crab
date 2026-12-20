@@ -22,6 +22,7 @@ struct Account {
     id: i64,
     name: String,
     avatar: bool,
+    instance_admin: bool,
     can_create_project: bool,
     can_create_group: bool,
 }
@@ -209,6 +210,11 @@ pub(in crate::v4) async fn application_with_profile(
     {
         return crate::v4::profiles::redirect(app, &actor, &id).await;
     }
+    if path == "/"
+        && let Some((_, key)) = query.clone().find(|(k, _)| k == "group")
+    {
+        return crate::v4::dashboard::legacy_group(app, &actor, &key).await;
+    }
     if root.contains('/')
         && !matches!(
             first,
@@ -241,9 +247,6 @@ pub(in crate::v4) async fn application_with_profile(
             Some(key) => key,
             None => "project_overview",
         };
-        if view.as_deref() == Some("settings") {
-            crate::v4::forks::settings(app, &project, &actor, &mut content).await?;
-        }
         return render(
             app,
             &project,
@@ -269,7 +272,7 @@ pub(in crate::v4) async fn application_with_profile(
     let account: Account = if actor.is_empty() {
         Account::default()
     } else {
-        sqlx::query_as("SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,
+        sqlx::query_as("SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,a.instance_admin,
             EXISTS(SELECT FROM account_avatars WHERE username=$1) AS avatar,
             forge_personal_project_allowed(a.username) AS can_create_project,
             a.instance_admin OR (a.can_create_group AND s.top_level_group_creation_enabled) AS can_create_group
@@ -408,7 +411,7 @@ pub(in crate::v4) async fn application_with_profile(
             .and_then(|(_, tail)| tail.split('/').next())
             .unwrap_or("");
         let current = match section {
-            "" => "group_overview",
+            "" | "shared" | "shared_groups" | "inactive" => "group_overview",
             "group_members" => "members",
             "work_items" | "issues" => "group_issue_list",
             "boards" => "issue_boards",
@@ -491,7 +494,7 @@ pub(in crate::v4) async fn application_with_profile(
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar);
         sidebar["status"] = json!({"can_update":false});
-        sidebar["admin_mode"] = json!({"user_is_admin":false});
+        sidebar["admin_mode"] = json!({"user_is_admin":account.instance_admin});
         sidebar["user_counts"] = personal::navigation_counts(app, &actor).await?;
         sidebar["create_new_menu_groups"] = create_groups(
             account.can_create_project,
@@ -502,6 +505,22 @@ pub(in crate::v4) async fn application_with_profile(
     }
     let mut entries = vec!["super_sidebar", "main"];
     let mut id = String::from("dashboard");
+    if panel == "group"
+        && matches!(
+            path.split_once("/-/").map(|(_, section)| section),
+            None | Some("shared" | "shared_groups" | "inactive")
+        )
+    {
+        entries.push("pages.groups.show");
+        id = "groups:show".into();
+    }
+    if panel == "group" && path.ends_with("/-/merge_requests") {
+        entries.push("pages.groups.merge_requests");
+        id = "groups:merge_requests".into();
+        breadcrumbs.push(
+            json!({"text":text("Merge requests","Запросы на слияние"),"href":path,"avatarPath":null}),
+        );
+    }
     if panel == "group" && path.ends_with("/-/work_items") {
         entries.push("pages.groups.work_items");
         id = "groups:work_items:index".into();
@@ -528,6 +547,7 @@ pub(in crate::v4) async fn application_with_profile(
     {
         let parts = section.split('/').collect::<Vec<_>>();
         let page_entry = match parts.as_slice() {
+            ["edit"] => Some(("edit", "pages.groups.edit")),
             ["group_members"] => Some(("group_members:index", "pages.groups.group_members")),
             ["labels"] => Some(("labels:index", "pages.groups.labels.index")),
             ["labels", "new"] => Some(("labels:new", "pages.groups.labels.new")),
@@ -737,6 +757,25 @@ pub(in crate::v4) async fn application_with_profile(
             json!({"text":text("User profile", "Профиль пользователя"), "href":profile.path,"avatarPath":null}),
         ];
         actions = profile.actions;
+    }
+    if let Some((page, entry)) = crate::v4::admin_accounts::browser::navigation(
+        path,
+        &content.title,
+        &mut sidebar,
+        &mut breadcrumbs,
+    ) {
+        entries.push(entry);
+        id = page.to_owned();
+    }
+    if matches!(path, "/help" | "/help/" | "/help/instance_configuration") {
+        breadcrumbs = vec![json!({"text":"Help","href":"/help","avatarPath":null})];
+        if path == "/help/instance_configuration" {
+            id = "help:instance_configuration".into();
+            breadcrumbs.push(json!({"text":content.title,"href":path,"avatarPath":null}));
+        } else {
+            id = "help:index".into();
+            entries.push("pages.help.index");
+        }
     }
     let shell = navigation(&id, sidebar, json!({}), breadcrumbs, &actions, user);
     document(

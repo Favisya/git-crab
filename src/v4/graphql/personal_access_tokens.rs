@@ -268,8 +268,34 @@ enum GroupPermissionScope {
     CreateProjects,
 }
 
+#[derive(SimpleObject)]
+struct EmailConnection {
+    nodes: Vec<Email>,
+}
+
+#[derive(SimpleObject)]
+struct Email {
+    id: ID,
+    email: String,
+}
+
 #[ComplexObject]
 impl ScheduleOwner {
+    async fn emails(&self, ctx: &Context<'_>) -> Result<EmailConnection> {
+        let actor = &ctx.data::<ApiRequest>()?.actor;
+        let nodes = self
+            .email
+            .as_ref()
+            .filter(|_| !actor.is_empty() && actor == &self.username)
+            .map(|email| Email {
+                id: self.id.clone(),
+                email: email.clone(),
+            })
+            .into_iter()
+            .collect();
+        Ok(EmailConnection { nodes })
+    }
+
     async fn user_permissions(&self, ctx: &Context<'_>) -> Result<UserPermissions> {
         let request = ctx.data::<ApiRequest>()?;
         Ok(UserPermissions {

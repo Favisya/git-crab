@@ -1,0 +1,72 @@
+<div class="merge-request js-merge-request-new-submit gl-mt-5" data-mr-submit-action="{action}">
+<div class="merge-request-sticky-header-wrapper gl-min-h-0">
+<div class="merge-request-sticky-header gl-border-b">
+<div class="merge-request-tabs-container gl-flex gl-justify-between gl-relative @md/panel:gl-z-1 js-tabs-affix">
+<ul class="merge-request-tabs nav-tabs nav nav-links gl-flex gl-flex-nowrap gl-m-0 gl-p-0 gl-w-full gl-border-0 gl-h-9 @lg/panel:gl-w-auto">
+<li class="commits-tab new-tab">
+<a data-target="div#commits" data-action="new" data-toggle="tabvue" href="/{path}/-/merge_requests/new?{query}">Commits
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{commit_count}</span></span>
+</a></li>
+<li class="diffs-tab">
+<a data-target="div#diffs" data-action="diffs" data-toggle="tabvue" data-testid="diffs-tab" href="/{path}/-/merge_requests/new/diffs?{query}">Changes
+<span class="gl-badge badge badge-pill badge-neutral gl-tab-counter-badge"><span class="gl-badge-content">{file_count}</span></span>
+</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="tab-content" id="diff-notes-app">
+<div class="commits tab-pane active" id="new">
+<ol class="list-unstyled" id="commits-list">
+{commits}
+</ol>
+
+</div>
+<div class="diffs tab-pane !gl-m-0" id="diffs">
+<article aria-label="Changes view" class="rd-app" data-app-data="{rapid}" data-rapid-diffs="">
+<header aria-label="View controls" class="rd-app-header">
+<div class="rd-app-file-browser-toggle">
+<div data-file-browser-toggle=""></div>
+</div>
+<div data-after-browser-toggle=""></div>
+<div class="rd-app-settings">
+<div data-view-settings=""></div>
+</div>
+</header>
+<div class="rd-app-body">
+<div class="rd-app-sidebar" data-file-browser="" style="">
+<div class="rd-app-sidebar-loading" data-testid="rd-file-browser-loading">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-sm gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+</div>
+<section aria-label="Diff files" class="rd-app-content">
+<div class="rd-app-diffs-list">
+
+<div class="rd-app-content-header" data-hidden-files-warning=""></div>
+<div class="rd-app-diffs-list-loading-overlay" data-diffs-overlay=""></div>
+<div class="flash-container !gl-mt-0 gl-mb-5 !gl-max-w-none !gl-px-0" data-diffs-list-alert=""></div>
+<div data-diffs-list="">
+</div>
+<div data-file-by-file-navigation=""></div>
+<div class="rd-app-diffs-loading" data-list-loading="" hidden="">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-lg gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+
+</div>
+</section>
+</div>
+</article>
+
+
+
+</div>
+</div>
+<div class="mr-loading-status">
+<div class="loading hide">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-md gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+</div>
+</div>

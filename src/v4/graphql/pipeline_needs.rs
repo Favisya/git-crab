@@ -176,6 +176,22 @@ pub(super) struct CiManualVariable {
     variable_type: Option<CiVariableType>,
 }
 
+#[derive(SimpleObject)]
+pub(super) struct CiProjectVariable {
+    pub(super) id: ID,
+    pub(super) key: Option<String>,
+    pub(super) value: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) environment_scope: Option<String>,
+    pub(super) hidden: bool,
+    pub(super) protected: bool,
+    pub(super) masked: bool,
+    #[graphql(owned)]
+    pub(super) raw: Option<bool>,
+    #[graphql(owned)]
+    pub(super) variable_type: Option<CiVariableType>,
+}
+
 #[derive(Interface)]
 #[expect(
     clippy::duplicated_attributes,
@@ -194,6 +210,7 @@ pub(super) struct CiManualVariable {
 )]
 pub(super) enum CiVariable {
     Manual(CiManualVariable),
+    Project(CiProjectVariable),
 }
 
 #[derive(SimpleObject)]

@@ -43,7 +43,3 @@
 .work-style-options { position:absolute; inset-block-start:100%; inset-inline-start:0; z-index:4; min-width:140px; max-height:160px; overflow:auto; background:#fff; border:1px solid #dcdcde; border-radius:6px; box-shadow:0 3px 10px #0002; padding:4px; }
 .work-style-options button { display:flex; width:100%; justify-content:flex-start; white-space:nowrap; }
 .work-editor .work-editor-tools[hidden], .work-editor textarea[hidden], .work-editor .work-style-options[hidden] { display:none; }
-
-.planning-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; margin-block:1rem; }
-.planning-toolbar label { display:grid; gap:.25rem; }
-.planning-toolbar input, .planning-toolbar select { min-width:9rem; }

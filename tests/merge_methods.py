@@ -129,10 +129,10 @@ exec {git_exe} "$@"
             with sync_playwright() as playwright:
                 browser=playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=browser.new_page(http_credentials={"username":"owner","password":tokens["owner"],"origin":base})
-                page.goto(project.web_url+"?view=settings")
-                page.get_by_label("Merge method").select_option("rebase_merge")
-                page.get_by_role("button",name="Save merge rules").click()
-                page.get_by_text("Merge rules saved.").wait_for()
+                page.goto(project.web_url+"/-/settings/merge_requests")
+                page.locator('label[for="project_merge_method_rebase_merge"]').click()
+                with page.expect_navigation():
+                    page.get_by_test_id("save-merge-request-changes-button").click()
                 assert owner.projects.get(project.id).merge_method=="rebase_merge"
                 page.goto(web.web_url)
                 page.locator("#strategy-box").wait_for()

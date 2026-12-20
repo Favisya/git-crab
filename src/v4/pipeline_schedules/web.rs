@@ -2,7 +2,9 @@ use super::{WORKER_CRON, issues, load, pipeline_create, qualified_ref, read_leas
 use crate::{
     App,
     access::{Permission, WebResult, internal, missing},
-    web::{auxiliary_page, escape, repository_login},
+    sessions::page_locale,
+    v4::web_repository::stock_shell,
+    web::{escape, repository_login},
 };
 use axum::{
     Router,
@@ -11,13 +13,6 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
-use serde_json::json;
-
-const ASSETS: &str = concat!(
-    r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-    r#"<script type="module" src="/assets/gitlab-ui/pipeline-schedules.js"></script>"#,
-);
-
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/{owner}/{project}/-/pipeline_schedules", get(index))
@@ -91,15 +86,18 @@ async fn show(
         }
         return Ok(Redirect::temporary(&url).into_response());
     }
-    let mut data =
-        json!({"projectPath": project_path, "projectId": ctx.project.api_id.to_string()});
-    let (title, heading, selector) = match page {
-        Page::Index => {
-            data["mode"] = json!("index");
-            data["pipelinesPath"] = json!(format!("/{project_path}/-/pipelines"));
-            data["newSchedulePath"] = json!(format!("{schedules_path}/new"));
-            ("Pipeline Schedules", "", "pipeline-schedules-app")
-        }
+    let path = escape(&project_path);
+    let project_id = ctx.project.api_id;
+    let (action, title, body) = match page {
+        Page::Index => (
+            "index",
+            "Pipeline Schedules",
+            format!(
+                include_str!("../../../web/pipeline_schedules_index.html"),
+                path = path,
+                project_id = project_id,
+            ),
+        ),
         Page::New | Page::Edit(_) => {
             let policy =
                 pipeline_create::creation_policy(&mut *tx, ctx.project.id, ctx.permission).await?;
@@ -118,43 +116,48 @@ async fn show(
             } else {
                 None
             };
-            data["mode"] = json!(if edit.is_some() { "edit" } else { "new" });
-            data["scheduleId"] = json!(edit);
-            data["defaultBranch"] = json!(ctx.project.default_branch);
-            data["schedulesPath"] = json!(schedules_path);
-            data["settingsLink"] = json!(format!("/{project_path}/-/settings/ci_cd"));
-            data["dailyLimit"] = json!("");
-            data["workerCronExpression"] = json!(WORKER_CRON);
-            data["canSetPipelineVariables"] = json!(policy.allows(ctx.permission));
-            data["timezoneData"] = json!(timezone::choices());
-            if edit.is_some() {
-                (
-                    "Edit Pipeline Schedule",
-                    "Edit scheduled pipeline",
-                    "pipeline-schedules-form-edit",
-                )
+            let (action, title, heading) = if edit.is_some() {
+                ("edit", "Edit Pipeline Schedule", "Edit scheduled pipeline")
             } else {
-                (
-                    "New Pipeline Schedule",
-                    "Schedule a new pipeline",
-                    "pipeline-schedules-form-new",
-                )
-            }
+                ("new", "New Pipeline Schedule", "Schedule a new pipeline")
+            };
+            let body = format!(
+                include_str!("../../../web/pipeline_schedules.html"),
+                action = action,
+                heading = heading,
+                path = path,
+                project_id = project_id,
+                branch = escape(&ctx.project.default_branch),
+                zones = escape(&serde_json::to_string(&timezone::choices()).map_err(internal)?),
+                cron = WORKER_CRON,
+                allow_variables = policy.allows(ctx.permission),
+                schedule = edit
+                    .map(|id| format!(r#" data-schedule-id="{id}""#))
+                    .unwrap_or_default(),
+            );
+            (action, title, body)
         }
     };
     tx.commit().await.map_err(internal)?;
-    let heading = if heading.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<header class="gl-mt-2 gl-mb-5"><h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">{heading}</h1></header>"#
-        )
-    };
-    let content = format!(
-        include_str!("../../../web/pipeline_schedules.html"),
-        heading = heading,
-        selector = selector,
-        data = escape(&data.to_string()),
-    );
-    Ok(auxiliary_page(headers, title, &content, false, ASSETS))
+    let assets = stock_shell::scripts(&[&format!("pages.projects.pipeline_schedules.{action}")]);
+    stock_shell::render(
+        app,
+        &ctx.project,
+        &ctx.actor,
+        stock_shell::Page {
+            lang: page_locale(headers),
+            active: "pipeline_schedules",
+            body: &body,
+            assets: &assets,
+            id: &format!("projects:pipeline_schedules:{action}"),
+            type_id: &match page {
+                Page::Edit(id) => id.to_string(),
+                _ => String::new(),
+            },
+            title,
+            reference: None,
+            globals: None,
+        },
+    )
+    .await
 }

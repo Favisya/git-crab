@@ -1,10 +1,11 @@
+use super::super::forms::{HookForm, SECRET_MASK, badge, status_badge};
 use super::{Changes, Hook, add_hook, get_hook, rate_limit, remove_hook, send};
 use crate::{
     App,
     access::{WebError, WebResult, internal, missing},
     sessions::{authenticate_browser, redirect_to_login, same_origin},
     v4::{admin_accounts::admin_transaction, bad_request},
-    web::{accepts_html, auxiliary_page, escape},
+    web::{Content, accepts_html, escape},
 };
 use axum::{
     Form, Router,
@@ -23,13 +24,12 @@ use std::{collections::BTreeMap, fmt::Write as _};
 use uuid::Uuid;
 
 const ROOT: &str = "/admin/hooks";
-const SECRET_MASK: &str = "************";
-const TOGGLES: &[(&str, &str, bool)] = &[
-    ("push_events", "Push events", false),
-    ("tag_push_events", "Tag push events", false),
-    ("merge_requests_events", "Merge request events", false),
-    ("repository_update_events", "Repository update events", true),
-    ("enable_ssl_verification", "Enable SSL verification", true),
+const TOGGLES: &[&str] = &[
+    "push_events",
+    "tag_push_events",
+    "merge_requests_events",
+    "repository_update_events",
+    "enable_ssl_verification",
 ];
 
 enum Failure {
@@ -102,21 +102,65 @@ async fn index(
             .await
             .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    let mut body = format!("<h1>System hooks</h1>{}<ul>", notice.html());
-    for hook in hooks {
-        write!(
-            &mut body,
-            r#"<li>{} <a href="/admin/hooks/{}/edit">Edit</a></li>"#,
-            escape(hook.name.as_deref().unwrap_or(&hook.url)),
-            hook.id
-        )
-        .expect("string write");
+    let mut items = String::new();
+    if hooks.is_empty() {
+        items.push_str(r#"<span class="gl-text-subtle">No webhooks enabled. Select trigger events above.</span>"#);
+    } else {
+        items.push_str(r#"<ul class="content-list">"#);
+        for hook in &hooks {
+            let mut badges = String::new();
+            for (enabled, label) in [
+                (hook.repository_update_events, "Repository update events"),
+                (hook.push_events, "Push events"),
+                (hook.tag_push_events, "Tag push events"),
+                (hook.merge_requests_events, "Merge request events"),
+                (
+                    true,
+                    if hook.enable_ssl_verification {
+                        "SSL Verification: enabled"
+                    } else {
+                        "SSL Verification: disabled"
+                    },
+                ),
+            ] {
+                if enabled {
+                    badges.push_str(&badge(label, "neutral"));
+                }
+            }
+            write!(
+                items,
+                include_str!("../../../../web/hooks/item.html"),
+                root = ROOT,
+                id = hook.id,
+                name = escape(hook.name.as_deref().unwrap_or_default()),
+                url = escape(&hook.url),
+                description = escape(hook.description.as_deref().unwrap_or_default()),
+                badges = badges
+            )
+            .unwrap();
+        }
+        items.push_str("</ul>");
     }
-    body.push_str("</ul>");
-    body.push_str("<details><summary>Add new webhook</summary>");
-    body.push_str(&hook_form(None, &digest));
-    body.push_str("</details>");
-    Ok(auxiliary_page(&headers, "System hooks", &body, false, ""))
+    let body = format!(
+        include_str!("../../../../web/hooks/index.html"),
+        title = "System hooks",
+        docs = "/help/administration/system_hooks.md",
+        tracking =
+            r#" data-event-tracking="view_admin_hooks_pageload" data-event-tracking-load="true""#,
+        notice = notice.html(),
+        count = hooks.len(),
+        items = items,
+        form = hook_form(None, &digest)
+    );
+    Ok(page(&headers, "System hooks", body))
+}
+
+fn page(headers: &HeaderMap, title: &str, body: String) -> Response {
+    axum::Extension(Content {
+        title:title.to_owned(), body,
+        assets:r#"<link rel="stylesheet" href="/assets/page_bundles/settings-0a85475764aef5d8a80b73119c49c8580f964282e87b0e6ba3802792c53f78e9.css">"#.to_owned(),
+        guest:false, lang:crate::sessions::page_locale(headers)
+    }).into_response()
 }
 
 async fn history(
@@ -128,156 +172,62 @@ async fn history(
 ) -> Result<Response, Failure> {
     let (_, digest, mut tx) = admin(&app, &headers, &uri).await?;
     let hook = get_hook(&mut tx, id, false).await?;
-    let events: Vec<(i64, DateTime<Utc>, String, Option<String>)> = sqlx::query_as(
-        "SELECT id,created_at,response_status,coalesce(request_data->>'event_name',request_data->>'object_kind')
+    let events: Vec<(i64, DateTime<Utc>, f64, String, Option<String>)> = sqlx::query_as(
+        "SELECT id,created_at,execution_duration,response_status,coalesce(request_data->>'event_name',request_data->>'object_kind')
          FROM system_webhook_events WHERE hook_id=$1 ORDER BY id DESC LIMIT 100",
     ).bind(id).fetch_all(&mut *tx).await.map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    let mut body = format!(
-        r#"<a href="/admin/hooks">System hooks</a><h1>Edit system hook</h1>{}
-        {}<h2>Recent events</h2><table><thead><tr><th>Event</th><th>Status</th><th>Time</th>
-        <th>Details</th></tr></thead><tbody>"#,
-        notice.html(),
-        hook_form(Some(&hook), &digest)
-    );
-    for (event, at, status, kind) in events {
-        write!(
-            &mut body,
-            r#"<tr><td>{}</td><td>{}</td><td>{}</td>
-            <td><a href="/admin/hooks/{id}/hook_logs/{event}">View details</a></td></tr>"#,
-            escape(kind.as_deref().unwrap_or("System Hook")),
-            escape(&status),
-            at.to_rfc3339()
-        )
-        .expect("string write");
+    let mut rows = String::new();
+    for (event, at, duration, status, kind) in events {
+        write!(rows,r#"<tr><td>{}</td><td class="gl-hidden @sm/panel:gl-table-cell">{}</td><td>{duration:.2} sec</td>
+<td><time class="js-timeago" datetime="{at}">{at}</time></td>
+<td><a href="/admin/hooks/{id}/hook_logs/{event}">View details</a></td></tr>"#,
+            status_badge(&status), badge(kind.as_deref().unwrap_or("System Hook"), "neutral"), at=at.to_rfc3339()).unwrap();
     }
-    body.push_str("</tbody></table>");
-    Ok(auxiliary_page(&headers, "Recent events", &body, false, ""))
+    let body = format!(
+        include_str!("../../../../web/hooks/history.html"),
+        title = "Edit system hook",
+        docs = "/help/administration/system_hooks.md",
+        tracking =
+            r#" data-event-tracking="view_admin_hooks_pageload" data-event-tracking-load="true""#,
+        notice = notice.html(),
+        form = hook_form(Some(&hook), &digest),
+        rows = rows,
+        empty = if rows.is_empty() {
+            r#"<div class="gl-text-center gl-mt-7"><h4>No webhook events</h4><p>Webhook events are displayed here.</p></div>"#
+        } else {
+            ""
+        }
+    );
+    Ok(page(&headers, "Edit system hook", body))
 }
 
 fn hook_form(hook: Option<&Hook>, digest: &[u8; 32]) -> String {
     let path = hook.map_or_else(|| ROOT.to_owned(), |hook| format!("{ROOT}/{}", hook.id));
     let token = csrf_token(digest, &format!("POST {path}"));
-    let label = if hook.is_some() {
-        "Save changes"
-    } else {
-        "Add webhook"
-    };
-    let mut html = format!(
-        r#"<form class="js-webhook-form" action="{path}" method="post">
-        <input type="hidden" name="authenticity_token" value="{token}">"#
-    );
-    let secret = |present| if present { SECRET_MASK } else { "" };
-    let fields = [
-        (
-            "url",
-            "URL",
-            "url",
-            hook.map(|hook| hook.url.as_str()).unwrap_or_default(),
-            " required",
-        ),
-        (
-            "name",
-            "Name",
-            "text",
-            hook.and_then(|hook| hook.name.as_deref())
-                .unwrap_or_default(),
-            "",
-        ),
-        (
-            "description",
-            "Description",
-            "text",
-            hook.and_then(|hook| hook.description.as_deref())
-                .unwrap_or_default(),
-            "",
-        ),
-        (
-            "token",
-            "Secret token",
-            "password",
-            secret(hook.is_some_and(|hook| hook.encrypted_token.is_some())),
-            " autocomplete=\"new-password\"",
-        ),
-        (
-            "signing_token",
-            "Signing token",
-            "password",
-            secret(hook.is_some_and(|hook| hook.encrypted_signing_token.is_some())),
-            " autocomplete=\"new-password\"",
-        ),
-        (
-            "push_events_branch_filter",
-            "Branch filter",
-            "text",
-            hook.and_then(|hook| hook.push_events_branch_filter.as_deref())
-                .unwrap_or_default(),
-            "",
-        ),
-    ];
-    for (field, title, kind, value, attributes) in fields {
-        write!(&mut html, r#"<p><label>{title}
-            <input class="form-control" type="{kind}" name="hook[{field}]" value="{}"{attributes}></label></p>"#,
-            escape(value)).expect("string write");
-    }
-    html.push_str(
-        r#"<p><label>Branch filter strategy <select name="hook[branch_filter_strategy]">"#,
-    );
-    let current = hook
-        .map(|hook| hook.branch_filter_strategy.as_str())
-        .unwrap_or("wildcard");
-    for (strategy, title) in [
-        ("all_branches", "All branches"),
-        ("wildcard", "Wildcard pattern"),
-        ("regex", "Regular expression"),
-    ] {
-        let selected = if strategy == current { " selected" } else { "" };
-        write!(
-            &mut html,
-            "<option value=\"{strategy}\"{selected}>{title}</option>"
-        )
-        .expect("string write");
-    }
-    html.push_str("</select></label></p><fieldset><legend>Trigger</legend>");
-    let configured = hook.map(|hook| {
-        [
-            hook.push_events,
-            hook.tag_push_events,
-            hook.merge_requests_events,
-            hook.repository_update_events,
-            hook.enable_ssl_verification,
-        ]
+    let triggers = json!({
+        "repository_update_events":hook.is_none_or(|h|h.repository_update_events),
+        "push_events":hook.is_some_and(|h|h.push_events),
+        "tag_push_events":hook.is_some_and(|h|h.tag_push_events),
+        "merge_requests_events":hook.is_some_and(|h|h.merge_requests_events),
+        "branch_filter_strategy":hook.map_or("wildcard", |h| h.branch_filter_strategy.as_str()),
+        "push_events_branch_filter":hook.and_then(|h|h.push_events_branch_filter.as_deref()),
     });
-    for (index, (field, title, default)) in TOGGLES.iter().enumerate() {
-        let checked = if configured.map_or(*default, |flags| flags[index]) {
-            " checked"
-        } else {
-            ""
-        };
-        write!(
-            &mut html,
-            r#"<p><input type="hidden" name="hook[{field}]" value="0"><label>
-            <input type="checkbox" name="hook[{field}]" value="1"{checked}> {title}</label></p>"#
-        )
-        .expect("string write");
+    HookForm {
+        system: true,
+        root: ROOT,
+        id: hook.map(|h| h.id),
+        token: &token,
+        delete_token: &csrf_token(digest, &format!("DELETE {path}")),
+        name: hook.and_then(|h| h.name.as_deref()),
+        description: hook.and_then(|h| h.description.as_deref()),
+        url: hook.map(|h| h.url.as_str()),
+        secret: hook.is_some_and(|h| h.encrypted_token.is_some()),
+        has_signing: hook.is_some_and(|h| h.encrypted_signing_token.is_some()),
+        verify_ssl: hook.is_none_or(|h| h.enable_ssl_verification),
+        triggers,
     }
-    write!(
-        &mut html,
-        r#"</fieldset><button type="submit">{label}</button></form>"#
-    )
-    .expect("string write");
-    if hook.is_some() {
-        let delete = csrf_token(digest, &format!("DELETE {path}"));
-        write!(
-            &mut html,
-            r#"<form action="{path}" method="post">
-            <input type="hidden" name="_method" value="delete">
-            <input type="hidden" name="authenticity_token" value="{delete}">
-            <button type="submit" aria-label="Delete webhook">Delete</button></form>"#
-        )
-        .expect("string write");
-    }
-    html
+    .render()
 }
 
 type Fields = BTreeMap<String, String>;
@@ -299,7 +249,7 @@ fn form_changes(fields: &Fields, existing: bool) -> WebResult<Changes> {
             | "push_events_branch_filter" => json!(value),
             "token" | "signing_token" if existing && value == SECRET_MASK => continue,
             "token" | "signing_token" => json!((!value.is_empty()).then_some(value)),
-            name if TOGGLES.iter().any(|(field, _, _)| *field == name) => json!(
+            name if TOGGLES.contains(&name) => json!(
                 super::super::event_choice(&json!(value))
                     .ok_or_else(|| bad_request("Invalid webhook setting"))?
             ),
@@ -370,6 +320,8 @@ async fn change(
 #[derive(FromRow)]
 struct Saved {
     event_id: Uuid,
+    execution_duration: f64,
+    created_at: DateTime<Utc>,
     request_headers: Value,
     request_data: Value,
     response_status: String,
@@ -379,7 +331,7 @@ struct Saved {
 }
 
 async fn saved(db: &mut PgConnection, hook: i64, event: i64) -> WebResult<Saved> {
-    sqlx::query_as("SELECT event_id,request_headers,request_data,response_status,response_body,response_headers,url
+    sqlx::query_as("SELECT event_id,execution_duration,created_at,request_headers,request_data,response_status,response_body,response_headers,url
         FROM system_webhook_events WHERE hook_id=$1 AND id=$2")
         .bind(hook).bind(event).fetch_optional(db).await.map_err(internal)?.ok_or_else(missing)
 }
@@ -451,21 +403,21 @@ async fn details(
     let token = csrf_token(&digest, &csrf_message(hook, event));
     let json = |value: &Value| escape(&serde_json::to_string_pretty(value).unwrap_or_default());
     let body = format!(
-        r#"<a href="/admin/hooks/{hook}/edit">Recent events</a><h1>Webhook event</h1>{}
-        <p>Response status <strong>{}</strong></p><p>{}</p>
-        <form action="/admin/hooks/{hook}/hook_logs/{event}/retry" method="post">
-        <input type="hidden" name="authenticity_token" value="{token}"><button type="submit">Resend Request</button>
-        </form><h2>Request headers</h2><pre>{}</pre><h2>Request body</h2><pre>{}</pre>
-        <h2>Response headers</h2><pre>{}</pre><h2>Response body</h2><pre>{}</pre>"#,
-        notice.html(),
-        escape(&found.response_status),
-        escape(&found.url),
-        json(&found.request_headers),
-        json(&found.request_data),
-        json(&found.response_headers),
-        escape(&found.response_body)
+        include_str!("../../../../web/admin/hook_log.html"),
+        hook = hook,
+        event = event,
+        notice = notice.html(),
+        token = token,
+        duration = found.execution_duration,
+        at = found.created_at.to_rfc3339(),
+        status = status_badge(&found.response_status),
+        url = escape(&found.url),
+        request_headers = json(&found.request_headers),
+        request = json(&found.request_data),
+        response_headers = json(&found.response_headers),
+        response = escape(&found.response_body)
     );
-    Ok(auxiliary_page(&headers, "Webhook event", &body, false, ""))
+    Ok(page(&headers, "Webhook event", body))
 }
 
 #[derive(Deserialize)]

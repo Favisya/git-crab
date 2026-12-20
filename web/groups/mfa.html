@@ -1,0 +1,14 @@
+<h5>Two-factor authentication</h5>
+<p><a href="/help/security/two_factor_authentication.md#enforce-2fa-for-all-users-in-a-group" target="_blank" rel="noopener noreferrer">What is two-factor authentication?</a></p>
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="group[require_two_factor_authentication]" type="hidden" value="0" autocomplete="off"><input data-testid="require-2fa-checkbox" class="custom-control-input" type="checkbox" value="1" {required} name="group[require_two_factor_authentication]" id="group_require_two_factor_authentication">
+<label class="custom-control-label" for="group_require_two_factor_authentication"><span>All users in this group must set up two-factor authentication</span></label>
+</div>
+</div>
+<div class="form-group">
+<label for="group_two_factor_grace_period">Delay 2FA enforcement (hours)</label>
+<input class="form-control form-control-sm !gl-w-auto gl-form-input gl-mb-3" type="text" value="{grace}" name="group[two_factor_grace_period]" id="group_two_factor_grace_period">
+<div class="form-text gl-text-subtle">The maximum amount of time users have to set up two-factor authentication before it's enforced.</div>
+</div>
+{subgroups}

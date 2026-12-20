@@ -1,0 +1,20 @@
+<div class="gl-card" data-testid="transfer-group-content">
+<div class="gl-card-header gl-px-5 gl-py-4 gl-border-b-1 gl-border-b-solid gl-border-default">
+<div class="gl-flex gl-grow">
+<h4 class="gl-text-base gl-leading-24 gl-m-0">Transfer group</h4>
+</div>
+<p class="gl-text-subtle gl-text-sm gl-m-0">
+Transfer group to another parent group.
+</p>
+</div>
+<div class="gl-card-body gl-px-5 gl-py-4">
+<form class="js-group-transfer-form" id="transfer-group-form" action="/{path}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="put" autocomplete="off"><input type="hidden" name="authenticity_token" value="{csrf}" autocomplete="off"><ul>
+<li>Be careful. Changing a group's parent can have unintended side effects. <a href="/help/user/project/repository/_index.md#repository-path-changes" target="_blank" rel="noopener noreferrer">Learn more.</a></li>
+<li>You must have the Owner role in the target group</li>
+<li>You will need to update your local repositories to point to the new location.</li>
+<li>If the parent group's visibility is lower than the group's current visibility, visibility levels for subgroups and projects will be changed to match the new parent group's visibility.</li>
+</ul>
+<div class="js-transfer-group-form" data-button-text="Transfer group" data-group-full-path="{path}" data-group-id="{id}" data-group-name="{name}" data-is-paid-group="false" data-target-form-id="transfer-group-form"></div>
+</form>
+</div>
+</div>

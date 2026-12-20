@@ -1,4 +1,6 @@
 //! Verified stock GitLab CE browser assets for standalone pages.
+mod user_select;
+
 use std::{
     collections::BTreeMap, fs::File, io::Read as _, os::unix::fs::OpenOptionsExt as _, path::Path,
 };
@@ -167,6 +169,7 @@ pub(crate) fn scripts_excluding(entries: &[&str], base: &str) -> String {
         .iter()
         .flat_map(|name| &MANIFEST.entrypoints[*name].assets)
         .filter(|file| seen.insert(file.as_str()) && !base.contains(file.as_str()))
+        .map(|file| user_select::filename(file))
         .map(|file| format!(r#"<script defer src="/assets/webpack/{file}"></script>"#))
         .collect()
 }
@@ -199,6 +202,7 @@ impl Assets {
                 body: body.into(),
             });
         }
+        user_select::install(&mut assets)?;
         assets.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         Ok(Self {
             assets,

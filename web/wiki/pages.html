@@ -1,0 +1,29 @@
+<div class="wiki-page-header">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+<div class="gl-flex gl-items-center gl-gap-3">
+<button title="Toggle sidebar" class="gl-button btn btn-icon btn-md btn-default btn-default-secondary js-sidebar-wiki-toggle-open wiki-sidebar-toggle toggle-action-open gl-mr-2 has-tooltip" aria-label="Toggle sidebar" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="sidebar-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#sidebar"></use></svg>
+
+</button>
+<h1 class="gl-heading-1 gl-m-0" data-testid="page-heading">
+Wiki pages
+</h1>
+</div>
+
+</h1>
+<div class="page-heading-actions gl-self-start gl-flex gl-flex-wrap gl-items-center gl-gap-3 gl-w-full gl-shrink-0 @sm/panel:gl-w-auto @md/panel:gl-mt-1 @lg/panel:gl-mt-2" data-testid="page-heading-actions">
+<div class="dropdown gl-inline-block wiki-sort-dropdown">
+<div class="btn-group" role="group">
+<a class="gl-button btn btn-icon btn-md btn-default has-tooltip reverse-sort-btn rspec-reverse-sort" title="Sort direction: Ascending" href="@BASE@/pages?direction=desc"><svg class="s16 gl-icon gl-button-icon " data-testid="sort-lowest-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#sort-lowest"></use></svg>
+
+</a>
+</div>
+</div>
+@ACTION@<div data-clone-http-url="@HTTP@" data-clone-ssh-url="@SSH@" data-templates-url="@BASE@/templates" data-wiki-url="@BASE@/home" id="js-vue-wiki-more-actions"></div>
+
+</div>
+</div>
+</header>
+</div>
+<ul class="wiki-pages-list content-list">

@@ -1,0 +1,38 @@
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+Edit merge request !{iid}
+</h1>
+</div>
+</header>
+
+<form class="merge-request-form common-note-form js-quick-submit" id="edit_merge_request_{iid}" action="/{path}/-/merge_requests/{iid}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off">
+<div class="form-group row gl-flex gl-px-5 branch-selector">
+<div class="!gl-self-center">
+<span>
+From <code>{source}</code> into
+</span>
+</div>
+<div class="gl-ml-2 gl-self-center">
+<input autocomplete="off" type="hidden" value="{target}" name="merge_request[target_branch]" id="merge_request_target_branch">
+<div class="js-target-branch-ref-selector" data-project-id="{project_id}" data-target-branch="{target}"></div>
+</div>
+</div>
+
+{fields}
+<div class="gl-mt-5 footer-block">
+<button class="gl-button btn btn-md btn-confirm gl-mr-2 js-issuable-submit-button js-reset-autosave" data-track-action="click_button" data-track-label="submit_mr" data-track-value="0" type="submit"><span class="gl-button-text">
+Save changes
+</span>
+
+</button>
+<a class="gl-button btn btn-md btn-default js-reset-autosave" href="/{path}/-/merge_requests/{iid}"><span class="gl-button-text">
+Cancel
+</span>
+
+</a>
+
+</div>
+<input autocomplete="off" type="hidden" value="0" name="merge_request[lock_version]" id="merge_request_lock_version">
+
+</form>

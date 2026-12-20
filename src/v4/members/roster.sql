@@ -30,7 +30,7 @@ WITH grants AS (
            CASE WHEN $4 OR a.username=$5 THEN t.id IS NOT NULL END AS two_factor,
            CASE WHEN $4 THEN (SELECT max(s.created_at)::date FROM browser_sessions s WHERE s.username=a.username) END AS last_sign_in,
            CASE WHEN $4 THEN (
-               SELECT max(v.visited_at)::date FROM navigation_project_visits v
+               SELECT max(v.visited_at)::date FROM navigation_namespace_visits v
                JOIN projects p ON p.id=v.project_id JOIN namespaces ns ON ns.id=p.namespace_id
                WHERE v.username=a.username AND (p.id=$1 OR ($1 IS NULL AND $2=ANY(ns.traversal_ids)))
            ) END AS last_activity

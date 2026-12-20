@@ -200,6 +200,43 @@ def verify_merge_commit(root,env,base,url,owner,work,first):
     assert json.loads(api(base,endpoint+"/mergeability",owner)[1])=={"status":"closed","revisions":None,"conflicts":[]}
     return clean,result
 
+def protect_ref(page, kind, pattern, role):
+    """Exercise CE's repository settings forms and return the persisted table row."""
+    from playwright.sync_api import expect
+
+    branch = kind == "branch"
+    area = page.get_by_test_id("protected-branches-settings-content" if branch else "protected-tag-settings-content")
+    area.get_by_role("button", name="Expand").click()
+    area.get_by_test_id("add-protected-branch-button" if branch else "crud-action-toggle").click()
+    form = area.get_by_test_id("crud-form")
+    form.get_by_test_id("protected-branch-dropdown" if branch else "tags-dropdown").click()
+    form.get_by_role("searchbox").fill(pattern)
+    if "*" in pattern:
+        form.get_by_role("button", name="Create wildcard " + pattern, exact=True).click()
+    else:
+        form.get_by_role("link", name=pattern, exact=True).click()
+    submit = form.get_by_test_id("protect-button" if branch else "protect-tag-button")
+    expect(submit).to_be_disabled()
+    for key, choice in ([("push", role), ("merge", "Maintainers")] if branch else [("create", role)]):
+        dropdown = form.get_by_test_id(f"allowed-to-{key}-dropdown")
+        toggle = dropdown.get_by_role("button").first
+        toggle.click()
+        dropdown.get_by_role("menuitem", name=choice, exact=True).click()
+        if dropdown.get_by_role("menu").is_visible():
+            toggle.click()
+    submit.click()
+    row = area.get_by_role("row").filter(has=page.get_by_text(pattern, exact=True))
+    expect(row.get_by_role("link", name="Unprotect " + kind)).to_be_visible(timeout=15000)
+    return row
+
+
+def unprotect_ref(page, kind, row):
+    action = "Unprotect " + kind
+    row.get_by_role("link", name=action).click()
+    page.get_by_role("dialog").get_by_role("button", name=action, exact=True).click()
+    row.wait_for(state="detached")
+
+
 def browser_flow(base, owner, public_key, env):
     from playwright.sync_api import sync_playwright, expect
     import work_item_session
@@ -257,27 +294,27 @@ def browser_flow(base, owner, public_key, env):
                     button.click()
                 sidebar.locator('[data-testid="menu-section"]' + selector + f' a[href="/alice/demo{path}"]').click()
 
-            project_menu("Settings", "?view=settings")
-            page.get_by_label("Tag or pattern").fill("web-tags/*")
-            page.get_by_label("Allowed to create").select_option("30")
-            page.get_by_role("button",name="Protect tag",exact=True).click()
-            tag_rule=page.locator("#tag-rule-list li").filter(has_text="web-tags/*")
-            tag_rule.get_by_text("Members with write access",exact=True).wait_for()
-            tag_rule.get_by_role("button",name="Unprotect tag").click()
-            tag_rule.wait_for(state="detached")
-            page.get_by_label("Branch or pattern").fill("web/*")
-            page.get_by_role("button",name="Protect",exact=True).click()
-            rule = page.get_by_role("listitem").filter(has=page.get_by_text("web/*",exact=True))
-            rule.wait_for()
-            rule.get_by_role("button",name="Unprotect").click()
-            rule.wait_for(state="detached")
-            page.get_by_label("User",exact=True).fill("other")
-            page.get_by_label("Permissions",exact=True).select_option("writer")
-            page.get_by_role("button",name="Save permissions").click()
-            member = page.get_by_role("listitem").filter(has=page.get_by_text("other · Writer",exact=True))
-            member.wait_for()
-            member.get_by_role("button",name="Remove").click()
-            member.wait_for(state="detached")
+            project_menu("Settings", "/-/settings/repository")
+            tag_rule = protect_ref(page, "tag", "web-tags/*", "Developers + Maintainers")
+            tag_rule.get_by_role("button", name="Developers + Maintainers").wait_for()
+            unprotect_ref(page, "tag", tag_rule)
+            rule = protect_ref(page, "branch", "web/*", "No one")
+            unprotect_ref(page, "branch", rule)
+            project_menu("Manage", "/-/project_members")
+            page.get_by_role("button",name="Invite members",exact=True).click()
+            dialog=page.get_by_role("dialog",name="Invite members")
+            dialog.get_by_test_id("members-token-select-input").fill("other")
+            dialog.get_by_role("option",name="other").first.click()
+            dialog.get_by_role("combobox",name="Role Guest").click()
+            dialog.get_by_role("option",name="Developer").click()
+            dialog.get_by_test_id("invite-modal-submit").click()
+            member=page.get_by_role("row").filter(has_text="@other")
+            expect(member.get_by_role("button",name="Developer",exact=True)).to_be_visible(timeout=12000)
+            member.get_by_role("button",name="More actions").click()
+            page.get_by_text("Remove member",exact=True).filter(visible=True).click()
+            with page.expect_navigation():
+                page.get_by_test_id("remove-member-button").click()
+            expect(member).to_have_count(0)
             project_menu("Plan", "/-/milestones")
             page.get_by_test_id("new-project-milestone-link").click()
             page.get_by_test_id("milestone-title-field").fill("Browser launch")

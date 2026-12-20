@@ -1,0 +1,74 @@
+<section class="settings no-animate expanded" data-testid="general-settings" id="js-general-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Collapse Naming, description, visibility" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Collapse</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-on js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Naming, description, visibility
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Update your group name, description, and visibility.
+<a href="/help/user/group/_index.md">Learn more about groups.</a>
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<form class="gl-show-field-errors js-general-settings-form" id="edit_group_{group_id}" enctype="multipart/form-data" action="/{path}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off"><input type="hidden" name="authenticity_token" value="{csrf}" autocomplete="off"><input name="update_section" type="hidden" value="js-general-settings">
+<fieldset>
+<div class="row">
+<div class="form-group gl-col-md-5">
+<label class="label-bold" for="group_name_edit">Group name</label>
+<input class="form-control gl-field-error-ignore" id="group_name_edit" maxlength="255" required="required" data-testid="group-name-field" aria-invalid="false" size="255" type="text" value="{name}" name="group[name]">
+<span class="form-text gl-text-subtle" id="js-group-name-edit-description">
+Start with a letter, digit, basic emoji, or underscore.
+</span>
+<div class="gl-field-error gl-mt-2 gl-hidden" id="js-group-name-edit-error" role="alert"></div>
+</div>
+<div class="form-group gl-col-md-4">
+<label class="label-bold" for="group_id">Group ID</label>
+<input class="form-control gl-form-input" readonly="readonly" type="text" value="{group_id}" name="group[id]" id="group_id">
+</div>
+</div>
+<div class="row">
+<div class="form-group gl-col-md-9">
+<label class="label-bold" for="group_description">Group description (optional)</label>
+<textarea class="form-control" rows="4" maxlength="2000" name="group[description]" id="group_description">{description}</textarea>
+</div>
+</div>
+</fieldset>
+<div class="form-group gl-form-group">
+<div class="visibility-level-setting">
+<label class="label-bold gl-mb-0" for="group_visibility_level">Visibility level</label>
+<p>
+Who can see this group?
+<a target="_blank" rel="noopener noreferrer" href="/help/user/public_access.md">Learn about visibility levels.</a>
+</p>
+<div class="gl-form-radio custom-control custom-radio">
+<input data-track-label="blank_project" data-track-action="activate_form_input" data-track-property="visibility_level_0" class="custom-control-input" type="radio" value="0" {private} name="group[visibility_level]" id="group_visibility_level_0">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_0"><span><svg class="s16" data-testid="lock-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#lock"></use></svg> Private </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and its projects can only be viewed by members.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input data-track-label="blank_project" data-track-action="activate_form_input" data-track-property="visibility_level_10" class="custom-control-input" type="radio" value="10" {internal} name="group[visibility_level]" id="group_visibility_level_10">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_10"><span><svg class="s16" data-testid="shield-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#shield"></use></svg> Internal </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and any internal projects can be viewed by any logged in user except external users.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input data-track-label="blank_project" data-track-action="activate_form_input" data-track-property="visibility_level_20" class="custom-control-input" type="radio" value="20" {public} name="group[visibility_level]" id="group_visibility_level_20">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_20"><span><svg class="s16" data-testid="earth-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#earth"></use></svg> Public </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and any public projects can be viewed without any authentication.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+</div>
+</div>
+<button data-testid="save-name-visibility-settings-button" type="submit" class="gl-button btn btn-md btn-confirm "><span class="gl-button-text">
+Save changes
+</span>
+</button>
+</form>
+</div>
+</div>
+</section>

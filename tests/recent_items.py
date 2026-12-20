@@ -79,8 +79,8 @@ def check(root, env, dsn, browser_check):
                 page.goto(base+'/users/sign_in');page.get_by_test_id('username-field').fill('owner')
                 page.get_by_test_id('password-field').fill(password);page.get_by_test_id('sign-in-button').click()
                 page.wait_for_url(base+'/')
-                with page.expect_response(lambda r:r.url==base+recent and r.request.method=='POST' and r.status==204):
-                    page.goto(base+'/owner/recent/-/wikis/Second-Page')
+                page.goto(base+'/owner/recent/-/wikis/Second-Page')
+                expect(page.get_by_test_id('wiki-page-content')).to_have_text('Page text')
                 page.goto(base+'/dashboard/home')
                 row=page.get_by_test_id('homepage-quick-access-widget').get_by_role('link',name='Second Page')
                 expect(row).to_have_attribute('href','/owner/recent/-/wikis/Second-Page')

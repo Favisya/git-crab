@@ -43,10 +43,10 @@ fn purge_preserves_reclaimed_routes_and_rechecks_ownership_after_restart() {
     let path = create("original");
     api(&base, "/owner/original/edit", &developer, "GET", None, 404);
     let header = format!("@{}", owner.path().display());
-    assert_eq!(
-        super::request(&base, "/owner/original/edit", &["-H", &header]).0,
-        307
-    );
+    let (status, page) = super::request(&base, "/owner/original/edit", &["-H", &header]);
+    assert_eq!(status, 200);
+    assert!(page.contains(r#"data-page="projects:edit""#));
+    assert!(page.contains(r#"id="js-project-general-settings""#));
     let repo = sql("SELECT id FROM projects WHERE name='original'");
     let storage = root.join("repos").join(format!("{repo}.git"));
     api(

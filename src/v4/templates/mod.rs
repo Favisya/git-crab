@@ -88,3 +88,22 @@ async fn show(
         .map(Json)
         .ok_or_else(missing)
 }
+
+pub(super) fn editor(project: i64) -> serde_json::Value {
+    let items = |templates: &[Template]| {
+        templates
+            .iter()
+            .filter(|t| t.name != "SAST")
+            .map(|t| json!({"name":t.name,"key":t.name,"id":t.name,"project_id":project}))
+            .collect::<Vec<_>>()
+    };
+    json!({"gitlab_ci_ymls":{"General":items(&CI)},"dockerfile_names":{"General":items(&DOCKER)},"gitignore_names":{"Languages":items(&IGNORE)},"licenses":{}})
+}
+
+pub(super) fn built_in(kind: &str, name: &str) -> Option<&'static str> {
+    catalogue(kind)
+        .ok()?
+        .iter()
+        .find(|t| t.name == name)
+        .map(|t| t.content.as_str())
+}

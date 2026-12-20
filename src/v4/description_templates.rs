@@ -68,6 +68,9 @@ async fn detail(
     Path((id, kind, name)): Path<(String, String, String)>,
 ) -> WebResult<Json<Value>> {
     let (_, repo) = readable_repository(&app, &headers, &id).await?;
+    if let Some(content) = super::templates::built_in(&kind, &name) {
+        return Ok(Json(json!({"name":name,"content":content})));
+    }
     let content = content(&repo, &kind, &name).await?.ok_or_else(missing)?;
     Ok(Json(json!({"name": name, "content": content})))
 }

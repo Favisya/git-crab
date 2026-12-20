@@ -26,6 +26,67 @@ pub(in crate::v4) fn new_enabled(app: &App) -> bool {
             .is_some_and(|assets| assets.contains(NEW_ENTRY))
 }
 
+pub(in crate::v4) async fn index(
+    app: &App,
+    headers: &HeaderMap,
+    ctx: &issues::Context,
+    uri: &Uri,
+) -> WebResult<Response> {
+    let project = &ctx.project;
+    ci_visibility::existing_reader(&app.db, project).await?;
+    let (_, repo) = crate::v4::open_repository(app, ctx.actor.clone(), project.clone())?;
+    let (has_ci, can_create) =
+        crate::v4::pipeline_index::configuration_for(app, project, &repo).await?;
+    let path = escape(&format!("{}/{}", project.owner, project.name));
+    let iid:bool=sqlx::query_scalar("SELECT coalesce(profile_details->>'visibility_pipeline_id_type'='iid',false) FROM accounts WHERE username=$1")
+        .bind(&ctx.actor).fetch_one(&app.db).await.map_err(internal)?;
+    let params = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .filter(|(k, _)| {
+            matches!(
+                k.as_ref(),
+                "scope" | "status" | "source" | "ref" | "username" | "page" | "before" | "after"
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let body = format!(
+        include_str!("../../../web/pipelines.html"),
+        path = path,
+        project_id = project.api_id,
+        branch = escape(&project.default_branch),
+        has_ci = has_ci,
+        can_create = can_create,
+        id_type = if iid { "iid" } else { "id" },
+        reset_path = if can_create {
+            format!("/{path}/-/settings/ci_cd/reset_cache")
+        } else {
+            String::new()
+        },
+        params = escape(&serde_json::to_string(&params).map_err(internal)?),
+    );
+    let assets = format!(
+        r#"<link rel="stylesheet" href="/assets/page_bundles/pipelines-970352b2949b9e2c3b07b26ab60ad7b8f672fa113f6346079a05fa2984a79f34.css">
+<link rel="stylesheet" href="/assets/page_bundles/ci_status-a006c60710290cfcd08d0078175fd4a707bd5222916575db6bd236cbd8a8bbe8.css">{}"#,
+        stock_shell::scripts(&["pages.projects.pipelines.index"])
+    );
+    stock_shell::render(
+        app,
+        project,
+        &ctx.actor,
+        stock_shell::Page {
+            lang: sessions::page_locale(headers),
+            active: "pipelines",
+            body: &body,
+            assets: &assets,
+            id: "projects:pipelines:index",
+            type_id: "",
+            title: "Pipelines",
+            reference: None,
+            globals: None,
+        },
+    )
+    .await
+}
+
 pub(in crate::v4) async fn new_page(
     app: &App,
     headers: &HeaderMap,

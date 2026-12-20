@@ -47,9 +47,23 @@ enum NotesFilterType {
 
 #[derive(SimpleObject)]
 #[graphql(complex)]
-struct DiscussionConnection {
+pub(in crate::v4::graphql) struct DiscussionConnection {
     edges: Vec<Edge<OpaqueCursor<i64>, WorkItemDiscussion, EmptyFields>>,
     page_info: PageInfo,
+}
+
+impl DiscussionConnection {
+    pub(in crate::v4::graphql) fn empty() -> Self {
+        Self {
+            edges: vec![],
+            page_info: PageInfo {
+                start_cursor: None,
+                end_cursor: None,
+                has_previous_page: false,
+                has_next_page: false,
+            },
+        }
+    }
 }
 
 #[ComplexObject]
@@ -169,6 +183,8 @@ fn discussion_object(
         resolved: group.resolved.unwrap_or(false),
         resolvable: group.resolvable,
         resolved_by: None,
+        reply_id: ID(group.id),
+        resolved_at: None,
         user_permissions: DiscussionPermissions {
             resolve_note: false,
         },
@@ -221,6 +237,8 @@ fn note_object(
         award_emoji: AwardEmojiConnection::new(false, false),
         user_permissions: NotePermissions {
             admin_note: !row.system && editable,
+            create_note: false,
+            resolve_note: false,
             award_emoji: false,
         },
         system_note_metadata: None,
@@ -256,6 +274,8 @@ struct WorkItemDiscussion {
     resolved: bool,
     resolvable: bool,
     resolved_by: Option<PipelineUser>,
+    reply_id: ID,
+    resolved_at: Option<Time>,
     user_permissions: DiscussionPermissions,
     notes: NoteConnection,
 }
@@ -298,6 +318,8 @@ pub(in crate::v4::graphql) struct WorkItemNote {
 #[derive(SimpleObject)]
 struct NotePermissions {
     admin_note: bool,
+    create_note: bool,
+    resolve_note: bool,
     award_emoji: bool,
 }
 

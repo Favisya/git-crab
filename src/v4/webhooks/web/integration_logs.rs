@@ -93,8 +93,7 @@ async fn index(
     };
     let active = history::services(&mut auth.tx, auth.project.id).await?;
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
+    let view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
     let mut body =
         String::from(r#"<h1 class="gl-heading-1">Integrations</h1><h2>Active integrations</h2>"#);
     if active.is_empty() {
@@ -190,8 +189,7 @@ pub(super) async fn render_edit(
         Vec::new()
     };
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(app, headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
+    let view = View::new(app, headers, &auth.project, &auth.actor, &auth.session)?;
     let root = escape(&root(app, &auth.project, param)?);
     let mut body = format!(r#"<h1 class="gl-heading-1">{}</h1>"#, escape(title));
     if let Some(reason) = error {
@@ -252,8 +250,7 @@ async fn details(
     let (slug, title) = service(&param)?;
     let event = history::get(&mut auth.tx, auth.project.id, slug, event_id).await?;
     auth.tx.commit().await.map_err(internal)?;
-    let mut view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
-    view.stock_form = false;
+    let view = View::new(&app, &headers, &auth.project, &auth.actor, &auth.session)?;
     let root = escape(&root(&app, &auth.project, &param)?);
     // history::get exposes only allowlisted metadata. Never render the replay
     // payload, integration settings, destination URL or transport headers.

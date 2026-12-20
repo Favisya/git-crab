@@ -233,13 +233,21 @@ pub(super) async fn preview(
     if target.target_id <= 0
         && !matches!(
             target.target_type.as_str(),
-            "Environment" | "Milestone" | "Release"
+            "Environment" | "Milestone" | "Release" | "Wiki" | "Blob"
         )
     {
         return Err(missing());
     }
     let path = format!("{owner}/{project}");
     let (limit, tracker) = match target.target_type.as_str() {
+        "Blob" => {
+            let (_, repo) = crate::v4::readable_repository(&app, &headers, &path).await?;
+            if repo.permission < Permission::Write {
+                return Err(missing());
+            }
+            (2 * 1024 * 1024, None)
+        }
+        "Wiki" => return crate::v4::wiki::web::preview(&app, &headers, &path, &input.text).await,
         "MergeRequest" if enabled(&app) => {
             let view = View::load(&app, &headers, &path, target.target_id).await?;
             (4096, view.tracker)

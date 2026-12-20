@@ -1,49 +1,53 @@
-use super::{bad_request, repository, web_repository};
+//! GitLab CE projects/settings/repository and projects/settings/branch_rules.
+mod forms;
+mod view;
+
+use super::{bad_request, repository};
 use crate::{
     App,
     access::{Permission, WebResult, missing},
     protection::branches::{self, Change},
-    web::render_page,
 };
 use axum::{
     Json, Router,
     extract::{OriginalUri, Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
-    routing::{get, patch},
+    routing::{get, patch, post},
 };
 use serde::Deserialize;
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
-        .route("/{owner}/{project}/edit", get(general))
+        .route(
+            "/-/autocomplete/deploy_keys_with_owners.json",
+            get(forms::deploy_keys),
+        )
         .route("/{owner}/{project}/-/settings/repository", get(page))
         .route(
             "/{owner}/{project}/-/settings/repository/branch_rules",
             get(page),
         )
         .route(
+            "/{owner}/{project}/-/protected_branches",
+            post(forms::create_branch),
+        )
+        .route(
+            "/{owner}/{project}/-/protected_branches/{key}",
+            patch(forms::edit_branch).post(forms::remove_branch),
+        )
+        .route(
+            "/{owner}/{project}/-/protected_tags",
+            post(forms::create_tag),
+        )
+        .route(
+            "/{owner}/{project}/-/protected_tags/{key}",
+            patch(forms::edit_tag).post(forms::remove_tag),
+        )
+        .route(
             "/api/projects/{owner}/{project}/settings/branch-rules/{name}",
             patch(update_branch),
         )
-        .route("/assets/settings/repository.js", get(script))
-        .route("/assets/settings/repository.css", get(styles))
-}
-
-async fn general(
-    State(app): State<App>,
-    Path((owner, project)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> WebResult<Response> {
-    let (info, repo) = repository(&app, &headers, &format!("{owner}/{project}")).await?;
-    if repo.permission < Permission::Maintain {
-        return Err(missing());
-    }
-    Ok((
-        [(header::CACHE_CONTROL, "private, no-store")],
-        Redirect::temporary(&format!("/{}/{}?view=settings", info.owner, info.name)),
-    )
-        .into_response())
 }
 
 async fn page(
@@ -75,7 +79,14 @@ async fn page(
         target.set_query(uri.query());
         return Ok(Redirect::temporary(target.as_str()).into_response());
     }
-    Ok(render_page(&headers, web_repository::guest(&headers)))
+    view::render(
+        &app,
+        &headers,
+        &info,
+        &repo,
+        uri.path().ends_with("/branch_rules"),
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -108,22 +119,10 @@ async fn update_branch(
             push: input.push_access_level,
             merge: input.merge_access_level,
             force: input.allow_force_push,
-            deploy_key_ids: Default::default(),
+            keys: branches::DeployKeys::Add(Default::default()),
+            target: None,
         },
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../web/settings/repository.js"),
-    )
-}
-async fn styles() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../web/settings/repository.css"),
-    )
 }

@@ -30,6 +30,7 @@ use std::fmt::Write as _;
 
 pub(in crate::v4::web_repository) mod changes;
 mod drafts;
+pub(crate) mod form;
 mod notes;
 mod pipelines;
 
@@ -1048,6 +1049,7 @@ pub(crate) async fn route(
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
+        .route("/-/autocomplete/users.json", get(form::users))
         .route(
             "/{owner}/{project}/noteable/merge_request/{id}/notes",
             get(note_updates),

@@ -1,0 +1,31 @@
+<section class="settings no-animate" data-testid="advanced-settings-content" id="js-advanced-settings">
+<div class="gl-flex gl-justify-between gl-items-start gl-gap-x-3 gl-pt-5">
+<div class="gl-shrink-0 gl-px-2 gl-py-0 -gl-mr-3 @sm/panel:gl-p-2 @sm/panel:gl-mr-0">
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary btn-icon settings-toggle js-settings-toggle" aria-label="Expand Advanced" type="button"><span class="gl-button-text">
+<div class="gl-sr-only">Expand</div>
+<svg class="gl-animated-icon gl-animated-icon-current gl-animated-icon-off js-settings-icon" fill="none" height="16" role="presentation" viewBox="0 0 16 16" width="16" xmlns="http://www.w3.org/2000/svg">
+<path class="gl-animated-chevron-lg-right-down-arrow" d="M5.75 13.2537L11.0018 8.00183L5.75 2.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path>
+</svg>
+</span>
+</button></div>
+<div class="gl-grow">
+<h2 class="gl-heading-2 gl-cursor-pointer !gl-mb-2 js-settings-toggle js-settings-toggle-trigger-only" data-settings-block-title="">
+Advanced
+</h2>
+<div class="gl-text-subtle gl-m-0">
+Perform advanced options such as changing path, transferring, archiving, or deleting the group.
+</div>
+</div>
+</div>
+<div class="settings-content">
+<div class="gl-pl-7 gl-mt-5 @sm/panel:gl-pl-8">
+<div class="gl-flex gl-gap-5 gl-flex-col">
+{archive}
+{rename}
+{transfer}
+{restore}
+{delete}
+</div>
+</div>
+</div>
+</section>

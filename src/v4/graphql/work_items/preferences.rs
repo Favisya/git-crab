@@ -20,10 +20,13 @@ pub(in crate::v4::graphql) struct UserPreferences {
     work_items_display_settings: Option<Json>,
     merge_request_dashboard_list_type: MergeRequestsDashboardListType,
     merge_request_dashboard_show_drafts: bool,
+    wiki_use_auto_commit_message: bool,
 }
 
-impl From<(Json, bool, bool)> for UserPreferences {
-    fn from((settings, role_based, show_drafts): (Json, bool, bool)) -> Self {
+impl From<(Json, bool, bool, bool)> for UserPreferences {
+    fn from(
+        (settings, role_based, show_drafts, wiki_use_auto_commit_message): (Json, bool, bool, bool),
+    ) -> Self {
         Self {
             work_items_display_settings: Some(settings),
             merge_request_dashboard_list_type: if role_based {
@@ -32,6 +35,7 @@ impl From<(Json, bool, bool)> for UserPreferences {
                 MergeRequestsDashboardListType::ActionBased
             },
             merge_request_dashboard_show_drafts: show_drafts,
+            wiki_use_auto_commit_message,
         }
     }
 }
@@ -58,11 +62,19 @@ pub(in crate::v4::graphql) struct WorkItemUserPreferenceUpdatePayload {
     errors: Vec<String>,
 }
 
+#[derive(Copy, Clone, PartialEq, Eq, async_graphql::Enum)]
+enum VisibilityPipelineIdType {
+    Id,
+    Iid,
+}
+
 #[derive(InputObject)]
 pub(in crate::v4::graphql) struct UserPreferencesUpdateInput {
+    visibility_pipeline_id_type: Option<VisibilityPipelineIdType>,
     work_items_display_settings: Option<Json>,
     merge_request_dashboard_list_type: Option<MergeRequestsDashboardListType>,
     merge_request_dashboard_show_drafts: Option<bool>,
+    wiki_use_auto_commit_message: Option<bool>,
     client_mutation_id: Option<String>,
 }
 
@@ -81,8 +93,8 @@ pub(in crate::v4::graphql) async fn user_preferences(
     if user != request.actor || user.is_empty() {
         return Ok(None);
     }
-    let settings: Option<(Json, bool, bool)> = sqlx::query_as(
-        "SELECT display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts
+    let settings: Option<(Json, bool, bool, bool)> = sqlx::query_as(
+        "SELECT display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts,wiki_use_auto_commit_message
          FROM work_item_user_preferences WHERE username=$1",
     )
     .bind(user)
@@ -92,7 +104,7 @@ pub(in crate::v4::graphql) async fn user_preferences(
     .map_err(graphql_error)?;
     Ok(Some(
         settings
-            .unwrap_or_else(|| (Json::Object(Default::default()), false, true))
+            .unwrap_or_else(|| (Json::Object(Default::default()), false, true, false))
             .into(),
     ))
 }
@@ -209,7 +221,12 @@ pub(in crate::v4::graphql) async fn update_user(
         .map(|v| v == MergeRequestsDashboardListType::RoleBased);
     let show_drafts = input.merge_request_dashboard_show_drafts;
     let settings = input.work_items_display_settings;
-    if settings.is_none() && role_based.is_none() && show_drafts.is_none() {
+    if settings.is_none()
+        && role_based.is_none()
+        && show_drafts.is_none()
+        && input.wiki_use_auto_commit_message.is_none()
+        && input.visibility_pipeline_id_type.is_none()
+    {
         return Err(Error::new("Display settings are required"));
     }
     if let Some(value) = &settings
@@ -232,20 +249,27 @@ pub(in crate::v4::graphql) async fn update_user(
     lock_token(&mut tx, &actor, &token)
         .await
         .map_err(graphql_error)?;
-    let prefs: (Json, bool, bool) = sqlx::query_as(
+    if let Some(visibility) = input.visibility_pipeline_id_type {
+        sqlx::query("UPDATE accounts SET profile_details=coalesce(profile_details,'{}'::jsonb) || jsonb_build_object('visibility_pipeline_id_type',$2::text) WHERE username=$1")
+        .bind(&actor).bind(if visibility==VisibilityPipelineIdType::Iid {"iid"}else{"id"})
+        .execute(&mut *tx).await.map_err(internal).map_err(graphql_error)?;
+    }
+    let prefs: (Json, bool, bool, bool) = sqlx::query_as(
         "INSERT INTO work_item_user_preferences AS prefs
-            (username,display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts)
-         VALUES($1,coalesce($2,'{}'::jsonb),coalesce($3,false),coalesce($4,true))
+            (username,display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts,wiki_use_auto_commit_message)
+         VALUES($1,coalesce($2,'{}'::jsonb),coalesce($3,false),coalesce($4,true),coalesce($5,false))
          ON CONFLICT(username) DO UPDATE SET
             display_settings=coalesce($2,prefs.display_settings),
             mr_dashboard_role_based=coalesce($3,prefs.mr_dashboard_role_based),
-            mr_dashboard_show_drafts=coalesce($4,prefs.mr_dashboard_show_drafts)
-         RETURNING display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts",
+            mr_dashboard_show_drafts=coalesce($4,prefs.mr_dashboard_show_drafts),
+            wiki_use_auto_commit_message=coalesce($5,prefs.wiki_use_auto_commit_message)
+         RETURNING display_settings,mr_dashboard_role_based,mr_dashboard_show_drafts,wiki_use_auto_commit_message",
     )
     .bind(&actor)
     .bind(&settings)
     .bind(role_based)
     .bind(show_drafts)
+    .bind(input.wiki_use_auto_commit_message)
     .fetch_one(&mut *tx)
     .await
     .map_err(internal)

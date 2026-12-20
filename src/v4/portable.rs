@@ -97,7 +97,7 @@ async fn import_status(
     Ok(Json(result))
 }
 
-async fn status(
+pub(super) async fn status(
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<String>,
@@ -179,7 +179,7 @@ const EXCLUDABLE: &[&str] = &[
     "wiki_repository",
 ];
 
-async fn start(
+pub(super) async fn start(
     State(app): State<App>,
     Path(id): Path<String>,
     request: Request,

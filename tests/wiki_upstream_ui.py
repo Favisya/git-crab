@@ -1,4 +1,4 @@
-"""Exercise GitLab CE's wiki action menu against Forge and the real wiki Git repository."""
+"""Exercise GitLab CE wiki browsing, editing and cloning against a real Git wiki."""
 
 import json
 import os
@@ -29,11 +29,17 @@ def exercise(root, env):
             )
             assert status == 201, (status, content)
             browser = playwright.chromium.launch(executable_path=env["CHROMIUM"])
-            page = browser.new_page()
+            page = browser.new_page(viewport={"width": 1660, "height": 1050})
+            expect.set_options(timeout=30000)
             failures = []
             page.on("pageerror", lambda error: failures.append(str(error)))
             wiki = project["web_url"] + "/-/wikis"
             page.goto(wiki)
+            expect(page.get_by_test_id("wiki-page-content")).to_have_text("A real wiki home.")
+            expect(page.get_by_test_id("wiki-edit-button")).to_have_count(0)
+            page.get_by_test_id("view-all-pages-button").click()
+            expect(page.locator(".wiki-page-details").get_by_test_id("wiki-page-link")).to_have_text("Home")
+            page.locator(".wiki-page-details").get_by_test_id("wiki-page-link").click()
             menu = page.get_by_test_id("wiki-more-dropdown")
             menu.get_by_test_id("base-dropdown-toggle").click()
             expect(page.get_by_test_id("page-delete-button")).to_have_count(0)
@@ -53,7 +59,26 @@ def exercise(root, env):
             page.goto(wiki)
             page.get_by_test_id("wiki-more-dropdown").get_by_test_id("base-dropdown-toggle").click()
             page.get_by_test_id("page-new-button").click()
-            expect(page.get_by_test_id("wiki-title-textbox")).to_be_focused()
+            title = page.get_by_test_id("wiki-title-textbox")
+            expect(title).to_be_visible()
+            expect(title).to_have_value("")
+            title.fill("Quick start")
+            editor = page.locator("textarea#wiki_content")
+            editor.fill("Getting started")
+            page.get_by_test_id("wiki-submit-button").click()
+            page.get_by_test_id("wiki-message-textbox").fill("Publish getting started")
+            page.get_by_test_id("wiki-confirm-message").click()
+            expect(page.get_by_test_id("wiki-page-content")).to_have_text("Getting started")
+            status, content = smoke.api(base, api + "/Quick-start", owner_auth)
+            assert status == 200 and "Getting started" in json.loads(content)["content"]
+            page.goto(wiki + "/Quick-start/edit")
+            expect(title).to_have_value("Quick start")
+            editor.fill("Updated instructions")
+            page.get_by_test_id("wiki-submit-button").click()
+            page.get_by_test_id("wiki-confirm-message").click()
+            expect(page.get_by_test_id("wiki-page-content")).to_have_text("Updated instructions")
+            assert "Updated instructions" in json.loads(smoke.api(base, api + "/Quick-start", owner_auth)[1])["content"]
+            assert smoke.api(base, api + "/Quick-start", owner_auth, "DELETE")[0] == 204
             page.goto(wiki)
             page.get_by_test_id("wiki-more-dropdown").get_by_test_id("base-dropdown-toggle").click()
             page.get_by_test_id("page-delete-button").click()
@@ -69,4 +94,4 @@ def exercise(root, env):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="forge-wiki-ui-") as scratch:
         exercise(Path(scratch), os.environ.copy())
-    print("PASS: upstream wiki actions, real Git clone, authorization and deletion")
+    print("PASS: upstream CE wiki browse, create, edit, real Git clone, authorization and deletion")

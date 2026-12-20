@@ -187,12 +187,15 @@ fn external_account_visibility_follows_flag_and_membership() {
         let (home_status, home_html) = request(&base, &home, &["-H", &browser]);
         assert_eq!(home_status, metadata_status);
         assert_eq!(
-            home_html.contains(r#"content="project-metadata=1""#),
+            home_html.contains(r#"data-can-read-code="false""#),
             metadata && !code,
         );
         if metadata && !code {
             for path in [
                 format!("{home}?view=settings"),
+                format!("{home}/edit"),
+                format!("{home}/-/settings/merge_requests"),
+                format!("{home}/-/settings/repository"),
                 format!("{home}/-/branches"),
             ] {
                 assert_eq!(request(&base, &path, &["-H", &browser]).0, 404);

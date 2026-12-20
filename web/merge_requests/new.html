@@ -1,0 +1,40 @@
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+New merge request
+</h1>
+</div>
+</header>
+
+<form class="merge-request-form common-note-form js-quick-submit" id="new_merge_request" action="/{path}/-/merge_requests" accept-charset="UTF-8" method="post">
+<div class="form-group row gl-flex gl-px-5 branch-selector">
+<div class="!gl-self-center">
+<span>
+From <code>{source}</code> into
+</span>
+<code data-branch-name="{target}" id="js-target-branch-title">{target}</code>
+&nbsp;
+<a href="{change_url}">Change branches</a>
+</div>
+</div>
+
+{fields}
+<div class="gl-mt-5 middle-block">
+<button class="gl-button btn btn-md btn-confirm gl-mr-2 js-issuable-submit-button js-reset-autosave" data-testid="issuable-create-button" data-track-action="click_button" data-track-label="submit_mr" data-track-value="0" type="submit"><span class="gl-button-text">
+Create merge request
+</span>
+
+</button>
+<a class="gl-button btn btn-md btn-default js-reset-autosave" href="/{path}/-/merge_requests"><span class="gl-button-text">
+Cancel
+</span>
+
+</a>
+</div>
+<input autocomplete="off" type="hidden" value="0" name="merge_request[lock_version]" id="merge_request_lock_version">
+
+<input autocomplete="off" type="hidden" value="{source_id}" name="merge_request[source_project_id]" id="merge_request_source_project_id">
+<input autocomplete="off" type="hidden" value="{source}" name="merge_request[source_branch]" id="merge_request_source_branch">
+<input autocomplete="off" type="hidden" value="{target_id}" name="merge_request[target_project_id]" id="merge_request_target_project_id">
+<input id="" autocomplete="off" type="hidden" value="{target}" name="merge_request[target_branch]">
+</form>

@@ -1,0 +1,20 @@
+{
+  "packagesAvailable": true,
+  "packagesHelpPath": "/help/user/packages/_index.md",
+  "canAddCatalogResource": false,
+  "canSetDiffPreviewInEmail": false,
+  "canDisableEmails": false,
+  "visibilityHelpPath": "/help/user/public_access.md",
+  "registryHelpPath": "/help/user/packages/container_registry/_index.md",
+  "lfsAvailable": true,
+  "lfsHelpPath": "/help/topics/git/lfs/_index.md",
+  "lfsObjectsExist": false,
+  "lfsObjectsRemovalHelpPath": "/help/topics/git/lfs/_index.md#delete-a-git-lfs-file-from-repository-history",
+  "pagesAccessControlForced": false,
+  "pagesHelpPath": "/help/user/project/pages/pages_access_control.md",
+  "issuesHelpPath": "/help/user/work_items/_index.md",
+  "environmentsHelpPath": "/help/ci/environments/_index.md",
+  "featureFlagsHelpPath": "/help/operations/feature_flags.md",
+  "releasesHelpPath": "/help/user/project/releases/_index.md",
+  "infrastructureHelpPath": "/help/user/infrastructure/_index.md"
+}

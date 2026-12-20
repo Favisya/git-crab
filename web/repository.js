@@ -615,7 +615,7 @@ async function repoHeaderActions(info) {
   repoForkAction(slot, info, false);
   const menu = byId("repo-actions-menu");
   if (effectiveLevel(info) >= 40 && menu.querySelector("#jump-settings") === null) {
-    const settings = link(menu.querySelector("div"), repoText("Settings","Настройки"), projectPath+"?view=settings");
+    const settings = link(menu.querySelector("div"), repoText("Settings","Настройки"), projectPath+"/edit");
     settings.id = "jump-settings";
   }
   if (info.star_count) {

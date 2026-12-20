@@ -1,6 +1,8 @@
 """Check public help navigation, public CE deep links and the actual application limits."""
 import os
 from pathlib import Path
+import secrets
+import subprocess
 import tempfile
 
 from playwright.sync_api import expect, sync_playwright
@@ -10,12 +12,24 @@ import smoke
 
 def check(root, env):
     with smoke.cluster(root, env) as dsn:
-        with smoke.application(root, env | {"DATABASE_URL": dsn, "FORGE_MAX_GIT_REQUEST_BYTES": "7654321"}) as base, sync_playwright() as driver:
+        env = env | {"DATABASE_URL": dsn, "FORGE_MAX_GIT_REQUEST_BYTES": "7654321"}
+        password = secrets.token_urlsafe(27)
+        smoke.run(smoke.BINARY, "create-user", "reader", env=env)
+        subprocess.run([smoke.BINARY, "set-password", "reader"], input=password + "\n",
+                       text=True, env=env, check=True, stdout=subprocess.DEVNULL)
+        with smoke.application(root, env) as base, sync_playwright() as driver:
             browser = driver.chromium.launch(executable_path=env["CHROMIUM"])
             page = browser.new_page(viewport={"width": 1440, "height": 900})
+            assert page.goto(base + "/-/this-route-is-absent").status == 404
+            expect(page.locator(".error-container h1")).to_have_text("404: Page not found")
+            expect(page.get_by_role("link", name="Sign In / Register")).to_be_visible()
+            assert page.locator('img[alt="404"]').evaluate("image => image.naturalWidth > 0")
+            api = page.request.get(base + "/api/v4/this-route-is-absent", headers={"Accept": "text/html"})
+            assert api.status == 404 and b"error-container" not in api.body()
             page.goto(base + "/users/sign_in")
             expect(page.get_by_role("link", name="Explore", exact=True)).to_have_attribute("href", "/explore")
             page.get_by_role("link", name="Help", exact=True).click()
+            expect(page.locator("body")).to_have_attribute("data-page", "help:index")
             main = page.get_by_role("main")
             expect(main.get_by_role("heading", name="GitCrab", exact=True)).to_be_visible()
             expect(main.get_by_role("heading", name="GitLab Docs")).to_be_visible()
@@ -38,10 +52,21 @@ def check(root, env):
             page.set_viewport_size({"width": 390, "height": 844})
             page.goto(base + "/help")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.goto(base + "/users/sign_in")
+            page.get_by_test_id("username-field").fill("reader")
+            page.get_by_test_id("password-field").fill(password)
+            page.get_by_test_id("sign-in-button").click()
+            expect(page).to_have_url(base + "/")
+            page.goto(base + "/help/")
+            expect(main.locator("h1.gl-heading-1")).to_contain_text("GitCrab")
+            assert page.goto(base + "/admin").status == 404
+            expect(page.locator(".error-container h1")).to_have_text("404: Page not found")
+            page.get_by_role("link", name="Sign out and sign in with a different account").click()
+            expect(page.get_by_test_id("username-field")).to_be_visible()
             browser.close()
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         check(Path(temp), os.environ.copy())
-    print("PASS: login help, actual release links, keyboard navigation, instance limits and mobile width")
+    print("PASS: CE help, shortcuts, configuration, mobile layout, guest and member 404s and API isolation")

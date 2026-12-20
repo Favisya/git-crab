@@ -24,6 +24,34 @@ pub(super) enum View {
     Project(&'static str),
 }
 
+pub(super) async fn overview(
+    app: &App,
+    project: &Project,
+    actor: &str,
+    locale: &'static str,
+    view: stock_overview::View<'_>,
+) -> WebResult<Response> {
+    let overview = stock_overview::build(app, project, actor, locale, view).await?;
+    render_with_actions(
+        app,
+        project,
+        actor,
+        Page {
+            lang: locale,
+            active: "project_overview",
+            body: &overview.body,
+            assets: PROJECT_TAGS,
+            id: "projects:show",
+            type_id: "",
+            title: &project.display_name,
+            reference: None,
+            globals: None,
+        },
+        &overview.actions,
+    )
+    .await
+}
+
 pub(super) async fn project(
     app: &App,
     project: &Project,
@@ -31,23 +59,12 @@ pub(super) async fn project(
     locale: &'static str,
 ) -> WebResult<Response> {
     if repo.commit(None).await?.is_none() {
-        let overview = stock_overview::build(app, project, repo, locale, None).await?;
-        return render_with_actions(
+        return overview(
             app,
             project,
             &repo.actor,
-            Page {
-                lang: locale,
-                active: "project_overview",
-                body: &overview.body,
-                assets: PROJECT_TAGS,
-                id: "projects:show",
-                type_id: "",
-                title: &project.display_name,
-                reference: None,
-                globals: None,
-            },
-            &overview.actions,
+            locale,
+            stock_overview::View::Empty(repo),
         )
         .await;
     }
@@ -120,8 +137,6 @@ pub(super) async fn page(
         encoded_ref.path().trim_start_matches('/'),
         ref_type.unwrap_or_default(),
     );
-    let file_path = path;
-    let branch = reference;
     let path = escape(path);
     let reference = escape(reference);
     let ref_type = escape(ref_type.unwrap_or_default());
@@ -160,104 +175,6 @@ pub(super) async fn page(
     } else {
         String::new()
     };
-    let file_actions = if can_write && matches!(view, View::Blob(_)) {
-        let last = repo
-            .read(
-                &[
-                    "--literal-pathspecs",
-                    "log",
-                    "-1",
-                    "--format=%H",
-                    &format!("refs/heads/{branch}"),
-                    "--",
-                    file_path,
-                ],
-                128,
-            )
-            .await?;
-        let last_commit = std::str::from_utf8(&last).map_err(internal)?.trim();
-        if last_commit.is_empty() {
-            String::new()
-        } else {
-            let folder = file_path.rsplit_once('/').map_or("", |(dir, _)| dir);
-            let name = file_path.rsplit('/').next().unwrap_or_default();
-            let edit = with_path(
-                &app.origin,
-                project
-                    .owner
-                    .split('/')
-                    .chain([project.name.as_str(), "-", "edit"])
-                    .chain(branch.split('/'))
-                    .chain(file_path.split('/')),
-            )?;
-            let root_tree = with_path(
-                &app.origin,
-                project
-                    .owner
-                    .split('/')
-                    .chain([project.name.as_str(), "-", "tree"])
-                    .chain(branch.split('/')),
-            )?;
-            let back = if folder.is_empty() {
-                root_tree.clone()
-            } else {
-                let mut url = root_tree.clone();
-                url.path_segments_mut()
-                    .map_err(|_| internal("Invalid repository directory URL"))?
-                    .extend(folder.split('/'));
-                url
-            };
-            let can_delete = crate::protection::branches::Policy::load(&repo.path)
-                .map_err(internal)?
-                .can_push(branch.as_bytes(), repo.permission.level());
-            let form = if can_delete {
-                let route = with_path(
-                    &app.origin,
-                    [
-                        "api",
-                        "v4",
-                        "projects",
-                        &project_id.to_string(),
-                        "repository",
-                        "files",
-                        file_path,
-                    ],
-                )?;
-                format!(
-                    r#"<dialog id="forge-delete-file" data-testid="commit-change-modal" aria-labelledby="forge-delete-title">
-<h2 id="forge-delete-title">Commit changes</h2>
-<form action="{route}" data-branch="{reference}" data-last-commit-id="{last_commit}" data-return-to="{back}?ref_type=heads" data-root-tree="{root_tree}?ref_type=heads">
-<label for="forge-delete-message">Commit message</label>
-<textarea name="commit_message" id="forge-delete-message" data-testid="commit-message-field" required>Delete {name}</textarea>
-<p>Commit to {reference}</p>
-<p role="alert" hidden></p>
-<button type="button" class="gl-button btn btn-default" data-cancel>Cancel</button>
-<button type="submit" class="gl-button btn btn-confirm" data-testid="commit-change-modal-commit-button">Commit changes</button>
-</form>
-</dialog>"#,
-                    route = escape(route.path()),
-                    back = escape(back.path()),
-                    root_tree = escape(root_tree.path()),
-                    name = escape(name),
-                    last_commit = escape(last_commit),
-                )
-            } else {
-                String::new()
-            };
-            format!(
-                r#"<div id="forge-file-actions" class="gl-flex gl-justify-end">
-<details data-testid="action-dropdown">
-<summary class="gl-button btn btn-confirm">Edit</summary>
-<a class="gl-button btn btn-default" data-testid="edit-menu-item" href="{edit}?ref_type=heads">Edit single file</a>
-</details>
-{form}
-</div>"#,
-                edit = escape(edit.path()),
-            )
-        }
-    } else {
-        String::new()
-    };
     let (page, entry, mount) = match view {
         View::Tree(_) | View::Project(_) => (
             if is_project {
@@ -289,30 +206,23 @@ pub(super) async fn page(
     let tags = if is_project {
         PROJECT_TAGS.to_owned()
     } else {
-        let actions_script = if matches!(view, View::Blob(_)) {
-            r#"<script type="module" src="/assets/repository/file-actions.js"></script>"#
-        } else {
-            ""
-        };
         format!(
             r#"<script defer src="/assets/webpack/70156.209f8c3d.chunk.js"></script>
-<script defer src="/assets/webpack/{entry}"></script>
-{actions_script}"#
+<script defer src="/assets/webpack/{entry}"></script>"#
         )
     };
     let body = format!(
         r#"<div class="gl-flex navigation-root">
 <div id="js-file-browser"{file_browser_style}></div>
 <div id="tree-holder" class="tree-holder gl-w-full gl-min-w-0 gl-flex gl-flex-col gl-gap-5">
-<div id="forge-stock-file-toolbar" style="display:contents"><div id="js-repository-blob-header-app" data-blob-path="{path}" data-ref="{reference}"
+<div id="js-repository-blob-header-app" data-blob-path="{path}" data-ref="{reference}"
  data-escaped-ref="{encoded_ref}" data-ref-type="{ref_type}" data-root-ref="{root_ref}"
  data-project-id="{project_id}" data-project-path="{project_path}" data-full-name="{full_name}"
  data-project-root-path="{project_root}" data-project-short-path="{project_name}"
  data-breadcrumbs-can-edit-tree="{can_write}" data-breadcrumbs-can-push-code="{can_write}"
  data-breadcrumbs-new-blob-path="{new_blob_path}"
  data-download-links="{downloads}" data-history-link="{history}" data-http-url="{git_clone}" data-ssh-url="{ssh_clone}"
- data-user-settings-ssh-keys-path="{ssh_settings}"></div></div>
-{file_actions}
+ data-user-settings-ssh-keys-path="{ssh_settings}"></div>
 <div class="gl-bg-subtle gl-border gl-rounded-lg gl-overflow-clip">
 <div id="js-last-commit" class="gl-flex gl-items-center gl-justify-center gl-m-auto" data-history-link="{history}" data-ref-type="{ref_type}">
 <div class="gl-flex gl-grow gl-items-center gl-gap-3 gl-p-4" aria-hidden="true">
@@ -341,7 +251,14 @@ pub(super) async fn page(
         globals: None,
     };
     if is_project {
-        let overview = stock_overview::build(app, project, repo, lang, Some(&body)).await?;
+        let overview = stock_overview::build(
+            app,
+            project,
+            &repo.actor,
+            lang,
+            stock_overview::View::Files(repo, &body),
+        )
+        .await?;
         render_with_actions(
             app,
             project,

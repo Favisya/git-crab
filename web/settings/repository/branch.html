@@ -1,0 +1,26 @@
+<tr class="js-protected-branch-edit-form" data-test-type="project-level" data-testid="protected-branch" data-url="/{project}/-/protected_branches/{key}">
+<td class="!gl-align-middle" data-label="Branch">
+<div>
+<span class="ref-name">{name}</span>
+{badge}
+</div>
+</td>
+<td class="merge_access_levels-container">
+<input type="hidden" name="allowed_to_merge_{id}" id="allowed_to_merge_{id}" value="{merge}" autocomplete="off">
+<div class="js-allowed-to-merge" data-preselected-items="{merge_items}"></div>
+</td>
+<td class="push_access_levels-container">
+<input type="hidden" name="allowed_to_push_{id}" id="allowed_to_push_{id}" value="{push}" autocomplete="off">
+<div class="js-allowed-to-push" data-preselected-items="{push_items}"></div>
+</td>
+<td>
+<span class="js-force-push-toggle" data-disabled="false" data-event-label="repository_settings" data-event-tracking="change_allow_force_push" data-is-checked="{force}" data-is-loading="false" data-label="Toggle allowed to force push" data-label-position="hidden"></span>
+</td>
+<td class="gl-text-right" data-label="Actions" data-testid="protected-branch-action">
+<div class="gl-relative">
+<a update_section="js-protected-branches-settings" aria-label="Unprotect branch" data-confirm="Branch will be writable for developers. Are you sure?" data-confirm-btn-variant="danger" data-tracking-event-name="unprotect_branch" data-tracking-event-label="repository_settings" class="gl-button btn btn-sm btn-danger btn-danger-secondary " rel="nofollow" data-method="delete" href="/{project}/-/protected_branches/{key}?update_section=js-protected-branches-settings"><span class="gl-button-text">
+Unprotect
+</span>
+</a></div>
+</td>
+</tr>
