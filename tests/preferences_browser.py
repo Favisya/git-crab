@@ -1,4 +1,4 @@
-"""Use the upstream CE preferences form, language listbox and text editor controls."""
+"""Exercise the upstream CE appearance, language and text editor controls."""
 
 import os
 from pathlib import Path
@@ -12,6 +12,65 @@ from work_item_session import password, sign_in
 PREFERENCES = "/-/profile/preferences"
 
 
+def appearance(page, base):
+    def save(control):
+        with page.expect_response(
+            lambda response: response.url == base + PREFERENCES
+            and response.request.method in ("POST", "PUT")
+        ) as update:
+            control.click()
+        assert update.value.ok
+
+    def background():
+        return page.locator("html").evaluate(
+            'el => getComputedStyle(el).getPropertyValue("--gl-background-color-default").trim()'
+        )
+
+    def mode(name, css):
+        save(page.locator("#color-mode").get_by_role("button", name=name, exact=True))
+        expect(page.locator("html." + css)).to_have_count(1)
+        expect(page.locator("#color-mode button.selected")).to_have_text(name)
+        assert page.evaluate("window.gon.user_color_mode") == css
+
+    expect(page.locator("html.gl-system.ui-neutral")).to_have_count(1)
+    expect(page.locator("#color-mode button.selected")).to_have_text("Auto")
+    expect(page.locator("#application-theme .preview svg")).to_have_count(6)
+    expect(page.locator("#user_layout_fixed")).to_be_checked()
+    container = page.locator(".content-wrapper .container-fluid").first
+    width = container.bounding_box()["width"]
+    light = background()
+    assert light
+    mode("Dark", "gl-dark")
+    dark = background()
+    assert dark and dark != light
+    save(page.locator("label[for=user_theme_id_4]"))
+    expect(page.locator("html.ui-blue")).to_have_count(1)
+    save(page.locator("label[for=user_layout_fluid]"))
+    expect(page.locator(".content-wrapper .container-limited")).to_have_count(0)
+    assert container.bounding_box()["width"] > width
+    for path in ("/dashboard/projects", "/alice/example", "/-/user_settings/profile", PREFERENCES):
+        page.goto(base + path)
+        expect(page.locator("html.gl-dark.ui-blue")).to_have_count(1)
+        expect(page.locator(".content-wrapper .container-limited")).to_have_count(0)
+        assert background() == dark
+    page.emulate_media(color_scheme="dark")
+    mode("Light", "gl-light")
+    assert background() == light
+    mode("Auto", "gl-system")
+    assert background() == dark
+    page.emulate_media(color_scheme="light")
+    expect(page.locator("#user_theme_id_4")).to_be_checked()
+    expect(page.locator("#user_layout_fluid")).to_be_checked()
+    for field, invalid in (("layout", "full"), ("theme_id", "6"), ("color_mode_id", "0")):
+        denied = page.request.put(base + PREFERENCES, form={f"user[{field}]": invalid}, headers={"Origin": base})
+        assert denied.status == 422
+    updated = page.request.put(base + PREFERENCES, form={"user[theme_id]": "1"}, headers={"Origin": base})
+    assert updated.ok
+    page.reload()
+    expect(page.locator("html.gl-system.ui-indigo")).to_have_count(1)
+    expect(page.locator("#user_layout_fluid")).to_be_checked()
+
+
 def exercise(root, env):
     with smoke.cluster(root, env) as dsn:
         env = env | {"DATABASE_URL": dsn}
@@ -23,7 +82,7 @@ def exercise(root, env):
                                   {"name": "example", "initialize_with_readme": True})
             assert status == 201
             browser = driver.chromium.launch(executable_path=env.get("CHROMIUM"))
-            page = browser.new_page()
+            page = browser.new_page(color_scheme="light", viewport={"width": 1800, "height": 960})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             sign_in(page, base, "alice", secret)
@@ -32,6 +91,7 @@ def exercise(root, env):
             expect(page).to_have_url(base + PREFERENCES)
             expect(page.locator("body")).to_have_attribute("data-page", "profiles:preferences:show")
             expect(page.locator("html")).to_have_attribute("lang", "en")
+            appearance(page, base)
             form = page.locator("#profile-preferences-form")
             enabled = form.get_by_label("Enable default text editor")
             plain = form.locator("#user_text_editor_plain_text_editor")
@@ -59,15 +119,22 @@ def exercise(root, env):
                                     headers={"Origin": "https://different.example"}).status == 403
             assert page.request.put(base + PREFERENCES, form={"user[preferred_language]": "unknown"},
                                     headers={"Origin": base}).status == 422
-            with browser.new_context() as fresh:
+            with browser.new_context(viewport={"width": 390, "height": 844}) as fresh:
                 tab = fresh.new_page()
+                tab.goto(base + "/explore/projects")
+                expect(tab.locator("html.gl-system.ui-neutral")).to_have_count(1)
                 sign_in(tab, base, "alice", secret)
+                tab.goto(base + PREFERENCES)
+                expect(tab.locator("#color-mode button.selected")).to_be_visible()
+                assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 tab.goto(base + "/alice/example/-/releases/new")
                 expect(tab.locator("html")).to_have_attribute("lang", "ru")
+                expect(tab.locator("html.gl-system.ui-indigo")).to_have_count(1)
+                expect(tab.locator(".content-wrapper .container-limited")).to_have_count(0)
                 assert tab.evaluate("window.gon.text_editor") == "plain_text_editor"
             assert not errors, errors
             browser.close()
-    print("PASS: CE preferences, language persistence, text editor selection and same-origin validation")
+    print("PASS: CE color modes, theme, layout, language, text editor and same-origin validation")
 
 
 if __name__ == "__main__":

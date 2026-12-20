@@ -1,0 +1,24 @@
+<!-- admin/dashboard/stats.html.haml and _stats_users_table.html.haml -->
+<h3 class="gl-my-6">Users statistics</h3>
+<table class="table gl-text-subtle gl-w-full">
+<tr>
+<td class="!gl-p-5">Users without a Group and Project</td>
+<td class="gl-text-right !gl-p-5">{unassigned}</td>
+</tr>
+{roles}
+<tr>
+<td class="!gl-p-5">Bots</td>
+<td class="gl-text-right !gl-p-5">{bots}</td>
+</tr>
+</table>
+<p class="gl-font-bold gl-mt-8">Totals</p>
+<table class="gl-table gl-text-subtle gl-w-full">
+<tr class="gl-bg-subtle gl-text-default">
+<td class="!gl-p-5"><strong>Blocked users</strong></td>
+<td class="gl-text-right !gl-p-5"><strong>{blocked}</strong></td>
+</tr>
+<tr class="gl-bg-subtle gl-text-default">
+<td class="!gl-p-5"><strong>Total users</strong> <span>(active users + blocked users)</span></td>
+<td class="gl-text-right !gl-p-5"><strong>{total}</strong></td>
+</tr>
+</table>

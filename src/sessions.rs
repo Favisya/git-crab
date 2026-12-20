@@ -175,7 +175,12 @@ pub async fn browser(State(app): State<App>, mut req: Request, next: Next) -> Re
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let mut restored = None;
+    // RFC 8058 one-click unsubscribe authenticates the delivery token alone.
+    // With no-referrer, the browser's confirmation POST can have a null Origin.
+    let delivery_post =
+        req.method() == Method::POST && crate::web::is_unsubscribe(req.uri().path());
     if explicit.is_none()
+        && !delivery_post
         && !matches!(req.uri().path(), "/oauth/token" | "/oauth/revoke")
         && !req.headers().contains_key("private-token")
         && !req.uri().path().contains(".git/")

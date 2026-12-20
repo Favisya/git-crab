@@ -68,6 +68,16 @@ def workflow(browser, base, project, account, *, upstream_components=False):
         page.get_by_test_id("sign-in-button").click()
         page.wait_for_url(lambda u:"/users/sign_in" not in u)
         page.goto(root+"branches")
+        if upstream_components:
+            expect(page.get_by_role("tab", name="Overview")).to_have_class(re.compile(r"\bgl-tab-nav-item-active\b"))
+            expect(page.get_by_test_id("crud-body").get_by_test_id("branch-link").first).to_be_visible()
+            page.get_by_role("tab", name="Stale").click()
+            expect(page.get_by_role("heading", name="No branches to show")).to_be_visible()
+            for route in ("branches/all", "tags"):
+                page.goto(root+route+"?search=missing-"+nonce)
+                expect(page.get_by_role("heading", name="No results found")).to_be_visible()
+                expect(page.get_by_test_id("empty-state-description")).to_have_text("Edit your search and try again.")
+            page.goto(root+"branches")
         page.get_by_role("link",name="New branch",exact=True).click()
         page.get_by_label("Branch name",exact=True).fill(branch)
         page.get_by_role("button",name="Create branch",exact=True).click()
@@ -104,6 +114,8 @@ def workflow(browser, base, project, account, *, upstream_components=False):
         expect(page.get_by_test_id("tag-message-content")).to_contain_text("Browser ref parity "+nonce)
         assert remote("refs/tags/"+tag+"^{}")[0] == remote("HEAD")[0]
         page.goto(root+"tags")
+        if upstream_components:
+            expect(page.get_by_test_id("page-heading")).to_have_text("Tags")
         expect(page.get_by_role("link",name=tag,exact=True)).to_be_visible()
         if upstream_components:
             search = page.get_by_role("searchbox", name="Filter by tag name")

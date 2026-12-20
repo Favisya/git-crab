@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 
 pub(in crate::v4::web_repository) mod changes;
+pub(in crate::v4) use changes::{hunk_start, sha1};
 mod drafts;
 pub(crate) mod form;
 mod notes;

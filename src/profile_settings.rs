@@ -1,7 +1,10 @@
+mod appearance;
 mod notifications;
 mod preferences;
 mod primary_email;
 mod stock;
+
+pub(crate) use appearance::Appearance;
 
 use crate::{
     App,
@@ -127,20 +130,15 @@ async fn show(
     if uri.path() == NOTIFICATIONS {
         let account = load(&app, &actor).await?;
         let browser = has_browser_authorization(&headers);
-        let scoped = if browser {
-            let number = uri
-                .query()
-                .and_then(|query| {
-                    url::form_urlencoded::parse(query.as_bytes())
-                        .find(|(key, _)| key == "page")
-                        .and_then(|(_, value)| value.parse::<u32>().ok())
-                })
-                .unwrap_or(1)
-                .max(1);
-            scoped_notifications(&app, &actor, &account, number).await?
-        } else {
-            String::new()
-        };
+        let page = uri
+            .query()
+            .and_then(|query| {
+                url::form_urlencoded::parse(query.as_bytes())
+                    .find(|(key, _)| key == "page")
+                    .and_then(|(_, value)| value.parse::<u32>().ok())
+            })
+            .unwrap_or(1)
+            .max(1);
         let notice = if browser && method == Method::GET {
             take_flash(&app, &headers, &actor, NOTIFICATIONS)
                 .await?
@@ -153,7 +151,7 @@ async fn show(
             &headers,
             &actor,
             browser.then_some(&account),
-            &scoped,
+            page,
             &notice,
         )
         .await;
@@ -741,62 +739,6 @@ async fn update_notifications(
             .map_err(internal)?;
     }
     finish_notifications(tx, &actor, &digest, "Notification settings saved").await
-}
-
-#[derive(FromRow)]
-struct ScopedNotification {
-    id: i64,
-    name: String,
-    path: String,
-    level: String,
-    notification_email: Option<String>,
-    total: i64,
-}
-
-async fn scoped_notifications(
-    app: &App,
-    actor: &str,
-    account: &Account,
-    page: u32,
-) -> WebResult<String> {
-    let groups: Vec<ScopedNotification> = sqlx::query_as(
-        "SELECT n.id,n.name,n.full_path AS path,coalesce(s.level,'global') AS level,s.notification_email,count(*) OVER() AS total
-         FROM namespace_membership m JOIN namespaces n ON n.id=m.namespace_id
-         LEFT JOIN account_scoped_notification_settings s ON s.username=m.actor AND s.namespace_id=n.id
-         WHERE m.actor=$1 AND n.kind='group' ORDER BY lower(n.name),n.full_path LIMIT 21 OFFSET $2",
-    ).bind(actor).bind(i64::from(page-1)*20).fetch_all(&app.db).await.map_err(internal)?;
-    let projects: Vec<ScopedNotification> = sqlx::query_as(
-        "SELECT p.api_id AS id,p.display_name AS name,p.owner||'/'||p.name AS path,s.level,s.notification_email,count(*) OVER() AS total
-         FROM account_scoped_notification_settings s JOIN forge_visible_projects($1) p ON p.id=s.project_id
-         WHERE s.username=$1 ORDER BY lower(p.display_name),p.api_id",
-    ).bind(actor).fetch_all(&app.db).await.map_err(internal)?;
-    let group_rows = groups
-        .iter()
-        .take(20)
-        .map(|setting| notifications::row(setting, Some(account)))
-        .collect::<String>();
-    let project_rows = projects
-        .iter()
-        .map(|setting| notifications::row(setting, None))
-        .collect::<String>();
-    let previous = if page > 1 {
-        format!(r#"<a href="?page={}">Previous</a>"#, page - 1)
-    } else {
-        String::new()
-    };
-    let next = if groups.len() > 20 {
-        format!(r#"<a href="?page={}">Next</a>"#, page.saturating_add(1))
-    } else {
-        String::new()
-    };
-    Ok(notifications::scoped_sections(
-        &group_rows,
-        &project_rows,
-        &previous,
-        &next,
-        groups.first().map_or(0, |row| row.total),
-        projects.len(),
-    ))
 }
 
 async fn update_group_notifications(

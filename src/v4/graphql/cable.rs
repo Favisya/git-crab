@@ -17,13 +17,84 @@ use axum::{
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::{PgPool, postgres::PgListener};
+use std::sync::Arc;
 use tokio::{
-    sync::broadcast,
-    time::{Duration, interval},
+    sync::{Mutex, broadcast},
+    time::{Duration, interval, sleep},
 };
 use tokio_stream::StreamMap;
 
-pub(super) type Updates = broadcast::Sender<i64>;
+// One PostgreSQL listener per process while at least one reviewer subscription
+// is active. None means a reconnect may have missed changes, so refetch.
+type Events = broadcast::Sender<Option<i64>>;
+type Inbox = Mutex<broadcast::Receiver<Option<i64>>>;
+
+#[derive(Clone, Default)]
+pub(super) struct Updates(Arc<Mutex<Option<Events>>>);
+
+async fn listen(db: &PgPool) -> sqlx::Result<PgListener> {
+    let mut listener = PgListener::connect_with(db).await?;
+    listener.listen("forge_mr_reviewers").await?;
+    Ok(listener)
+}
+
+impl Updates {
+    async fn subscribe(&self, db: &PgPool) -> sqlx::Result<Inbox> {
+        let mut active = self.0.lock().await;
+        if let Some(sender) = active.as_ref() {
+            return Ok(Mutex::new(sender.subscribe()));
+        }
+        let listener = listen(db).await?;
+        let (sender, inbox) = broadcast::channel(128);
+        *active = Some(sender.clone());
+        tokio::spawn(self.clone().forward(db.clone(), listener, sender));
+        Ok(Mutex::new(inbox))
+    }
+
+    async fn forward(self, db: PgPool, listener: PgListener, sender: Events) {
+        let mut listener = Some(listener);
+        loop {
+            let notification = tokio::select! {
+                _ = sender.closed() => {
+                    // A new subscriber may have arrived while acquiring the lock.
+                    let mut active = self.0.lock().await;
+                    if sender.receiver_count() == 0 {
+                        *active = None;
+                        return;
+                    }
+                    continue;
+                }
+                event = async {
+                    if let Some(pg) = listener.as_mut() {
+                        return pg.try_recv().await;
+                    }
+                    // SQLx reconnects after ordinary disconnects. Back off when
+                    // the database itself is unavailable.
+                    sleep(Duration::from_secs(1)).await;
+                    listener = Some(listen(&db).await?);
+                    Ok(None)
+                } => event,
+            };
+            let id = match notification {
+                Ok(Some(message)) => match message.payload().parse() {
+                    Ok(id) => Some(id),
+                    Err(_) => continue,
+                },
+                Ok(None) => None,
+                Err(sqlx::Error::PoolClosed) => {
+                    *self.0.lock().await = None;
+                    return;
+                }
+                Err(_) => {
+                    listener = None;
+                    continue;
+                }
+            };
+            let _ = sender.send(id);
+        }
+    }
+}
 
 struct IssuableId(mr_list::MergeRequestId);
 
@@ -50,12 +121,12 @@ impl Subscriptions {
         issuable_id: IssuableId,
     ) -> Result<impl Stream<Item = Result<mr_list::MergeRequestObject>> + 'a> {
         let request = ctx.data::<ApiRequest>()?;
-        let mut events = ctx.data::<Updates>()?.subscribe();
+        let mut events = ctx.data::<Inbox>()?.lock().await;
         let IssuableId(mr_list::MergeRequestId(id)) = issuable_id;
         Ok(async_stream::try_stream! {
             loop {
                 match events.recv().await {
-                    Ok(changed) if changed != id => continue,
+                    Ok(Some(changed)) if changed != id => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
                     // A slow client needs only the current state.
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
@@ -75,6 +146,7 @@ impl Subscriptions {
 pub(super) async fn upgrade(
     State(app): State<App>,
     Extension(schema): Extension<ApiSchema>,
+    Extension(updates): Extension<Updates>,
     headers: HeaderMap,
     socket: WebSocketUpgrade,
 ) -> WebResult<Response> {
@@ -94,7 +166,7 @@ pub(super) async fn upgrade(
         .max_frame_size(128 * 1024)
         .max_message_size(128 * 1024)
         .on_upgrade(move |socket| async move {
-            let _ = serve(socket, schema, request).await;
+            let _ = serve(socket, schema, request, updates).await;
         }))
 }
 
@@ -136,6 +208,7 @@ async fn serve(
     mut socket: WebSocket,
     schema: ApiSchema,
     request: ApiRequest,
+    updates: Updates,
 ) -> Result<(), axum::Error> {
     let mut streams = StreamMap::new();
     let mut ping = interval(Duration::from_secs(3));
@@ -159,8 +232,11 @@ async fn serve(
                     continue;
                 }
                 if command != "subscribe" { continue; }
-                if streams.len() < 16 && let Some(query) = subscription(&identifier) {
-                    streams.insert(identifier.clone(), schema.execute_stream(query.data(request.clone())));
+                // Register before confirming, so an immediate mutation cannot
+                // race the first poll of the lazy GraphQL response stream.
+                if streams.len() < 16 && let Some(query) = subscription(&identifier)
+                    && let Ok(inbox) = updates.subscribe(&request.app.db).await {
+                    streams.insert(identifier.clone(), schema.execute_stream(query.data(request.clone()).data(inbox)));
                     json!({"type":"confirm_subscription", "identifier":identifier})
                 } else {
                     json!({"type":"reject_subscription", "identifier":identifier})

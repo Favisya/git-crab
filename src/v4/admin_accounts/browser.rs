@@ -20,11 +20,13 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::{collections::HashMap, fmt::Write as _, sync::LazyLock};
 
+mod dashboard;
 mod directory;
 mod settings;
 use directory::Search;
 pub(in crate::v4) use directory::{Memberships, membership_counts};
 
+const STATS: &str = "/admin/dashboard/stats";
 const USERS: &str = "/admin/users";
 const SETTINGS: &str = "/admin/application_settings/general";
 static CSRF_KEY: LazyLock<hmac::Key> =
@@ -33,6 +35,7 @@ static CSRF_KEY: LazyLock<hmac::Key> =
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/admin", get(page))
+        .route(STATS, get(page))
         .route(USERS, get(page).post(submit))
         .route("/admin/users/new", get(page))
         .route(
@@ -88,7 +91,14 @@ async fn page(
     let token = URL_SAFE_NO_PAD.encode(hmac::sign(&CSRF_KEY, &me.digest));
     let csrf = format!(r#"<input type="hidden" name="authenticity_token" value="{token}">"#);
     let (title, body) = match uri.path() {
-        "/admin" => ("Dashboard".to_owned(), dashboard(&mut tx).await?),
+        "/admin" => (
+            "Dashboard".to_owned(),
+            dashboard::index(&app, &mut tx, &me.name).await?,
+        ),
+        STATS => (
+            "Users statistics".to_owned(),
+            dashboard::users(&mut tx).await?,
+        ),
         USERS => (
             "Users".to_owned(),
             directory::list(&mut tx, &me, search).await?,
@@ -164,6 +174,11 @@ pub(in crate::v4) fn navigation(
             "pages.admin.dashboard",
             "dashboard",
         ),
+        STATS => (
+            "admin:dashboard:stats",
+            "pages.admin.dashboard",
+            "dashboard",
+        ),
         USERS => ("admin:users:index", "pages.admin.users", "users"),
         "/admin/users/new" => ("admin:users:new", "pages.admin.users.new", "users"),
         p if p.starts_with("/admin/users/") && p.ends_with("/edit") => {
@@ -207,67 +222,6 @@ pub(in crate::v4) fn navigation(
 fn resource(path: &str) -> WebResult<(&str, &str)> {
     let tail = path.strip_prefix("/admin/users/").ok_or_else(missing)?;
     Ok(tail.split_once('/').unwrap_or((tail, "")))
-}
-
-async fn dashboard(conn: &mut PgConnection) -> WebResult<String> {
-    let (total, blocked): (i64, i64) = sqlx::query_as(
-        "SELECT count(*),count(*) FILTER(WHERE blocked) FROM accounts WHERE NOT resource_bot",
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(internal)?;
-    let latest: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT username,coalesce(display_name, username),created_at
-         FROM accounts WHERE NOT resource_bot ORDER BY api_id DESC LIMIT 5",
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(internal)?;
-    let mut users = String::new();
-    for (name, label, time) in latest {
-        write!(
-            users,
-            r#"<div class="gl-flex gl-py-4 gl-border-b"><div class="gl-mr-auto">
-<a href="/admin/users/{}">{}</a></div>
-<span class="gl-whitespace-nowrap gl-text-right gl-text-sm gl-text-subtle">
-<time class="js-timeago" datetime="{}">{}</time></span></div>"#,
-            escape(&name),
-            escape(&label),
-            time.to_rfc3339(),
-            time.format("%b %-d, %Y")
-        )
-        .unwrap();
-    }
-    type AuditEvent = (String, String, Option<i64>, Vec<String>, String);
-    let rows: Vec<AuditEvent> = sqlx::query_as(
-        "SELECT actor,action,subject_id,fields,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI UTC')
-         FROM instance_admin_events ORDER BY id DESC LIMIT 25",
-    )
-    .fetch_all(conn)
-    .await
-    .map_err(internal)?;
-    let mut events = String::new();
-    if rows.is_empty() {
-        events.push_str(r#"<span class="gl-text-subtle">No administrative changes yet.</span>"#);
-    }
-    for (who, action, id, fields, at) in rows {
-        let target = id.map(|n| format!("user #{n}")).unwrap_or_default();
-        write!(
-            events,
-            r#"<div class="gl-flex gl-py-4 gl-border-b gl-flex-wrap gl-gap-3">
-<div class="gl-mr-auto">{} · {} {target} {}</div><span class="gl-text-sm gl-text-subtle">{at}</span></div>"#,
-            escape(&who),
-            escape(&action),
-            escape(&fields.join(", ")),
-        ).unwrap();
-    }
-    Ok(format!(
-        include_str!("../../../web/admin/dashboard.html"),
-        total = total,
-        blocked = blocked,
-        users = users,
-        events = events
-    ))
 }
 
 fn form(csrf: &str, account: Option<&User>, limit: i32, groups: bool) -> String {

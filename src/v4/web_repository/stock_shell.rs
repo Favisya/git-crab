@@ -168,6 +168,10 @@ fn document(
         bootstrap["text_editor"] = json!("rich_text_editor");
     }
     let viewer = &shell.viewer;
+    let appearance = crate::profile_settings::Appearance::from_viewer(&viewer["appearance"]);
+    appearance.bootstrap(&mut bootstrap);
+    let appearance_classes = appearance.classes();
+    let base_assets = appearance.styles(base_assets);
     if !viewer.is_null() {
         if let Some(editor @ ("rich_text_editor" | "plain_text_editor" | "not_set")) =
             viewer["text_editor"].as_str()
@@ -216,9 +220,10 @@ fn document(
             "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4=' ",
             "'sha256-93aahvV4gbNP9MSh0ls/Vt+jvGgjDYHEdaniqEe6uNs='",
         ),
-        "projects:wikis:show" | "projects:wikis:pages" => {
-            "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='"
-        }
+        "projects:wikis:show"
+        | "projects:wikis:pages"
+        | "projects:wikis:history"
+        | "projects:wikis:diff" => "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='",
         "snippets:new"
         | "snippets:edit"
         | "projects:snippets:new"
@@ -330,7 +335,10 @@ fn document(
         ("", "", "")
     } else if id == "projects:wikis:show" {
         ("", "project-highlight-puc", "")
-    } else if id == "projects:wikis:pages" {
+    } else if matches!(
+        id,
+        "projects:wikis:pages" | "projects:wikis:history" | "projects:wikis:diff"
+    ) {
         ("", "container-fluid container-limited", "")
     } else if boards_page(id) {
         (
@@ -343,9 +351,16 @@ fn document(
     } else {
         ("", "container-fluid repository-max-width", "")
     };
+    let container = match (container, appearance.fluid()) {
+        ("container-fluid container-limited", true) => "container-fluid",
+        ("container-fluid repository-max-width", false) => {
+            "container-fluid container-limited repository-max-width"
+        }
+        _ => container,
+    };
     let html = format!(
         r#"<!doctype html>
-<html lang="{lang}" class="gl-system ui-neutral with-top-bar{page_classes} with-header page-with-panels {login}"><head>
+<html lang="{lang}" class="{appearance_classes} with-top-bar{page_classes} with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
 <script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};{uploads}{translations}</script>
@@ -426,6 +441,7 @@ struct Shell {
 struct SidebarViewer {
     id: i64,
     text_editor: Option<String>,
+    appearance: Option<Value>,
     name: String,
     has_avatar: bool,
     can_create_project: bool,
@@ -798,7 +814,11 @@ async fn project(
     {
         breadcrumbs.push(json!({"text":link["title"],"href":link["link"],"avatarPath":null}));
     }
-    if page.id == "projects:wikis:show" && !page.type_id.is_empty() {
+    if matches!(
+        page.id,
+        "projects:wikis:show" | "projects:wikis:history" | "projects:wikis:diff"
+    ) && !page.type_id.is_empty()
+    {
         breadcrumbs.push(json!({"text":page.title,"href":null,"avatarPath":null}));
     }
     if page.id == "projects:merge_requests:show" {
@@ -821,6 +841,7 @@ async fn project(
         let account: SidebarViewer = sqlx::query_as(
             "SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,
                 a.profile_details->>'text_editor' AS text_editor,
+                a.profile_details->'appearance' AS appearance,
                 EXISTS(SELECT FROM account_avatars WHERE username=$1) AS has_avatar,
                 forge_personal_project_allowed(a.username) AS can_create_project,
                 a.instance_admin OR (a.can_create_group AND s.top_level_group_creation_enabled) AS can_create_group,
@@ -851,7 +872,7 @@ async fn project(
         } = account;
         let avatar_path = has_avatar.then(|| format!("/api/v4/users/{id}/avatar"));
         viewer = json!({"id":id,"username":actor,"name":name,"avatar_url":avatar_path,
-            "text_editor": account.text_editor});
+            "text_editor": account.text_editor,"appearance":account.appearance});
         sidebar["name"] = json!(name);
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar_path);
@@ -1104,6 +1125,7 @@ mod tests {
         let mut viewer = SidebarViewer {
             id: 1,
             text_editor: None,
+            appearance: None,
             name: "Reader".into(),
             has_avatar: false,
             can_create_project: false,

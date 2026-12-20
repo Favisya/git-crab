@@ -1,5 +1,8 @@
 //! Mount GitLab CE's projects/wikis pages on the same repository and access
 //! checks as the wiki API. Form field names come from wikis/components/wiki_form.
+mod diff;
+mod history;
+
 use super::*;
 use crate::{
     sessions::page_locale,
@@ -149,13 +152,17 @@ pub(crate) async fn show(
             .clone()
             .any(|(k, v)| k == param && (value.is_empty() || v == value))
     };
+    let selected = query
+        .clone()
+        .find(|(k, _)| k == "version_id")
+        .map(|(_, sha)| sha);
     if let Some(raw) = slug.and_then(|s| s.strip_suffix("/raw")) {
-        let row = page(&mut db, repo.id, raw, None)
+        let row = history::Revision::load(&mut db, repo.id, raw, selected.as_deref())
             .await?
             .ok_or_else(missing)?;
         return Ok((
             [(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
-            body(&row).to_string(),
+            body(&row.page).to_string(),
         )
             .into_response());
     }
@@ -210,6 +217,7 @@ pub(crate) async fn show(
     let mut heading = String::from("Wiki");
     let mut page_kind = "projects:wikis:show";
     let mut entry = "pages.projects.wikis.show";
+    let mut extra_styles = "";
     let content = match slug {
         None => {
             let (title, usage) = if can_write {
@@ -257,12 +265,51 @@ pub(crate) async fn show(
             listing.push_str("</ul>");
             listing
         }
+        Some(s) if s.ends_with("/history") || s.ends_with("/diff") => {
+            let (slug, action) = s.rsplit_once('/').ok_or_else(missing)?;
+            let revision = history::Revision::load(&mut db, repo.id, slug, selected.as_deref())
+                .await?
+                .ok_or_else(missing)?;
+            type_id = revision.page.page_id.to_string();
+            heading = title(&revision.page).to_owned();
+            let url = path(app, owner, name, Some(slug))?;
+            let header = history::Header {
+                url: &url,
+                base: &base,
+                http: &http,
+                ssh: &ssh,
+            };
+            extra_styles = diff::STYLESHEET;
+            if action == "history" {
+                page_kind = "projects:wikis:history";
+                entry = "pages.projects.wikis.history";
+                history::table(&mut db, &repo, &revision.page, &header, uri).await?
+            } else {
+                page_kind = "projects:wikis:diff";
+                entry = "pages.projects.wikis.diff";
+                diff::changes(
+                    &repo,
+                    &revision,
+                    &header,
+                    has("view", "parallel"),
+                    has("w", "1"),
+                )
+                .await?
+            }
+        }
         Some(slug) => {
-            let row = page(&mut db, repo.id, slug, None).await?;
+            let revision =
+                history::Revision::load(&mut db, repo.id, slug, selected.as_deref()).await?;
+            let historical = revision.as_ref().is_some_and(history::Revision::historical);
+            let row = revision.as_ref().map(|revision| &revision.page);
+            if historical && (has("edit", "") || has("view", "create")) {
+                return Err(bad_request(
+                    "Use Restore this version to edit historical content",
+                ));
+            }
             if has("render_html", "true") {
                 return Ok(
-                    Json(json!({"content":row.as_ref().map(rendered).unwrap_or_default()}))
-                        .into_response(),
+                    Json(json!({"content":row.map(rendered).unwrap_or_default()})).into_response(),
                 );
             }
             if row.is_none() && !has("view", "create") && !has("edit", "") {
@@ -276,9 +323,9 @@ pub(crate) async fn show(
                 .into_response());
             }
             let persisted = row.is_some();
-            let sha = last_version(&mut db, repo.id, slug).await?;
+            let sha = revision.as_ref().map(|r| r.latest.as_str());
             let mut version = Value::Null;
-            if let Some(hash) = &sha
+            if let Some(hash) = revision.as_ref().map(|r| r.sha.as_str())
                 && let Ok(log) = repo
                     .read(&["show", "-s", "--format=%an%x00%aI", hash, "--"], 65536)
                     .await
@@ -290,21 +337,36 @@ pub(crate) async fn show(
             if let Some(row) = &row {
                 type_id = row.page_id.to_string();
             }
-            heading = row.as_ref().map(title).unwrap_or(slug).to_string();
+            heading = row.map(title).unwrap_or(slug).to_string();
             let url = path(app, owner, name, Some(slug))?;
             let api = format!("/api/v4/projects/{}/wikis", p.api_id);
-            let content_api = if persisted {
-                stock_shell::with_path(
+            let content_api = if let Some(revision) = &revision {
+                let endpoint = stock_shell::with_path(
                     &app.origin,
-                    api.trim_start_matches('/').split('/').chain([slug]),
-                )?
-                .path()
-                .to_string()
+                    api.trim_start_matches('/')
+                        .split('/')
+                        .chain([revision.page.slug.as_str()]),
+                )?;
+                format!("{}?version={}", endpoint.path(), revision.sha)
             } else {
                 String::new()
             };
+            let history_url = if persisted {
+                format!("{url}/history")
+            } else {
+                String::new()
+            };
+            // The upstream restore modal posts pageInfo.content to the current
+            // page. Carry the original front matter along with the old body.
+            let source = row.map_or("", |page| {
+                if historical {
+                    &page.content
+                } else {
+                    body(page)
+                }
+            });
             let preview = format!("/{owner}/{name}/-/preview_markdown?target_type=Wiki");
-            let info = json!({"last_commit_sha":sha,"persisted":persisted,"title":row.as_ref().map_or(slug, |r| r.title.as_str()),"content":row.as_ref().map(body).unwrap_or(""),
+            let info = json!({"last_commit_sha":sha,"persisted":persisted,"title":revision.as_ref().map_or(slug, |r| r.current_title.as_str()),"content":source,
                 "front_matter":row.as_ref().map(|r|r.front_matter.clone()).unwrap_or_else(||json!({})),
                 "format":row.as_ref().map(|r|r.format.as_str()).unwrap_or("markdown"),"uploads_path":format!("{api}/attachments"),"slug":slug,
                 "path":url,"wiki_path":base,"help_path":"/help/user/project/wiki/_index.md","markdown_help_path":"/help/user/markdown.md",
@@ -314,13 +376,13 @@ pub(crate) async fn show(
                 .filter(|r| r.slug.starts_with("templates/"))
                 .map(|r| basic(app, &p, r))
                 .collect::<WebResult<Vec<_>>>()?;
-            let mut data = json!({"can-create-new-page":can_write,"show-edit-button":can_write&&persisted,"page-persisted":can_write&&persisted&&repo.permission>=Permission::Maintain,
+            let mut data = json!({"can-create-new-page":can_write,"show-edit-button":can_write&&persisted&&!historical,"show-restore-version-button":can_write&&historical,"page-persisted":can_write&&persisted&&repo.permission>=Permission::Maintain,
                 "is-container-archived":archived,
                 "page-heading":heading,"page-info":info,"content-api":content_api,"page-version":version,
                 "container-id":p.api_id,"container-name":p.display_name,"container-type":"project","clone-http-url":http,"clone-ssh-url":ssh,
-                "new-url":format!("{base}/new"),"wiki-url":url,"wiki-path":format!("{name}.wiki"),"history-url":"","templates-url":format!("{base}/templates"),
+                "new-url":format!("{base}/new"),"wiki-url":url,"wiki-path":format!("{name}.wiki"),"history-url":history_url,"templates-url":format!("{base}/templates"),
                 "templates":templates,"format-options":{"Markdown":"markdown","RDoc":"rdoc","AsciiDoc":"asciidoc","Org":"org"},
-                "is-page-template":slug.starts_with("templates/"),"is-page-historical":false,"noteable-type":"Wiki","markdown-preview-path":preview,
+                "is-page-template":slug.starts_with("templates/"),"is-page-historical":historical,"noteable-type":"Wiki","markdown-preview-path":preview,
                 "sign-in-path":"/users/sign_in?redirect_to_referer=yes","register-path":"/users/sign_up","report-abuse-path":"/-/abuse_reports/add_category"});
             if !repo.actor.is_empty() {
                 let (id, display_name): (i64, String) = sqlx::query_as(
@@ -370,7 +432,7 @@ pub(crate) async fn show(
     };
     drop(db);
     let assets = format!(
-        "{STYLESHEET}{}",
+        "{STYLESHEET}{extra_styles}{}",
         stock_shell::scripts(&["pages.projects.wikis", entry])
     );
     let wikis = format!("/{owner}/{name}/-/autocomplete_sources/wikis");
@@ -418,6 +480,9 @@ async fn save(
 ) -> WebResult<Redirect> {
     let edit = match (slug, form._method.as_deref()) {
         (Some(_), Some("delete")) => None,
+        (Some(_), Some("put")) if form.version.as_deref().is_none_or(str::is_empty) => {
+            return Err(bad_request("Missing wiki page version"));
+        }
         (Some(_), Some("put")) | (None, None) => Some(Edit {
             title: form.title,
             content: form.content.map(|s| s.replace("\r\n", "\n")),

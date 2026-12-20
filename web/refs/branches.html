@@ -1,0 +1,12 @@
+<h1 class="gl-sr-only">Branches</h1>
+<div class="gl-flex gl-border-b-1 gl-border-b-solid gl-border-b-default gl-flex-wrap-reverse">
+<ul class="gl-grow gl-border-b-0 nav gl-tabs-nav" role="tablist">
+{tabs}
+</ul><div class="gl-flex gl-items-center gl-gap-3 gl-mt-3 gl-ml-auto @sm/panel:gl-mt-0">
+{actions}
+</div>
+</div>
+<div class="row-content-block gl-border-t-0">
+<div data-project-branches-filtered-path="{root}/-/branches?state={state}" data-show-dropdown="{show_sort}" data-sort-options="{{&quot;name_asc&quot;:&quot;Name&quot;,&quot;updated_asc&quot;:&quot;Oldest updated&quot;,&quot;updated_desc&quot;:&quot;Updated date&quot;}}" data-sorted-by="{sorted_by}" id="js-branches-sort-dropdown"></div>
+</div>
+<div class="js-branch-list" data-default-branch="{default}" data-diverging-counts-endpoint="{root}/-/branches/diverging_commit_counts?format=json"></div>

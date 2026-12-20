@@ -24,6 +24,7 @@ struct Account {
     id: i64,
     name: String,
     avatar: bool,
+    appearance: Option<Value>,
     instance_admin: bool,
     can_create_project: bool,
     can_create_group: bool,
@@ -275,6 +276,7 @@ pub(in crate::v4) async fn application_with_profile(
         Account::default()
     } else {
         sqlx::query_as("SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,a.instance_admin,
+            a.profile_details->'appearance' AS appearance,
             EXISTS(SELECT FROM account_avatars WHERE username=$1) AS avatar,
             forge_personal_project_allowed(a.username) AS can_create_project,
             a.instance_admin OR (a.can_create_group AND s.top_level_group_creation_enabled) AS can_create_group
@@ -496,7 +498,7 @@ pub(in crate::v4) async fn application_with_profile(
     if !actor.is_empty() {
         let avatar = (account.avatar || path == "/dashboard/home")
             .then(|| format!("/api/v4/users/{}/avatar", account.id));
-        user = json!({"id":account.id,"name":account.name,"username":actor,"avatar_url":avatar});
+        user = json!({"id":account.id,"name":account.name,"username":actor,"avatar_url":avatar,"appearance":account.appearance});
         sidebar["name"] = json!(account.name);
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar);
@@ -787,6 +789,12 @@ pub(in crate::v4) async fn application_with_profile(
     if path == "/oauth/authorize" {
         id = "oauth:authorizations:new".into();
         breadcrumbs = vec![json!({"text": content.title, "href":path,"avatarPath":null})];
+    }
+    if crate::web::is_unsubscribe(path) {
+        id = "sent_notifications:unsubscribe".into();
+        // The URL contains a private unsubscribe token.
+        breadcrumbs =
+            vec![json!({"text":text("Unsubscribe", "Отписаться"),"href":null,"avatarPath":null})];
     }
     if path == "/search" {
         breadcrumbs = vec![json!({"text":"Search","href":path,"avatarPath":null})];

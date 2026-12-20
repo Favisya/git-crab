@@ -86,7 +86,6 @@ impl Hit {
             app.origin, ctx.project.owner, ctx.project.name, self.issue.iid
         ));
         item["type"] = json!(self.issue.issue_type.to_uppercase());
-        item["start_date"] = Value::Null;
         item["merge_requests_count"] = self.merge_requests_count.into();
         item["time_stats"] = self.time.json().0;
         item["task_completion_status"] = json!(TaskCompletionStatus::from_description(

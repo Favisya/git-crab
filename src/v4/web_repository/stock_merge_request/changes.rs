@@ -143,7 +143,7 @@ pub(super) fn mount(view: &View, writable: bool, options: DiffOptions) -> String
     )
 }
 
-fn sha1(value: &str) -> String {
+pub(in crate::v4) fn sha1(value: &str) -> String {
     data_encoding::HEXLOWER.encode(digest(&SHA1_FOR_LEGACY_USE_ONLY, value.as_bytes()).as_ref())
 }
 
@@ -522,7 +522,7 @@ fn write_parallel(html: &mut String, hash: &str, text: &str) -> WebResult<()> {
     Ok(())
 }
 
-fn hunk_start(line: &str) -> Option<(u64, u64)> {
+pub(in crate::v4) fn hunk_start(line: &str) -> Option<(u64, u64)> {
     let mut fields = line.strip_prefix("@@ -")?.split_whitespace();
     let old = fields.next()?.split(',').next()?.parse().ok()?;
     let new = fields

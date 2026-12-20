@@ -31,7 +31,7 @@ const TAG_ASSETS: &str = concat!(
 );
 const TAG_SHOW_ASSETS: &str =
     r#"<script defer src="/assets/webpack/pages.projects.tags.show.d0575419.chunk.js"></script>"#;
-const EMPTY_TAGS: &str = "/assets/illustrations/empty-state/empty-labels-md-75a6429d940a28951f50a2afe469485ae8b8a84a359996838155d415e9321566.svg";
+const EMPTY_SEARCH: &str = include_str!("../../../../web/refs/empty_search.html");
 
 mod new_ref;
 
@@ -148,71 +148,75 @@ fn branches(
     } else {
         "updated_desc"
     });
-    let filter = query_path(&base, &[("state", state)]);
-    let sort_options =
-        r#"{"name_asc":"Name","updated_asc":"Oldest updated","updated_desc":"Updated date"}"#;
-    let mut body = r#"<h1 class="gl-sr-only">Branches</h1><div class="gl-flex gl-items-center gl-border-b"><ul class="gl-tabs-nav nav gl-grow">"#.to_owned();
-    for (state_id, label) in [
-        ("overview", "Overview"),
-        ("active", "Active"),
-        ("stale", "Stale"),
-        ("all", "All"),
+    let mut tabs = String::new();
+    for (id, label, title) in [
+        ("overview", "Overview", "overview of the branches"),
+        ("active", "Active", "active branches"),
+        ("stale", "Stale", "stale branches"),
+        ("all", "All", "all branches"),
     ] {
-        let current = if state_id == state {
-            r#" aria-current="page""#
+        let href = if id == "overview" {
+            base.path().to_owned()
         } else {
-            ""
+            format!("{}/{id}", base.path())
         };
-        let href = query_path(&base, &[("state", state_id)]);
         write!(
-            &mut body,
-            r#"<li class="nav-item"><a class="nav-link" href="{href}"{current}>{label}</a></li>"#
+            tabs,
+            include_str!("../../../../web/refs/branch_tab.html"),
+            title = title,
+            label = label,
+            href = escape(&href),
+            active = if state == id {
+                " active gl-tab-nav-item-active"
+            } else {
+                ""
+            },
         )
         .unwrap();
     }
-    body.push_str("</ul>");
-    if repo.permission >= Permission::Maintain {
-        write!(&mut body, r#"<a class="btn gl-button btn-confirm-tertiary" href="{}/-/settings/repository#branch-rules" data-testid="view-branch-rules">View branch rules</a>"#, escape(root.path())).unwrap();
-    }
-    if repo.permission >= Permission::Write {
-        write!(
-            &mut body,
-            r#"<a class="btn gl-button btn-confirm" href="{}/-/branches/new">New branch</a>"#,
-            escape(root.path())
+    let path = escape(root.path());
+    let actions = if repo.permission >= Permission::Write {
+        let rules = if repo.permission >= Permission::Maintain {
+            format!(
+                r#"<a data-testid="view-branch-rules" class="gl-button btn btn-md btn-confirm btn-confirm-tertiary " href="{path}/-/settings/repository#branch-rules"><span class="gl-button-text">
+View branch rules
+</span></a>"#
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            include_str!("../../../../web/refs/branch_actions.html"),
+            rules = rules,
+            root = path
         )
-        .unwrap();
+    } else {
+        String::new()
+    };
+    let mut body = format!(
+        include_str!("../../../../web/refs/branches.html"),
+        tabs = tabs,
+        actions = actions,
+        root = path,
+        state = state,
+        show_sort = state != "overview",
+        sorted_by = escape(sorted_by),
+        default = escape(default)
+    );
+    if list.groups.iter().all(|group| group.branches.is_empty()) {
+        body.push_str(if query.search.as_deref().is_none_or(str::is_empty) {
+            include_str!("../../../../web/refs/empty_branches.html")
+        } else {
+            EMPTY_SEARCH
+        });
     }
-    write!(&mut body, r#"</div><div class="row-content-block gl-border-t-0">
-<div id="js-branches-sort-dropdown" data-project-branches-filtered-path="{filter}"
- data-sort-options="{sort_options}" data-show-dropdown="{show_sort}" data-sorted-by="{sorted_by}"></div></div>
-<div class="js-branch-list" data-diverging-counts-endpoint="{divergence}" data-default-branch="{default_attr}"></div>"#,
-        sort_options=escape(sort_options),
-        show_sort=state!="overview",
-        divergence=escape(&format!("{}/-/branches/diverging_commit_counts?format=json", root.path())),
-        default_attr=escape(default),
-    ).unwrap();
-    let mut has_rows = false;
     for group in list.groups {
         if group.branches.is_empty() {
             continue;
         }
-        has_rows = true;
-        if state == "overview" {
-            let title = if group.state == "active" {
-                "Active branches"
-            } else {
-                "Stale branches"
-            };
-            write!(
-                &mut body,
-                r#"<section class="gl-mt-5 gl-border gl-rounded-lg" data-testid="haml-crud">
-<h2 class="gl-px-4 gl-heading-4" data-testid="crud-title">{title}</h2>"#
-            )
-            .unwrap();
-        }
-        body.push_str(r#"<ul class="content-list branches-list all-branches" data-testid="all-branches-container">"#);
+        let mut rows = String::new();
         for branch in group.branches {
-            body.push_str(&branch_row(
+            rows.push_str(&branch_row(
                 root,
                 repo,
                 project_id,
@@ -221,27 +225,31 @@ fn branches(
                 branch,
             )?);
         }
-        body.push_str("</ul>");
         if state == "overview" {
-            if group.total > 5 {
-                let href = query_path(&base, &[("state", group.state)]);
-                write!(
-                    &mut body,
-                    r#"<a class="gl-p-4" href="{href}">Show more {} branches</a>"#,
-                    group.state
+            let footer = if group.total > 5 {
+                format!(
+                    r#"<div class="gl-rounded-b-lg gl-px-3 gl-pt-3 gl-pb-2" data-testid="crud-footer"><a href="{path}/-/branches/{id}" id="state-{id}" data-state="{id}">Show more {id} branches</a></div>"#,
+                    id = group.state
                 )
-                .unwrap();
-            }
-            body.push_str("</section>");
-        }
-    }
-    if !has_rows {
-        let message = if query.search.as_deref().is_none_or(str::is_empty) {
-            "No branches to show"
+            } else {
+                String::new()
+            };
+            write!(
+                body,
+                include_str!("../../../../web/refs/branch_panel.html"),
+                title = if group.state == "active" {
+                    "Active branches"
+                } else {
+                    "Stale branches"
+                },
+                state = group.state,
+                rows = rows,
+                footer = footer
+            )
+            .unwrap();
         } else {
-            "No matching results"
-        };
-        write!(&mut body, r#"<h2 class="gl-p-5">{message}</h2>"#).unwrap();
+            write!(body, r#"<ul class="content-list all-branches">{rows}</ul>"#).unwrap();
+        }
     }
     let sort = query.sort.as_deref().unwrap_or(sorted_by);
     let search = query.search.as_deref().unwrap_or_default();
@@ -287,7 +295,7 @@ fn branch_row(
         let can_delete =
             can_delete_branches && (!branch.protected || repo.permission >= Permission::Maintain);
         format!(
-            r#"<div class="js-branch-divergence-graph"></div><div class="js-branch-more-actions"
+            r#"<div class="js-branch-more-actions"
  data-branch-name="{name}" data-default-branch-name="{default}" data-can-delete-branch="{can_delete}"
  data-is-protected-branch="{protected}" data-merged="{merged}"
  data-compare-path="{comparison}" data-delete-path="{delete}"></div>"#,
@@ -300,10 +308,17 @@ fn branch_row(
     Ok(format!(
         r#"<li class="branch-item !gl-flex !gl-items-center js-branch-item !gl-pr-3"
  data-name="{name}" data-qa-name="{name}" data-testid="branch-container">
-<div class="branch-info"><div class="gl-flex gl-items-center">
+<div class="branch-info !gl-overflow-visible"><div class="gl-flex gl-items-center">
 <a class="gl-link item-title str-truncated-100 ref-name" href="{link}" data-testid="branch-link">{name}</a>
-{copy}{default_badge}{protected}</div><div class="gl-truncate">{commit}</div></div>
-{actions}<div class="right-block gl-flex gl-items-center">{download}</div></li>"#,
+{copy}{default_badge}{protected}</div><div class="gl-truncate -gl-my-2 -gl-ml-2">{commit}</div></div>
+{graph}<div class="pipeline-status gl-hidden @md/panel:gl-block"></div>
+<div class="right-block gl-flex gl-items-center @md/panel:gl-justify-end">
+<div class="gl-mr-3"></div>{download}<div class="gl-w-7">{actions}</div></div></li>"#,
+        graph = if branch.default {
+            ""
+        } else {
+            r#"<div class="js-branch-divergence-graph"></div>"#
+        },
         copy = clipboard(&name, "Copy branch name")
     ))
 }
@@ -340,19 +355,23 @@ async fn tags(
     let total = references.len();
     let page = query.page.unwrap_or(1).max(1);
     let search = query.search.as_deref().unwrap_or_default();
-    let new = if repo.permission >= Permission::Write {
-        format!(
-            r#"<a class="btn gl-button btn-confirm" href="{}/-/tags/new" data-testid="new-tag-button">New tag</a>"#,
+    let empty = total == 0 && search.is_empty();
+    let mut action = String::new();
+    if repo.permission >= Permission::Write {
+        let style = if empty { " !gl-ml-0" } else { "" };
+        write!(action, r#"<a class="gl-button btn btn-md btn-confirm{style}" href="{}/-/tags/new" data-testid="new-tag-button"><span class="gl-button-text">New tag</span></a>"#,
             escape(root.path())
-        )
-    } else {
-        String::new()
-    };
-    if total == 0 && search.is_empty() {
+        ).unwrap();
+        if empty {
+            action = format!(
+                r#"<div class="gl-flex gl-flex-wrap gl-mt-5 gl-gap-3 gl-justify-center">{action}</div>"#
+            );
+        }
+    }
+    if empty {
         return Ok(format!(
-            r#"<section class="gl-mx-auto gl-mt-8 gl-text-center" data-testid="tags-empty-state">
-<img src="{EMPTY_TAGS}" alt="" width="144"><h1 class="gl-heading-2">Repository has no tags yet</h1>
-<p data-testid="empty-state-description">Use git tag command to add a new one:<br><code>git tag -a v1.4 -m 'version 1.4'</code></p>{new}</section>"#
+            include_str!("../../../../web/refs/empty_tags.html"),
+            action = action
         ));
     }
     let tags = tag_values(
@@ -366,13 +385,9 @@ async fn tags(
     )
     .await?;
     let filter = query_path(&base, &[("sort", sort), ("search", search)]);
-    let mut body = format!(
-        r#"<div class="gl-flex gl-justify-between gl-items-center"><h1 class="gl-heading-1">Tags</h1>{new}</div>
-<p>Tags give the ability to mark specific points in history as being important</p>
-<div class="row-content-block"><div id="js-tags-sort-dropdown" data-filter-tags-path="{filter}"></div></div>"#
-    );
+    let mut body = String::new();
     if tags.is_empty() {
-        body.push_str("<h2>No matching results</h2>");
+        body.push_str(EMPTY_SEARCH);
     } else {
         body.push_str(r#"<ul class="flex-list content-list">"#);
         for tag in tags {
@@ -389,7 +404,12 @@ async fn tags(
     if repo.permission >= Permission::Write {
         body.push_str(r#"<div class="js-delete-tag-modal"></div>"#);
     }
-    Ok(body)
+    Ok(format!(
+        include_str!("../../../../web/refs/tags.html"),
+        action = action,
+        filter = filter,
+        content = body
+    ))
 }
 
 fn tag_row(root: &Url, repo: &Repo, project_id: i64, tag: Tag) -> WebResult<String> {
@@ -537,23 +557,13 @@ fn query_path(base: &Url, pairs: &[(&str, &str)]) -> String {
 }
 
 fn pagination(base: &Url, pairs: &[(&str, &str)], page: u32, pages: usize) -> String {
-    let links = [
-        (page.checked_sub(1).filter(|n| *n > 0), "Previous"),
-        (page.checked_add(1).filter(|n| *n as usize <= pages), "Next"),
-    ];
-    let mut result = String::new();
-    for (number, label) in links {
-        if let Some(number) = number {
-            let number = number.to_string();
-            let mut query = pairs.to_vec();
-            query.push(("page", &number));
-            result.push_str(&format!(
-                r#"<a class="gl-button btn" href="{}">{label}</a>"#,
-                query_path(base, &query)
-            ));
-        }
-    }
-    result
+    crate::web::pagination::render(page, pages as u32, |number| {
+        let mut url = base.clone();
+        url.query_pairs_mut()
+            .extend_pairs(pairs.iter().copied().filter(|(_, value)| !value.is_empty()))
+            .append_pair("page", &number.to_string());
+        url[url::Position::BeforePath..].to_owned()
+    })
 }
 
 fn commit_summary(root: &Url, commit: &Value, missing: &str) -> String {
@@ -566,7 +576,7 @@ fn commit_summary(root: &Url, commit: &Value, missing: &str) -> String {
     let date = escape(commit["committed_date"].as_str().unwrap_or_default());
     let project_path = escape(root.path().trim_start_matches('/'));
     format!(
-        r#"<div class="branch-commit gl-text-sm gl-text-subtle gl-truncate">
+        r#"<div class="branch-commit gl-text-sm gl-text-subtle gl-truncate gl-p-2">
 <a class="commit-sha gl-font-monospace" href="{href}" data-reference-type="commit" data-commit="{sha}" data-project-path="{project_path}">{short}</a> ·
 <a class="commit-row-message !gl-text-subtle" href="{href}">{title}</a> ·
 <time class="js-timeago" tabindex="0" datetime="{date}" title="{date}" aria-label="{date}" data-toggle="tooltip" data-placement="top" data-container="body">{date}</time></div>"#
@@ -575,7 +585,14 @@ fn commit_summary(root: &Url, commit: &Value, missing: &str) -> String {
 
 fn badge(show: bool, label: &str) -> String {
     if show {
-        format!(r#"<span class="gl-badge badge badge-pill gl-ml-2">{label}</span>"#)
+        let variant = if label == "default" {
+            "info"
+        } else {
+            "neutral"
+        };
+        format!(
+            r#"<span class="gl-badge badge badge-pill badge-{variant} gl-ml-2"><span class="gl-badge-content">{label}</span></span>"#
+        )
     } else {
         String::new()
     }
@@ -583,7 +600,7 @@ fn badge(show: bool, label: &str) -> String {
 
 fn clipboard(name: &str, label: &str) -> String {
     format!(
-        r#"<button type="button" class="btn btn-clipboard gl-button btn-icon" data-clipboard-text="{name}"
+        r#"<button type="button" class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-clipboard-text="{name}"
  aria-label="{label}" title="{label}"><svg class="gl-icon s16" data-testid="copy-to-clipboard-icon"
  aria-hidden="true"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#copy-to-clipboard"></use></svg></button>"#
     )

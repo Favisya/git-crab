@@ -44,6 +44,7 @@ fn nested_uri(req: &Request<Body>) -> Option<Uri> {
     if uri.path().starts_with("/admin/hooks/")
         || uri.path().starts_with("/admin/users/")
         || uri.path() == "/admin/application_settings/general"
+        || uri.path() == "/admin/dashboard/stats"
     {
         return None;
     }

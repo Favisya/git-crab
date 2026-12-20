@@ -82,7 +82,6 @@ type ApiSchema = Schema<Query, Mutation, cable::Subscriptions>;
 
 pub(crate) fn routes() -> Router<App> {
     let schema = Schema::build(Query, Mutation, cable::Subscriptions)
-        .data(cable::Updates::new(128))
         .limit_depth(12)
         .limit_complexity(250)
         .register_output_type::<repository::sidebar::Entry>()
@@ -94,7 +93,10 @@ pub(crate) fn routes() -> Router<App> {
         .finish();
     Router::new()
         .route("/api/graphql", post(execute))
-        .route("/cable", axum::routing::get(cable::upgrade))
+        .route(
+            "/cable",
+            axum::routing::get(cable::upgrade).layer(Extension(cable::Updates::default())),
+        )
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(Extension(schema))
 }

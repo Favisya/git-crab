@@ -1,0 +1,34 @@
+<div class="diff-file file-holder has-body" data-blob-diff-path="{diff}" data-view="{view}" id="{hash}">
+<div class="js-file-title file-title-flex-parent is-wiki">
+<div class="file-header-content">
+<span class="diff-toggle-caret">
+<svg class="s16 chevron-right gl-hidden" data-testid="chevron-right-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#chevron-right"></use></svg>
+<svg class="s16 chevron-down gl-hidden" data-testid="chevron-down-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#chevron-down"></use></svg>
+</span>
+<a href="#{hash}"><svg class="s16" data-testid="doc-text-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#doc-text"></use></svg>
+<strong class="file-title-name gl-text-strong has-tooltip gl-break-all" data-container="body" data-testid="file-name-content" data-title="{path}">
+{path}
+</strong>
+</a><button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary " title="Copy file path" aria-label="Copy file path" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-html="true" data-clipboard-text="{clipboard}" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#copy-to-clipboard"></use></svg>
+
+</button>
+{mode}
+
+</div>
+<div class="file-actions gl-hidden @sm/panel:gl-flex">
+<div data-added-lines="{added}" data-new-size="{bytes}" data-removed-lines="{removed}" data-viewer-name="text" id="js-diff-stats"></div>
+
+<a class="gl-button btn btn-md btn-default " href="{permalink}"><span class="gl-button-text">
+View page @ <span class="commit-sha">{short}</span>
+</span>
+
+</a>
+
+</div>
+</div>
+<div class="diff-content gl-rounded-b-base">
+<div class="diff-viewer" data-type="simple">
+{lines}
+</div>
+</div>
+</div>

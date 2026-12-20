@@ -1,22 +1,30 @@
-<input type="hidden" name="notification_type" id="notification_type" value="global">
+<input type="hidden" name="notification_type" id="notification_type" value="global" autocomplete="off">
 <section class="settings-section js-search-settings-section">
-  <div class="settings-sticky-header">
-    <h2 class="gl-mb-0">Notifications</h2>
-    <p class="gl-text-subtle">You can specify notification level per group or per project.</p>
-  </div>
-  <div class="gl-mt-3" data-testid="settings-section-body">
-    {address}
-    <p class="label-bold gl-mb-0">Global notification level</p>
-    <p class="gl-text-subtle gl-mb-3">By default, all projects and groups use the global notifications setting.</p>
-    <div class="form-group global-notification-setting gl-mb-3">{levels}</div>
-    <form method="post" action="/-/profile/notifications">
-      <input type="hidden" name="_method" value="put">
-      <input type="hidden" name="user[notified_of_own_activity]" value="0">
-      <label class="custom-control custom-checkbox">
-        <input id="user_notified_of_own_activity" class="custom-control-input" name="user[notified_of_own_activity]" type="checkbox" value="1" {checked}>
-        <span class="custom-control-label">Receive notifications about your own activity</span>
-      </label>
-    </form>
-    {scoped}
-  </div>
+<div class="settings-sticky-header">
+<h2 class="gl-mb-0 gl-heading-2">Notifications</h2>
+</div>
+<div class="settings-sticky-header-description gl-mb-6">
+<p class="gl-text-subtle gl-mb-0">You can specify notification level per group or per project.</p>
+</div>
+<div class="gl-mt-3" data-testid="settings-section-body">
+<div class="gl-mt-0">
+{address}
+<label class="label-bold gl-mb-0" for="global_notification_level">Global notification level</label>
+<div class="gl-text-subtle gl-mb-3">
+By default, all projects and groups use the global notifications setting.
+</div>
+<div class="form-group global-notification-setting gl-mb-3">{levels}</div>
+<form class="edit_user" action="/-/profile/notifications" accept-charset="UTF-8" method="post">
+<input type="hidden" name="_method" value="put" autocomplete="off">
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input name="user[notified_of_own_activity]" type="hidden" value="0" autocomplete="off">
+<input class="custom-control-input" type="checkbox" value="1" name="user[notified_of_own_activity]" id="user_notified_of_own_activity" {checked}>
+<label class="custom-control-label" for="user_notified_of_own_activity"><span>Receive notifications about your own activity</span></label>
+</div>
+</div>
+</form>
+{scoped}
+</div>
+</div>
 </section>

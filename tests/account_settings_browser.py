@@ -86,6 +86,41 @@ def check_address_preferences(page, context, browser, base, outbox, alice_passwo
     assert context.request.delete(base + f"/api/v4/user/emails/{promoted['id']}", headers=origin).status == 204
 
 
+def check_scoped_notifications(page, context, base):
+    api = base + "/api/v4"
+    origin = {"Origin": base}
+
+    def create(route, **fields):
+        response = context.request.post(api + route, headers=origin, data=fields)
+        assert response.status == 201, (route, response.status)
+        return response.json()
+
+    groups = [create("/groups", name=f"Team {n:02d}", path=f"team-{n:02d}") for n in range(21)]
+    project = create("/projects", name="Inbox", path="inbox", namespace_id=groups[0]["id"])
+    settings = api + f"/projects/{project['id']}/notification_settings"
+    assert context.request.put(settings, headers=origin, data={"level": "watch"}).status == 200
+    page.goto(base + "/-/profile/notifications")
+    teams = page.locator("main #groups")
+    projects = page.locator("main #projects")
+    expect(teams.get_by_test_id("crud-count")).to_have_text("21")
+    expect(teams.locator("ul.content-list > li")).to_have_count(20)
+    expect(projects.locator(".namespace-name")).to_have_text("Team 00 /")
+    expect(projects.locator(".project-name")).to_have_text("Inbox")
+    expect(projects.get_by_test_id("notification-dropdown")).to_contain_text("Watch")
+    teams.get_by_test_id("kaminari-pagination-next").click()
+    expect(teams.locator('[aria-current="page"]')).to_have_text("2")
+    expect(teams.locator("ul.content-list > li")).to_have_count(1)
+    expect(teams.get_by_role("link", name="Team 20")).to_be_visible()
+    teams.get_by_test_id("notification-dropdown").get_by_role("combobox").click()
+    with page.expect_response(lambda r: r.request.method == "PUT" and "/notification_settings" in r.url) as result:
+        page.get_by_role("option").filter(has_text="On mention").click()
+    assert result.value.status == 200
+    level = context.request.get(api + f"/groups/{groups[-1]['id']}/notification_settings").json()
+    assert level["level"] == "mention"
+    teams.get_by_test_id("kaminari-pagination-prev").click()
+    expect(teams.locator('[aria-current="page"]')).to_have_text("1")
+
+
 def exercise(root, env):
     outbox = root / "mail"
     transport = root / "sendmail"
@@ -227,6 +262,7 @@ def exercise(root, env):
 
                 check_active_sessions(page, second, peer, base)
                 check_address_preferences(page, alice, browser, base, outbox, alice_password)
+                check_scoped_notifications(page, alice, base)
                 check_remember(page, browser, base, alice_password)
             assert not external, external
             browser.close()

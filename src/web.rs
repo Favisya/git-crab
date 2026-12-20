@@ -10,12 +10,19 @@ use axum::{
 
 pub(crate) mod brand;
 mod errors;
+pub(crate) mod pagination;
 mod pipeline_favicons;
 pub(crate) use pipeline_favicons::{asset as pipeline_favicon, path as pipeline_favicon_path};
 pub(crate) mod stock_settings;
 
 pub(crate) fn dashboard(headers: &HeaderMap) -> Response {
     auxiliary_page(headers, "", "", false, "")
+}
+
+pub(crate) fn is_unsubscribe(path: &str) -> bool {
+    path.strip_prefix("/-/sent_notifications/")
+        .and_then(|rest| rest.strip_suffix("/unsubscribe"))
+        .is_some_and(|token| !token.is_empty() && !token.contains('/'))
 }
 
 // Hand page content to the common CE layout after the route has authorized it.

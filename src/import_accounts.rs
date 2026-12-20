@@ -56,6 +56,8 @@ pub(crate) struct Profile {
     pub(crate) orcid: Option<String>,
     pub(crate) preferred_language: Option<String>,
     pub(crate) text_editor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) appearance: Option<crate::profile_settings::Appearance>,
     pub(crate) private_profile: Option<bool>,
     pub(crate) timezone: Option<String>,
     pub(crate) include_private_contributions: Option<bool>,
@@ -71,6 +73,13 @@ impl Profile {
     }
 
     pub(crate) fn validation_error(&self) -> Option<String> {
+        if self
+            .appearance
+            .as_ref()
+            .is_some_and(|appearance| !appearance.valid())
+        {
+            return Some("Unknown appearance preference".into());
+        }
         if !matches!(
             self.text_editor.as_deref(),
             None | Some("plain_text_editor" | "rich_text_editor" | "not_set")

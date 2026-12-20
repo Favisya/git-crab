@@ -21,6 +21,10 @@ mod delivery;
 mod incoming;
 pub(crate) use delivery::worker;
 
+pub(super) fn incoming_enabled() -> bool {
+    incoming::address("test").is_some()
+}
+
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(

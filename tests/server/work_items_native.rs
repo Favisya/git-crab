@@ -30,7 +30,7 @@ fn original_work_item_collection_paginates_and_titles_follow_visibility() {
     let issues = format!("/api/v4/projects/{project_id}/issues");
     let first = create(
         &issues,
-        json!({"title":"Alpha <draft>","due_date":"2026-12-10"}),
+        json!({"title":"Alpha <draft>","start_date":"2026-12-09","due_date":"2026-12-10"}),
     );
     let second = create(&issues, json!({"title":"Beta","issue_type":"task"}));
     create(
@@ -69,8 +69,8 @@ fn original_work_item_collection_paginates_and_titles_follow_visibility() {
     assert_eq!(page[0]["namespace"]["id"], project_id);
     assert_eq!(page[0]["web_path"], "/owner/work-items/-/work_items/1");
     assert_eq!(
-        page[0]["features"]["start_and_due_date"]["due_date"],
-        "2026-12-10"
+        page[0]["features"]["start_and_due_date"],
+        json!({"start_date":"2026-12-09","due_date":"2026-12-10"})
     );
     assert!(cursor(&headers, "x-prev-cursor").is_none());
     let next = cursor(&headers, "x-next-cursor").unwrap();

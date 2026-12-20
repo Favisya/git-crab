@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
@@ -13,8 +14,8 @@ import smoke
 import work_item_session
 
 
-def live_reviewers(editor, viewer, project_api, api, reader_id):
-    """The CE reviewer sidebar updates through Action Cable in both open tabs."""
+def live_reviewers(editor, viewer, viewer_url, project_api, api, reader_id, reviewer_id):
+    """Both CE sidebars receive committed reviewer changes from different servers."""
     updates = []
     subscribed = False
 
@@ -29,7 +30,8 @@ def live_reviewers(editor, viewer, project_api, api, reader_id):
             data = (message.get("result") or {}).get("data") or {}
             updated = data.get("mergeRequestReviewersUpdated")
             if updated:
-                updates.append([u["username"] for u in updated["reviewers"]["nodes"]])
+                updates.append([(u["username"], u["mergeRequestInteraction"]["reviewState"])
+                                for u in updated["reviewers"]["nodes"]])
 
     def watch(socket):
         if urlsplit(socket.url).path == "/cable":
@@ -37,7 +39,7 @@ def live_reviewers(editor, viewer, project_api, api, reader_id):
 
     viewer.on("websocket", watch)
     with viewer.expect_websocket(lambda socket: urlsplit(socket.url).path == "/cable") as opened:
-        assert viewer.goto(editor.url).ok
+        assert viewer.goto(viewer_url).ok
     socket = opened.value
     box = editor.get_by_test_id("reviewers-block-container")
     reader = viewer.get_by_test_id("reviewers-block-container")
@@ -65,15 +67,30 @@ def live_reviewers(editor, viewer, project_api, api, reader_id):
     expect(reader.get_by_test_id("reviewer")).to_have_count(0, timeout=15000)
     select(True)
     expect(reader.get_by_test_id("reviewer")).to_have_count(1, timeout=15000)
-    assert updates == [[], ["reviewer"]]
+    assigned = [("reviewer", "UNREVIEWED")]
+    assert updates == [[], assigned]
+
+    # REST and GraphQL mutations must drive the same two open sidebars.
+    path = project_api + "/merge_requests/1"
+    for ids in ([], [reviewer_id]):
+        api(path, "PUT", {"reviewer_ids": ids})
+        for sidebar in (box, reader):
+            expect(sidebar.get_by_test_id("reviewer")).to_have_count(len(ids), timeout=15000)
+    assert updates == [[], assigned, [], assigned]
+    for action, state in [("approve", "APPROVED"), ("unapprove", "UNAPPROVED")]:
+        with socket.expect_event("framereceived", predicate=lambda _: updates[-1] == [("reviewer", state)],
+                                 timeout=15000):
+            api(path + "/" + action, "POST", {}, 201, actor="reviewer")
+    assert updates[4:] == [[("reviewer", "APPROVED")], [("reviewer", "UNAPPROVED")]]
+    before = list(updates)
 
     # Revoke while the page is open. Wait for a heartbeat after the next change
     # so a stale subscription cannot pass the test before the server delivers it.
     api(project_api + "/members/" + str(reader_id), "DELETE", status=204)
-    assert viewer.request.get(editor.url).status == 404
+    assert viewer.request.get(viewer_url).status == 404
     select(False)
     socket.wait_for_event("framereceived", predicate=lambda data: json.loads(data).get("type") == "ping", timeout=10000)
-    assert updates == [[], ["reviewer"]]
+    assert updates == before
     viewer.close()
 
 
@@ -89,8 +106,8 @@ def exercise(root):
                   for user in ("owner", "reviewer", "outsider")}
         auth = {u: smoke.auth(u, token) for u, token in tokens.items()}
         with smoke.application(root, env) as base:
-            def api(path, method="GET", data=None, status=200):
-                actual, raw = smoke.api(base, path, auth["owner"], method, data)
+            def api(path, method="GET", data=None, status=200, actor="owner"):
+                actual, raw = smoke.api(base, path, auth[actor], method, data)
                 assert actual == status, (path, actual, raw[:140])
                 return json.loads(raw) if raw else None
 
@@ -159,9 +176,14 @@ def exercise(root):
                 expect(page.get_by_test_id("assignee-block-container")).to_contain_text("owner")
                 viewer_id=api("/api/v4/users?username=outsider")[0]["id"]
                 api(api_root+"/members","POST",{"user_id":viewer_id,"access_level":20},201)
-                viewer=browser.new_page(locale="en-US", viewport=page.viewport_size)
-                work_item_session.sign_in(viewer,base,"outsider",work_item_session.password(env,"outsider"))
-                live_reviewers(page, viewer, api_root, api, viewer_id)
+                # Each process exclusively locks its repository root. The peer
+                # serves the same stable Git refs and shares the PostgreSQL DB.
+                peer = root / "peer"
+                shutil.copytree(root / "repos", peer / "repos")
+                with smoke.application(peer, env) as other:
+                    viewer = browser.new_page(locale="en-US", viewport=page.viewport_size)
+                    work_item_session.sign_in(viewer, other, "outsider", work_item_session.password(env, "outsider"))
+                    live_reviewers(page, viewer, other + review_path + "/1", api_root, api, viewer_id, reviewer["id"])
                 awards=page.locator(".js-noteable-awards")
                 awards.get_by_test_id("add-reaction-button").click()
                 page.get_by_label("Search for an emoji").fill("heart")
