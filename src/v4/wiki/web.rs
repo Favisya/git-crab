@@ -65,11 +65,15 @@ fn title(page: &Page) -> &str {
     page.front_matter["title"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&page.title)
+        .unwrap_or(if page.title == "home" {
+            "Home"
+        } else {
+            &page.title
+        })
 }
 fn basic(app: &App, p: &Project, row: &Page) -> WebResult<Value> {
     Ok(
-        json!({"slug":row.slug,"title":title(row),"format":row.format,"path":path(app,&p.owner,&p.name,Some(&row.slug))?}),
+        json!({"slug":row.slug,"title":row.title,"format":row.format,"path":path(app,&p.owner,&p.name,Some(&row.slug))?}),
     )
 }
 
@@ -300,7 +304,7 @@ pub(crate) async fn show(
                 String::new()
             };
             let preview = format!("/{owner}/{name}/-/preview_markdown?target_type=Wiki");
-            let info = json!({"last_commit_sha":sha,"persisted":persisted,"title":heading,"content":row.as_ref().map(body).unwrap_or(""),
+            let info = json!({"last_commit_sha":sha,"persisted":persisted,"title":row.as_ref().map_or(slug, |r| r.title.as_str()),"content":row.as_ref().map(body).unwrap_or(""),
                 "front_matter":row.as_ref().map(|r|r.front_matter.clone()).unwrap_or_else(||json!({})),
                 "format":row.as_ref().map(|r|r.format.as_str()).unwrap_or("markdown"),"uploads_path":format!("{api}/attachments"),"slug":slug,
                 "path":url,"wiki_path":base,"help_path":"/help/user/project/wiki/_index.md","markdown_help_path":"/help/user/markdown.md",

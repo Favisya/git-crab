@@ -156,6 +156,8 @@ fn document(
         id,
         "projects:environments:new"
             | "projects:environments:edit"
+            | "projects:wikis:show"
+            | "projects:work_items:show"
             | "snippets:new"
             | "snippets:edit"
             | "projects:snippets:new"
@@ -790,6 +792,9 @@ async fn project(
             .find(|link| link["id"] == active)
     {
         breadcrumbs.push(json!({"text":link["title"],"href":link["link"],"avatarPath":null}));
+    }
+    if page.id == "projects:wikis:show" && !page.type_id.is_empty() {
+        breadcrumbs.push(json!({"text":page.title,"href":null,"avatarPath":null}));
     }
     if page.id == "projects:merge_requests:show" {
         let iid = page.type_id;

@@ -73,10 +73,20 @@ pub(super) async fn build(
     .map_err(internal)?;
     let created: DateTime<Utc> =
         serde_json::from_value(meta["created_at"].clone()).map_err(internal)?;
-    let (information, created_label, read_more) = if lang == "ru" {
-        ("Информация о проекте", "Создан", "Читать далее")
+    let (information, created_label, read_more, expand) = if lang == "ru" {
+        (
+            "Информация о проекте",
+            "Создан",
+            "Читать далее",
+            "Развернуть информацию о проекте",
+        )
     } else {
-        ("Project information", "Created on", "Read more")
+        (
+            "Project information",
+            "Created on",
+            "Read more",
+            "Expand project information",
+        )
     };
     let date = formatted_date(created, lang);
     let mut description = String::new();
@@ -85,9 +95,11 @@ pub(super) async fn build(
         description = format!(
             r#"<div class="home-panel-description gl-break-words">
 <div class="home-panel-description-markdown read-more-container" itemprop="description" data-read-more-height="320">
-<div class="read-more-content read-more-content--has-scrim"><div class="md">{markdown}</div></div>
+<div class="read-more-content read-more-content--has-scrim">{markdown}</div>
 <div class="js-read-more-trigger gl-hidden gl-w-full gl-h-8 gl-absolute gl-bottom-0 gl-z-2 gl-bg-default">
-<button type="button" class="gl-button btn btn-link">{read_more}</button></div></div></div>"#
+<button aria-label="{expand}" type="button" class="gl-button btn btn-md btn-link"><span class="gl-button-text">
+<svg class="s14" data-testid="chevron-down-icon"><use href="{ICONS}#chevron-down"></use></svg>
+{read_more}</span></button></div></div></div>"#
         );
     }
     let mut topics = String::new();

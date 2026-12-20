@@ -13,6 +13,70 @@ import smoke
 import work_item_session
 
 
+def live_reviewers(editor, viewer, project_api, api, reader_id):
+    """The CE reviewer sidebar updates through Action Cable in both open tabs."""
+    updates = []
+    subscribed = False
+
+    def receive(payload):
+        nonlocal subscribed
+        frame = json.loads(payload)
+        if frame.get("type") == "confirm_subscription":
+            if json.loads(frame["identifier"]).get("operationName") == "mergeRequestReviewersUpdated":
+                subscribed = True
+        message = frame.get("message")
+        if isinstance(message, dict):
+            data = (message.get("result") or {}).get("data") or {}
+            updated = data.get("mergeRequestReviewersUpdated")
+            if updated:
+                updates.append([u["username"] for u in updated["reviewers"]["nodes"]])
+
+    def watch(socket):
+        if urlsplit(socket.url).path == "/cable":
+            socket.on("framereceived", receive)
+
+    viewer.on("websocket", watch)
+    with viewer.expect_websocket(lambda socket: urlsplit(socket.url).path == "/cable") as opened:
+        assert viewer.goto(editor.url).ok
+    socket = opened.value
+    box = editor.get_by_test_id("reviewers-block-container")
+    reader = viewer.get_by_test_id("reviewers-block-container")
+    for sidebar in (box, reader):
+        sidebar.get_by_test_id("reviewer").get_by_text("reviewer", exact=True).wait_for()
+    if not subscribed:
+        socket.wait_for_event("framereceived", predicate=lambda _: subscribed, timeout=10000)
+    expect(reader.get_by_test_id("reviewers-edit-button")).to_have_count(0)
+
+    def select(assigned):
+        box.get_by_test_id("reviewers-edit-button").click()
+        with editor.expect_response(lambda r: urlsplit(r.url).path == "/api/graphql" and
+                                    "mergeRequestSetReviewers" in (r.request.post_data or "")) as updated:
+            if assigned:
+                editor.get_by_role("option").filter(has_text="@reviewer").click()
+            else:
+                editor.get_by_role("button", name="Unassign", exact=True).click()
+            editor.get_by_test_id("title-content").click()
+        assert updated.value.ok
+        expected = ["reviewer"] if assigned else []
+        assert [u["username"] for u in api(project_api + "/merge_requests/1")["reviewers"]] == expected
+        expect(box.get_by_test_id("reviewer")).to_have_count(len(expected), timeout=15000)
+
+    select(False)
+    expect(reader.get_by_test_id("reviewer")).to_have_count(0, timeout=15000)
+    select(True)
+    expect(reader.get_by_test_id("reviewer")).to_have_count(1, timeout=15000)
+    assert updates == [[], ["reviewer"]]
+
+    # Revoke while the page is open. Wait for a heartbeat after the next change
+    # so a stale subscription cannot pass the test before the server delivers it.
+    api(project_api + "/members/" + str(reader_id), "DELETE", status=204)
+    assert viewer.request.get(editor.url).status == 404
+    select(False)
+    socket.wait_for_event("framereceived", predicate=lambda data: json.loads(data).get("type") == "ping", timeout=10000)
+    assert updates == [[], ["reviewer"]]
+    viewer.close()
+
+
 def exercise(root):
     env = os.environ | {
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / "gitconfig"),
@@ -93,20 +157,11 @@ def exercise(root):
                 expect(page.get_by_test_id("description-content").locator("strong")).to_have_text("setup")
                 assert page.get_by_test_id("description-content").locator("strong").inner_text()=="setup"
                 expect(page.get_by_test_id("assignee-block-container")).to_contain_text("owner")
-                reviewer_box = page.get_by_test_id("reviewers-block-container")
-                reviewer_box.get_by_test_id("reviewer").get_by_text("reviewer",exact=True).wait_for()
-                reviewer_box.get_by_test_id("reviewers-edit-button").click()
-                with page.expect_response(lambda r:r.url.endswith("/api/graphql") and "mergeRequestSetReviewers" in (r.request.post_data or "")) as updated_reviewers:
-                    page.get_by_role("button",name="Unassign",exact=True).click()
-                    page.get_by_test_id("title-content").click()
-                result=updated_reviewers.value.json()
-                mutations=result if isinstance(result,list) else [result]
-                assert any((row.get("data") or {}).get("mergeRequestSetReviewers",{}).get("errors")==[] for row in mutations),mutations
-                assert not api(api_root+"/merge_requests/1")["reviewers"]
-                # Verify persisted sidebar state independently of CE's live subscription.
-                page.reload(wait_until="domcontentloaded")
-                reviewer_box.get_by_test_id("reviewers-edit-button").wait_for()
-                expect(reviewer_box.get_by_test_id("reviewer")).to_have_count(0)
+                viewer_id=api("/api/v4/users?username=outsider")[0]["id"]
+                api(api_root+"/members","POST",{"user_id":viewer_id,"access_level":20},201)
+                viewer=browser.new_page(locale="en-US", viewport=page.viewport_size)
+                work_item_session.sign_in(viewer,base,"outsider",work_item_session.password(env,"outsider"))
+                live_reviewers(page, viewer, api_root, api, viewer_id)
                 awards=page.locator(".js-noteable-awards")
                 awards.get_by_test_id("add-reaction-button").click()
                 page.get_by_label("Search for an emoji").fill("heart")
