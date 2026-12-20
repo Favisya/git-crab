@@ -132,7 +132,7 @@ def workflow(browser, base, project, account, *, upstream_components=False):
             assert remote("refs/tags/"+tag)
             tag_row.get_by_role("button", name="Delete tag").click()
             dialog.get_by_test_id("delete-tag-confirmation-button").click()
-            expect(page.get_by_role("heading", name="No matching results")).to_be_visible()
+            expect(page.get_by_role("heading", name="No results found")).to_be_visible()
             page.goto(root+"tags")
             expect(page.get_by_test_id("tags-empty-state")).to_be_visible()
             assert not remote("refs/tags/"+tag)
