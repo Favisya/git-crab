@@ -80,7 +80,8 @@ def dashboard(page, base):
     expect(page).to_have_url(base + "/admin/dashboard/stats")
     expect(page.get_by_role("heading", name="Users statistics")).to_be_visible()
     for label, count in (("Owner", 2), ("Blocked users", 0), ("Total users", 2)):
-        expect(page.get_by_role("row").filter(has_text=label).last.locator("td").last).to_have_text(str(count))
+        row = page.get_by_role("row").filter(has=page.get_by_text(label, exact=True))
+        expect(row.locator("td").last).to_have_text(str(count))
 
 
 def users(page, base):

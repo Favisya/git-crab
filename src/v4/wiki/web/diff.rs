@@ -44,11 +44,15 @@ pub(super) async fn changes(
     let actions = format!(
         r#"<a role="button" data-testid="page-history-button" class="gl-button btn btn-md btn-default" href="{url}/history"><span class="gl-button-text">{history}</span></a>"#
     );
+    let body = commit["message"].as_str().and_then(|message| message.split_once("\n\n"))
+        .map(|(_, text)| text.trim_end()).filter(|text| !text.is_empty())
+        .map(|text| format!(r#"<pre class="commit-description gl-whitespace-pre-wrap gl-leading-normal">{}</pre>"#,escape(text)))
+        .unwrap_or_default();
     let description = format!(
         r#"<div class="gl-w-full gl-text-subtle" data-testid="page-heading-description">
 <div class="header-main-content"><strong>{}</strong>
 <span class="gl-hidden @sm/panel:gl-inline">authored</span> {} <span>by</span>
-<strong><span class="commit-author-name">{}</span></strong></div></div>"#,
+<strong><span class="commit-author-name">{}</span></strong>{body}</div></div>"#,
         escape(commit["title"].as_str().unwrap_or_default()),
         history::time(&commit)?,
         escape(commit["author_name"].as_str().unwrap_or_default())
@@ -97,7 +101,7 @@ pub(super) async fn changes(
             added = added,
             removed = removed,
             bytes = page.content.len(),
-            permalink = format!("{url}?version_id={sha}"),
+            permalink = format_args!("{url}?version_id={sha}"),
             short = &sha[..8],
         );
     }
@@ -135,7 +139,14 @@ fn parallel_row(html: &mut String, hash: &str, left: Option<Line<'_>>, right: Op
     let old = left.map_or(0, |l| l.number);
     let new = right.map_or(0, |l| l.number);
     for (line, side, label) in [(left, "left", "old"), (right, "right", "new")] {
-        if let Some(Line { number, kind, text }) = line {
+        if let Some(Line {
+            kind: "match",
+            text,
+            ..
+        }) = line
+        {
+            html.push_str(&format!(r#"<td class="{label}_line diff-line-num"></td><td class="line_content match {side}-side">{}</td>"#,escape(text)));
+        } else if let Some(Line { number, kind, text }) = line {
             let id = match kind {
                 "old" => format!("{hash}_{old}_0"),
                 "new" => format!("{hash}_0_{new}"),
@@ -162,6 +173,7 @@ fn lines(patch: &str, hash: &str, parallel: bool, language: &str) -> WebResult<S
         r#"<table class="text-file diff-wrap-lines code code-commit js-syntax-highlight commit-diff">"#
     });
     let mut pending = VecDeque::new();
+    let mut previous = "";
     let (mut old, mut new) = (0, 0);
     let language = escape(language);
     for line in patch.lines() {
@@ -171,7 +183,7 @@ fn lines(patch: &str, hash: &str, parallel: bool, language: &str) -> WebResult<S
                 "Wiki diff is too large to display",
             ));
         }
-        if !line.starts_with(['-', '+']) {
+        if !line.starts_with(['-', '+', '\\']) {
             while let Some(left) = pending.pop_front() {
                 parallel_row(&mut html, hash, Some(left), None);
             }
@@ -187,10 +199,28 @@ fn lines(patch: &str, hash: &str, parallel: bool, language: &str) -> WebResult<S
             Some(b'+') => ("new", 0, new),
             Some(b' ') => ("", old, new),
             _ => {
-                html.push_str(&format!(r#"<tr class="line_holder match"><td class="line_content match" colspan="{}">{}</td></tr>"#,if parallel{4}else{3},escape(line)));
+                // CE's diff tables have fixed-width gutter cells. A hunk or
+                // no-newline marker must occupy the content column.
+                if parallel {
+                    let marker = Line {
+                        number: 0,
+                        kind: "match",
+                        text: line,
+                    };
+                    match (line.starts_with('\\'), previous) {
+                        (true, "old") => pending.push_back(marker),
+                        (true, "new") => {
+                            parallel_row(&mut html, hash, pending.pop_front(), Some(marker))
+                        }
+                        _ => parallel_row(&mut html, hash, Some(marker), Some(marker)),
+                    }
+                } else {
+                    html.push_str(&format!(r#"<tr class="line_holder match"><td class="old_line diff-line-num"></td><td class="new_line diff-line-num"></td><td class="line_content match">{}</td></tr>"#,escape(line)));
+                }
                 continue;
             }
         };
+        previous = kind;
         let text = &line[1..];
         if parallel {
             let left = Line {

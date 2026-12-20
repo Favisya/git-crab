@@ -87,6 +87,14 @@ impl Appearance {
         gon["user_dark_color_scheme"] = json!("dark");
     }
 
+    pub(crate) fn color_mode_script(&self) -> &'static str {
+        if self.mode().id == 3 {
+            include_str!("../../web/settings/application_color_mode.js")
+        } else {
+            ""
+        }
+    }
+
     pub(crate) fn media(&self) -> (&'static str, &'static str) {
         match self.mode().id {
             1 => ("all", "not all"),

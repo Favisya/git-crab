@@ -220,10 +220,13 @@ fn document(
             "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4=' ",
             "'sha256-93aahvV4gbNP9MSh0ls/Vt+jvGgjDYHEdaniqEe6uNs='",
         ),
-        "projects:wikis:show"
-        | "projects:wikis:pages"
-        | "projects:wikis:history"
-        | "projects:wikis:diff" => "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='",
+        "projects:wikis:show" | "projects:wikis:pages" | "projects:wikis:history" => {
+            "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='"
+        }
+        "projects:wikis:diff" => concat!(
+            "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw=' ",
+            "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4='",
+        ),
         "snippets:new"
         | "snippets:edit"
         | "projects:snippets:new"
@@ -348,6 +351,12 @@ fn document(
         )
     } else if id == "groups:work_items:index" {
         ("", "container-fluid not-container-limited", "")
+    } else if matches!(
+        id,
+        "groups:merge_requests" | "projects:merge_requests:index" | "projects:pipelines:show"
+    ) {
+        // These CE views set @force_fluid_layout for both user layouts.
+        ("", "container-fluid", "")
     } else {
         ("", "container-fluid repository-max-width", "")
     };
@@ -363,7 +372,7 @@ fn document(
 <html lang="{lang}" class="{appearance_classes} with-top-bar{page_classes} with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
-<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};{uploads}{translations}</script>
+<script nonce="{nonce}">{color_mode_script}window.gon={bootstrap};window.gl={globals};{uploads}{translations}</script>
 {locale_tag}
 {base_assets}
 {assets}
@@ -379,6 +388,7 @@ fn document(
 </body></html>"#,
         title = escape(title),
         id = escape(id),
+        color_mode_script = appearance.color_mode_script(),
         type_id = escape(type_id),
     );
     Ok((

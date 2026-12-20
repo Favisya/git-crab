@@ -45,6 +45,9 @@ def appearance(page, base):
     assert dark and dark != light
     save(page.locator("label[for=user_theme_id_4]"))
     expect(page.locator("html.ui-blue")).to_have_count(1)
+    # CE tints dark surfaces with the selected theme.
+    dark = background()
+    assert dark and dark != light
     save(page.locator("label[for=user_layout_fluid]"))
     expect(page.locator(".content-wrapper .container-limited")).to_have_count(0)
     assert container.bounding_box()["width"] > width
@@ -59,6 +62,8 @@ def appearance(page, base):
     mode("Auto", "gl-system")
     assert background() == dark
     page.emulate_media(color_scheme="light")
+    expect(page.locator("html.gl-dark")).to_have_count(0)
+    assert background() == light
     expect(page.locator("#user_theme_id_4")).to_be_checked()
     expect(page.locator("#user_layout_fluid")).to_be_checked()
     for field, invalid in (("layout", "full"), ("theme_id", "6"), ("color_mode_id", "0")):
@@ -69,6 +74,14 @@ def appearance(page, base):
     page.reload()
     expect(page.locator("html.gl-system.ui-indigo")).to_have_count(1)
     expect(page.locator("#user_layout_fluid")).to_be_checked()
+    page.goto(base + "/alice/example")
+    page.emulate_media(color_scheme="dark")
+    expect(page.locator("html.gl-system.gl-dark.ui-indigo")).to_have_count(1)
+    assert background() != light
+    page.emulate_media(color_scheme="light")
+    expect(page.locator("html.gl-dark")).to_have_count(0)
+    page.goto(base + PREFERENCES)
+    expect(page.locator("#color-mode button.selected")).to_have_text("Auto")
 
 
 def exercise(root, env):

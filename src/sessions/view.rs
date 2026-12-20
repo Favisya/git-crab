@@ -268,7 +268,11 @@ pub async fn asset(Path(name): Path<String>) -> Response {
     let (kind, data): (&str, &[u8]) = match name.as_str() {
         "form.js" => (
             "text/javascript; charset=utf-8",
-            include_bytes!("../../web/login/form.js"),
+            concat!(
+                include_str!("../../web/login/form.js"),
+                include_str!("../../web/settings/application_color_mode.js")
+            )
+            .as_bytes(),
         ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };

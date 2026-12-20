@@ -4,6 +4,8 @@ The default binary and container serve GitLab FOSS CE 19.6.2 from [web/ce.zip](.
 
 English is the default even when the browser requests a different language. Users can select Russian in the sign-in footer. GitCrab saves that preference in the `preferred_language` cookie.
 
+In **Preferences**, users can select Auto, Light or Dark, choose one of six interface themes and switch between fixed and fluid layouts. Auto uses the [CE color mode script](../web/settings/application_color_mode.js) from `app/views/layouts/_application_color_mode_js.html.haml`. The [browser test](../tests/preferences_browser.py) changes the OS theme while the page is open.
+
 The [frontend guide](../frontend/README.md) traces the original CE page sources to GitCrab templates, routes and tests. The browser uses CE’s Rspack entry points. GitCrab serves the HTML and handles the REST and GraphQL requests.
 
 The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.

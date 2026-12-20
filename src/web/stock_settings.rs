@@ -246,6 +246,7 @@ pub(crate) async fn render(
     let (light, dark) = appearance.media();
     let html = format!(
         include_str!("../../web/settings/profile_stock.html"),
+        color_mode_script = appearance.color_mode_script(),
         appearance = appearance.classes(),
         light = light,
         dark = dark,
