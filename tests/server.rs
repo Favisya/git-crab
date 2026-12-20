@@ -14,6 +14,68 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "server/backup.rs"]
+mod backup;
+#[path = "server/fork_checkpoint.rs"]
+mod fork_checkpoint;
+#[path = "server/fork_recovery.rs"]
+mod fork_recovery;
+#[path = "server/fork_review_recovery.rs"]
+mod fork_review_recovery;
+#[path = "server/import_accounts.rs"]
+mod import_accounts;
+#[path = "server/import_bundle.rs"]
+mod import_bundle;
+#[path = "server/import_fork_recovery.rs"]
+mod import_fork_recovery;
+#[path = "server/import_forks.rs"]
+mod import_forks;
+#[path = "server/import_groups.rs"]
+mod import_groups;
+#[path = "server/import_history.rs"]
+mod import_history;
+#[path = "server/import_issues.rs"]
+mod import_issues;
+#[path = "server/import_labels.rs"]
+mod import_labels;
+#[path = "server/import_milestones.rs"]
+mod import_milestones;
+#[path = "server/import_ref_policy.rs"]
+mod import_ref_policy;
+#[path = "server/import_release_recovery.rs"]
+mod import_release_recovery;
+#[path = "server/import_repository.rs"]
+mod import_repository;
+#[path = "server/import_reviews.rs"]
+mod import_reviews;
+#[path = "server/import_ssh_keys.rs"]
+mod import_ssh_keys;
+#[path = "server/issue_recovery.rs"]
+mod issue_recovery;
+#[path = "server/lfs.rs"]
+mod lfs;
+#[path = "server/lfs_import.rs"]
+mod lfs_import;
+#[path = "server/lfs_locks.rs"]
+mod lfs_locks;
+#[path = "server/membership_expiry_acl.rs"]
+mod membership_expiry_acl;
+#[path = "server/package_recovery.rs"]
+mod package_recovery;
+#[path = "server/release_recovery.rs"]
+mod release_recovery;
+#[path = "server/repository_api.rs"]
+mod repository_api;
+#[path = "server/restore_interruption.rs"]
+mod restore_interruption;
+#[path = "server/transfer_recovery.rs"]
+mod transfer_recovery;
+#[path = "server/transport/mod.rs"]
+mod transport;
+#[path = "server/verify_backup.rs"]
+mod verify_backup;
+#[path = "server/wiki_recovery.rs"]
+mod wiki_recovery;
 #[path = "server/autocomplete.rs"]
 mod autocomplete;
 #[path = "server/ci_dotenv_artifacts.rs"]
@@ -310,13 +372,18 @@ impl Drop for Postgres {
     }
 }
 
-fn serve(mut command: Command, root: &Path) -> (TestProcess, String) {
+fn serve(command: Command, root: &Path) -> (TestProcess, String) {
+    serve_with_args(command, root, &[])
+}
+
+fn serve_with_args(mut command: Command, root: &Path, args: &[&str]) -> (TestProcess, String) {
     let app_log = root.join("app.log");
     let mut app = TestProcess::start(
         command
             .env_remove("FORGE_SSH_LISTEN")
             .args(["serve", "--listen", "127.0.0.1:0", "--repos"])
-            .arg(root.join("repos")),
+            .arg(root.join("repos"))
+            .args(args),
         &app_log,
     );
     let address = wait_for(15, "the HTTP listener", || {
@@ -332,24 +399,108 @@ fn serve(mut command: Command, root: &Path) -> (TestProcess, String) {
 }
 
 fn request(base: &str, path: &str, options: &[&str]) -> (u16, String) {
-    let bytes = checked(
-        Command::new("curl")
-            .args([
-                "--silent",
-                "--show-error",
-                "--noproxy",
-                "*",
-                "--max-time",
-                "5",
-                "--write-out",
-                "\n%{http_code}",
-            ])
-            .args(options)
-            .arg(format!("{base}{path}")),
-    );
-    let response = String::from_utf8(bytes).unwrap();
-    let (body, status) = response.rsplit_once('\n').unwrap();
-    (status.parse().unwrap(), body.to_owned())
+    let (status, body) = request_bytes(base, path, options);
+    (status, String::from_utf8(body).unwrap())
+}
+
+#[derive(Clone, Copy)]
+struct Api<'a> {
+    base: &'a str,
+    user: &'a GitAccount,
+}
+
+impl<'a> Api<'a> {
+    fn new(base: &'a str, user: &'a GitAccount) -> Self {
+        Self { base, user }
+    }
+
+    fn expect(self, method: &str, path: &str, payload: Option<Value>, expected: u16) -> String {
+        let (status, body) = self.send(method, path, payload);
+        assert_eq!(status, expected, "{method} {path}: {body}");
+        body
+    }
+
+    fn send(self, method: &str, path: &str, payload: Option<Value>) -> (u16, String) {
+        let header = if path.starts_with("/api/v4/") {
+            &self.user.private
+        } else {
+            &self.user.basic
+        };
+        let mut options = vec!["--header", header, "-X", method];
+        let payload = payload.map(|value| value.to_string());
+        if let Some(payload) = payload.as_deref() {
+            options.extend(["--json", payload]);
+        }
+        request(self.base, path, &options)
+    }
+
+    fn get(self, path: &str) -> Value {
+        serde_json::from_str(&self.expect("GET", path, None, 200)).unwrap()
+    }
+
+    fn post(self, path: &str, payload: Value) -> Value {
+        serde_json::from_str(&self.expect("POST", path, Some(payload), 201)).unwrap()
+    }
+
+    fn put(self, path: &str, payload: Value) -> Value {
+        serde_json::from_str(&self.expect("PUT", path, Some(payload), 200)).unwrap()
+    }
+}
+
+fn request_bytes(base: &str, path: &str, options: &[&str]) -> (u16, Vec<u8>) {
+    request_response(base, path, options, None)
+}
+
+fn request_with_headers(
+    base: &str,
+    path: &str,
+    options: &[&str],
+    headers_file: &Path,
+) -> (u16, String, String) {
+    let (status, body) = request_response(base, path, options, Some(headers_file));
+    (
+        status,
+        fs::read_to_string(headers_file).unwrap(),
+        String::from_utf8(body).unwrap(),
+    )
+}
+
+fn request_response(
+    base: &str,
+    path: &str,
+    options: &[&str],
+    headers_file: Option<&Path>,
+) -> (u16, Vec<u8>) {
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--silent",
+        "--show-error",
+        "--noproxy",
+        "*",
+        "--max-time",
+        "5",
+        "--write-out",
+        "\n%{http_code}",
+    ])
+    .args(options);
+    if let Some(file) = headers_file {
+        curl.arg("--dump-header").arg(file);
+    }
+    let mut body = checked(curl.arg(format!("{base}{path}")));
+    let separator = body.iter().rposition(|byte| *byte == b'\n').unwrap();
+    let status = str::from_utf8(&body[separator + 1..])
+        .unwrap()
+        .parse()
+        .unwrap();
+    body.truncate(separator);
+    (status, body)
+}
+
+fn header_value<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().rev().find_map(|line| {
+        let (header, value) = line.split_once(':')?;
+        header.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
 }
 
 fn assert_ready(base: &str, status: u16, expected: &Value) {
@@ -552,5 +703,64 @@ fn rejects_fixed_and_chunked_pushes_over_the_wire_limit_and_allows_retry() {
                 assert!(refs.is_empty(), "{name} unexpectedly published refs");
             }
         }
+    }
+}
+
+struct GitAccount {
+    basic: String,
+    private: String,
+    bearer: String,
+    git_config: PathBuf,
+}
+
+impl GitAccount {
+    fn create(postgres: &Postgres, root: &Path, base: &str, name: &str) -> Self {
+        let bytes = checked(postgres.forge().args(["create-user", name]));
+        let token = str::from_utf8(&bytes).unwrap().trim();
+        Self::with_token(root, base, name, token)
+    }
+
+    fn with_token(root: &Path, base: &str, name: &str, token: &str) -> Self {
+        let basic = format!(
+            "Authorization: Basic {}",
+            STANDARD.encode(format!("{name}:{token}"))
+        );
+        let header_file = |suffix, header: &str| {
+            let path = root.join(format!("{name}.{suffix}"));
+            fs::write(&path, format!("{header}\n")).unwrap();
+            format!("@{}", path.display())
+        };
+        let account = Self {
+            basic: header_file("basic", &basic),
+            private: header_file("private", &format!("PRIVATE-TOKEN: {token}")),
+            bearer: header_file("bearer", &format!("Authorization: Bearer {token}")),
+            git_config: root.join(format!("{name}.gitconfig")),
+        };
+        account.bind_git(base);
+        account
+    }
+
+    fn bind_git(&self, base: &str) {
+        let header = fs::read_to_string(self.basic.strip_prefix('@').unwrap()).unwrap();
+        let basic = header.trim_end();
+        fs::write(
+            &self.git_config,
+            format!(
+                "[user]\n    name = Forge Test\n    email = test@example.invalid\n\
+                 [http \"{base}/\"]\n    extraHeader = {basic}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn git(&self, directory: &Path) -> Command {
+        let mut git = Command::new("git");
+        git.current_dir(directory)
+            .env("GIT_CONFIG_GLOBAL", &self.git_config)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS");
+        git
     }
 }

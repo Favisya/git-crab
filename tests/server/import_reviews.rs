@@ -1,0 +1,607 @@
+use crate::{Api, GitAccount, Postgres, checked, serve, wait_for};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
+
+/// Stops the blocked importer and releases its advisory lock so the waiting
+/// push can finish, even when a check panics before the normal cleanup runs.
+struct ImporterGuard<'a> {
+    child: &'a mut std::process::Child,
+    lock_in: &'a mut std::process::ChildStdin,
+    released: bool,
+}
+
+impl ImporterGuard<'_> {
+    fn release(&mut self) {
+        self.stop();
+        self.released = true;
+    }
+    fn stop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        // Releasing the session-level advisory lock lets the killed importer's
+        // backend finish its blocked insert, notice the dead client and abort,
+        // releasing the open transaction the waiting push is blocked on.
+        let _ = self
+            .lock_in
+            .write_all(b"SELECT pg_advisory_unlock(7251309);\n");
+        let _ = self.lock_in.flush();
+    }
+}
+
+impl Drop for ImporterGuard<'_> {
+    fn drop(&mut self) {
+        if !self.released {
+            self.stop();
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn imports_live_reviews_for_exact_branch_history_with_lock_retries_and_restore() {
+    let temp = tempfile::Builder::new()
+        .prefix("forge-import-reviews-")
+        .tempdir()
+        .unwrap();
+    let root = temp.path();
+    let postgres = Postgres::start(root);
+    let (app, base) = serve(postgres.forge(), root);
+    // Alice's raw token is reused on the restored cluster.
+    let alice_token = String::from_utf8(checked(postgres.forge().args(["create-user", "alice"])))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let alice = GitAccount::with_token(root, &base, "alice", &alice_token);
+    checked(postgres.forge().args(["create-user", "bob"]));
+    let api = Api::new(&base, &alice);
+    let project = api.post(
+        "/api/v4/projects",
+        json!({"name": "reviews", "initialize_with_readme": true}),
+    );
+    let scope = format!("/api/v4/projects/{}", project["id"].as_i64().unwrap());
+    api.expect(
+        "PUT",
+        "/api/projects/alice/reviews/members/bob",
+        Some(json!({"role": "writer"})),
+        204,
+    );
+    let work = root.join("clone");
+    checked(
+        alice
+            .git(root)
+            .args(["clone", project["http_url_to_repo"].as_str().unwrap()])
+            .arg(&work),
+    );
+    let git = |args: &[&str]| -> String {
+        String::from_utf8(checked(alice.git(&work).args(args)))
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    let old = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-b", "topic"]);
+    fs::write(work.join("notes"), "new work\n").unwrap();
+    git(&["add", "notes"]);
+    git(&["commit", "-m", "Changes"]);
+    git(&["push", "origin", "topic"]);
+    let new = git(&["rev-parse", "HEAD"]);
+    let users = root.join("users.tsv");
+    fs::write(&users, "1\talice\n20\tbob\n").unwrap();
+    let source = root.join("reviews.ndjson");
+    let time0 = "2024-01-01T12:00:00Z";
+    let info = json!({
+        "source_project_id": 8,
+        "target_project_id": 8,
+        "state": "opened",
+        "source_branch": "topic",
+        "source_branch_sha": new,
+        "target_branch": "main",
+        "target_branch_sha": old,
+        "author_id": 20,
+        "created_at": time0,
+        "updated_at": time0,
+    });
+    let note = json!({
+        "id": 200,
+        "project_id": 8,
+        "noteable_type": "MergeRequest",
+        "noteable_id": 87,
+        "system": false,
+        "author_id": 1,
+        "note": "Check this change",
+        "created_at": time0,
+        "updated_at": time0,
+    });
+    let merge = |base: &Value, extra: Value| -> Value {
+        let mut value = base.clone();
+        let Value::Object(map) = &mut value else {
+            unreachable!("expected an object")
+        };
+        if let Value::Object(fields) = extra {
+            for (key, value) in fields {
+                map.insert(key, value);
+            }
+        }
+        value
+    };
+    let record = merge(
+        &info,
+        json!({
+            "id": 87,
+            "iid": 15,
+            "title": "Fix regression",
+            "squash": true,
+            "draft": true,
+            "assignee_id": 20,
+            "milestone_id": 33,
+            "label_links": [{"label_id": 44, "target_type": "MergeRequest", "target_id": 87}],
+            "notes": [
+                note.clone(),
+                merge(&note, json!({"id": 201, "type": "DiffNote"})),
+                merge(&note, json!({"id": 202, "internal": true})),
+            ],
+        }),
+    );
+    let skipped_fields = [
+        json!({"state": "closed", "source_project_id": null}),
+        json!({"state": "merged", "source_project_id": null}),
+        json!({"source_project_id": 7}),
+        json!({"confidential": true}),
+        json!({"discussion_locked": true}),
+        json!({"source_project_id": null}),
+        json!({"approvals_before_merge": 1}),
+        json!({"merge_when_pipeline_succeeds": true}),
+    ];
+    let skipped: Vec<Value> = skipped_fields
+        .iter()
+        .enumerate()
+        .map(|(index, fields)| {
+            merge(
+                &merge(&info, json!({"iid": 25 + index as i64})),
+                fields.clone(),
+            )
+        })
+        .collect();
+    let all_rows = || {
+        let mut rows = vec![record.clone()];
+        rows.extend(skipped.iter().cloned());
+        rows
+    };
+    let write = |rows: &[Value]| {
+        fs::write(
+            &source,
+            rows.iter()
+                .map(|row| format!("{row}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
+    };
+    let users_arg = users.to_str().unwrap().to_owned();
+    let relations_arg = source.to_str().unwrap().to_owned();
+    let repos_arg = root.join("repos").to_str().unwrap().to_owned();
+    let import = || {
+        let mut command = postgres.forge();
+        command.args([
+            "import-merge-requests",
+            "--owner",
+            "alice",
+            "--name",
+            "reviews",
+            "--source-project",
+            "8",
+            "--users",
+            users_arg.as_str(),
+            "--source",
+            relations_arg.as_str(),
+            "--repos",
+            repos_arg.as_str(),
+        ]);
+        command
+    };
+    let run = || String::from_utf8(checked(&mut import())).unwrap();
+    let fails = |needle: &str| {
+        let output = import().output().unwrap();
+        assert!(
+            !output.status.success(),
+            "import unexpectedly succeeded: {needle}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(needle),
+            "missing {needle:?} in stderr: {stderr}"
+        );
+    };
+    let sql = |query: &str| -> String {
+        String::from_utf8(checked(Command::new("psql").args([
+            "-XAtq",
+            postgres.dsn.as_str(),
+            "-c",
+            query,
+        ])))
+        .unwrap()
+        .trim()
+        .to_owned()
+    };
+    let label = root.join("labels.ndjson");
+    fs::write(
+        &label,
+        json!({"project_id": 8, "id": 44, "title": "fix", "color": "#fedcba"}).to_string(),
+    )
+    .unwrap();
+    let mut command = postgres.forge();
+    command.args([
+        "import-labels",
+        "--owner",
+        "alice",
+        "--name",
+        "reviews",
+        "--source-project",
+        "8",
+        "--source",
+    ]);
+    command.arg(&label);
+    checked(&mut command);
+    let milestone = root.join("milestones.ndjson");
+    fs::write(
+        &milestone,
+        json!({"project_id": 8, "id": 33, "iid": 3, "title": "Ship", "state": "active",
+               "created_at": time0, "updated_at": time0})
+        .to_string(),
+    )
+    .unwrap();
+    let mut command = postgres.forge();
+    command.args([
+        "import-milestones",
+        "--owner",
+        "alice",
+        "--name",
+        "reviews",
+        "--source-project",
+        "8",
+        "--source",
+    ]);
+    command.arg(&milestone);
+    checked(&mut command);
+    // A stale target SHA must roll the whole batch back before any review exists.
+    write(&[
+        record.clone(),
+        merge(
+            &info,
+            json!({"title": "Wrong SHA", "id": 90, "iid": 17, "target_branch_sha": new}),
+        ),
+    ]);
+    fails("does not match the exported SHA");
+    assert!(
+        api.get(&format!("{scope}/merge_requests"))
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    // An external shared lock on the repository directory blocks the import.
+    write(&all_rows());
+    let uuid = sql("SELECT id FROM projects WHERE name='reviews'");
+    let repo_dir = root.join("repos").join(format!("{uuid}.git"));
+    let lock = fs::File::open(&repo_dir).unwrap();
+    lock.lock_shared().unwrap();
+    fails("repository is busy");
+    drop(lock);
+    // A push's background event processing briefly holds the repository lock,
+    // during which imports are rejected as busy; wait for it to be released.
+    let lock_free = || {
+        let dir = fs::File::open(&repo_dir).unwrap();
+        wait_for(10, "the repository lock to be released", || {
+            dir.try_lock().ok()
+        });
+    };
+    // Stop the importer after it checked both branch tips and inserted its
+    // uncommitted receipt; a real receive-pack must wait for the directory lock.
+    let paused = merge(
+        &info,
+        json!({"id": 77, "iid": 8, "title": "Interrupted import"}),
+    );
+    write(&[paused]);
+    let trigger = "CREATE FUNCTION wait_for_import() RETURNS trigger LANGUAGE plpgsql AS $$\n\
+BEGIN IF NEW.source_review=77 THEN PERFORM pg_advisory_xact_lock(7251309); END IF; RETURN NEW; END; $$;\n\
+CREATE TRIGGER wait_for_import AFTER INSERT ON gitlab_review_imports\n\
+FOR EACH ROW EXECUTE FUNCTION wait_for_import();";
+    let mut psql = Command::new("psql");
+    psql.args(["-XAt", "-d", postgres.dsn.as_str(), "-c", trigger]);
+    checked(&mut psql);
+    let mut session = Command::new("psql")
+        .args(["-XAtq", "-d", postgres.dsn.as_str()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lock_in = session.stdin.take().unwrap();
+    lock_in
+        .write_all(b"SELECT pg_advisory_lock(7251309);\n\\echo READY\n")
+        .unwrap();
+    lock_in.flush().unwrap();
+    let mut lock_out = BufReader::new(session.stdout.take().unwrap());
+    let mut ready = false;
+    for _ in 0..150 {
+        let mut line = String::new();
+        if lock_out.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        if line.trim() == "READY" {
+            ready = true;
+            break;
+        }
+    }
+    assert!(ready, "the lock session never reported READY");
+    let mut child_command = import();
+    child_command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = child_command.spawn().unwrap();
+    let mut waiting = String::new();
+    for _ in 0..150 {
+        let mut query = Command::new("psql");
+        query.args([
+            "-XAt",
+            "-d",
+            postgres.dsn.as_str(),
+            "-c",
+            "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=7251309 AND NOT granted",
+        ]);
+        waiting = String::from_utf8(checked(&mut query))
+            .unwrap()
+            .trim()
+            .to_owned();
+        if waiting == "1" {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        waiting, "1",
+        "the importer never waited on the advisory lock"
+    );
+    let tree = git(&["rev-parse", "HEAD^{tree}"]);
+    let incoming = git(&[
+        "commit-tree",
+        tree.as_str(),
+        "-p",
+        new.as_str(),
+        "-m",
+        "Concurrent client",
+    ]);
+    let repo_inode = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(&repo_dir).unwrap().ino()
+    };
+    thread::scope(|pool| {
+        let push = pool.spawn(|| {
+            checked(alice.git(&work).args([
+                "push",
+                "origin",
+                &format!("{incoming}:refs/heads/topic"),
+            ]));
+        });
+        // The guard lives inside the scope, so it stops the importer and
+        // releases the advisory lock before thread::scope joins the push
+        // thread; a failed check cannot leave the push blocked forever.
+        let mut importer = ImporterGuard {
+            child: &mut child,
+            lock_in: &mut lock_in,
+            released: false,
+        };
+        if cfg!(target_os = "linux") {
+            // A slow or unstarted push would also satisfy the checks below,
+            // so require proof that the client queues on the repository lock.
+            let waiting = format!(":{repo_inode} ");
+            let mut observed = false;
+            for _ in 0..250 {
+                let locks = fs::read_to_string("/proc/locks")
+                    .unwrap_or_else(|error| panic!("cannot read /proc/locks: {error}"));
+                observed = locks.lines().any(|line| {
+                    line.contains("->") && line.contains("FLOCK") && line.contains(&waiting)
+                });
+                if observed {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            assert!(
+                observed,
+                "the push never waited for the repository lock on inode {repo_inode}"
+            );
+        } else {
+            thread::sleep(Duration::from_millis(300));
+        }
+        assert!(
+            !push.is_finished(),
+            "the push completed while the import held the repository lock"
+        );
+        assert!(
+            api.get(&format!("{scope}/merge_requests"))
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            api.get(&format!("{scope}/repository/branches/topic"))["commit"]["id"],
+            json!(new)
+        );
+        importer.release();
+        push.join().unwrap();
+    });
+    drop(lock_out);
+    drop(lock_in);
+    session.wait().unwrap();
+    assert_eq!(
+        api.get(&format!("{scope}/repository/branches/topic"))["commit"]["id"],
+        json!(incoming)
+    );
+    lock_free();
+    fails("does not match the exported SHA");
+    git(&["push", "origin", &format!("+{new}:refs/heads/topic")]);
+    lock_free();
+    // Simultaneous retries: one import commits, the other recognizes the receipt.
+    write(&all_rows());
+    let (first, second) = thread::scope(|pool| {
+        let first = pool.spawn(run);
+        let second = pool.spawn(run);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    let imported = |log: &str| {
+        log.contains("1 merge requests imported") && log.contains("8 unsupported requests, 2 notes")
+    };
+    assert!(imported(&first) || imported(&second));
+    assert!(
+        first.contains("0 merge requests imported, 1 previously imported")
+            || second.contains("0 merge requests imported, 1 previously imported")
+    );
+    let mr = api.get(&format!("{scope}/merge_requests/15"));
+    assert_eq!(mr["squash"], json!(true));
+    assert_eq!(mr["squash_on_merge"], json!(true));
+    assert_eq!(mr["draft"], json!(true));
+    assert_eq!(mr["title"], json!("Draft: Fix regression"));
+    assert_eq!(mr["author"]["username"], json!("bob"));
+    assert_eq!(mr["assignee"]["username"], json!("bob"));
+    assert_eq!(mr["labels"], json!(["fix"]));
+    assert_eq!(mr["milestone"]["iid"], json!(3));
+    let notes = api.get(&format!("{scope}/merge_requests/15/notes"));
+    let bodies: Vec<&str> = notes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(bodies, ["Check this change"]);
+    // Merging a draft is rejected; once ready the stale SHA is rejected.
+    assert_eq!(
+        api.send(
+            "PUT",
+            &format!("{scope}/merge_requests/15/merge"),
+            Some(json!({"sha": new}))
+        )
+        .0,
+        405
+    );
+    let note_id = notes[0]["id"].as_i64().unwrap();
+    api.expect(
+        "DELETE",
+        &format!("{scope}/merge_requests/15/notes/{note_id}"),
+        None,
+        204,
+    );
+    api.expect(
+        "PUT",
+        &format!("{scope}/merge_requests/15"),
+        Some(json!({"title": "Ready"})),
+        200,
+    );
+    // The imported review already holds the topic→main pair, so a second open MR
+    // for the same branches is rejected (review_sources::check_open_pair).
+    api.expect(
+        "POST",
+        &format!("{scope}/merge_requests"),
+        Some(json!({"title": "Local", "source_branch": "topic", "target_branch": "main"})),
+        409,
+    );
+    // The import reserved the skipped reviews' iids through 32; the rejected
+    // creation left the counter untouched, so the next MR would be 33.
+    assert_eq!(
+        sql(&format!(
+            "SELECT last_iid FROM review_counters WHERE project_id='{uuid}'"
+        )),
+        "32"
+    );
+    // Upstream edits after the import are detected as stale.
+    write(&[merge(&record, json!({"squash": false}))]);
+    fails("changed since import");
+    api.expect(
+        "PUT",
+        &format!("{scope}/merge_requests/15"),
+        Some(json!({"squash": false})),
+        200,
+    );
+    write(&[merge(&record, json!({"title": "changed upstream"}))]);
+    fails("changed since import");
+    write(&all_rows());
+    git(&["commit", "--allow-empty", "-m", "Subsequent work"]);
+    git(&["push", "origin", "topic"]);
+    assert!(run().contains("0 merge requests imported"));
+    let mr = api.get(&format!("{scope}/merge_requests/15"));
+    assert_eq!(mr["squash"], json!(false));
+    assert_eq!(mr["title"], json!("Ready"));
+    assert!(
+        api.get(&format!("{scope}/merge_requests/15/notes"))
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        api.send(
+            "PUT",
+            &format!("{scope}/merge_requests/15/merge"),
+            Some(json!({"sha": new}))
+        )
+        .0,
+        409
+    );
+    checked(alice.git(&work).args(["fsck", "--full"]));
+    drop(app);
+    let snapshot = root.join("backup");
+    let mut backup = postgres.forge();
+    backup
+        .args(["backup", "--repos"])
+        .arg(root.join("repos"))
+        .arg("--destination")
+        .arg(&snapshot);
+    checked(&mut backup);
+    let fresh = root.join("fresh");
+    fs::create_dir(&fresh).unwrap();
+    let fresh_db = Postgres::start(&fresh);
+    let mut restore = fresh_db.forge();
+    restore
+        .args(["restore", "--source"])
+        .arg(&snapshot)
+        .arg("--repos")
+        .arg(fresh.join("repos"));
+    checked(&mut restore);
+    let (_app, base2) = serve(fresh_db.forge(), &fresh);
+    let restored = GitAccount::with_token(&fresh, &base2, "alice", &alice_token);
+    let restored_api = Api::new(&base2, &restored);
+    let mr = restored_api.get(&format!("{scope}/merge_requests/15"));
+    assert_eq!(mr["title"], json!("Ready"));
+    assert_eq!(mr["labels"], json!(["fix"]));
+    assert_eq!(mr["milestone"]["iid"], json!(3));
+    assert!(
+        restored_api
+            .get(&format!("{scope}/merge_requests/15/notes"))
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let mut retry = fresh_db.forge();
+    retry.args([
+        "import-merge-requests",
+        "--owner",
+        "alice",
+        "--name",
+        "reviews",
+        "--source-project",
+        "8",
+        "--users",
+        users_arg.as_str(),
+        "--source",
+        relations_arg.as_str(),
+    ]);
+    retry.arg("--repos").arg(fresh.join("repos"));
+    assert!(
+        String::from_utf8(checked(&mut retry))
+            .unwrap()
+            .contains("0 merge requests imported, 1 previously imported")
+    );
+}

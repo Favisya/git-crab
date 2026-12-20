@@ -1,0 +1,307 @@
+use crate::{Api, GitAccount, Postgres, checked, serve};
+use serde_json::{Value, json};
+use std::{fs, process::Command, thread};
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn imports_account_snapshot_membership_and_restored_git_access() {
+    let temp = tempfile::Builder::new()
+        .prefix("forge-import-accounts-")
+        .tempdir()
+        .unwrap();
+    let root = temp.path();
+    let destination = root.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let restored = root.join("restored");
+    fs::create_dir(&restored).unwrap();
+    let postgres = Postgres::start(&destination);
+    let owner_token = String::from_utf8(checked(postgres.forge().args(["create-user", "owner"])))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let alias_token = String::from_utf8(checked(
+        postgres.forge().args(["create-user", "local-alias"]),
+    ))
+    .unwrap()
+    .trim()
+    .to_owned();
+    let snapshot = root.join("accounts.ndjson");
+    let explicit = root.join("existing.tsv");
+    let members = root.join("project-members.ndjson");
+    let mapping = root.join("users.tsv");
+    fs::write(&explicit, "1008\tlocal-alias\n").unwrap();
+    let account_id = 7;
+    let username = "source-user";
+    let next_id = account_id + 1000;
+    let merge = |base: &Value, extra: Value| -> Value {
+        let mut value = base.clone();
+        let Value::Object(map) = &mut value else {
+            unreachable!("expected an object")
+        };
+        if let Value::Object(fields) = extra {
+            for (key, value) in fields {
+                map.insert(key, value);
+            }
+        }
+        value
+    };
+    let row = |id: i64, username: &str, name: &str, changes: Value| -> Value {
+        merge(
+            &json!({
+                "id": id,
+                "username": username,
+                "name": name,
+                "state": "active",
+                "user_type": 0,
+                "external": false,
+                "verified_primary_email": null,
+            }),
+            changes,
+        )
+    };
+    let source = row(account_id, username, "Source user", json!({}));
+    let normal = vec![
+        source.clone(),
+        row(next_id + 1, "source.alias", "Source alias", json!({})),
+        row(
+            next_id + 2,
+            "external-user",
+            "External user",
+            json!({"external": true}),
+        ),
+        row(
+            next_id + 3,
+            "blocked-user",
+            "Blocked user",
+            json!({"state": "blocked"}),
+        ),
+        row(
+            next_id + 4,
+            "project-bot",
+            "Project bot",
+            json!({"user_type": 6}),
+        ),
+    ];
+    let write_snapshot = |accounts: &[Value]| {
+        fs::write(
+            &snapshot,
+            accounts
+                .iter()
+                .map(|account| format!("{account}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
+    };
+    let import = |db: &Postgres| {
+        let mut command = db.forge();
+        command.args(["import-accounts", "--source-instance", "ce-lab", "--source"]);
+        command.arg(&snapshot).args(["--existing"]).arg(&explicit);
+        command
+    };
+    let sql = |statement: &str| -> String {
+        String::from_utf8(checked(Command::new("psql").args([
+            "-XAtq",
+            "-d",
+            postgres.dsn.as_str(),
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            statement,
+        ])))
+        .unwrap()
+        .trim()
+        .to_owned()
+    };
+    let failed = |result: &std::process::Output, needle: &str| {
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(needle),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    // A conflicting username rolls the whole batch back before any receipt.
+    let mut collision = normal.clone();
+    collision.push(row(next_id + 5, "owner", "Conflicting owner", json!({})));
+    write_snapshot(&collision);
+    failed(
+        &import(&postgres).output().unwrap(),
+        "conflicts with a local account",
+    );
+    assert_eq!(sql("SELECT count(*) FROM accounts"), "2");
+    assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "0");
+    // An invalid profile URL fails the same way.
+    let mut invalid = normal.clone();
+    invalid.push(row(
+        next_id + 6,
+        "invalid-profile",
+        "Invalid website",
+        json!({"profile": {"website_url": "javascript:invalid_fixture"}}),
+    ));
+    write_snapshot(&invalid);
+    failed(
+        &import(&postgres).output().unwrap(),
+        "Website URL is not a valid URL",
+    );
+    assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "0");
+    // Concurrent replays serialize and produce identical mappings.
+    write_snapshot(&normal);
+    let expected = format!("{account_id}\t{username}\n1008\tlocal-alias\n1009\texternal-user\n");
+    let (first, second) = thread::scope(|pool| {
+        let first = pool.spawn(|| import(&postgres).output().unwrap());
+        let second = pool.spawn(|| import(&postgres).output().unwrap());
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(String::from_utf8(first.stdout).unwrap(), expected);
+    assert_eq!(String::from_utf8(second.stdout).unwrap(), expected);
+    assert!(
+        String::from_utf8_lossy(&first.stderr).contains("2 provisioned")
+            != String::from_utf8_lossy(&second.stderr).contains("2 provisioned")
+    );
+    assert_eq!(sql("SELECT count(*) FROM accounts"), "4");
+    assert_eq!(
+        sql("SELECT external IS TRUE FROM accounts WHERE username='external-user'"),
+        "t"
+    );
+    assert_eq!(
+        sql("SELECT count(*) FROM accounts WHERE password_hash IS NOT NULL OR instance_admin"),
+        "0"
+    );
+    fs::write(&mapping, expected.as_bytes()).unwrap();
+    // A renamed source account keeps its existing identity mapping.
+    let changed = merge(&source, json!({"name": "Later source name"}));
+    let mut changed_snapshot = vec![changed];
+    changed_snapshot.extend(normal.iter().skip(1).cloned());
+    write_snapshot(&changed_snapshot);
+    let result = import(&postgres).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    // Refuse to remap a previously imported identity to another local account.
+    fs::write(
+        &explicit,
+        format!("{account_id}\towner\n1008\tlocal-alias\n"),
+    )
+    .unwrap();
+    failed(
+        &import(&postgres).output().unwrap(),
+        "cannot reassign source account",
+    );
+    fs::write(&explicit, "1008\tlocal-alias\n").unwrap();
+    assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "3");
+    // The operator provisions credentials separately after the accounts are associated.
+    let token = String::from_utf8(checked(postgres.forge().args(["rotate-token", username])))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let (app, base) = serve(postgres.forge(), &destination);
+    let owner = GitAccount::with_token(&destination, &base, "owner", &owner_token);
+    let owner_api = Api::new(&base, &owner);
+    let alias = GitAccount::with_token(&destination, &base, "local-alias", &alias_token);
+    let alias_api = Api::new(&base, &alias);
+    let source_account = GitAccount::with_token(&destination, &base, username, &token);
+    let source_api = Api::new(&base, &source_account);
+    // The snapshot carried no email and no private fields: the account's own
+    // view must omit them, and so must another user's view. A forbidden field
+    // counts as leaked even when it comes back as JSON null.
+    let verify_profile = |self_api: Api<'_>, reader_api: Api<'_>| {
+        let me = self_api.get("/api/v4/user");
+        assert_eq!(me["name"], json!("Source user"));
+        assert_eq!(me["username"], json!(username));
+        assert!(
+            me.get("email").is_none(),
+            "the imported account exposes email: {me}"
+        );
+        let profile = reader_api.get(&format!("/api/v4/users/{}", me["id"].as_i64().unwrap()));
+        for field in ["email", "preferred_language", "private_profile"] {
+            assert!(
+                profile.get(field).is_none(),
+                "another user's view exposes {field}: {profile}"
+            );
+        }
+    };
+    alias_api.get("/api/v4/user");
+    verify_profile(source_api, owner_api);
+    let project = owner_api.post(
+        "/api/v4/projects",
+        json!({"name": "identity-test", "initialize_with_readme": true}),
+    );
+    assert_eq!(project["default_branch"], json!("main"));
+    let origin = format!("{base}/owner/identity-test.git");
+    assert!(
+        !source_account
+            .git(root)
+            .args(["ls-remote", origin.as_str()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    fs::write(
+        &members,
+        format!(
+            "{}\n",
+            json!({"id": 482, "source_type": "Project", "source_id": 20,
+                   "user_id": account_id, "access_level": 20})
+        ),
+    )
+    .unwrap();
+    let mut import_members = postgres.forge();
+    import_members.args([
+        "import-project-members",
+        "--owner",
+        "owner",
+        "--name",
+        "identity-test",
+        "--source-project",
+        "20",
+        "--source",
+    ]);
+    import_members.arg(&members).args(["--users"]).arg(&mapping);
+    checked(&mut import_members);
+    let tip = String::from_utf8(checked(source_account.git(root).args([
+        "ls-remote",
+        origin.as_str(),
+        "refs/heads/main",
+    ])))
+    .unwrap()
+    .split_whitespace()
+    .next()
+    .unwrap()
+    .to_owned();
+    drop(app);
+    let backup_dir = root.join("backup");
+    let mut backup = postgres.forge();
+    backup
+        .args(["backup", "--repos"])
+        .arg(destination.join("repos"))
+        .arg("--destination")
+        .arg(&backup_dir);
+    checked(&mut backup);
+    let restored_db = Postgres::start(&restored);
+    let mut restore = restored_db.forge();
+    restore
+        .args(["restore", "--source"])
+        .arg(&backup_dir)
+        .arg("--repos")
+        .arg(restored.join("repos"));
+    checked(&mut restore);
+    let result = import(&restored_db).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    let (_app, base2) = serve(restored_db.forge(), &restored);
+    let restored_source = GitAccount::with_token(&restored, &base2, username, &token);
+    let restored_api = Api::new(&base2, &restored_source);
+    verify_profile(restored_api, Api::new(&base2, &owner));
+    let recovered_origin = format!("{base2}/owner/identity-test.git");
+    let recovered = String::from_utf8(checked(restored_source.git(&restored).args([
+        "ls-remote",
+        recovered_origin.as_str(),
+        "refs/heads/main",
+    ])))
+    .unwrap()
+    .split_whitespace()
+    .next()
+    .unwrap()
+    .to_owned();
+    assert_eq!(recovered, tip);
+}
