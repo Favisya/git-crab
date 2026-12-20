@@ -58,25 +58,7 @@
 #dashboard .dash-segmented .dash-tab:last-child {border-radius:0 4px 4px 0;border-left:0}
 #dashboard .dash-segmented [aria-selected=true] {background:#ececef}
 #dashboard .dash-quick-project {margin-top:12px}
-#dashboard.dash-creation {padding-top:24px}
-#dashboard .dash-create-option {display:flex;gap:40px;align-items:center;min-height:224px;padding:32px clamp(24px,7vw,100px);border:1px solid #dcdcde;border-radius:8px;margin:16px 0;color:inherit;text-decoration:none}
-#dashboard .dash-create-option:hover {border-color:#1f75cb}
-#dashboard .dash-create-option img {width:100px;max-height:84px}
-#dashboard .dash-create-description {margin-bottom:24px}
-#dashboard .dash-create-form {display:grid;gap:20px;max-width:840px}
-#dashboard .dash-control {display:flex;flex-direction:column;gap:4px;font-weight:600;min-width:0}
-#dashboard .dash-control :is(input,select){font:inherit;font-weight:400;padding:5px 9px;height:32px;border:1px solid #89888d;border-radius:4px;color:inherit;background:white}
-#dashboard .dash-control small,#dashboard .dash-radio small {font-size:12px;color:#626168;font-weight:400}
-#dashboard .dash-create-path {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
-#dashboard .dash-path-picker {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-#dashboard .dash-path-picker select {flex:1}
-#dashboard .dash-create-form fieldset {border:0;padding:0}
-#dashboard .dash-create-form legend {font-weight:600;margin-bottom:8px}
-#dashboard .dash-radio {display:block;margin:8px 0}
-#dashboard .dash-radio small {display:block;margin-left:24px}
-#dashboard .dash-radio input {accent-color:#1f75cb}
 @media (max-width:950px) {#dashboard .dash-home-grid{grid-template-columns:1fr}#dashboard .dash-home-grid>.dash-stack:first-child{grid-column:auto}#dashboard .dash-greeting h2{font-size:18px}}
-@media (max-width:600px) {#dashboard .dash-create-path{display:flex;flex-direction:column}#dashboard .dash-create-option{min-height:160px;gap:16px}#dashboard .dash-create-option img{width:64px}}
 #dashboard .dash-status-trigger {position:relative;padding:0;border:0;background:transparent;cursor:pointer;color:inherit}
 #dashboard .dash-status-badge {position:absolute;right:-2px;bottom:-2px;width:24px;height:24px;border-radius:50%;background:white;box-shadow:0 1px 4px #17161b33;border:2px solid white}
 .dash-status-modal {color:#333238;border:0;box-shadow:0 4px 16px #17161b40;border-radius:16px;background:#fff;width:min(768px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:16px;font-size:14px;line-height:20px}
@@ -115,4 +97,3 @@
 #dashboard .dash-home-reviews li time {text-align:right}
 #dashboard .dash-more-reviews {background:none;border:0;padding:0;color:#0b5cad;cursor:pointer}
 #dashboard .dash-group-row {display:flex;align-items:center;gap:12px;border-bottom:1px solid #dcdcde;min-height:60px}
-#dashboard .dash-group-prefix {color:#626168;font-weight:400}

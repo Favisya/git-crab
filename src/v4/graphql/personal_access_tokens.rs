@@ -257,6 +257,11 @@ struct ProfileGroupNodes {
     nodes: Vec<super::boards::GroupObject>,
 }
 
+#[derive(Clone, Copy, Enum, Eq, PartialEq)]
+enum GroupPermissionScope {
+    CreateProjects,
+}
+
 #[ComplexObject]
 impl ScheduleOwner {
     #[allow(clippy::too_many_arguments)]
@@ -417,19 +422,42 @@ impl ScheduleOwner {
         Ok(Some(UserCalloutConnection { nodes }))
     }
 
+    async fn namespace(&self, ctx: &Context<'_>) -> Result<Option<super::sidebar::Namespace>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        super::sidebar::project(ctx, &self.username).await
+    }
+
     async fn groups(
         &self,
         ctx: &Context<'_>,
+        permission_scope: Option<GroupPermissionScope>,
         search: Option<String>,
     ) -> Result<Option<ProfileGroupNodes>> {
         let request = ctx.data::<ApiRequest>()?;
         if request.actor != self.username {
             return Ok(None);
         }
-        let groups =
+        let mut groups =
             crate::v4::groups::profile_group_nodes(&request.app.db, &request.actor, search)
                 .await
                 .map_err(graphql_error)?;
+        if let Some(GroupPermissionScope::CreateProjects) = permission_scope {
+            let ids = groups.iter().map(|g| g.id).collect::<Vec<_>>();
+            let mut conn = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            let allowed = crate::projects::creation_permissions(&mut conn, &request.actor, &ids)
+                .await
+                .map_err(graphql_error)?;
+            groups.retain(|g| allowed.get(&g.id) == Some(&true));
+        }
         Ok(Some(ProfileGroupNodes {
             nodes: groups.into_iter().map(super::boards::GroupObject).collect(),
         }))

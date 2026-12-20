@@ -410,7 +410,106 @@ pub(crate) async fn application(
     }
     let mut entries = vec!["super_sidebar", "main"];
     let mut id = String::from("dashboard");
-    if let Some((section, entry)) = section {
+    if matches!(path, "/projects/new" | "/groups/new") {
+        let project = path == "/projects/new";
+        let parent_key = if project { "namespace_id" } else { "parent_id" };
+        let parent = query
+            .find(|(key, _)| key == parent_key)
+            .map(|(_, value)| value);
+        let mut conn = app.db.acquire().await.map_err(internal)?;
+        let personal = groups::lookup(&mut conn, &actor, &actor, false).await?;
+        let parent = match parent {
+            Some(value) if !value.is_empty() && value != personal.id.to_string() => {
+                Some(groups::lookup(&mut conn, &actor, &value, true).await?)
+            }
+            _ => None,
+        };
+        drop(conn);
+        let cancel = parent
+            .as_ref()
+            .map(|p| format!("/groups/{}", p.full_path))
+            .unwrap_or_else(|| format!("/dashboard/{active}"));
+        let (entry, title, template) = if project {
+            let options = parent
+                .as_ref()
+                .map(|p| {
+                    format!(
+                        r#"data-namespace-id="{}" data-namespace-full-path="{}""#,
+                        p.id,
+                        escape(&p.full_path)
+                    )
+                })
+                .unwrap_or_default();
+            (
+                "pages.projects.new",
+                "New project",
+                include_str!("../../../../web/dashboard/new_project.html")
+                    .replace("@USERNAME@", &escape(&actor))
+                    .replace("@USER_ID@", &personal.id.to_string())
+                    .replace("@NAMESPACE@", &options),
+            )
+        } else {
+            let mut template = include_str!("../../../../web/dashboard/new_group.html")
+                .replace(
+                    "@SUBGROUP@",
+                    if parent.is_some() { "true" } else { "false" },
+                )
+                .replace(
+                    "@PERSONALIZE@",
+                    if parent.is_some() {
+                        ""
+                    } else {
+                        include_str!("../../../../web/dashboard/group_personalize.html")
+                    },
+                );
+            let title = if let Some(group) = parent {
+                template = template
+                    .replace("@PARENT_ID@", &group.id.to_string())
+                    .replace("@PARENT_PATH@", &escape(&group.full_path))
+                    .replace(
+                        "@PARENT@",
+                        &format!(
+                            r#"data-parent-group-url="{}" data-parent-group-name="{}""#,
+                            escape(&cancel),
+                            escape(&group.name)
+                        ),
+                    );
+                for (value, disallowed) in [
+                    (20, group.visibility != "public"),
+                    (10, group.visibility == "private"),
+                ] {
+                    if disallowed {
+                        template = template.replace(
+                            &format!(r#"id="group_visibility_level_{value}""#),
+                            &format!(r#"id="group_visibility_level_{value}" disabled"#),
+                        );
+                    }
+                }
+                "Create subgroup"
+            } else {
+                template = template
+                    .replace("@PARENT_ID@", "")
+                    .replace("@PARENT_PATH@", "")
+                    .replace("@PARENT@", "");
+                "Create group"
+            };
+            (
+                "pages.groups.new",
+                title,
+                template.replace("@SUBMIT@", title),
+            )
+        };
+        entries.push(entry);
+        content.body = template
+            .replace("@ORIGIN@", &escape(app.origin.as_str()))
+            .replace("@CANCEL@", &escape(&cancel));
+        content.assets=r#"<link rel="stylesheet" href="/assets/page_bundles/new_namespace-8b52cb05512789a9c2c418a69302dcd124a864a6335a635a413e1468b09557db.css">"#.to_owned();
+        if project {
+            content.assets.push_str(PROJECTS);
+        }
+        id = format!("{active}:new");
+        breadcrumbs.push(json!({"text":title,"href":path,"avatarPath":null}));
+    } else if let Some((section, entry)) = section {
         entries.push(entry);
         content.assets = if section == "projects" {
             PROJECTS.to_owned()

@@ -192,21 +192,24 @@ fn concurrent_recovery_code_redemption_creates_only_one_browser_session() {
         ],
     );
     assert_eq!(status, 200);
-    let code = recovery
-        .split_once(r#"data-testid="code-content">"#)
+    let payload = recovery
+        .split_once(r#"class="js-2fa-recovery-codes" data-codes=""#)
         .expect("enrollment returns recovery codes")
         .1
-        .split('<')
+        .split('"')
         .next()
-        .unwrap();
+        .unwrap()
+        .replace("&quot;", "\"");
+    let codes: Vec<String> = serde_json::from_str(&payload).unwrap();
+    let code = codes.first().expect("at least one recovery code").as_str();
     assert_eq!(read_identity(&base, &owner), 200);
 
     let (left, status, left_challenge) = start(&base, root.path(), "first-challenge");
     assert_eq!(status, 200);
-    assert!(left_challenge.contains("two-fa-code-field"));
+    assert!(left_challenge.contains(r#"id="js-2fa" data-path="/users/sign_in""#));
     let (right, status, right_challenge) = start(&base, root.path(), "second-challenge");
     assert_eq!(status, 200);
-    assert!(right_challenge.contains("two-fa-code-field"));
+    assert!(right_challenge.contains(r#"id="js-2fa" data-path="/users/sign_in""#));
     assert_eq!(read_identity(&base, &left), 401);
     assert_eq!(read_identity(&base, &right), 401);
 

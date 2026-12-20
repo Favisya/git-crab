@@ -1,0 +1,43 @@
+<div class="row">
+<div class="form-group gl-col-sm-12 gl-mb-0">
+<label class="label-bold">
+Now, personalize your GitCrab experience
+</label>
+<p class="gl-text-subtle">
+We'll use this to help surface the right features and information to you.
+</p>
+</div>
+</div>
+<div class="row">
+<div class="form-group gl-col-sm-4">
+<label for="group_setup_for_company">Who will be using this group?</label>
+<div class="gl-flex gl-flex-col @lg/panel:gl-flex-row">
+<div class="gl-grow gl-flex gl-items-center">
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="true" name="group[setup_for_company]" id="group_setup_for_company_true">
+<label class="custom-control-label" for="group_setup_for_company_true"><span>My company or team</span></label>
+</div>
+
+</div>
+<div class="gl-grow gl-flex gl-items-center">
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="false" name="group[setup_for_company]" id="group_setup_for_company_false">
+<label class="custom-control-label" for="group_setup_for_company_false"><span>Just me</span></label>
+</div>
+
+</div>
+</div>
+</div>
+</div>
+<div class="row">
+<div class="form-group gl-col-sm-4">
+<label for="group_jobs_to_be_done">What will you use this group for?</label>
+<select class="form-control" name="group[jobs_to_be_done]" id="group_jobs_to_be_done"><option value="" label=" "></option>
+<option value="basics">I want to learn the basics of Git</option>
+<option value="move_repository">I want to move my repository to GitCrab from somewhere else</option>
+<option value="code_storage">I want to store my code</option>
+<option value="exploring">I want to explore GitCrab to see if it’s worth switching to</option>
+<option value="ci">I want to use GitLab CI with my existing repository</option>
+<option value="other">A different reason</option></select>
+</div>
+</div>

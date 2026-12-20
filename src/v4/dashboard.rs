@@ -17,6 +17,27 @@ use axum::{
 use serde::Deserialize;
 use serde_json::Value;
 
+#[derive(Deserialize)]
+pub(super) enum Visibility {
+    #[serde(rename = "0")]
+    Private,
+    #[serde(rename = "10")]
+    Internal,
+    #[serde(rename = "20")]
+    Public,
+}
+
+impl Visibility {
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Private => "private",
+            Self::Internal => "internal",
+            Self::Public => "public",
+        }
+        .into()
+    }
+}
+
 const PAGES: &[&str] = &[
     "/dashboard",
     "/dashboard/home",
@@ -51,6 +72,14 @@ pub fn is_page(path: &str) -> bool {
 
 pub fn routes() -> Router<App> {
     let mut app = Router::new()
+        .route(
+            "/projects",
+            axum::routing::post(super::project_creation::create_from_form),
+        )
+        .route(
+            "/groups",
+            axum::routing::post(super::groups::create_from_form),
+        )
         .route("/search", get(search::results))
         .route("/search/autocomplete", get(search::autocomplete))
         .route(
@@ -127,17 +156,8 @@ async fn illustration(
     axum::extract::Path(name): axum::extract::Path<String>,
 ) -> WebResult<impl IntoResponse> {
     let body = match name.as_str() {
-        "group-new.svg" => include_str!("../../web/dashboard/group-new.svg"),
-        "group-import.svg" => include_str!("../../web/dashboard/group-import.svg"),
         "status-success-sm.svg" => include_str!("../../web/dashboard/status-success-sm.svg"),
         "search-sm.svg" => include_str!("../../web/dashboard/search-sm.svg"),
-        "project-create-new-sm.svg" => {
-            include_str!("../../web/dashboard/project-create-new-sm.svg")
-        }
-        "project-create-from-template-sm.svg" => {
-            include_str!("../../web/dashboard/project-create-from-template-sm.svg")
-        }
-        "project-import-sm.svg" => include_str!("../../web/dashboard/project-import-sm.svg"),
         _ => return Err(crate::access::missing()),
     };
     Ok((

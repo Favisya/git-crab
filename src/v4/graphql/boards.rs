@@ -180,6 +180,14 @@ pub(super) async fn group(ctx: &Context<'_>, full_path: ID) -> Result<Option<Gro
 
 #[Object(name = "Group")]
 impl GroupObject {
+    async fn visibility(&self) -> &str {
+        &self.0.visibility
+    }
+
+    async fn can_push_initial_commit(&self) -> bool {
+        self.0.can_push_initial_commit()
+    }
+
     async fn package_settings(
         &self,
         ctx: &Context<'_>,

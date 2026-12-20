@@ -88,6 +88,7 @@ pub(super) fn routes() -> Router<App> {
             "/namespaces",
             get(list).layer(Extension(Collection::Namespaces)),
         )
+        .route("/namespaces/{group}/exists", get(namespace_exists))
         .route(
             "/namespaces/{group}",
             get(detail).layer(Extension(Collection::Namespaces)),
@@ -144,7 +145,7 @@ pub(super) struct Namespace {
     pub(super) name: String,
     pub(super) full_path: String,
     kind: String,
-    visibility: String,
+    pub(super) visibility: String,
     parent_id: Option<i64>,
     pub(super) access_level: i32,
     pub(super) full_name: String,
@@ -163,6 +164,10 @@ pub(super) fn web_url(app: &App, kind: &str, path: &str) -> String {
     }
 }
 impl Namespace {
+    pub(super) fn can_push_initial_commit(&self) -> bool {
+        !self.archived && !self.pending_deletion && self.access_level >= 30
+    }
+
     fn json(&self, app: &App) -> Value {
         let mut value = json!({"id":self.id,"name":self.name,"path":self.path,"full_path":self.full_path,"full_name":self.full_name,"kind":self.kind,
             "parent_id":self.parent_id,"visibility":self.visibility,"web_url":web_url(app,&self.kind,&self.full_path),"access_level":self.access_level});
@@ -219,6 +224,40 @@ async fn viewer(app: &App, headers: &HeaderMap, groups: bool) -> WebResult<Strin
         return super::viewer(app, headers).await;
     }
     identify_v4(&app.db, headers).await
+}
+
+#[derive(Deserialize)]
+struct NamespaceParent {
+    parent_id: Option<String>,
+}
+
+async fn namespace_exists(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+    Query(query): Query<NamespaceParent>,
+) -> WebResult<Json<Value>> {
+    let actor = identify_v4(&app.db, &headers).await?;
+    if path.contains('/') {
+        return Err(bad_request("Invalid namespace path"));
+    }
+    let mut conn = app.db.acquire().await.map_err(internal)?;
+    let full_path = match query.parent_id.filter(|value| !value.is_empty()) {
+        Some(id) => format!(
+            "{}/{}",
+            lookup(&mut conn, &actor, &id, true).await?.full_path,
+            path
+        ),
+        None => path,
+    };
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM namespaces WHERE lower(full_path)=lower($1))",
+    )
+    .bind(full_path)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(internal)?;
+    Ok(Json(json!({"exists":exists})))
 }
 
 pub(super) async fn lookup(
@@ -443,7 +482,7 @@ async fn detail(
         .json(&app),
     ))
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewGroup {
     #[serde(default, deserialize_with = "super::boolean")]
@@ -477,7 +516,7 @@ struct EditGroup {
     #[serde(flatten)]
     levels: CreationLevels,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreationLevels {
     project_creation_level: Option<String>,
@@ -512,6 +551,47 @@ pub(crate) fn validate_name(name: &str) -> WebResult<()> {
     }
     Ok(())
 }
+#[derive(Deserialize)]
+pub(super) struct GroupForm {
+    #[serde(rename = "group[name]")]
+    name: String,
+    #[serde(rename = "group[path]")]
+    path: String,
+    #[serde(rename = "group[parent_id]")]
+    parent: Option<String>,
+    #[serde(rename = "group[visibility_level]")]
+    visibility: super::dashboard::Visibility,
+    #[serde(rename = "group[setup_for_company]")]
+    company: Option<bool>,
+    #[serde(rename = "group[jobs_to_be_done]")]
+    purpose: Option<String>,
+}
+
+pub(super) async fn create_from_form(
+    app: State<App>,
+    headers: HeaderMap,
+    axum::Form(form): axum::Form<GroupForm>,
+) -> WebResult<axum::response::Redirect> {
+    let input = NewGroup {
+        name: form.name,
+        path: form.path,
+        visibility: Some(form.visibility.name()),
+        parent_id: form
+            .parent
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse())
+            .transpose()
+            .map_err(|_| bad_request("Invalid group ID"))?,
+        setup_for_company: form.company,
+        jobs_to_be_done: form.purpose.filter(|s| !s.is_empty()),
+        ..Default::default()
+    };
+    let (_, Json(group)) = create(app, headers, super::input::Input(input)).await?;
+    Ok(axum::response::Redirect::to(
+        group["web_url"].as_str().ok_or_else(missing)?,
+    ))
+}
+
 async fn create(
     State(app): State<App>,
     headers: HeaderMap,

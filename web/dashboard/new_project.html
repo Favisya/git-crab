@@ -1,0 +1,92 @@
+<div class="project-edit-container">
+<div class="project-edit-errors">
+</div>
+<div class="js-new-project-creation" data-can-import-projects="false" data-has-errors="false" data-is-ci-cd-available="false" data-new-project-guidelines="" data-projects-url="@ORIGIN@dashboard/projects" data-root-path="/" data-show-built-in-project-templates="false"></div>
+<div class="row" v-cloak="true">
+<div class="tab-pane active" id="blank-project-pane">
+<form class="new_project gl-mt-3" id="new_project" action="/projects" accept-charset="UTF-8" method="post"><div class="row" id="blank-project-name">
+<input value="false" autocomplete="off" type="hidden" name="project[ci_cd_only]" id="project_ci_cd_only">
+<div class="form-group gl-form-group project-name gl-col-sm-12">
+<label class="label-bold" for="project_name"><span>Project name</span>
+</label><input placeholder="My project" class="form-control gl-form-input input-lg" data-testid="project-name" required="required" aria-required="true" aria-describedby="js-project-name-description" type="text" name="project[name]" id="project_name">
+<small class="form-text gl-text-subtle" id="js-project-name-description">
+Start with a letter, digit, emoji, or underscore.
+</small>
+<div class="gl-field-error gl-mt-2 gl-hidden" id="js-project-name-error" role="alert"></div>
+</div>
+<div class="form-group gl-form-group gl-w-full gl-flex gl-flex-wrap">
+<div class="form-group project-path gl-col-sm-6 gl-pr-0">
+<label class="label-bold" for="project_namespace_id"><span>Project URL</span>
+</label><div class="input-group gl-flex-nowrap">
+<div class="js-vue-new-project-url-select" data-input-id="project_namespace_id" data-input-name="project[namespace_id]" data-root-url="@ORIGIN@" data-user-namespace-id="@USER_ID@" @NAMESPACE@>
+<input value="@USER_ID@" autocomplete="off" type="hidden" name="project[namespace_id]" id="project_namespace_id">
+</div>
+<div class="gl-self-center gl-pl-5">/</div>
+</div>
+<div class="js-group-namespace-error gl-my-3 gl-text-danger gl-hidden">
+Select where to create this project.
+</div>
+</div>
+<div class="form-group project-path gl-col-sm-6">
+<label class="label-bold" for="project_path"><span>Project slug</span>
+</label><input placeholder="my-awesome-project" class="form-control gl-form-input" required="required" aria-required="true" data-testid="project-path" data-username="@USERNAME@" type="text" name="project[path]" id="project_path">
+<div class="gl-field-error gl-mt-2 gl-hidden" id="js-project-path-error" role="alert"></div>
+</div>
+<div class="js-user-readme-repo gl-my-3 gl-hidden gl-col-12">
+<div class="gl-alert gl-alert-success gl-alert-not-dismissible" role="alert">
+<div class="gl-alert-icon-container">
+<svg class="s16 gl-alert-icon gl-alert-icon-no-title" data-testid="check-circle-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#check-circle"></use></svg>
+</div>
+<div class="gl-alert-content" role="alert">
+<div class="gl-alert-body">
+<strong>@USERNAME@ / @USERNAME@</strong> is a project that you can use to add a README to your GitCrab profile. Create a public project and initialize the repository with a README to get started. <a href="/help/user/profile/_index.md#add-details-to-your-profile-with-a-readme" target="_blank" rel="noopener noreferrer">Learn more</a>.
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="form-group gl-form-group">
+<label class="label-bold" for="project_visibility_level">Visibility Level
+<a aria-label="Documentation for Visibility Level" target="_blank" rel="noopener noreferrer" href="/help/user/public_access.md"><svg class="s16" data-testid="question-o-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#question-o"></use></svg></a>
+</label><div class="visibility-level-setting">
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="0" checked="checked" name="project[visibility_level]" id="project_visibility_level_0">
+<label class="custom-control-label js-visibility-level-radio" for="project_visibility_level_0"><span><svg class="s16" data-testid="lock-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#lock"></use></svg> Private </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">Project access must be granted explicitly to each user. If this project is part of a group, access is granted to members of the group.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="10" name="project[visibility_level]" id="project_visibility_level_10">
+<label class="custom-control-label js-visibility-level-radio" for="project_visibility_level_10"><span><svg class="s16" data-testid="shield-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#shield"></use></svg> Internal </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The project can be accessed by any logged in user except external users.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="20" name="project[visibility_level]" id="project_visibility_level_20">
+<label class="custom-control-label js-visibility-level-radio" for="project_visibility_level_20"><span><svg class="s16" data-testid="earth-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#earth"></use></svg> Public </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The project can be accessed without any authentication.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+</div>
+</div>
+<label class="label-bold" for="project_project_configuration">Project Configuration
+</label><div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input type="checkbox" name="project[initialize_with_readme]" id="project_initialize_with_readme" value="1" data-testid="initialize-with-readme-checkbox" class="custom-control-input" checked="checked">
+<label class="custom-control-label" value="1" for="project_initialize_with_readme"><span>Initialize repository with a README
+</span><p class="help-text" data-testid="pajamas-component-help-text">Allows you to immediately clone this project’s repository. Skip this if you plan to push up an existing repository.
+</p></label>
+</div>
+</div>
+<div class="gl-flex gl-gap-3">
+<button class="gl-button btn btn-md btn-confirm js-create-project-button" data-testid="project-create-button" type="submit"><span class="gl-button-text">
+Create project
+</span>
+</button>
+<a class="gl-button btn btn-md btn-default " href="@CANCEL@"><span class="gl-button-text">
+Cancel
+</span>
+</a>
+</div>
+</form></div>
+<div class="tab-pane" id="create-from-template-pane"></div>
+<div class="tab-pane js-toggle-container" id="import-project-pane">
+<div class="nothing-here-block"><h4>No import options available</h4></div>
+</div>
+</div>
+</div>

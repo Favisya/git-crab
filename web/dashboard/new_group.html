@@ -1,0 +1,55 @@
+<div class="group-edit-container">
+<div class="js-new-group-creation" data-groups-url="@ORIGIN@dashboard/groups" data-has-errors="false" data-import-existing-group-path="/groups/new#import-group-pane" @PARENT@ data-root-path="/"></div>
+<div class="row" v-cloak="true">
+<div class="tab-pane" id="create-group-pane">
+<form class="group-form gl-show-field-errors gl-mt-3" id="new_group" action="/groups" accept-charset="UTF-8" method="post">
+<div class="js-group-name-and-path" data-base-path="@ORIGIN@" data-mattermost-enabled="false" data-new-subgroup="@SUBGROUP@">
+<input data-js-name="name" autocomplete="off" type="hidden" name="group[name]" id="group_name">
+<input maxlength="255" pattern="[a-zA-Z0-9_\.][a-zA-Z0-9_\-\.]{0,254}[a-zA-Z0-9_\-]|[a-zA-Z0-9_]" data-js-name="path" autocomplete="off" size="255" type="hidden" name="group[path]" id="group_path">
+<input data-js-name="parentId" value="@PARENT_ID@" autocomplete="off" type="hidden" name="group[parent_id]" id="group_parent_id">
+<input data-js-name="parentFullPath" value="@PARENT_PATH@" autocomplete="off" type="hidden" name="group[parent_full_path]" id="group_parent_full_path">
+<input data-js-name="groupId" autocomplete="off" type="hidden" name="group[id]" id="group_id">
+</div>
+<div class="row">
+<div class="form-group gl-form-group gl-col-sm-12">
+<label class="label-bold">
+Visibility level
+</label>
+<p class="gl-text-subtle">
+Who will be able to see this group?
+<a target="_blank" rel="noopener noreferrer" href="/help/user/public_access.md">View the documentation</a>
+</p>
+<div class="visibility-level-setting">
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="0" checked="checked" name="group[visibility_level]" id="group_visibility_level_0">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_0"><span><svg class="s16" data-testid="lock-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#lock"></use></svg> Private </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and its projects can only be viewed by members.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="10" name="group[visibility_level]" id="group_visibility_level_10">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_10"><span><svg class="s16" data-testid="shield-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#shield"></use></svg> Internal </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and any internal projects can be viewed by any logged in user except external users.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+<div class="gl-form-radio custom-control custom-radio">
+<input class="custom-control-input" type="radio" value="20" name="group[visibility_level]" id="group_visibility_level_20">
+<label class="custom-control-label js-visibility-level-radio" for="group_visibility_level_20"><span><svg class="s16" data-testid="earth-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#earth"></use></svg> Public </span><p class="help-text" data-testid="pajamas-component-help-text"><span class="option-description gl-text-subtle">The group and any public projects can be viewed without any authentication.</span><span class="option-disabled-reason">Not allowed by administrators</span></p></label>
+</div>
+</div>
+</div>
+</div>
+@PERSONALIZE@
+<div class="row">
+<div class="gl-col-sm-12 gl-flex gl-gap-3">
+<button data-testid="create-group-button" type="submit" class="gl-button btn btn-md btn-confirm "><span class="gl-button-text">
+@SUBMIT@
+</span>
+</button>
+<a class="gl-button btn btn-md btn-default " href="@CANCEL@"><span class="gl-button-text">
+Cancel
+</span>
+</a></div>
+</div>
+</form></div>
+<div class="tab-pane" id="import-group-pane">
+<div class="nothing-here-block"><h4>Group import is disabled on this instance.</h4></div>
+</div>
+</div>
+</div>

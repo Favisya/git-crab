@@ -4,7 +4,9 @@ The default binary and container serve GitLab FOSS CE 19.6.2 from [web/ce.zip](.
 
 English is the default even when the browser requests a different language. Users can select Russian in the sign-in footer. GitCrab saves that preference in the `preferred_language` cookie.
 
-The sign-in page, project and group lists, Explore and the supported project, repository and account pages load upstream JavaScript. GitCrab renders the CE layout around remaining local views, including some dashboard widgets, project creation, settings and editing forms. See [component builds](../frontend/README.md) for those views.
+The sign-in page, project and group lists and creation forms, Explore and the supported project, repository and account pages load upstream JavaScript. GitCrab renders the CE layout around remaining local views, including some dashboard widgets, settings and editing forms. See [component builds](../frontend/README.md) for those views.
+
+The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.
 
 ## Verify or refresh the embedded distribution
 

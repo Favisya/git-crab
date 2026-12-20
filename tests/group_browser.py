@@ -5,7 +5,7 @@ import secrets
 import subprocess
 import tempfile
 import gitlab
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import smoke
 
 
@@ -36,22 +36,23 @@ def exercise(root, env):
             owner.get_by_role("button",name="Add to group").click()
             owner.locator("#group-members").get_by_text("Until "+future+" (UTC)",exact=True).wait_for()
             owner.get_by_text("visitor · Writer",exact=True).wait_for()
-            owner.get_by_role("button",name="Create subgroup").click()
-            owner.get_by_label("Subgroup name").fill("Tools")
-            owner.get_by_label("Subgroup URL").fill("tools")
-            owner.get_by_role("button",name="Save subgroup").click()
+            owner.get_by_role("link",name="Create subgroup").click()
+            owner.get_by_test_id("group-name-field").fill("Tools")
+            owner.get_by_test_id("group-path-field").fill("tools")
+            owner.get_by_test_id("create-group-button").click()
             owner.get_by_role("heading",name="Research / Tools",exact=True).wait_for()
             subgroup_url=owner.url
-            owner.get_by_role("button",name="Create project in group").click()
-            owner.get_by_label("Group project name").fill("Runner")
-            owner.get_by_label("Project URL",exact=True).fill("runner")
-            owner.get_by_role("button",name="Save project").click()
+            owner.get_by_role("link",name="Create project in group").click()
+            owner.get_by_test_id("project-name").fill("Runner")
+            owner.get_by_test_id("project-path").focus()
+            expect(owner.get_by_test_id("project-path")).to_have_value("runner")
+            owner.get_by_test_id("project-create-button").click()
             owner.get_by_test_id("file-name-link").filter(has_text="README.md").wait_for()
             assert owner.url.endswith("/research/tools/runner")
             visitor=page("visitor")
             visitor.goto(subgroup_url)
             visitor.get_by_role("heading",name="Research / Tools",exact=True).wait_for()
-            assert visitor.get_by_role("button",name="Create project in group").is_hidden()
+            assert visitor.get_by_role("link",name="Create project in group").is_hidden()
             visitor.get_by_role("link",name="Runner",exact=True).click()
             visitor.get_by_test_id("file-name-link").filter(has_text="README.md").click()
             visitor.get_by_test_id("simple-blob-viewer-button").click()

@@ -87,6 +87,8 @@ def application(root, env):
                 page.get_by_test_id("new-project-button").click()
                 page.get_by_test_id("panel-link").filter(has_text="Create blank project").click()
                 page.get_by_test_id("project-name").fill("Desk Project")
+                page.get_by_test_id("select-namespace-dropdown").click()
+                page.get_by_role("option").filter(has_text="alice").click()
                 expect(page.get_by_test_id("project-path")).to_have_value("desk-project")
                 page.get_by_test_id("project-create-button").click()
                 expect(page).to_have_url(base+"/alice/desk-project")

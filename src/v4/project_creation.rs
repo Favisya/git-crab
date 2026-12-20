@@ -129,7 +129,7 @@ fn validate_repository_children(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
     #[serde(default, deserialize_with = "super::present")]
@@ -220,6 +220,45 @@ fn project_visibility(value: Option<&str>) -> WebResult<&str> {
             "Supported project visibility is private, internal or public",
         )),
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct ProjectForm {
+    #[serde(rename = "project[name]")]
+    name: String,
+    #[serde(rename = "project[path]")]
+    path: String,
+    #[serde(rename = "project[namespace_id]")]
+    namespace_id: i64,
+    #[serde(rename = "project[visibility_level]")]
+    visibility: super::dashboard::Visibility,
+    #[serde(
+        rename = "project[initialize_with_readme]",
+        default,
+        deserialize_with = "super::boolean"
+    )]
+    readme: bool,
+}
+
+pub(super) async fn create_from_form(
+    app: State<App>,
+    headers: HeaderMap,
+    axum::Form(form): axum::Form<ProjectForm>,
+) -> Result<axum::response::Redirect, WriteError> {
+    let input = Input {
+        name: Some(form.name),
+        path: Some(form.path),
+        visibility: Some(form.visibility.name()),
+        namespace_id: Some(form.namespace_id),
+        initialize_with_readme: form.readme,
+        ..Default::default()
+    };
+    let (_, Json(project)) = create(app, headers, super::input::Input(input)).await?;
+    Ok(axum::response::Redirect::to(
+        project["web_url"]
+            .as_str()
+            .ok_or_else(crate::access::missing)?,
+    ))
 }
 
 pub(super) async fn create(

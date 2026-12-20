@@ -101,17 +101,11 @@
   </section>
   <section id="dashboard" aria-live="polite" hidden></section>
   <section id="projects" hidden>
-    <div class="heading"><h1>Projects</h1><button id="new" type="button">Create project</button></div>
-    <form id="create" hidden><label>Project name <input name="name" pattern="[a-z][a-z0-9_\-]{0,63}" maxlength="64" required></label><button>Create</button></form>
+    <div class="heading"><h1>Projects</h1><a id="new" href="/projects/new">Create project</a></div>
     <ul class="panel" id="list"></ul>
   </section>
   <section id="group-index" hidden>
-    <div class="heading"><h2>Groups</h2><button id="new-group">Create group</button></div>
-    <form id="group-create" class="issue-form" hidden>
-      <label>Group name <input name="name" required maxlength="255"></label>
-      <label>Group URL <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="engineering"></label>
-      <button>Save group</button>
-    </form>
+    <div class="heading"><h2>Groups</h2><a id="new-group" href="/groups/new">Create group</a></div>
     <ul id="groups-list" class="panel"></ul><button id="more-groups" hidden>More groups</button>
   </section>
   <section id="group-view" hidden>
@@ -124,20 +118,10 @@
         <button>Save creation permissions</button>
       </form>
     </details>
-    <section><div class="heading"><h2>Subgroups</h2><button id="new-subgroup" hidden>Create subgroup</button></div>
-      <form id="subgroup-create" class="issue-form" hidden>
-        <label>Subgroup name <input name="name" required maxlength="255"></label>
-        <label>Subgroup URL <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="tools"></label>
-        <button>Save subgroup</button>
-      </form>
+    <section><div class="heading"><h2>Subgroups</h2><a id="new-subgroup" hidden>Create subgroup</a></div>
       <ul id="subgroup-list" class="panel"></ul><button id="more-subgroups" hidden>More subgroups</button>
     </section>
-    <section><div class="heading"><h2>Group projects</h2><button id="new-group-project" hidden>Create project in group</button></div>
-      <form id="group-project-create" class="issue-form" hidden>
-        <label>Group project name <input name="name" required maxlength="255"></label>
-        <label>Project URL <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
-        <label><input type="checkbox" name="readme" checked> Add a README</label><button>Save project</button>
-      </form>
+    <section><div class="heading"><h2>Group projects</h2><a id="new-group-project" hidden>Create project in group</a></div>
       <ul id="group-projects" class="panel"></ul><button id="more-group-projects" hidden>More projects</button>
     </section>
     <section><h2>Group members</h2><ul id="group-members" class="panel"></ul><button id="more-group-members" hidden>More members</button>

@@ -60,6 +60,20 @@ pub(super) async fn project(ctx: &Context<'_>, full_path: &str) -> Result<Option
 
 #[Object]
 impl Namespace {
+    async fn visibility(&self) -> &str {
+        match self {
+            Self::Project(p) => &p.visibility,
+            Self::Group(g) | Self::Personal(g) => &g.visibility,
+        }
+    }
+
+    async fn can_push_initial_commit(&self) -> bool {
+        match self {
+            Self::Project(_) => false,
+            Self::Group(g) | Self::Personal(g) => g.can_push_initial_commit(),
+        }
+    }
+
     async fn package_settings(
         &self,
         ctx: &Context<'_>,

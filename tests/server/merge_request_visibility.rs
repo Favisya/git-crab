@@ -484,7 +484,6 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
 
     let web = format!("/owner/mr-visibility/-/merge_requests/{}", mr["iid"]);
     let edit = format!("{web}/edit");
-    let stock = std::env::var_os("FORGE_STOCK_ASSETS_DIR").is_some();
     let browser = "Accept: text/html";
     for options in [
         vec!["-H", browser],
@@ -496,13 +495,7 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
             .split("<h1")
             .skip(1)
             .filter_map(|s| s.split_once('>'))
-            .find(|(attributes, _)| {
-                if stock {
-                    attributes.contains(r#"data-testid="title-content""#)
-                } else {
-                    attributes.is_empty()
-                }
-            })
+            .find(|(attributes, _)| attributes.contains(r#"data-testid="title-content""#))
             .and_then(|(_, body)| body.split_once("</h1>"));
         assert_eq!(heading.map(|(title, _)| title), Some("Sample change"));
     }
@@ -597,12 +590,8 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
     }
     let changes = format!("{web}/diffs");
     let (status, html) = request(&base, &changes, &[]);
-    if stock {
-        assert_eq!(status, 200);
-        assert!(html.contains(r#"id="diffs" class="tab-pane diffs active""#));
-    } else {
-        assert_eq!(status, 401);
-    }
+    assert_eq!(status, 200);
+    assert!(html.contains(r#"id="diffs" class="tab-pane diffs active""#));
 
     let private = json!({"merge_requests_access_level":"private","merge_requests_enabled":false});
     for actor in [reporter, outsider] {
@@ -648,11 +637,9 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
     }
     assert_eq!(request(&base, &web, &[]).0, 404);
     assert_eq!(request(&base, &web, &["-H", browser]).0, 404);
-    if stock {
-        assert_eq!(request(&base, &changes, &[]).0, 404);
-        assert_eq!(request(&base, &changes, &["-H", outsider_header]).0, 404);
-        assert_eq!(request(&base, &changes, &["-H", reporter_header]).0, 200);
-    }
+    assert_eq!(request(&base, &changes, &[]).0, 404);
+    assert_eq!(request(&base, &changes, &["-H", outsider_header]).0, 404);
+    assert_eq!(request(&base, &changes, &["-H", reporter_header]).0, 200);
     let index = "/owner/mr-visibility/-/merge_requests";
     for path in [
         index.to_owned(),
@@ -675,9 +662,7 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
         200,
     );
     assert_eq!(disabled["merge_requests_access_level"], "disabled");
-    if stock {
-        assert_eq!(request(&base, &changes, &["-H", owner_header]).0, 404);
-    }
+    assert_eq!(request(&base, &changes, &["-H", owner_header]).0, 404);
     assert!(
         sidebar_namespace(&base, owner, full_path)["sidebar"]["openMergeRequestsCount"].is_null()
     );

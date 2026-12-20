@@ -12,8 +12,6 @@ function dashboardRoute() {
     return personal;
   }
   if (path === "/dashboard/home") return dashboard.home;
-  if (path === "/projects/new") return dashboard.newProject;
-  if (path === "/groups/new") return dashboard.newGroup;
   if (path.startsWith("/groups/")) {
     const route = path.match(/^\/groups\/(.+?)\/-\/(boards|issues|work_items|labels|milestones|merge_requests)(?:\/(\d+))?$/);
     if (route) {
@@ -469,165 +467,6 @@ const dashboard = (() => {
     const list=element("ul",root,"","dash-list");
     for (const item of [...children,...projects]) anchor(element("li",list,"","dash-group-row"),item.name,item.web_url);
   }
-  const groupModes=[
-    ["create-group-pane","Create group","Assemble related projects together and grant members access to several projects at once.","group-new"],
-    ["import-group-pane","Import group","Import a group and related data from a GitLab instance.","group-import"]
-  ];
-  async function newGroup() {
-    const root=start("New Group","creation");const parentId=params.get("parent_id");
-    const parent=parentId?await json("/api/v4/groups/"+encodeURIComponent(parentId)):null;
-    const mode=groupModes.find(([key])=>location.hash==="#"+key);
-    if (!mode) {
-      heading(root,"Create new group");
-      for (const [id,title,description,asset] of groupModes) {
-        const card=testId(anchor(root,"","#"+id,"dash-create-option"),"panel-link");
-        const img=element("img",card);img.src="/assets/dashboard/"+asset+".svg";img.alt="";
-        const text=element("div",card);element("h3",text,parent && id==="create-group-pane"?"Create subgroup":title);element("p",text,description);
-      }
-    } else if (mode[0]==="import-group-pane") {
-      heading(root,"Import group");element("p",root,"Migrate your existing groups from a GitLab instance.");
-      element("p",root,"Importing groups by direct transfer is currently disabled. Please ask your Administrator to enable it in the Admin settings. Remember to enable it also on the instance you are migrating from.");
-      element("h2",root,"Import group from file");element("p",root,"Group archive import is unavailable on this instance.");
-    } else {
-      heading(root,parent?"Create subgroup":"Create group");
-      const intro=element("p",root);anchor(intro,"Groups","/help/user/group/_index");intro.append(" allow you to manage and collaborate across multiple projects. Members of a group have access to all of its projects.");
-      const sub=element("p",root,"Groups can also be nested by creating ");anchor(sub,"subgroups","/help/user/group/subgroups/_index");sub.append(".");
-      const form=element("form",root,"","dash-create-form");
-      const name=inputField(form,"Group name","group-name-field");name.placeholder="My group";name.maxLength=255;
-      element("small",name.parentNode,"Start with a letter, digit, emoji, or underscore.");
-      element("small",name.parentNode,"Your group name must not contain a period if you intend to use SCIM integration, as it can lead to errors.");
-      const slug=inputField(form,"Group URL","group-path-field");slug.placeholder="my-awesome-group";slug.maxLength=64;
-      const prefix=element("span",slug.parentNode,location.origin+"/"+(parent?parent.full_path+"/":""),"dash-group-prefix");slug.before(prefix);
-      let manual=false;slug.oninput=()=>{manual=slug.value.length>0;};name.oninput=()=>{if(!manual)slug.value=name.value.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g,"-").replace(/^-+|-+$/g,"");};
-      const vis=element("fieldset",form);element("legend",vis,"Visibility level");
-      const note=element("p",vis,"Who will be able to see this group? ");anchor(note,"View the documentation","/help/user/public_access.md");
-      for (const [i,value,text,desc] of [[0,"private","Private","The group and its projects can only be viewed by members."],[1,"internal","Internal","The group and any internal projects can be viewed by any logged in user except external users."],[2,"public","Public","The group and any public projects can be viewed without any authentication."]]) {
-        const label=element("label",vis,"","dash-radio");const radio=element("input",label);radio.type="radio";radio.name="visibility";radio.value=value;
-        radio.checked=value==="private";radio.disabled=parent && i>["private","internal","public"].indexOf(parent.visibility);label.append(" "+text);element("small",label,desc);
-      }
-      if (!parent) {
-        const section=element("fieldset",form);element("legend",section,"Now, personalize your GitCrab experience");
-        element("p",section,"We'll use this to help surface the right features and information to you.");
-        element("strong",section,"Who will be using this group?");
-        for (const [value,title] of [["true","My company or team"],["false","Just me"]]) {
-          const label=element("label",section,"","dash-radio");const radio=element("input",label);radio.type="radio";radio.name="company";radio.value=value;label.append(" "+title);
-        }
-        const label=element("label",section,"What will you use this group for?","dash-control");const job=element("select",label);job.name="purpose";
-        for (const [key,title] of [["",""],["basics","I want to learn the basics of Git"],["move_repository","I want to move my repository to GitCrab from somewhere else"],["code_storage","I want to store my code"],["exploring","I want to explore GitCrab to see if it’s worth switching to"],["ci","I want to use GitLab CI with my existing repository"],["other","A different reason"]]) {element("option",job,title).value=key;}
-      }
-      const footer=element("div",form,"","dash-actions");const submit=testId(element("button",footer,parent?"Create subgroup":"Create group","dash-button dash-primary"),"create-group-button");submit.type="submit";
-      anchor(footer,"Cancel",parent?groupUrl(parent.full_path):"/dashboard/groups","dash-button");
-      form.onsubmit=event=>{event.preventDefault();if(submit.disabled)return;submit.disabled=true;run(async()=>{try {
-        const data={name:name.value,path:slug.value,visibility:form.elements.visibility.value};
-        if (parent)data.parent_id=parent.id;
-        else {if(form.elements.company.value)data.setup_for_company=form.elements.company.value==="true";if(form.elements.purpose.value)data.jobs_to_be_done=form.elements.purpose.value;}
-        const resp=await (await sendJson("/api/v4/groups",data)).json();location.href=groupUrl(resp.full_path);
-      }finally {submit.disabled=false;}});};
-    }
-    window.onhashchange=()=>run(newGroup);
-  }
-  const creationModes = [
-    ["blank_project","Create blank project","Create a blank project to store your files, plan your work, and collaborate on code, among other things.","project-create-new-sm"],
-    ["create_from_template","Create from template","Create a project pre-populated with the necessary files to get you started quickly.","project-create-from-template-sm"],
-    ["import_project","Import project","Migrate your data from an external source like GitHub, Bitbucket, or a GitLab instance.","project-import-sm"]
-  ];
-  function inputField(parent, label, id) {
-    const group=element("label",parent,label,"dash-control");
-    const input=testId(element("input",group),id);
-    input.required=true;
-    return input;
-  }
-  async function blankProject(root) {
-    const user=await json("/api/v4/user");
-    const form=element("form",root,"","dash-create-form");
-    const name=inputField(form,"Project name","project-name");
-    name.placeholder="My project";name.maxLength=255;
-    element("small",name.parentNode,"Start with a letter, digit, emoji, or underscore.");
-    const paths=element("div",form,"","dash-create-path");
-    const namespaceField=element("label",paths,"Project URL","dash-control");
-    const selects=element("span",namespaceField,"","dash-path-picker");
-    element("span",selects,location.origin+"/");
-    const namespace=testId(element("select",selects),"select-namespace-dropdown");
-    const personal=element("option",namespace,user.username); personal.value="";
-    let pageNum=1;
-    while (pageNum) {
-      const response=await requestApi("/api/v4/groups?per_page=100&page="+pageNum);
-      if (!response.ok) throw new Error("Group namespaces could not be loaded");
-      for (const group of await response.json()) {
-        const threshold={owner:50,maintainer:40,developer:30,noone:51}[group.project_creation_level];
-        if (group.access_level>=threshold) {
-          const option=element("option",namespace,group.full_path);option.value=group.id;
-          option.selected=String(group.id)===params.get("namespace_id");
-        }
-      }
-      pageNum=Number(response.headers.get("X-Next-Page")||0);
-    }
-    const slug=inputField(paths,"Project slug","project-path");
-    slug.pattern="[a-z][a-z0-9_\\-]{0,63}";slug.maxLength=64;
-    let customized=false;
-    slug.oninput=()=>{customized=slug.value!=="";};
-    function updateSlug() {
-      if (!customized) slug.value = name.value.toLowerCase().trim().replace(/[^a-z0-9_]+/g,"-").replace(/^-+|-+$/g,"");
-    }
-    name.oninput = updateSlug;
-    updateSlug();
-    const visibility=element("fieldset",form);element("legend",visibility,"Visibility Level");
-    for (const [value,text,desc] of [
-      ["private","Private","Project access must be granted explicitly to each user. If this project is part of a group, access is granted to members of the group."],
-      ["internal","Internal","The project can be accessed by any logged in user except external users."],
-      ["public","Public","The project can be accessed without any authentication."]
-    ]) {
-      const label=element("label",visibility,"","dash-radio");
-      const radio=element("input",label);radio.type="radio";radio.name="visibility";radio.value=value;
-      radio.checked=value==="private";label.append(" "+text);
-      element("small",label,desc);
-    }
-    const config=element("fieldset",form);element("legend",config,"Project Configuration");
-    const choice=element("label",config,"","dash-radio");
-    const readme=testId(element("input",choice),"initialize-with-readme-checkbox");
-    readme.type="checkbox";readme.checked=true;choice.append(" Initialize repository with a README");
-    element("small",choice,"Allows you to immediately clone this project’s repository. Skip this if you plan to push up an existing repository.");
-    const footer=element("div",form,"","dash-actions");
-    const create=testId(element("button",footer,"Create project","dash-button dash-primary"),"project-create-button");create.type="submit";
-    anchor(footer,"Cancel","/dashboard/projects","dash-button");
-    form.onsubmit=event=>{
-      event.preventDefault();
-      if (create.disabled) return;
-      create.disabled=true;
-      run(async()=>{
-        try {
-          const input={name:name.value,path:slug.value,initialize_with_readme:readme.checked,visibility:form.elements.visibility.value};
-          if (namespace.value) input.namespace_id=Number(namespace.value);
-          const result=await (await sendJson("/api/v4/projects",input)).json();
-          location.href=result.web_url;
-        } finally {create.disabled=false;}
-      });
-    };
-  }
-  async function newProject() {
-    const root=start("New project","creation");
-    const mode=creationModes.find(([id])=>location.hash==="#"+id);
-    if (mode) {
-      heading(root,mode[1]);element("p",root,mode[2],"dash-create-description");
-      if (mode[0]==="blank_project") await blankProject(root);
-      if (mode[0]==="import_project") {
-        element("h2",root,"No import options available");
-        element("p",root,"Contact an administrator to enable options for importing your project.");
-      }
-      if (mode[0]==="create_from_template") {
-        element("p",root,"No project templates available.");
-        anchor(root,"Create blank project","#blank_project","dash-button");
-      }
-    } else {
-      heading(root,"Create new project");
-      for (const [id,title,desc,asset] of creationModes) {
-        const card=testId(anchor(root,"","#"+id,"dash-create-option"),"panel-link");
-        const img=element("img",card);img.src="/assets/dashboard/"+asset+".svg";img.alt="";
-        const text=element("div",card);element("h3",text,title);element("p",text,desc);
-      }
-    }
-    window.onhashchange=()=>run(newProject);
-  }
   const profileStatus = document.querySelector("[data-profile-status-fields]");
   if (profileStatus) profileStatusFields(profileStatus).catch(error => {
     document.dispatchEvent(new CustomEvent("forge:status-error", {detail:error.message}));
@@ -635,5 +474,5 @@ const dashboard = (() => {
   document.addEventListener("forge:set-status",()=>statusDialog().catch(error=>{
     document.dispatchEvent(new CustomEvent("forge:status-error",{detail:error.message}));
   }));
-  return {home,groupDetail,newGroup,activity,newProject,recordView,statusEmoji};
+  return {home,groupDetail,activity,recordView,statusEmoji};
 })();

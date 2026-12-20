@@ -103,18 +103,6 @@ function apiUrl(view, path = "") {
 }
 async function index() {
   byId("projects").hidden = false;
-  byId("new").onclick = () => {
-    byId("create").hidden = !byId("create").hidden;
-    if (!byId("create").hidden) byId("create").elements.name.focus();
-  };
-  byId("create").onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      const project = await json("/api/projects", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name:event.target.elements.name.value})});
-      location.href = "/" + project.owner + "/" + project.name;
-    });
-  };
   const scope = params.get("namespace");
   let list = await json("/api/projects");
   if (scope) {
@@ -124,29 +112,12 @@ async function index() {
     byId("projects").querySelector("h1").textContent = "Projects · "+ns.name;
   } else {
     byId("group-index").hidden=false;
-    groupForm(byId("new-group"),byId("group-create"));
     const groups=byId("groups-list");
     await issuePages("/api/v4/groups",groups,byId("more-groups"),(g,row)=>link(row,g.full_name,g.web_url));
     if (!groups.children.length) node("li","No groups available.",groups);
   }
   if (!list.length) node("li", "No projects available.", byId("list"));
   for (const p of list) link(node("li", "", byId("list")), p.owner + " / " + p.name, "/" + p.owner + "/" + p.name);
-}
-function toggleForm(button, form) {
-  button.hidden=false;
-  button.onclick=()=>{form.hidden=!form.hidden; if (!form.hidden) form.querySelector("input").focus();};
-}
-function groupForm(button,form,parent) {
-  toggleForm(button,form);
-  form.onsubmit=e=>{
-    e.preventDefault();
-    run(async()=>{
-      const data={name:form.elements.name.value,path:form.elements.path.value,visibility:"private"};
-      if (parent) data.parent_id=parent.id;
-      const g=await (await sendJson("/api/v4/groups",data)).json();
-      location.href=g.web_url;
-    });
-  };
 }
 async function groupPage(existing) {
   const group=existing || await json("/api/v4/groups/"+encodeURIComponent(params.get("group")));
@@ -178,16 +149,14 @@ async function groupPage(existing) {
   }
   const minimum={noone:51,owner:50,maintainer:40,developer:30};
   if (group.access_level>=minimum[group.subgroup_creation_level]) {
-    groupForm(byId("new-subgroup"),byId("subgroup-create"),group);
+    const link=byId("new-subgroup");
+    link.href=`/groups/new?parent_id=${group.id}#create-group-pane`;
+    link.hidden=false;
   }
   if (group.access_level>=minimum[group.project_creation_level]) {
-    const form=byId("group-project-create");
-    toggleForm(byId("new-group-project"),form);
-    form.onsubmit=e=>{e.preventDefault();run(async()=>{
-      const p=await (await sendJson("/api/v4/projects",{namespace_id:group.id,name:form.elements.name.value,
-        path:form.elements.path.value,initialize_with_readme:form.elements.readme.checked})).json();
-      location.href=p.web_url;
-    });};
+    const link=byId("new-group-project");
+    link.href=`/projects/new?namespace_id=${group.id}#blank_project`;
+    link.hidden=false;
   }
   async function section(path,id,more,empty,render) {
     const list=byId(id);await issuePages(url+path,list,byId(more),render);
