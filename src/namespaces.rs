@@ -78,8 +78,15 @@ fn nested_uri(req: &Request<Body>) -> Option<Uri> {
         } else {
             at
         }
-    } else if matches!(fields.last(), Some(&"edit" | &"download_export"))
+    } else if let [.., "container_registry", id] = fields.as_slice()
+        && id.parse::<i64>().is_ok_and(|id| id > 0)
         && matches!(*req.method(), Method::GET | Method::HEAD)
+    {
+        fields.len().checked_sub(3)?
+    } else if matches!(
+        fields.last(),
+        Some(&"edit" | &"download_export" | &"container_registry")
+    ) && matches!(*req.method(), Method::GET | Method::HEAD)
     {
         fields.len() - 2
     } else if fields.ends_with(&["uploads"])

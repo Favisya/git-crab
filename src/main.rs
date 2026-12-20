@@ -8,7 +8,6 @@ mod default_branch;
 mod diff_position;
 mod discussion_policy;
 mod git_http;
-mod gitlab_ui;
 mod health;
 mod help;
 mod import;
@@ -684,7 +683,6 @@ async fn run() -> Result<()> {
                 )
                 .merge(help::routes())
                 .route("/assets/brand/{name}", get(web::brand::asset))
-                .route("/assets/gitlab-ui/{name}", get(gitlab_ui::asset))
                 .route("/assets/ci_favicons/{name}", get(web::pipeline_favicon))
                 .route("/assets/login/{name}", get(sessions::asset))
                 .route(
@@ -751,6 +749,7 @@ async fn run() -> Result<()> {
                 .merge(v4::portable::web_routes())
                 .merge(v4::snippets::web_routes())
                 .merge(v4::protection_settings::routes())
+                .merge(v4::registry_repositories::web::routes())
                 .merge(v4::webhooks::web::routes())
                 .merge(v4::pages::web_routes())
                 .merge(v4::pipeline_schedules::web::routes())
@@ -759,21 +758,11 @@ async fn run() -> Result<()> {
                     post(v4::pipeline_index::clear_cache_page),
                 )
                 .route("/assets/shell/{asset}", get(web::shell_asset))
-                .route("/assets/style.css", get(web::css))
-                .route("/assets/repository/{name}", get(web::repository_asset))
                 .route("/{owner}/{project}/-/wikis", get(web::wiki_index).post(v4::wiki::web::create))
                 .route(
                     "/{owner}/{project}/-/pipelines",
                     get(v4::pipelines::index_page),
                 )
-                .route("/assets/work-item-empty.svg", get(web::work_item_empty))
-                .route("/assets/work-items.css", get(web::work_item_css))
-                .route("/assets/work-items.js", get(web::work_item_script))
-                .route("/assets/reviews/emoji.json", get(web::review_emoji_catalog))
-                .route("/assets/reviews/{name}", get(web::review_illustration))
-                .route("/assets/reviews.js", get(web::review_script))
-                .route("/assets/reviews.css", get(web::review_style))
-                .route("/assets/app.js", get(web::script))
                 .route(
                     "/api/projects/{owner}/{project}/repository/refs",
                     get(repository::references),

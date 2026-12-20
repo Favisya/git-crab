@@ -19,8 +19,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as SqlJson;
 
-const STYLES: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/profile-b481488e88a128222d9619030430a07f04406d71ccd8a36d3984d0feafb2e584.css">
-<link rel="stylesheet" href="/assets/page_bundles/projects-e92cc37bd5ca9eb9e6aba38cff827c4af6b78a0160510ae2416cd83acf9a2da7.css">"#;
+const STYLES: &str = concat!(
+    r#"<link rel="stylesheet" href="/assets/page_bundles/profile-b481488e88a128222d9619030430a07f04406d71ccd8a36d3984d0feafb2e584.css">"#,
+    include_str!("../../../web/profile/projects_styles.html")
+);
 const SECTIONS: &[&str] = &[
     "activity",
     "projects",

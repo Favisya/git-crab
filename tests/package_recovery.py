@@ -13,6 +13,39 @@ from urllib import error, request
 import smoke
 
 
+def exercise_catalog(base, tokens, package, file_id, other):
+    """Use the CE client's filters and check that deletion stays within its project."""
+    def graphql(query, variables=None, user="owner", denied=False):
+        code, raw = smoke.api(base, "/api/graphql", "Bearer " + tokens[user], "POST",
+                              {"query": query, "variables": variables or {}})
+        result = json.loads(raw)
+        assert code == 200 and bool(result.get("errors")) == denied, result.get("errors")
+        return result.get("data")
+
+    data = graphql("""query {
+        project(fullPath: "owner/registry") {
+            packages(packageType: GENERIC, status: DEFAULT, packageName: "tool", sort: NAME_ASC) {
+                count nodes { id version userPermissions { destroyPackage } }
+            }
+        }
+    }""", user="reader")["project"]["packages"]
+    assert data["count"] == 1
+    row, = data["nodes"]
+    assert row["id"] == f"gid://gitlab/Packages::Package/{package}"
+    assert not row["userPermissions"]["destroyPackage"]
+    remove = """mutation Delete($ids: [PackagesPackageID!]!) { destroyPackages(input: {ids: $ids}) { errors } }"""
+    graphql(remove, {"ids": [row["id"]]}, user="writer", denied=True)
+    file_query = """mutation Files($ids: [PackagesPackageFileID!]!) {
+        destroyPackageFiles(input: {projectPath: "owner/other", ids: $ids}) { errors }
+    }"""
+    graphql(file_query, {"ids": [f"gid://gitlab/Packages::PackageFile/{file_id}"]}, denied=True)
+    own = "/api/v4/projects/" + str(other)
+    code, raw = smoke.api(base, own + "/packages", "Bearer " + tokens["owner"])
+    assert code == 200
+    transient, = json.loads(raw)
+    assert graphql(remove, {"ids": [f"gid://gitlab/Packages::Package/{transient['id']}"]})["destroyPackages"]["errors"] == []
+
+
 def exercise(root, browser):
     env = os.environ.copy()
     original, restored, backup = (root / path for path in ("source","restored","backup"))
@@ -87,6 +120,10 @@ def exercise(root, browser):
             assert raw(base,public_scope)==(200,b"release notes")
             assert raw(base,public_scope,"outsider","PUT",b"new")[0]==403
             assert raw(base,f"/projects/{other['id']}/packages/{pkg}/package_files","owner")[0]==404
+            disposable=f"/projects/{other['id']}/packages/generic/delete-me/1/fixture"
+            assert raw(base,disposable,"owner","PUT",b"fixture")[0]==201
+            exercise_catalog(base,tokens,pkg,next(iter(snapshots)),other["id"])
+            assert raw(base,disposable,"owner")[0]==404
             if browser:
                 from playwright.sync_api import sync_playwright, expect
                 from work_item_session import password, sign_in
@@ -99,10 +136,15 @@ def exercise(root, browser):
                         sidebar=page.get_by_test_id("super-sidebar")
                         sidebar.get_by_role("button",name="Deploy").click()
                         sidebar.get_by_role("link",name="Package registry").click()
+                        expect(page.get_by_role("heading",name="Package registry")).to_be_visible()
                         page.get_by_test_id("details-link").filter(has_text="tool").click()
-                        expect(page.get_by_role("heading",name="tool · 1")).to_be_visible()
+                        expect(page).to_have_url(base+f"/owner/registry/-/packages/{pkg}")
+                        page.reload()
+                        expect(page.get_by_role("heading",name="tool",exact=True)).to_be_visible()
+                        expect(page.get_by_test_id("sub-header")).to_contain_text("v1")
+                        expect(page.get_by_test_id("file-row")).to_have_count(7, timeout=15000)
                         with page.expect_download() as pending:
-                            page.get_by_role("link",name="storage/archive.bin").click()
+                            page.get_by_test_id("download-link").filter(has_text="storage/archive.bin").click()
                         assert Path(pending.value.path()).read_bytes()==stored
                     finally:
                         client.close()

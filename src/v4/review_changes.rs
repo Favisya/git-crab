@@ -61,12 +61,17 @@ pub(super) async fn commit_rows(
     history::page_for(repo, &range, &Default::default(), page).await
 }
 
-async fn patch(repo: &Repo, tips: &Revisions, metadata: bool) -> WebResult<Vec<u8>> {
+async fn patch(
+    repo: &Repo,
+    tips: &Revisions,
+    metadata: bool,
+    ignore_space: bool,
+) -> WebResult<Vec<u8>> {
     let base = common_ancestor(repo, tips).await?.ok_or(WebError(
         StatusCode::CONFLICT,
         "Branches have no common ancestor",
     ))?;
-    file_patch(repo, Some(&base), &tips.head, metadata).await
+    file_patch_for_view(repo, Some(&base), &tips.head, metadata, ignore_space).await
 }
 
 pub(crate) async fn common_ancestor(repo: &Repo, tips: &Revisions) -> WebResult<Option<String>> {
@@ -93,6 +98,16 @@ pub(super) async fn file_patch(
     head: &str,
     metadata: bool,
 ) -> WebResult<Vec<u8>> {
+    file_patch_for_view(repo, base, head, metadata, false).await
+}
+
+pub(super) async fn file_patch_for_view(
+    repo: &Repo,
+    base: Option<&str>,
+    head: &str,
+    metadata: bool,
+    ignore_space: bool,
+) -> WebResult<Vec<u8>> {
     let mut args = if base.is_some() {
         vec!["diff"]
     } else {
@@ -114,6 +129,9 @@ pub(super) async fn file_patch(
         args.extend(["--raw", "-z", "--no-abbrev"]);
     } else {
         args.push("--full-index");
+    }
+    if ignore_space {
+        args.push("--ignore-all-space");
     }
     args.extend(base);
     args.extend([head, "--"]);
@@ -214,7 +232,7 @@ async fn download(
         let tips = status
             .revisions
             .ok_or(WebError(StatusCode::CONFLICT, "A merge branch is missing"))?;
-        patch(&repo, &tips, false).await?
+        patch(&repo, &tips, false, false).await?
     };
     Ok((
         [
@@ -458,6 +476,16 @@ pub(super) async fn review_diff(
     review: uuid::Uuid,
     status: &crate::reviews::Status,
 ) -> WebResult<Vec<u8>> {
+    review_diff_for_view(app, repo, review, status, false).await
+}
+
+pub(super) async fn review_diff_for_view(
+    app: &App,
+    repo: &Repo,
+    review: uuid::Uuid,
+    status: &crate::reviews::Status,
+    ignore_space: bool,
+) -> WebResult<Vec<u8>> {
     if status.archive.is_some() {
         archived_reviews::bytes(&app.db, review)
             .await?
@@ -468,13 +496,20 @@ pub(super) async fn review_diff(
     } else if let Some(snapshot) =
         crate::reviews::versions::current(&app.db, review, status).await?
     {
-        file_patch(repo, Some(&snapshot.base_sha), &snapshot.head_sha, true).await
+        file_patch_for_view(
+            repo,
+            Some(&snapshot.base_sha),
+            &snapshot.head_sha,
+            true,
+            ignore_space,
+        )
+        .await
     } else {
         let tips = status
             .revisions
             .as_ref()
             .ok_or(WebError(StatusCode::CONFLICT, "A merge branch is missing"))?;
-        patch(repo, tips, true).await
+        patch(repo, tips, true, ignore_space).await
     }
 }
 

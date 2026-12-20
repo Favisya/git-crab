@@ -193,11 +193,26 @@ fn document(
     let nonce = uuid::Uuid::new_v4().simple();
     // Monaco loads additional inline styles from the CE editor chunks.
     let editor_styles = match id {
-        "projects:merge_requests:creations:new" | "projects:merge_requests:edit" => concat!(
+        "projects:commit:show" => concat!(
             "'sha256-0HgRyXgd8PYkC6Vxi+vy0FUyCnC5Cg7ZvjtLN88hGUo=' ",
             "'sha256-k7eGffyf7vvCxuWbL3XSoKzUQprJJSDctcqIaePGmds=' ",
             "'sha256-aaeS/fLI9FUTimBKSDWZMT+ZnP1WDoQri9umZCJktNc=' ",
-            "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4='",
+            "'sha256-yK0aznD1nWNlzQlm2wdaNrym20s5X41194Kr3+t4DRc=' ",
+            "'sha256-h+7J3E8Vu6UYfIY9uzYUUvaTT13C159Foa2/LW04/4I=' ",
+            "'sha256-Mb4erXI6SOk0Qhbs/rVbXbRalwW/qFDddWA/L7dVe3Q=' ",
+            "'sha256-XfrtgtOOuZqTtIcyey6aJYayDCZSwCsv55Cp/U1u9ZY=' ",
+        ),
+        "projects:compare:index" | "projects:compare:show" => concat!(
+            "'sha256-0HgRyXgd8PYkC6Vxi+vy0FUyCnC5Cg7ZvjtLN88hGUo=' ",
+            "'sha256-k7eGffyf7vvCxuWbL3XSoKzUQprJJSDctcqIaePGmds=' ",
+            "'sha256-aaeS/fLI9FUTimBKSDWZMT+ZnP1WDoQri9umZCJktNc='",
+        ),
+        "projects:merge_requests:creations:new" | "projects:merge_requests:show" => concat!(
+            "'sha256-0HgRyXgd8PYkC6Vxi+vy0FUyCnC5Cg7ZvjtLN88hGUo=' ",
+            "'sha256-k7eGffyf7vvCxuWbL3XSoKzUQprJJSDctcqIaePGmds=' ",
+            "'sha256-aaeS/fLI9FUTimBKSDWZMT+ZnP1WDoQri9umZCJktNc=' ",
+            "'sha256-vX9m4ziKbnqMyhb7Md6qPBJjqrd6Zzltti1VxiC4Jp4=' ",
+            "'sha256-93aahvV4gbNP9MSh0ls/Vt+jvGgjDYHEdaniqEe6uNs='",
         ),
         "projects:wikis:show" | "projects:wikis:pages" => {
             "'sha256-C6nMWer6eWIvbdDw8hlOIVPu9Uy6g5IMPQldDqFOIkw='"
@@ -225,10 +240,14 @@ fn document(
     let translations = if lang == "en"
         && matches!(
             id,
-            "dashboard:home" | "admin:hooks:index" | "admin:hooks:edit"
+            "dashboard:home"
+                | "admin:hooks:index"
+                | "admin:hooks:edit"
+                | "projects:packages:packages:index"
+                | "projects:registry:repositories:index"
         ) {
         let brand = crate::web::brand::current().name_html();
-        let data = json!({"domain":"messages","locale_data":{"messages":{
+        let mut data = json!({"domain":"messages","locale_data":{"messages":{
             "":{"domain":"messages","lang":"en","plural_forms":"nplurals=2; plural=(n != 1);"},
             "Homepage|Use GitLab locally":[format!("Use {brand} locally")],
             "Homepage|Remove Use GitLab locally widget":[format!("Remove Use {brand} locally widget")],
@@ -238,7 +257,38 @@ fn document(
             "Webhooks|Used to validate requests from GitLab. Sent in the %{codeStart}webhook-signature%{codeEnd} HTTP header. %{linkStart}How to use a signing token?%{linkEnd}":
                 [format!("Used to validate requests from {brand}. Sent in the %{{codeStart}}webhook-signature%{{codeEnd}} HTTP header. %{{linkStart}}How to use a signing token?%{{linkEnd}}")]
         }}});
+        for key in [
+            "PackageRegistry|Learn how to %{noPackagesLinkStart}publish and share your packages%{noPackagesLinkEnd} with GitLab.",
+            "PackageRegistry|For more information on Composer packages in GitLab, %{linkStart}see the documentation.%{linkEnd}",
+            "ContainerRegistry|If you are not already logged in, you need to authenticate to the container registry by using your GitLab username and password. If you have %{twofaDocLinkStart}Two-Factor Authentication%{twofaDocLinkEnd} enabled, use a %{personalAccessTokensDocLinkStart}personal access token%{personalAccessTokensDocLinkEnd} instead of a password.",
+            "ContainerRegistry|GitLab is unable to validate this signature automatically. Validate the signature manually before trusting it.",
+        ] {
+            if let Some((_, message)) = key.split_once('|') {
+                data["locale_data"]["messages"][key] = json!([message.replace("GitLab", brand)]);
+            }
+        }
         format!("window.translations={data};")
+    } else {
+        String::new()
+    };
+    let uploads = if let Some(project) = project
+        && id.starts_with("projects:merge_requests:")
+        && !actor.is_empty()
+    {
+        let path = format!("/{}/{}/-/uploads", project.owner, project.name);
+        format!(
+            "window.uploads_path={};",
+            json!(path).to_string().replace('<', r"\u003c")
+        )
+    } else {
+        String::new()
+    };
+    // GitLab's doorkeeper/_pointer_events_guard runs before the consent buttons.
+    let consent_guard = if id == "oauth:authorizations:new" {
+        format!(
+            r#"<script nonce="{nonce}">{}</script>"#,
+            include_str!("../../../web/settings/oauth_guard.js")
+        )
     } else {
         String::new()
     };
@@ -269,7 +319,9 @@ fn document(
         );
     }
     // shared/boards/show supplies a full-width content wrapper and a sidebar target.
-    let (page_classes, container, portal) = if id == "projects:wikis:show" {
+    let (page_classes, container, portal) = if id == "projects:commit:show" {
+        ("", "", "")
+    } else if id == "projects:wikis:show" {
         ("", "project-highlight-puc", "")
     } else if id == "projects:wikis:pages" {
         ("", "container-fluid container-limited", "")
@@ -289,7 +341,7 @@ fn document(
 <html lang="{lang}" class="gl-system ui-neutral with-top-bar{page_classes} with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
-<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};{translations}</script>
+<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};{uploads}{translations}</script>
 {locale_tag}
 {base_assets}
 {assets}
@@ -298,7 +350,7 @@ fn document(
 <div class="{container}">
 <main id="content-body" class="content gl-@container/panel" tabindex="-1">
 <div id="js-drawer-container"></div>
-{body}
+{consent_guard}{body}
 </main></div>
 {portal}
 {shell_end}
@@ -452,6 +504,12 @@ async fn project(
             active,
         ),
         item(
+            "build/jobs",
+            text("Jobs", "Задания"),
+            &format!("{path}/-/jobs"),
+            active,
+        ),
+        item(
             "pipeline_schedules",
             text("Pipeline schedules", "Расписания конвейеров"),
             &format!("{path}/-/pipeline_schedules"),
@@ -576,8 +634,16 @@ async fn project(
             active,
         ));
     }
+    if crate::v4::registry_repositories::web::visible(app, actor, project.api_id).await? {
+        deploy.push(item(
+            "container_registry",
+            text("Container registry", "Реестр контейнеров"),
+            &format!("{path}/container_registry"),
+            active,
+        ));
+    }
     if wiki.pages {
-        deploy.push(item("pages", "Pages", &format!("{path}/-/pages"), active));
+        deploy.push(item("pages", "Pages", &format!("{path}/pages"), active));
     }
     let mut overview = item("project_overview", &project.display_name, path, active);
     overview["entity_id"] = json!(project.api_id);
@@ -780,7 +846,7 @@ async fn project(
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar_path);
         sidebar["admin_mode"] = json!({"user_is_admin": false});
-        sidebar["status"] = json!({"can_update":false});
+        sidebar["status"] = crate::v4::user_status::sidebar(app, actor).await?;
         sidebar["user_counts"] = personal::navigation_counts(app, actor).await?;
         sidebar["current_context"] = json!({
             "namespace": "projects",

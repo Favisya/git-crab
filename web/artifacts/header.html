@@ -1,0 +1,32 @@
+<div class="content-block build-header top-area page-content-header">
+<div class="header-content">
+<a href="{job}" class="ci-icon ci-icon-variant-{status} gl-inline-flex gl-items-center gl-text-sm" title="Pipeline: {label}" data-toggle="tooltip" data-placement="left" data-container="body" data-testid="ci-icon"><span class="ci-icon-gl-icon-wrapper"><svg class="s24 gl-icon" data-testid="{icon}_borderless-icon"><use href="{sprite}#{icon}_borderless"></use></svg></span><span class="gl-mx-2 gl-whitespace-nowrap gl-leading-1 gl-self-center" data-testid="ci-icon-text">{label}</span></a>
+<strong>
+Job
+<a class="js-build-id" href="{job}">#{id}</a>
+</strong>
+in pipeline
+<strong>
+<a href="{pipeline}">#{pipeline_id}</a>
+</strong>
+for
+<strong>
+<a class="commit-sha" href="{project}/-/commit/{sha}">{short_sha}</a>
+</strong>
+from
+<strong>
+<a class="ref-name" href="{project}/-/commits/{branch}">{reference}</a>
+</strong>
+by
+<a href="/{username}">
+<span class="gl-hidden @sm/panel:gl-inline">
+{avatar}
+<strong data-placement="top" data-title="@{username}" data-toggle="tooltip">
+{display_name}
+</strong>
+</span>
+<strong class="gl-inline @sm/panel:gl-hidden">@{username}</strong>
+</a>
+<time class="js-timeago" title="{date}" datetime="{date}" tabindex="0" aria-label="{date}" data-toggle="tooltip" data-placement="top" data-container="body">{date}</time>
+</div>
+</div>

@@ -1,4 +1,4 @@
-use super::super::forms::{HookForm, SECRET_MASK, badge, status_badge};
+use super::super::forms::{Delivery, HookForm, SECRET_MASK, Transport, badge, deliveries};
 use super::{Changes, Hook, add_hook, get_hook, rate_limit, remove_hook, send};
 use crate::{
     App,
@@ -143,6 +143,7 @@ async fn index(
     }
     let body = format!(
         include_str!("../../../../web/hooks/index.html"),
+        id = "system-hooks",
         title = "System hooks",
         docs = "/help/administration/system_hooks.md",
         tracking =
@@ -180,10 +181,17 @@ async fn history(
     tx.commit().await.map_err(internal)?;
     let mut rows = String::new();
     for (event, at, duration, status, kind) in events {
-        write!(rows,r#"<tr><td>{}</td><td class="gl-hidden @sm/panel:gl-table-cell">{}</td><td>{duration:.2} sec</td>
-<td><time class="js-timeago" datetime="{at}">{at}</time></td>
-<td><a href="/admin/hooks/{id}/hook_logs/{event}">View details</a></td></tr>"#,
-            status_badge(&status), badge(kind.as_deref().unwrap_or("System Hook"), "neutral"), at=at.to_rfc3339()).unwrap();
+        rows.push_str(
+            &Delivery {
+                path: format!("/admin/hooks/{id}/hook_logs/{event}"),
+                at,
+                duration,
+                status: &status,
+                trigger: kind.as_deref().unwrap_or("System Hook"),
+                attempt: None,
+            }
+            .row(),
+        );
     }
     let body = format!(
         include_str!("../../../../web/hooks/history.html"),
@@ -193,12 +201,7 @@ async fn history(
             r#" data-event-tracking="view_admin_hooks_pageload" data-event-tracking-load="true""#,
         notice = notice.html(),
         form = hook_form(Some(&hook), &digest),
-        rows = rows,
-        empty = if rows.is_empty() {
-            r#"<div class="gl-text-center gl-mt-7"><h4>No webhook events</h4><p>Webhook events are displayed here.</p></div>"#
-        } else {
-            ""
-        }
+        deliveries = deliveries(rows, "")
     );
     Ok(page(&headers, "Edit system hook", body))
 }
@@ -402,23 +405,29 @@ async fn details(
     let found = saved(&mut tx, hook, event).await?;
     tx.commit().await.map_err(internal)?;
     let token = csrf_token(&digest, &csrf_message(hook, event));
-    let json = |value: &Value| escape(&serde_json::to_string_pretty(value).unwrap_or_default());
-    let body = format!(
-        include_str!("../../../../web/admin/hook_log.html"),
-        hook = hook,
-        event = event,
-        notice = notice.html(),
-        token = token,
-        duration = found.execution_duration,
-        at = found.created_at.to_rfc3339(),
-        status = status_badge(&found.response_status),
-        url = escape(&found.url),
-        request_headers = json(&found.request_headers),
-        request = json(&found.request_data),
-        response_headers = json(&found.response_headers),
-        response = escape(&found.response_body)
+    let body = Delivery {
+        path: format!("/admin/hooks/{hook}/hook_logs/{event}"),
+        trigger: found.request_data["event_name"]
+            .as_str()
+            .or_else(|| found.request_data["object_kind"].as_str())
+            .unwrap_or("System Hook"),
+        at: found.created_at,
+        duration: found.execution_duration,
+        status: &found.response_status,
+        attempt: None,
+    }
+    .details(
+        &token,
+        &found.request_data,
+        Some(Transport {
+            url: &found.url,
+            response: &found.response_body,
+            request_headers: &found.request_headers,
+            response_headers: &found.response_headers,
+        }),
+        Some(notice.html()),
     );
-    Ok(page(&headers, "Webhook event", body))
+    Ok(page(&headers, "Request details", body))
 }
 
 #[derive(Deserialize)]

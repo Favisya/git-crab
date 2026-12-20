@@ -1,7 +1,10 @@
 use super::group_overview::{
     GroupPermissions, GroupSort, SharedGroups, SharedProjects, empty_page,
 };
+use super::web_connection::{Rows, Window};
 use super::{ApiRequest, Context, Result, graphql_error, internal};
+use crate::v4::packages::web as package_registry;
+use crate::v4::registry_repositories::web as registry;
 use crate::v4::{boards as storage, group_planning::Scope, groups};
 use async_graphql::{
     ComplexObject, ID, InputObject, InputValueError, InputValueResult, Object, Scalar, ScalarType,
@@ -209,6 +212,52 @@ pub(super) async fn group(ctx: &Context<'_>, full_path: ID) -> Result<Option<Gro
 )]
 #[Object(name = "Group")]
 impl GroupObject {
+    async fn container_repositories_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        registry::Scope::Group(self.0.id).count(ctx, "").await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn container_repositories(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+        sort: Option<registry::ContainerRepositorySort>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<Rows<registry::ContainerRepository>> {
+        let window = Window::new(first, last, after, before)?;
+        registry::Scope::Group(self.0.id)
+            .list(ctx, name, sort, window)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn packages(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<package_registry::PackageGroupSort>,
+        package_name: Option<String>,
+        package_type: Option<package_registry::PackageTypeEnum>,
+        package_version: Option<String>,
+        status: Option<package_registry::PackageStatus>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<package_registry::Packages> {
+        use async_graphql::InputType;
+        let filter = package_registry::Filter {
+            name: package_name,
+            version: package_version,
+            kind: package_type,
+            status,
+            sort: sort.map(|s| s.to_value().to_string()),
+        };
+        let window = Window::new(first, last, after, before)?;
+        package_registry::list(ctx, &self.0.full_path, true, filter, window).await
+    }
+
     #[graphql(complexity = "50 + child_complexity")]
     #[allow(clippy::too_many_arguments)]
     async fn merge_requests(

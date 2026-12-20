@@ -95,7 +95,7 @@ node tests/visual/check_web_inventory.cjs "$CE_CHECKOUT" "$OUT/routes.tsv" > "$O
 
 ## User page and Releases
 
-Use dedicated `webparity` accounts with that display name, no bio and the same avatar, such as [the default avatar](../../web/gitlab-ui/no_avatar.png). Disable external avatars on both servers. Use the private project and fixture above, with no releases. Install the Node test dependencies outside the checkout and point `CHROMIUM` to the same binary for both sides.
+Use dedicated `webparity` accounts with that display name, no bio and the same avatar. Disable external avatars on both servers. Use the private project and fixture above, with no releases. Install the Node test dependencies outside the checkout and point `CHROMIUM` to the same binary for both sides.
 
 ```sh
 export CHROMIUM=/usr/bin/chromium

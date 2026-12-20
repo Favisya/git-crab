@@ -1,4 +1,4 @@
-use super::forms::{HookForm, SECRET_MASK, badge, status_badge};
+use super::forms::{Delivery, HookForm, SECRET_MASK, Transport, badge, deliveries};
 use super::{Changes, Event, Hook, get_hook, maintain};
 use crate::{
     App,
@@ -300,13 +300,6 @@ impl<'a> View<'a> {
         .await
     }
 
-    fn token_input(&self) -> String {
-        format!(
-            r#"<input type="hidden" name="authenticity_token" value="{}">"#,
-            self.token
-        )
-    }
-
     fn form(&self, hook: Option<&Hook>) -> String {
         let initial = hook.map_or_else(
             || json!({"branch_filter_strategy":"all_branches","push_events":true}),
@@ -406,6 +399,7 @@ async fn index(
     }
     let body = format!(
         include_str!("../../../web/hooks/index.html"),
+        id = "webhooks",
         title = "Webhooks",
         docs = "/help/user/project/integrations/webhooks.md",
         tracking = "",
@@ -454,19 +448,22 @@ async fn edit(
     let root = &view.root;
     let mut rows = String::new();
     for event in events.iter().take(PAGE_SIZE as usize) {
-        write!(rows,r#"<tr><td>{}</td><td class="gl-hidden @sm/panel:gl-table-cell">{}</td><td>{:.2} sec</td>
-<td><time class="js-timeago" datetime="{at}">{at}</time></td>
-<td><a href="{root}/{hook_id}/hook_logs/{}">View details</a></td></tr>"#,
-            status_badge(&event.response_status),badge(trigger(&event.trigger),"neutral"),event.execution_duration,event.id,at=event.created_at.to_rfc3339()).unwrap();
+        rows.push_str(
+            &Delivery {
+                path: format!("{root}/{hook_id}/hook_logs/{}", event.id),
+                at: event.created_at,
+                duration: event.execution_duration,
+                status: &event.response_status,
+                trigger: trigger(&event.trigger),
+                attempt: None,
+            }
+            .row(),
+        );
     }
-    let after = if events.is_empty() {
-        r#"<div class="gl-text-center gl-mt-7"><h4>No webhook events</h4><p>Webhook events are displayed here.</p></div>"#.to_owned()
-    } else {
-        query.links(
-            &format!("{root}/{hook_id}/edit"),
-            events.len() > PAGE_SIZE as usize,
-        )
-    };
+    let links = query.links(
+        &format!("{root}/{hook_id}/edit"),
+        events.len() > PAGE_SIZE as usize,
+    );
     let body = format!(
         include_str!("../../../web/hooks/history.html"),
         title = "Webhook",
@@ -474,8 +471,7 @@ async fn edit(
         tracking = "",
         notice = query.notice(),
         form = view.form(Some(&hook)),
-        rows = rows,
-        empty = after
+        deliveries = deliveries(rows, &links)
     );
     view.render("Webhook", "projects:hooks:edit", &body).await
 }
@@ -489,9 +485,19 @@ fn trigger(value: &str) -> &str {
 
 async fn details(
     State(app): State<App>,
-    Path((owner, name, hook_id, event_id)): Path<EventPath>,
+    Path(path): Path<EventPath>,
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
+) -> WebResult<Response> {
+    render_details(app, path, uri, headers, None).await
+}
+
+async fn render_details(
+    app: App,
+    (owner, name, hook_id, event_id): EventPath,
+    uri: Uri,
+    headers: HeaderMap,
+    error: Option<&str>,
 ) -> WebResult<Response> {
     let mut auth = match read_context(&app, &headers, &uri, &format!("{owner}/{name}")).await? {
         Ok(auth) => auth,
@@ -509,24 +515,34 @@ async fn details(
     tx.commit().await.map_err(internal)?;
     let view = View::new(&app, &headers, &project, &actor, &session)?;
     let root = &view.root;
-    let pretty = |data: &Value| {
-        serde_json::to_string_pretty(data)
-            .map(|text| escape(&text))
-            .map_err(internal)
-    };
-    let body = format!(
-        r#"<h1 class="gl-heading-1">Request details</h1><form action="{root}/{hook_id}/hook_logs/{event_id}/retry" method="post">{}<button class="btn gl-button btn-confirm" type="submit">Resend Request</button> <a href="{root}/{hook_id}/edit">Back to webhook</a></form><p>POST {} · {}</p><p>Completed in {:.2} seconds ({})</p><hr><h2>Response</h2><p>{}</p><pre>{}</pre><h3>Headers</h3><pre>{}</pre><h2>Request</h2><pre>{}</pre><h3>Headers</h3><pre>{}</pre>"#,
-        view.token_input(),
-        escape(&event.url),
-        trigger(&event.trigger),
-        event.execution_duration,
-        event.created_at.format("%Y-%m-%d %H:%M:%S UTC"),
-        escape(&event.response_status),
-        escape(&event.response_body),
-        pretty(&event.response_headers)?,
-        pretty(&super::journal_payload(&event.request_data))?,
-        pretty(&event.request_headers)?
+    let mut body = Delivery {
+        path: format!("{root}/{hook_id}/hook_logs/{event_id}"),
+        trigger: trigger(&event.trigger),
+        at: event.created_at,
+        duration: event.execution_duration,
+        status: &event.response_status,
+        attempt: None,
+    }
+    .details(
+        &view.token,
+        &super::journal_payload(&event.request_data),
+        Some(Transport {
+            url: &event.url,
+            response: &event.response_body,
+            request_headers: &event.request_headers,
+            response_headers: &event.response_headers,
+        }),
+        None,
     );
+    if let Some(message) = error {
+        body.insert_str(
+            0,
+            &format!(
+                r#"<p class="gl-alert gl-alert-danger" role="alert">{}</p>"#,
+                escape(message)
+            ),
+        );
+    }
     view.render("Webhook logs", "projects:hook_logs:show", &body)
         .await
 }
@@ -625,6 +641,7 @@ async fn change(
 async fn retry(
     State(app): State<App>,
     Path((owner, name, hook, event)): Path<EventPath>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(fields): Form<Vec<(String, String)>>,
 ) -> WebResult<Response> {
@@ -632,8 +649,8 @@ async fn retry(
     let project = write_context(&app, &headers, &format!("{owner}/{name}"), &fields).await?;
     let root = root(&app, &project)?;
     let response = super::resend(
-        State(app),
-        headers,
+        State(app.clone()),
+        headers.clone(),
         Path((project.api_id.to_string(), hook, event)),
     )
     .await
@@ -646,19 +663,13 @@ async fn retry(
             .await
             .map_err(internal)?;
         let reason: Value = serde_json::from_slice(&payload).map_err(internal)?;
-        let message = escape(
-            reason["message"]
-                .as_str()
-                .unwrap_or("Webhook delivery failed."),
-        );
-        let body = format!(
-            r#"<h1>Request details</h1><p role="alert">{message}</p><a href="{root}/{hook}/hook_logs/{event}">Return to request details</a>"#
-        );
-        return Ok((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            auxiliary_page(&HeaderMap::new(), "Webhook logs", &body, false, ""),
-        )
-            .into_response());
+        let message = reason["message"]
+            .as_str()
+            .unwrap_or("Webhook delivery failed.");
+        let mut response =
+            render_details(app, (owner, name, hook, event), uri, headers, Some(message)).await?;
+        *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+        return Ok(response);
     }
     Ok(response)
 }

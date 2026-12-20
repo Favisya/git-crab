@@ -49,15 +49,21 @@ pub(super) async fn load(repo: &Repo, commit: &str, path: &str) -> WebResult<Opt
     if !supports_path(path) {
         return Ok(None);
     }
-    read_text(repo, commit, path).await
+    read_text(repo, commit, path, MARKDOWN_LIMIT).await
 }
 
-pub(super) async fn read_text(repo: &Repo, commit: &str, path: &str) -> WebResult<Option<String>> {
+pub(super) async fn read_text(
+    repo: &Repo,
+    commit: &str,
+    path: &str,
+    limit: u64,
+) -> WebResult<Option<String>> {
     let blob = lookup_blob(repo, commit, path).await?;
-    let bytes = repo
-        .read(&["cat-file", "blob", &blob.id], MARKDOWN_LIMIT)
-        .await?;
-    Ok(source(&bytes).map(str::to_owned))
+    let bytes = repo.read(&["cat-file", "blob", &blob.id], limit).await?;
+    if bytes.is_empty() || bytes.contains(&0) || pointer(&bytes).is_some() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(bytes).ok())
 }
 
 pub(super) async fn page(repo: &Repo, commit: &str, path: &str) -> WebResult<Response> {

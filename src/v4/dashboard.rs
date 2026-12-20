@@ -91,12 +91,12 @@ pub fn routes() -> Router<App> {
         .route("/-/autocomplete/users", get(super::profiles::list))
         .route("/-/autocomplete/award_emojis", get(search::reactions))
         .route("/search", get(search::results))
+        .route("/search/count", get(search::count))
         .route("/search/autocomplete", get(search::autocomplete))
         .route(
             "/{owner}/{project}/-/files/{*reference}",
             get(search::files),
         )
-        .route("/assets/dashboard.css", get(css))
         .route(
             "/-/emojis/4/emojis.json",
             get(|| async {
@@ -106,7 +106,6 @@ pub fn routes() -> Router<App> {
                 )
             }),
         )
-        .route("/assets/dashboard.js", get(script))
         .route("/api/dashboard/activity", get(activity::list))
         .route("/{owner}/{project}/-/activity", get(activity::project_feed))
         .merge(super::profiles::routes())
@@ -149,7 +148,7 @@ async fn explore_page(
     if path.path() == "/explore" {
         return Ok(axum::response::Redirect::temporary("/explore/projects").into_response());
     }
-    Ok(web::page(&headers))
+    Ok(web::dashboard(&headers))
 }
 
 async fn dashboard_page(
@@ -190,20 +189,6 @@ async fn dashboard_page(
         return Ok(axum::response::Redirect::temporary(&path).into_response());
     }
     web::home(State(app), headers).await
-}
-
-async fn css() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../web/dashboard.css"),
-    )
-}
-
-async fn script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../web/dashboard.js"),
-    )
 }
 
 #[derive(Deserialize)]

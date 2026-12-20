@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub(super) mod item;
 pub(super) use item::MergeRequestObject;
 pub(super) mod pipeline_tab;
+pub(super) mod reviewers;
 pub(super) mod todos;
 
 const GLOBAL_PREFIX: &str = "gid://gitlab/MergeRequest/";

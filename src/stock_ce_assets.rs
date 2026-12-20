@@ -1,4 +1,6 @@
 //! Verified stock GitLab CE browser assets for standalone pages.
+mod blob_controls;
+mod delivery;
 mod user_select;
 
 use std::{
@@ -168,8 +170,8 @@ pub(crate) fn scripts_excluding(entries: &[&str], base: &str) -> String {
     entries
         .iter()
         .flat_map(|name| &MANIFEST.entrypoints[*name].assets)
-        .filter(|file| seen.insert(file.as_str()) && !base.contains(file.as_str()))
-        .map(|file| user_select::filename(file))
+        .map(|file| blob_controls::filename(user_select::filename(file)))
+        .filter(|file| seen.insert(*file) && !base.contains(*file))
         .map(|file| format!(r#"<script defer src="/assets/webpack/{file}"></script>"#))
         .collect()
 }
@@ -203,6 +205,7 @@ impl Assets {
             });
         }
         user_select::install(&mut assets)?;
+        blob_controls::install(&mut assets)?;
         assets.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         Ok(Self {
             assets,
@@ -304,14 +307,14 @@ impl Assets {
             let body = asset.body.clone();
             let tag = axum::http::HeaderValue::from_str(&asset.etag).expect("SHA-256 ETag");
             let mime = asset.mime;
+            let cache = std::sync::Arc::new(delivery::Cache::default());
             router = router.route(
                 &asset.path,
                 get(move |headers: HeaderMap| {
                     let body = body.clone();
                     let tag = tag.clone();
-                    async move {
-                        crate::gitlab_ui::response(body, mime, tag, CACHE_CONTROL, false, &headers)
-                    }
+                    let cache = cache.clone();
+                    async move { cache.serve(&headers, body, mime, tag) }
                 }),
             );
         }
@@ -348,6 +351,7 @@ fn asset_type(path: &str) -> Option<&'static str> {
                 | "webpack"
                 | "lazy_bundles"
                 | "illustrations"
+                | "sprite_icons"
                 | "blooms"
         ) {
             return None;
@@ -365,6 +369,7 @@ fn asset_type(path: &str) -> Option<&'static str> {
         "png" => Some("image/png"),
         "svg" => Some("image/svg+xml"),
         "woff2" => Some("font/woff2"),
+        "ttf" if relative.starts_with("webpack/") => Some("font/ttf"),
         _ => None,
     }
 }

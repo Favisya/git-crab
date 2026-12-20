@@ -1,7 +1,10 @@
+use self::web_connection::{Rows, Window};
 use super::{
     Project, READABLE_PROJECTS, VISIBLE_PROJECTS, environments, pages::graphql as pages,
     pipeline_schedules, snippets::graphql as snippet_content,
 };
+use crate::v4::packages::web as package_registry;
+use crate::v4::registry_repositories::web as registry;
 use crate::{
     App,
     access::{Permission, WebError, internal},
@@ -29,6 +32,7 @@ mod blob_merge_requests;
 pub(super) mod boards;
 mod branch_rules;
 mod ci_settings;
+mod commit_references;
 mod dashboard_merge_requests;
 mod environment_changes;
 mod environment_history;
@@ -37,6 +41,7 @@ mod home;
 mod job_actions;
 mod label_update;
 mod mr_list;
+pub(super) mod web_connection;
 mod wiki;
 pub(super) use mr_list::item::TaskCompletionStatus;
 use mr_list::todos;
@@ -219,6 +224,22 @@ struct Query;
 
 #[Object]
 impl Query {
+    async fn container_repository(
+        &self,
+        ctx: &Context<'_>,
+        id: registry::ContainerId,
+    ) -> Result<Option<registry::ContainerRepository>> {
+        registry::detail(ctx, id).await
+    }
+
+    async fn package(
+        &self,
+        ctx: &Context<'_>,
+        id: package_registry::PackageId,
+    ) -> Result<package_registry::Node> {
+        package_registry::detail(ctx, id).await
+    }
+
     async fn ci_application_settings(
         &self,
         ctx: &Context<'_>,
@@ -715,6 +736,59 @@ struct ProjectPermissions {
 
 #[Object(name = "Project")]
 impl ProjectObject {
+    async fn container_repositories_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        registry::Scope::Project(self.0.id).count(ctx, "").await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn container_repositories(
+        &self,
+        ctx: &Context<'_>,
+        name: Option<String>,
+        sort: Option<registry::ContainerRepositorySort>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<Rows<registry::ContainerRepository>> {
+        let window = Window::new(first, last, after, before)?;
+        registry::Scope::Project(self.0.id)
+            .list(ctx, name, sort, window)
+            .await
+    }
+
+    async fn container_tags_expiration_policy(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<registry::ContainerTagsExpirationPolicy>> {
+        registry::expiration(ctx, &self.0).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn packages(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<package_registry::PackageSort>,
+        package_name: Option<String>,
+        package_type: Option<package_registry::PackageTypeEnum>,
+        package_version: Option<String>,
+        status: Option<package_registry::PackageStatus>,
+        first: Option<i32>,
+        last: Option<i32>,
+        after: Option<String>,
+        before: Option<String>,
+    ) -> Result<package_registry::Packages> {
+        use async_graphql::InputType;
+        let filter = package_registry::Filter {
+            name: package_name,
+            version: package_version,
+            kind: package_type,
+            status,
+            sort: sort.map(|s| s.to_value().to_string()),
+        };
+        let window = Window::new(first, last, after, before)?;
+        package_registry::list(ctx, &self.0.api_id.to_string(), false, filter, window).await
+    }
+
     async fn ci_cd_settings(
         &self,
         ctx: &Context<'_>,
@@ -1291,6 +1365,23 @@ impl ProjectObject {
         })
     }
 
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn commit_references(
+        &self,
+        ctx: &Context<'_>,
+        commit_sha: String,
+    ) -> Result<Option<commit_references::CommitReferences>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let (_, repo) = super::open_repository(&request.app, request.actor.clone(), self.0.clone())
+            .map_err(graphql_error)?;
+        commit_references::CommitReferences::load(&repo, &commit_sha)
+            .await
+            .map(Some)
+    }
+
     async fn repository(&self, ctx: &Context<'_>) -> Result<Option<repository::RepositoryObject>> {
         if !self.0.code_visible() {
             return Ok(None);
@@ -1452,10 +1543,15 @@ impl ProjectObject {
         pipeline_needs::project_job(ctx, &self.0, id).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn jobs(
         &self,
         ctx: &Context<'_>,
         with_artifacts: Option<bool>,
+        statuses: Option<Vec<pipeline_needs::CiJobStatus>>,
+        sources: Option<Vec<pipeline_needs::CiJobSource>>,
+        name: Option<String>,
+        kind: Option<pipeline_needs::CiJobKind>,
         first: Option<i32>,
         last: Option<i32>,
         after: Option<String>,
@@ -1464,11 +1560,19 @@ impl ProjectObject {
         pipeline_needs::artifact_management::jobs(
             ctx,
             &self.0,
-            with_artifacts,
-            first,
-            last,
-            after,
-            before,
+            pipeline_needs::artifact_management::Filter {
+                with_artifacts,
+                statuses,
+                sources,
+                name,
+                kind,
+            },
+            mr_list::Pagination {
+                first,
+                last,
+                after,
+                before,
+            },
         )
         .await
     }
@@ -2188,6 +2292,7 @@ impl DetailedStatus {
 
 #[derive(SimpleObject)]
 struct StatusAction {
+    method: &'static str,
     id: String,
     icon: &'static str,
     path: String,
@@ -2709,6 +2814,21 @@ struct Mutation;
 
 #[Object]
 impl Mutation {
+    async fn destroy_packages(
+        &self,
+        ctx: &Context<'_>,
+        input: package_registry::DeletePackages,
+    ) -> Result<package_registry::Deleted> {
+        package_registry::delete_packages(ctx, input).await
+    }
+    async fn destroy_package_files(
+        &self,
+        ctx: &Context<'_>,
+        input: package_registry::DeleteFiles,
+    ) -> Result<package_registry::Deleted> {
+        package_registry::delete_files(ctx, input).await
+    }
+
     async fn project_ci_cd_settings_update(
         &self,
         ctx: &Context<'_>,
@@ -2817,6 +2937,22 @@ impl Mutation {
         input: todos::TodosInput,
     ) -> Result<todos::TodosPayload> {
         todos::change_many(ctx, input, todos::Change::Unsnooze).await
+    }
+
+    async fn commit_create(
+        &self,
+        ctx: &Context<'_>,
+        input: super::pages::wizard::CommitCreateInput,
+    ) -> Result<super::pages::wizard::CommitCreatePayload> {
+        super::pages::wizard::commit(ctx, input).await
+    }
+
+    async fn pages_mark_onboarding_complete(
+        &self,
+        ctx: &Context<'_>,
+        input: super::pages::wizard::PagesMarkOnboardingCompleteInput,
+    ) -> Result<super::pages::wizard::PagesMarkOnboardingCompletePayload> {
+        super::pages::wizard::onboarding(ctx, input).await
     }
 
     async fn delete_pages_deployment(
@@ -3014,6 +3150,14 @@ impl Mutation {
         input: work_items::detail::notes::DestroyNoteInput,
     ) -> Option<work_items::detail::notes::DestroyNotePayload> {
         mutation_payload(ctx, work_items::detail::notes::destroy(ctx, input).await)
+    }
+
+    async fn merge_request_set_reviewers(
+        &self,
+        ctx: &Context<'_>,
+        input: mr_list::reviewers::MergeRequestSetReviewersInput,
+    ) -> Result<mr_list::reviewers::MergeRequestSetReviewersPayload> {
+        mr_list::reviewers::set(ctx, input).await
     }
 
     async fn award_emoji_toggle(

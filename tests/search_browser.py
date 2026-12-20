@@ -1,0 +1,96 @@
+"""CE Basic Search, sidebar counts, scoped results and confidential work items."""
+
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from playwright.sync_api import expect, sync_playwright
+
+import smoke
+from work_item_session import password, sign_in
+
+
+def exercise(root, env):
+    with smoke.cluster(root, env) as db:
+        env = env | {"DATABASE_URL": db}
+        owner = smoke.run(smoke.BINARY, "create-user", "owner", env=env).stdout.decode().strip()
+        smoke.run(smoke.BINARY, "create-user", "atlasreader", env=env)
+        with smoke.application(root, env) as base, sync_playwright() as driver:
+            def create(endpoint, data):
+                code, raw = smoke.api(base, "/api/v4/" + endpoint, "Bearer " + owner, "POST", data)
+                assert code == 201, (endpoint, code)
+                return json.loads(raw)
+
+            group = create("groups", {"name": "Atlas team", "path": "atlasspace"})
+            private = create("projects", {"namespace_id": group["id"], "name": "atlasprivate",
+                                          "initialize_with_readme": True})
+            public = create("projects", {"name": "atlaspublic", "visibility": "public",
+                                         "initialize_with_readme": True})
+            project = "projects/" + str(private["id"])
+            other = "projects/" + str(public["id"])
+            create(project + "/issues", {"title": "Atlas private work"})
+            create(project + "/repository/files/change", {
+                "branch": "topic", "start_branch": "main", "content": "change", "commit_message": "Start review",
+            })
+            create(project + "/merge_requests", {
+                "title": "Atlas review", "source_branch": "topic", "target_branch": "main",
+            })
+            create(project + "/milestones", {"title": "Atlas milestone"})
+            create(other + "/issues", {"title": "Atlas public work"})
+            create(other + "/issues", {"title": "Atlas <private>", "confidential": True})
+
+            browser = driver.chromium.launch(executable_path=env.get("CHROMIUM"))
+            page = browser.new_page(base_url=base, locale="en-US")
+            sign_in(page, base, "owner", password(env, "owner"))
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            start = "/search?search=atlas"
+            page.get_by_test_id("super-topbar-search-button").click()
+            page.get_by_test_id("global-search-input").fill("atlas")
+            page.locator('a[href*="/search?"][href*="search=atlas"]').first.click()
+            expect(page.locator("body")).to_have_attribute("data-page", "search:show")
+            results = page.locator(".js-search-results")
+            expect(results).to_contain_text("atlasprivate")
+            expect(results).to_contain_text("atlaspublic")
+            tabs = page.get_by_test_id("search-filter")
+            expect(tabs).to_contain_text("Work items")
+            for scope, text, count in [
+                ("groups", "Atlas team", "1"),
+                ("work_items", "Atlas <private>", "3"),
+                ("merge_requests", "Atlas review", "1"),
+                ("milestones", "Atlas milestone", "1"),
+                ("users", "atlasreader", "1"),
+            ]:
+                response = page.request.get(f"/search/count?search=atlas&scope={scope}")
+                assert response.ok and response.json()["count"] == count, scope
+                tabs.locator(f'a[href*="scope={scope}"]').click()
+                expect(results).to_contain_text(text)
+            page.goto(start + f"&project_id={private['id']}&scope=work_items")
+            expect(results).to_contain_text("Atlas private work")
+            expect(results).not_to_contain_text("Atlas public work")
+            page.goto(start + "&scope=work_items&confidential=yes")
+            expect(results).to_contain_text("Atlas <private>")
+            expect(results).not_to_contain_text("Atlas public work")
+            page.goto(start + "&scope=merge_requests&state=closed")
+            expect(page.get_by_role("heading", name="No results found")).to_be_visible()
+            guest = browser.new_page(base_url=base, locale="en-US")
+            guest.goto(start)
+            expect(guest.locator(".js-search-results")).to_contain_text("atlaspublic")
+            expect(guest.locator(".js-search-results")).not_to_contain_text("atlasprivate")
+            guest.goto(start + "&scope=work_items")
+            expect(guest.locator(".js-search-results")).to_contain_text("Atlas public work")
+            assert "Atlas private work" not in guest.content() and "Atlas &lt;private&gt;" not in guest.content()
+            assert guest.request.get("/search/count?search=atlas&scope=work_items").json()["count"] == "1"
+            assert guest.request.get(start + f"&project_id={private['id']}").status == 404
+            assert guest.request.get(start + "&scope=users").status == 404
+            page.goto("/search?search=%3Cscript%3E")
+            expect(page.get_by_test_id("empty-state-description")).to_contain_text("<script>")
+            assert not errors, errors
+            browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="gitcrab-search-") as directory:
+        exercise(Path(directory), os.environ.copy())
+    print("PASS: CE search tabs, counts, filters, project context, guest and confidential visibility")

@@ -1,0 +1,83 @@
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">Pages</h1>
+</div>
+<div class="gl-text-subtle gl-w-full">
+With GitCrab Pages you can host your static website directly from your GitCrab repository. <a href="/help/user/project/pages/_index.md" target="_blank" rel="noopener noreferrer">How do I publish my site with Pages?</a>
+</div>
+</header>
+<ul class="js-pages-tabs nav gl-tabs-nav" role="tablist">
+<li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item active gl-tab-nav-item-active" href="#overview" aria-controls="overview">Overview</a></li>
+<li role="presentation" class="nav-item"><a role="tab" class="nav-link gl-tab-nav-item" href="#domains-settings" aria-controls="domains-settings">Domains &amp; settings</a></li>
+</ul>
+<div class="tab-content gl-tab-content gl-pt-5">
+<div class="tab-pane active" id="overview">
+<div id="js-pages" data-full-path="{path}" data-primary-domain=""></div>
+</div>
+<div class="tab-pane" id="domains-settings">
+<div class="gl-flex gl-flex-col gl-gap-5">
+<section class="gl-mt-5 crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="crud">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3 gl-min-h-10">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Domains</h2>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<span class="gl-text-subtle">Support for domains and certificates is disabled. Ask your GitCrab administrator to enable it.</span>
+</div>
+</section>
+<section class="crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="access-page-container">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3 gl-min-h-10">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Access pages
+<span class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle gl-font-normal" data-testid="crud-count">
+<svg class="s16 gl-fill-icon-subtle" data-testid="doc-text-icon"><use href="{sprite}#doc-text"></use></svg>
+<span>1</span></span></h2>
+{regenerate}
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<ul class="content-list"><li><a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a></li></ul>
+</div>
+{access}
+</section>
+<section class="crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="crud">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3 gl-min-h-10">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Settings</h2>
+</header>
+<div class="crud-body gl-grow gl-p-3 gl-bg-default gl-rounded-lg forced-colors:gl-border contrast-more:gl-border" data-testid="crud-body">
+<form class="gl-inline-block" action="/{path}/-/pages#domains-settings" method="post">
+<input type="hidden" name="authenticity_token" value="{token}">
+<input type="hidden" name="action" value="save">
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input class="custom-control-input" type="checkbox" value="true" name="https" id="project_pages_https_only"{https}>
+<label class="custom-control-label label-bold" for="project_pages_https_only"><span>Force HTTPS (requires valid certificates)</span></label>
+</div>
+<p class="gl-text-subtle gl-pl-6">When enabled, all access to domains will use HTTPS. Requires valid certificates for all domains. <a href="/help/user/project/pages/custom_domains_ssl_tls_certification/_index.md#force-https-for-gitlab-pages-websites" target="_blank" rel="noopener noreferrer">How does HTTPS redirection work?</a></p>
+</div>
+<div class="form-group">
+<div class="gl-form-checkbox custom-control custom-checkbox">
+<input class="custom-control-input" type="checkbox" value="true" name="unique" id="project_project_setting_attributes_pages_unique_domain_enabled"{unique}>
+<label class="custom-control-label label-bold" for="project_project_setting_attributes_pages_unique_domain_enabled"><span>Use unique domain</span></label>
+</div>
+<p class="gl-text-subtle gl-pl-6">When enabled, adds a unique identifier to your domain. When disabled, uses your namespace as the domain. <a href="/help/user/project/pages/custom_domains_ssl_tls_certification/_index.md#set-up-a-custom-domain" target="_blank" rel="noopener noreferrer">How do Pages URLs work?</a></p>
+</div>
+<div class="gl-mt-3">
+<button class="gl-button btn btn-md btn-confirm" type="submit"><span class="gl-button-text">Save changes</span></button>
+</div>
+</form>
+</div>
+</section>
+<section class="crud gl-flex gl-flex-col gl-bg-strong gl-border gl-border-transparent gl-rounded-xl gl-px-2 gl-pb-2 contrast-more:gl-border-strong" data-testid="crud">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3 gl-min-h-10">
+<h2 class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading" data-testid="crud-title">Delete Pages</h2>
+</header>
+<div class="crud-body gl-grow gl-rounded-lg !gl-m-0 gl-p-5 gl-bg-feedback-danger" data-testid="crud-body">
+<p>This action will permanently delete all Pages deployments. This is permanent and cannot be undone. To deploy this Pages site again, run a new pipeline.</p>
+<form action="/{path}/-/pages" method="post">
+<input type="hidden" name="authenticity_token" value="{token}">
+<input type="hidden" name="action" value="remove">
+<button data-confirm="Are you sure?" data-title="Delete Pages" data-confirm-btn-variant="danger" class="gl-button btn btn-md btn-danger" aria-label="Delete Pages" type="submit"><span class="gl-button-text">Delete Pages</span></button>
+</form>
+</div>
+</section>
+</div>
+</div>
+</div>

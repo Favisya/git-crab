@@ -58,6 +58,7 @@ impl CiStage {
                 .remove(b'~');
             let stage = percent_encoding::utf8_percent_encode(&self.name, STAGE_PATH);
             status.action = Some(StatusAction {
+                method: "post",
                 id: format!("Ci::Stage-{group}-{}", self.key),
                 icon: "play",
                 path: format!("{}/stages/{stage}/play_manual", self.pipeline_path),
@@ -101,6 +102,7 @@ impl CiGroup {
 
 #[derive(SimpleObject)]
 pub(super) struct CiJobConnection {
+    count: i64,
     nodes: Vec<CiJob>,
     page_info: Option<PageInfo>,
 }
@@ -138,7 +140,7 @@ struct CiJobArtifactConnection {
 }
 
 #[derive(Clone, Copy, Enum, Eq, PartialEq)]
-enum CiJobKind {
+pub(super) enum CiJobKind {
     Build,
     Bridge,
 }
@@ -219,7 +221,10 @@ struct CiManualVariableConnection {
 }
 
 #[derive(Clone, Copy, Enum, Eq, PartialEq)]
-enum CiJobStatus {
+pub(super) enum CiJobStatus {
+    WaitingForResource,
+    Preparing,
+    WaitingForCallback,
     Created,
     Pending,
     Running,
@@ -230,6 +235,32 @@ enum CiJobStatus {
     Canceled,
     Manual,
     Scheduled,
+}
+
+#[derive(Clone, Copy, Enum, Eq, PartialEq)]
+pub(super) enum CiJobSource {
+    Push,
+    Web,
+    Trigger,
+    Schedule,
+    Api,
+    External,
+    Pipeline,
+    Chat,
+    Webide,
+    MergeRequestEvent,
+    ExternalPullRequestEvent,
+    ParentPipeline,
+    ContainerRegistryPush,
+    Unknown,
+}
+
+#[derive(SimpleObject)]
+struct JobPermissions {
+    read_build: bool,
+    read_job_artifacts: bool,
+    update_build: bool,
+    cancel_build: bool,
 }
 
 #[derive(SimpleObject)]
@@ -292,6 +323,72 @@ impl CiJob {
             "scheduled" => CiJobStatus::Scheduled,
             _ => return None,
         })
+    }
+
+    async fn stage(&self) -> Option<&CiStage> {
+        self.inventory.as_ref().map(|row| &row.stage)
+    }
+
+    async fn allow_failure(&self) -> bool {
+        self.allow_failure
+    }
+
+    async fn tags(&self) -> Option<&[String]> {
+        self.inventory.as_ref().map(|row| row.tags.as_slice())
+    }
+
+    async fn created_by_tag(&self) -> bool {
+        self.inventory.as_ref().is_some_and(|row| row.tag)
+    }
+
+    async fn triggered(&self) -> bool {
+        self.presentation.source == "trigger"
+    }
+
+    async fn active(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            "created" | "running" | "pending" | "canceling"
+        )
+    }
+
+    async fn stuck(&self) -> bool {
+        self.inventory.as_ref().is_some_and(|row| row.stuck)
+    }
+
+    async fn coverage(&self) -> Option<f64> {
+        None
+    }
+
+    async fn cancelable(&self) -> bool {
+        cancelable(&self.status) && !self.retried
+    }
+
+    async fn retryable(&self) -> bool {
+        !self.retried && matches!(self.status.as_str(), "success" | "failed" | "canceled")
+    }
+
+    async fn duration(&self) -> Option<f64> {
+        let start = self.started_at.as_ref()?.0;
+        let end = self
+            .inventory
+            .as_ref()?
+            .finished_at
+            .as_ref()
+            .map_or_else(Utc::now, |t| t.0);
+        Some((end - start).num_milliseconds().max(0) as f64 / 1000.0)
+    }
+
+    async fn user_permissions(&self) -> JobPermissions {
+        JobPermissions {
+            read_build: true,
+            read_job_artifacts: self
+                .inventory
+                .as_ref()
+                .is_some_and(|row| row.can_read_files),
+            update_build: self.presentation.can_manage,
+            cancel_build: self.presentation.can_manage,
+        }
     }
 
     async fn playable(&self) -> bool {
@@ -662,6 +759,7 @@ pub(super) async fn pipeline_jobs(
     // The coordinator accepts ZIP archives. Ordinary archives never match a security report filter.
     if security_report_types.is_some_and(|types| !types.is_empty()) {
         return Ok(Some(CiJobConnection {
+            count: 0,
             nodes: Vec::new(),
             page_info: None,
         }));
@@ -700,6 +798,7 @@ pub(super) async fn pipeline_jobs(
         can_manage,
     });
     Ok(Some(CiJobConnection {
+        count: rows.len() as i64,
         nodes: rows
             .into_iter()
             .map(|job| CiJob::new(job, presentation.clone()))
@@ -1085,6 +1184,7 @@ impl CiJob {
                     icon
                 };
                 status.action = Some(StatusAction {
+                    method: "post",
                     id: format!("Ci::{presenter}-{group}-{number}"),
                     path: format!("{job_path}/{route}"),
                     icon,
@@ -1205,6 +1305,7 @@ fn stage_groups(
                             size: jobs.len(),
                             key: group_key,
                             jobs: CiJobConnection {
+                                count: jobs.len() as i64,
                                 nodes: jobs,
                                 page_info: None,
                             },

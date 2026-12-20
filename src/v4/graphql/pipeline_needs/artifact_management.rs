@@ -1,6 +1,9 @@
+use super::super::mr_list::Pagination;
 use super::{
-    ApiRequest, CiJob, CiJobArtifact, CiJobArtifactConnection, CiJobConnection, GraphJob,
-    JobPresentation, Pipeline, Project, Time, graphql_error, internal, pipeline_job_project,
+    ApiRequest, CiGroupConnection, CiJob, CiJobArtifact, CiJobArtifactConnection, CiJobConnection,
+    CiJobKind, CiJobSource, CiJobStatus, CiStage, GraphJob, JobPresentation, Pipeline, Project,
+    Repo, Time, graphql_error, internal, may_manage_jobs, pipeline_create, pipeline_for,
+    pipeline_job_project,
 };
 use crate::{
     access::{Permission, authenticated_v4, lock_token, missing},
@@ -108,6 +111,11 @@ impl ScalarType for ArtifactId {
 
 pub(super) struct Inventory {
     pub pipeline: Pipeline,
+    pub can_read_files: bool,
+    pub stage: CiStage,
+    pub tags: Vec<String>,
+    pub tag: bool,
+    pub stuck: bool,
     pub reference: String,
     pub reference_path: String,
     pub sha: String,
@@ -124,6 +132,12 @@ struct JobRow {
     pipeline: i64,
     iid: i64,
     pipeline_status: String,
+    writable: bool,
+    branch: String,
+    tag: bool,
+    tags: Vec<String>,
+    stuck: bool,
+    can_read_files: bool,
     source: String,
     reference: String,
     sha: String,
@@ -138,14 +152,32 @@ struct FileRow {
     expires_at: Option<DateTime<Utc>>,
 }
 
+pub(in crate::v4::graphql) struct Filter {
+    pub with_artifacts: Option<bool>,
+    pub statuses: Option<Vec<CiJobStatus>>,
+    pub sources: Option<Vec<CiJobSource>>,
+    pub name: Option<String>,
+    pub kind: Option<CiJobKind>,
+}
+
+fn values(items: Option<Vec<impl async_graphql::InputType>>) -> Option<Vec<String>> {
+    items.filter(|v| !v.is_empty()).map(|v| {
+        v.into_iter()
+            .map(|item| item.to_value().to_string().to_ascii_lowercase())
+            .collect()
+    })
+}
+
 pub(in crate::v4::graphql) async fn jobs(
     ctx: &Context<'_>,
     project: &Project,
-    with_artifacts: Option<bool>,
-    first: Option<i32>,
-    last: Option<i32>,
-    after: Option<String>,
-    before: Option<String>,
+    filter: Filter,
+    Pagination {
+        first,
+        last,
+        after,
+        before,
+    }: Pagination,
 ) -> Result<Option<CiJobConnection>> {
     let request = ctx.data::<ApiRequest>()?;
     let path = format!("{}/{}", project.owner, project.name);
@@ -181,32 +213,69 @@ pub(in crate::v4::graphql) async fn jobs(
     if access < i16::from(Permission::Read.level()) {
         return Ok(None);
     }
+    // A job can be visible even when its artifacts require a higher role.
+    // On the artifacts page filter the entire inventory before pagination.
+    let statuses = values(filter.statuses);
+    let sources = values(filter.sources);
+    let predicate = "FROM ci_jobs j JOIN ci_pipelines c ON c.id=j.pipeline_id
+        JOIN projects p ON p.id=c.project_id
+        WHERE c.project_id=$1
+          AND ($3::boolean IS NULL OR (j.artifact_access<=$2 AND $3=(
+              EXISTS(SELECT FROM ci_job_artifacts a WHERE a.job_id=j.id)
+              OR EXISTS(SELECT FROM ci_job_dotenv_reports d WHERE d.job_id=j.id))))
+          AND ($4::text[] IS NULL OR j.status=ANY($4))
+          AND ($5::text[] IS NULL OR c.source=ANY($5))
+          AND ($6::text IS NULL OR j.name=$6)
+          AND (j.bridge_includes IS NOT NULL)=$7";
+    let args = || {
+        use sqlx::Arguments;
+        let mut args = sqlx::postgres::PgArguments::default();
+        args.add(project.id)?;
+        args.add(access)?;
+        args.add(filter.with_artifacts)?;
+        args.add(&statuses)?;
+        args.add(&sources)?;
+        args.add(&filter.name)?;
+        args.add(filter.kind == Some(CiJobKind::Bridge))?;
+        Ok::<_, sqlx::error::BoxDynError>(args)
+    };
+    let count = if ctx.look_ahead().field("count").exists() {
+        sqlx::query_scalar_with(
+            &format!("SELECT count(*) {predicate}"),
+            args().map_err(|e| Error::new(e.to_string()))?,
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?
+    } else {
+        0
+    };
+    let fields = ctx.look_ahead().field("nodes");
+    if !fields.exists() && !ctx.look_ahead().field("pageInfo").exists() {
+        return Ok(Some(CiJobConnection {
+            count,
+            nodes: Vec::new(),
+            page_info: None,
+        }));
+    }
     let order = if is_backward { "ASC" } else { "DESC" };
-    let mut rows: Vec<JobRow> = sqlx::query_as(&format!(
+    let mut rows: Vec<JobRow> = sqlx::query_as_with(&format!(
         "SELECT j.id,j.name,j.stage,j.stage_index,j.status,j.allow_failure,j.failure_reason,
-            j.needs,j.scheduled_at,j.created_at,j.started_at,j.manual_job,j.retried,
+            j.needs,j.scheduled_at,j.created_at,j.started_at,j.manual_job,j.retried,j.tags,
             ci_job_has_outdated_deployment(j.id) AS outdated_deployment,
-            false AS is_bridge,false AS linked,NULL::text AS downstream_path,
-            c.id AS pipeline,c.iid,c.status AS pipeline_status,c.source,
+            j.bridge_includes IS NOT NULL AS is_bridge,j.downstream_pipeline_id IS NOT NULL AS linked,NULL::text AS downstream_path,
+            c.id AS pipeline,c.iid,c.status AS pipeline_status,c.source,c.branch,c.tag,
+            NOT c.imported_history AND NOT p.archived AND p.deletion_marked_at IS NULL
+                AND NOT forge_group_pending_deletion(p.namespace_id) AS writable,
+            j.status='pending' AND NOT j.retried AND NOT forge_job_has_online_runner(c.project_id,c.protected_ref,j.tags) AS stuck,
+            j.artifact_access<=$2 AS can_read_files,
             coalesce(c.merge_request_ref,c.branch) AS reference,c.sha,j.finished_at
-         FROM ci_jobs j JOIN ci_pipelines c ON c.id=j.pipeline_id
-         WHERE c.project_id=$1 AND j.bridge_includes IS NULL AND j.artifact_access<=$2
-           AND ($3::bigint IS NULL OR j.id<$3) AND ($4::bigint IS NULL OR j.id>$4)
-           AND ($6::boolean IS NULL OR $6=(
-                EXISTS(SELECT FROM ci_job_artifacts a WHERE a.job_id=j.id)
-                OR EXISTS(SELECT FROM ci_job_dotenv_reports d WHERE d.job_id=j.id)))
-         ORDER BY j.id {order} LIMIT $5",
-    ))
-    .bind(project.id)
-    .bind(access)
-    .bind(after)
-    .bind(before)
-    .bind(limit as i64 + 1)
-    .bind(with_artifacts)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(internal)
-    .map_err(graphql_error)?;
+         {predicate} AND ($8::bigint IS NULL OR j.id<$8) AND ($9::bigint IS NULL OR j.id>$9)
+         ORDER BY j.id {order} LIMIT $10",
+    ),args().map_err(|e| Error::new(e.to_string()))?)
+    .bind(after).bind(before).bind(limit as i64 + 1)
+    .fetch_all(&mut *tx).await.map_err(internal).map_err(graphql_error)?;
     let more = rows.len() > limit;
     rows.truncate(limit);
     if is_backward {
@@ -214,22 +283,60 @@ pub(in crate::v4::graphql) async fn jobs(
     }
     let path = format!("/{path}");
     let mut nodes = Vec::with_capacity(rows.len());
+    let mut builds = Vec::with_capacity(rows.len());
     for row in rows {
         let job_path = format!("{path}/-/jobs/{}", row.job.id);
-        let files = files(&mut tx, row.job.id, &job_path)
-            .await
-            .map_err(graphql_error)?;
+        let files = if row.can_read_files {
+            files(&mut tx, row.job.id, &job_path)
+                .await
+                .map_err(graphql_error)?
+        } else {
+            Vec::new()
+        };
+        builds.push((row, files, job_path));
+    }
+    tx.commit().await.map_err(internal).map_err(graphql_error)?;
+    let parent = fields.field("pipeline");
+    let want_actions = fields.field("userPermissions").exists()
+        || fields.field("detailedStatus").field("action").exists();
+    for (row, files, job_path) in builds {
         let archive_path = files
             .iter()
             .any(|file| file.file_type == JobArtifactFileType::Archive)
             .then(|| format!("{job_path}/artifacts/browse"));
         let mut pipeline = Pipeline::new(row.pipeline, &row.pipeline_status, &path);
         pipeline.iid = Some(row.iid.to_string());
+        if super::pipeline_header::Fields::requested(&parent) {
+            let Some(details) = pipeline_for(request, &project, row.iid, &parent, false).await?
+            else {
+                continue;
+            };
+            pipeline = details;
+        }
+        let can_manage =
+            if want_actions && may_manage_jobs(row.writable, permission, row.job.retried) {
+                let repo =
+                    Repo::authorized(&request.app, request.actor.clone(), project.id, permission)
+                        .map_err(graphql_error)?;
+                pipeline_create::ref_allowed(&repo, &row.branch, row.tag, permission)
+                    .await
+                    .map_err(graphql_error)?
+            } else {
+                false
+            };
         let presentation = Arc::new(JobPresentation {
             path: path.clone(),
             source: row.source,
-            can_manage: false,
+            can_manage,
         });
+        let key = format!("{}:{}", row.pipeline, row.job.stage_index);
+        let stage = CiStage {
+            id: ID(format!("gid://gitlab/Ci::Stage/{key}")),
+            name: row.job.stage.clone(),
+            key,
+            pipeline_path: format!("{path}/-/pipelines/{}", row.pipeline),
+            groups: CiGroupConnection { nodes: Vec::new() },
+        };
         let mut job = CiJob::new(row.job, presentation);
         let reference = percent_encoding::utf8_percent_encode(
             &row.reference,
@@ -237,6 +344,11 @@ pub(in crate::v4::graphql) async fn jobs(
         );
         job.inventory = Some(Inventory {
             pipeline,
+            stage,
+            can_read_files: row.can_read_files,
+            tag: row.tag,
+            tags: row.tags,
+            stuck: row.stuck,
             reference_path: format!("{path}/-/commits/{reference}"),
             commit_path: format!("{path}/-/commit/{}", row.sha),
             reference: row.reference,
@@ -247,7 +359,6 @@ pub(in crate::v4::graphql) async fn jobs(
         });
         nodes.push(job);
     }
-    tx.commit().await.map_err(internal).map_err(graphql_error)?;
     let page_info = PageInfo {
         has_next_page: if is_backward { before.is_some() } else { more },
         has_previous_page: if is_backward { more } else { after.is_some() },
@@ -255,6 +366,7 @@ pub(in crate::v4::graphql) async fn jobs(
         end_cursor: nodes.last().map(|job| job.number.to_string()),
     };
     Ok(Some(CiJobConnection {
+        count,
         nodes,
         page_info: Some(page_info),
     }))

@@ -83,6 +83,16 @@ pub(crate) const PAT_GRANULAR: Page = Page {
     entry: Some("pages.user_settings.personal_access_tokens.granular_new.e7ff7702.chunk.js"),
     ..PAT
 };
+pub(crate) const INTEGRATION_ACCOUNTS: Page = Page {
+    title: "Integration accounts",
+    path: "/-/user_settings/integration_accounts",
+    id: "profiles:chat_names:index",
+    entry: Some("pages.profiles.e1df13f7.chunk.js"),
+};
+pub(crate) const INTEGRATION_ACCOUNT_NEW: Page = Page {
+    id: "profiles:chat_names:new",
+    ..INTEGRATION_ACCOUNTS
+};
 pub(crate) const ACTIVE_SESSIONS: Page = Page {
     title: "Active sessions",
     path: "/-/user_settings/active_sessions",
@@ -131,16 +141,6 @@ impl<'a> Body<'a> {
     }
 }
 
-pub(crate) fn enabled(app: &App, page: Page) -> bool {
-    let profile = "/assets/webpack/pages.user_settings.profiles.show.04ad521c.chunk.js";
-    app.stock_ce_assets.as_ref().is_some_and(|assets| {
-        assets.contains(profile)
-            && page
-                .entry
-                .is_none_or(|entry| assets.contains(&format!("{ASSET_PREFIX}{entry}")))
-    })
-}
-
 pub(crate) async fn render(
     app: &App,
     headers: &HeaderMap,
@@ -156,7 +156,7 @@ pub(crate) async fn render(
     .await
     .map_err(internal)?
     .ok_or_else(missing)?;
-    let status = user_status::read(app, actor).await?;
+    let status = user_status::sidebar(app, actor).await?;
     let lang = page_locale(headers);
     let nonce = uuid::Uuid::new_v4().simple();
     let avatar_url = format!("/api/v4/users/{id}/avatar");
@@ -206,11 +206,12 @@ pub(crate) async fn render(
             link("preferences_menu", "Preferences", PREFERENCES, "preferences"),
             link("notifications_menu", "Notifications", NOTIFICATIONS, "notifications"),
             {"id":"access_menu","title":"Access","link":"/-/profile/two_factor_auth","icon":"key",
-             "is_active":access,"items":access_items}
+             "is_active":access,"items":access_items},
+            link("chat_menu","Integration accounts",INTEGRATION_ACCOUNTS,"connected")
         ],
         "is_logged_in":true, "name":name, "username":actor, "avatar_url":avatar_url,
         "admin_mode":{"user_is_admin":admin}, "create_new_menu_groups":[], "search":{"search_context":{}},
-        "status":{"can_update":false,"busy":status["availability"]=="busy","emoji":status["emoji"],"message":status["message"]},
+        "status":status,
         "user_counts":navigation_counts(app, actor).await?,
     }).to_string());
     let mut breadcrumbs = vec![

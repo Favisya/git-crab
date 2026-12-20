@@ -364,6 +364,11 @@ fn wiki_links_follow_project_visibility_and_never_receive_events() {
     );
     let (status, html) = request(&base, page, &[]);
     assert_eq!(status, 200);
+    assert!(html.contains(r#"data-page="projects:confluences:show""#));
+    assert!(html.contains(r#"data-testid="wiki-empty-state""#));
+    assert!(html.contains("/assets/page_bundles/wiki-"));
+    assert!(html.contains("/assets/illustrations/empty-state/empty-wiki-md-"));
+    assert!(html.contains("Confluence Workspace integration"));
     assert!(html.contains("Go to Confluence") && html.contains(cloud));
     let internal = format!("/api/v4/projects/{}/integrations/confluence", private["id"]);
     api(

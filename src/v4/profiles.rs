@@ -1,5 +1,5 @@
 mod page;
-mod projects;
+pub(super) mod projects;
 use super::{Pagination, bad_request, issues};
 use crate::{
     App,

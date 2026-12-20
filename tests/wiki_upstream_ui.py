@@ -87,6 +87,20 @@ def exercise(root, env):
             confirmation.get_by_test_id("confirm-deletion-button").click()
             expect(page.get_by_test_id("wiki-empty-state")).to_be_visible()
             assert smoke.api(base, api, owner_auth)[1] == b"[]"
+            confluence = f"/api/v4/projects/{project['id']}/integrations/confluence"
+            cloud = "https://docs.atlassian.net/wiki/spaces/project?view=all&start=0"
+            assert smoke.api(base, confluence, owner_auth, "PUT", {"confluence_url": cloud})[0] == 200
+            guest = browser.new_page()
+            guest.on("pageerror", lambda error: failures.append(str(error)))
+            guest.goto(wiki + "/-/confluence")
+            expect(guest.locator("body")).to_have_attribute("data-page", "projects:confluences:show")
+            empty = guest.get_by_test_id("wiki-empty-state")
+            expect(empty.get_by_role("heading")).to_have_text("Confluence is enabled")
+            expect(empty.get_by_test_id("empty-state-description")).to_contain_text("Confluence Workspace integration")
+            expect(empty.get_by_role("link", name="Go to Confluence")).to_have_attribute("href", cloud)
+            assert empty.locator("img").evaluate("(image) => image.naturalWidth > 0")
+            assert smoke.api(base, confluence, owner_auth, "DELETE")[0] == 204
+            assert guest.goto(wiki + "/-/confluence").status == 404
             assert not failures, failures
             browser.close()
 
@@ -94,4 +108,4 @@ def exercise(root, env):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="forge-wiki-ui-") as scratch:
         exercise(Path(scratch), os.environ.copy())
-    print("PASS: upstream CE wiki browse, create, edit, real Git clone, authorization and deletion")
+    print("PASS: upstream CE wiki browse, create, edit, real Git clone, authorization, deletion and Confluence")

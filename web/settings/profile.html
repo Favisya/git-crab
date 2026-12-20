@@ -1,6 +1,5 @@
 <!-- GitLab CE user_settings/profiles/show.html.haml (default HAML branch), _name.html.haml and _private_profile.html.haml. -->
 <div class="profile-settings gl-@container/panel">
-  {notice}
   <form id="edit_user_{id}" action="/-/user_settings/profile" method="post" enctype="multipart/form-data" class="edit-user js-edit-user js-quick-submit gl-show-field-errors js-password-prompt-form">
     <input type="hidden" name="_method" value="put">
     <section class="settings-section js-search-settings-section">
@@ -15,7 +14,7 @@
       <div class="settings-sticky-header"><h2 class="gl-mb-0">Current status</h2></div>
       <div class="settings-sticky-header-description gl-mb-6"><p class="gl-text-subtle gl-mb-0">This emoji and message will appear on your profile and throughout the interface.</p></div>
       <div class="gl-mt-3" data-testid="settings-section-body">
-        <div id="js-user-profile-set-status-form" class="gl-max-w-80" {status_fields}>
+        <div id="js-user-profile-set-status-form" class="gl-max-w-80">
           {status_control}
         </div>
       </div>
@@ -155,7 +154,6 @@
       <a href="/?profile={id}" class="btn btn-default btn-md gl-button">Cancel</a>
     </div>
   </form>
-  <form id="remove-avatar" action="/-/profile/avatar" method="post"><input type="hidden" name="_method" value="delete"></form>
   <div id="password-prompt-modal"></div>
   {avatar_crop}
 </div>

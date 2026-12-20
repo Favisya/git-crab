@@ -46,12 +46,14 @@ def ci_settings(page, call, api, path):
         page.get_by_test_id("ci-variable-confirm-button").click()
     assert response.value.ok
     expect(panel.get_by_text("DEPLOY_REGION", exact=True)).to_be_visible()
+    page.get_by_test_id("ci-variable-drawer").get_by_test_id("cancel-button").click()
     page.get_by_test_id("edit-ci-variable-button").click()
     page.get_by_test_id("ci-variable-description").fill("Updated from settings")
     with page.expect_response("**/-/variables") as response:
         page.get_by_test_id("ci-variable-confirm-button").click()
     assert response.value.ok
     assert call(api + "/variables/DEPLOY_REGION")["description"] == "Updated from settings"
+    page.get_by_test_id("ci-variable-drawer").get_by_test_id("cancel-button").click()
     page.get_by_test_id("edit-ci-variable-button").click()
     page.get_by_test_id("ci-variable-delete-button").click()
     modal = page.get_by_test_id("ci-variable-drawer-confirm-delete-modal")

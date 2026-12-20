@@ -30,6 +30,22 @@ def exercise(page, base, user, fixture):
     page.get_by_role('tab', name='All').first.click()
     expect(page.get_by_text(fixture['sha'][:8], exact=True).first).to_be_visible()
 
+    job = call(scope + f"/pipelines/{pipeline['id']}/jobs")[0]
+    with page.expect_response(lambda r: operation(r.request) == 'getJobs') as pending:
+        assert page.goto(root + 'jobs').ok
+    response = pending.value.json()
+    assert not response.get('errors'), response.get('errors')
+    nodes = response['data']['project']['jobs']['nodes']
+    assert len(nodes) == 1 and nodes[0]['name'] == job['name']
+    assert nodes[0]['pipeline']['commit']['sha'] == fixture['sha']
+    expect(page.locator(f'main a[href$="/-/jobs/{job["id"]}"]').first).to_be_visible()
+    with page.expect_response(lambda r: operation(r.request) == 'cancelJob') as pending:
+        page.get_by_test_id('cancel-button').click()
+    response = pending.value.json()
+    assert not response.get('errors') and not response['data']['jobCancel']['errors']
+    wait_for(lambda: call(scope + f"/jobs/{job['id']}")['status'] == 'canceled', 'job was not canceled')
+    expect(page.get_by_test_id('cancel-button')).to_have_count(0)
+
 
 if __name__ == '__main__':
     env = os.environ.copy()
@@ -39,4 +55,4 @@ if __name__ == '__main__':
             root, env, base, owner, peer, 'pipeline-list-ui',
         ) as fixture, driver.chromium.launch(executable_path=env.get('CHROMIUM')) as browser:
             exercise(browser.new_page(), base, owner, fixture)
-    print('PASS: CE pipeline list, schedule details and filters')
+    print('PASS: CE pipeline list, schedule details, filters, job list and cancellation')

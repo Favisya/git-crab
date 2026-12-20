@@ -2,7 +2,7 @@
 <tr class="key-list-item">
   <td data-label="Title" data-testid="title"><a href="/-/user_settings/ssh_keys/{id}">{title}</a></td>
   <td data-label="Key" data-testid="key">
-    <div class="!gl-flex gl-items-center !gl-pl-0"><svg class="settings-list-icon gl-icon s16" aria-hidden="true" width="16" height="16"><use href="/assets/gitlab-ui/icons.svg#key"></use></svg><span class="gl-truncate @sm/panel:gl-ml-3">{fingerprint}</span></div>
+    <div class="!gl-flex gl-items-center !gl-pl-0"><svg class="settings-list-icon gl-hidden @sm/panel:gl-block s16" aria-hidden="true" width="16" height="16"><use href="{sprite}#{icon}"></use></svg><span class="gl-truncate @sm/panel:gl-ml-3">{fingerprint}</span></div>
   </td>
   <td data-label="Usage type" data-testid="usage-type">{usage}</td>
   <td data-label="Created" data-testid="created">{created}</td>
@@ -10,7 +10,7 @@
   <td data-label="Expires" data-testid="expires">{expires}</td>
   <td data-label="Actions" data-testid="actions">
     <div class="gl-flex gl-items-center gl-justify-end gl-gap-3">
-      <button type="button" class="btn btn-default-tertiary btn-sm gl-button gl-button-icon js-confirm-modal-button" title="Remove" aria-label="Remove" {delete}><svg class="gl-icon s16" width="16" height="16" aria-hidden="true"><use href="/assets/gitlab-ui/icons.svg#remove"></use></svg></button>
+      <button type="button" class="btn btn-default-tertiary btn-sm gl-button gl-button-icon js-confirm-modal-button" title="Remove" aria-label="Remove" {delete}><svg class="gl-icon s16" width="16" height="16" aria-hidden="true"><use href="{sprite}#remove"></use></svg></button>
     </div>
   </td>
 </tr>

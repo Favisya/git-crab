@@ -8,6 +8,7 @@ import tempfile
 import time
 
 import smoke
+import work_item_session
 
 
 def run(root, browser=False):
@@ -61,11 +62,17 @@ def run(root, browser=False):
                 with sync_playwright() as driver:
                     client=driver.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
                     try:
-                        page=client.new_page(locale="ru-RU",http_credentials={"username":"owner","password":tokens["owner"]})
+                        page=client.new_page(locale="ru-RU")
+                        work_item_session.sign_in(page,base,"owner",work_item_session.password(env,"owner"))
                         page.goto(base+"/owner/manual?job="+str(pending["id"]))
-                        page.get_by_role("button",name="Run job").click()
-                        expect(page.locator("#ci-summary")).to_contain_text("pending")
-                        expect(page.get_by_role("button",name="Run job")).to_have_count(0)
+                        expect(page).to_have_url(base+"/owner/manual/-/jobs/"+str(pending["id"]))
+                        with page.expect_response(lambda r: r.request.method=="POST" and "jobPlay" in (r.request.post_data or "")) as played:
+                            page.get_by_test_id("run-manual-job-btn").click()
+                        result = played.value.json()
+                        assert not result.get("errors") and not result["data"]["jobPlay"]["errors"]
+                        page.reload()
+                        expect(page.get_by_test_id("job-name")).to_contain_text("gate")
+                        expect(page.get_by_test_id("run-manual-job-btn")).to_have_count(0)
                         assert api(scope+"/jobs/"+str(pending["id"]))["status"]=="pending"
                     finally:
                         client.close()

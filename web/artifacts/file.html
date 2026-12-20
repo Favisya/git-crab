@@ -1,0 +1,29 @@
+<article class="file-holder">
+<div class="js-file-title file-title-flex-parent gl-justify-between gl-gap-3 gl-px-4 gl-py-3">
+<div class="file-header-content">
+<svg class="s16" data-testid="doc-text-icon"><use href="{sprite}#doc-text"></use></svg>
+<strong class="file-title-name gl-text-strong gl-break-all" data-testid="file-name-content">
+{name}
+</strong>
+<button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary " title="Copy file path" aria-label="Copy file path" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-html="true" data-clipboard-text="{clipboard}" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="{sprite}#copy-to-clipboard"></use></svg>
+</button>
+<small class="gl-mr-1 gl-text-subtle">
+{size}
+</small>
+</div>
+<div class="file-actions gl-hidden @sm/panel:gl-block">
+<div class="btn-group" role="group"><a title="Download" class="gl-button btn btn-icon btn-md btn-default has-tooltip" rel="noopener noreferrer" data-container="body" target="_blank" href="{raw}?inline=false"><svg class="s16 gl-icon gl-button-icon " data-testid="download-icon"><use href="{sprite}#download"></use></svg>
+</a></div>
+</div>
+</div>
+<div class="blob-viewer" data-path="{path}" data-type="simple">
+<div class="file-content code">
+<div class="nothing-here-block">
+The source could not be displayed because it is stored as a job artifact.
+You can
+<a target="_blank" rel="noopener noreferrer" href="{raw}">download it</a>
+instead.
+</div>
+</div>
+</div>
+</article>

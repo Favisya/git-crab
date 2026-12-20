@@ -177,15 +177,16 @@ fn jenkins_history_reports_attempts_and_revokes_resend_with_the_destination() {
     assert!(receive("first", "200 OK") == original);
     let (page, ids) = history(2);
     assert!(page.contains("Attempt 1") && page.contains("Attempt 2"));
-    assert!(page.contains("<td>503</td>") && page.contains("<td>200</td>"));
+    let badge = |status| format!(r#"<span class="gl-badge-content">{status}</span>"#);
+    assert!(page.contains(&badge(503)) && page.contains(&badge(200)));
     assert!(!page.contains(&origin));
     log_storage();
     let latest = *ids.last().unwrap();
     let first = *ids.first().unwrap();
     let failed = get(&details(first), signed, 200);
-    assert!(failed.contains("Attempt 1") && failed.contains("<p>503</p>"));
+    assert!(failed.contains("Attempt 1") && failed.contains(&badge(503)));
     let delivered = get(&details(latest), signed, 200);
-    assert!(delivered.contains("Attempt 2") && delivered.contains("<p>200</p>"));
+    assert!(delivered.contains("Attempt 2") && delivered.contains(&badge(200)));
     assert!(failed.contains("Request details") && failed.contains("Resend Request"));
     assert!(failed.contains("Only request metadata is shown."));
     assert!(!failed.contains(&origin));
@@ -204,7 +205,7 @@ fn jenkins_history_reports_attempts_and_revokes_resend_with_the_destination() {
     assert!(resent.is_superset(&ids));
     let manual = *resent.difference(&ids).next().unwrap();
     let replay = get(&details(manual), signed, 200);
-    assert!(replay.contains("Attempt 1") && replay.contains("<p>200</p>"));
+    assert!(replay.contains("Attempt 1") && replay.contains(&badge(200)));
     // Both automatic retries and manual resends keep the original idempotency
     // key. Only the manual requests consume the per-user resend allowance.
     for _ in 1..5 {

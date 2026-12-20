@@ -1,5 +1,4 @@
-//! Project-level editor. No client-side JSON or raw model properties are
-//! embedded. The project API's catalogue defines all accepted form fields.
+//! CE project integration editor backed by the integration API catalogue.
 use super::{
     App, Fields, Form, HeaderMap, Method, OriginalUri, Path, Response, State, StatusCode, View,
     WebError, WebResult, escape, json, missing, redirect, write_context,
@@ -12,7 +11,6 @@ use crate::v4::{
     },
 };
 use serde_json::{Map, Value};
-use std::fmt::Write as _;
 
 pub(super) fn find(param: &str) -> WebResult<(&'static str, &'static Spec)> {
     let slug = param.replace('_', "-");
@@ -21,163 +19,171 @@ pub(super) fn find(param: &str) -> WebResult<(&'static str, &'static Spec)> {
         .ok_or_else(missing)
 }
 
-fn label(name: &str) -> String {
-    let mut result = name
-        .split('_')
-        .map(|word| match word {
-            "api" => "API",
-            "url" => "URL",
-            "id" => "ID",
-            "ssl" => "SSL",
-            "ci" => "CI",
-            "irc" => "IRC",
-            "jira" => "Jira",
-            "datadog" => "Datadog",
-            _ => word,
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    result[..1].make_ascii_uppercase();
-    result
+// CE 19.6.2 project integration settings. The metadata is the pinned
+// controller's public labels, sections, choice lists and trigger names.
+// Requests and values are always restricted to GitCrab's API catalogue.
+static METADATA: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../web/integrations/fields.json"))
+        .expect("invalid CE integration metadata")
+});
+
+pub(super) fn description(slug: &str) -> &'static str {
+    METADATA["descriptions"][slug].as_str().unwrap_or_default()
 }
 
-fn choices(field: &str) -> &'static [(&'static str, &'static str)] {
-    match field {
-        "jira_auth_type" => &[
-            ("0", "Basic"),
-            ("1", "Personal access token"),
-            ("2", "Service account"),
-        ],
-        "branches_to_be_notified" => &[
-            ("all", "All branches"),
-            ("default", "Default branch"),
-            ("protected", "Protected branches"),
-            ("default_and_protected", "Default and protected branches"),
-        ],
-        "labels_to_be_notified_behavior" => &[
-            ("match_any", "Match any label"),
-            ("match_all", "Match all labels"),
-        ],
-        _ => &[],
-    }
-}
-
-fn checkbox(html: &mut String, key: &str, enabled: bool) {
-    let checked = if enabled { " checked" } else { "" };
-    write!(html,r#"<div class="gl-mb-3"><input type="hidden" name="integration[{key}]" value="0"><label><input id="integration_{key}" type="checkbox" name="integration[{key}]" value="1"{checked}> {}</label></div>"#,label(key)).unwrap();
-}
-
-pub(super) fn form(view: &View<'_>, root: &str, slug: &str, spec: &Spec, state: &Value) -> String {
-    let index = root.rsplit_once('/').unwrap().0;
-    let active = state["active"] == true;
-    let inherited = state["inherited"] == true;
-    let mut html = format!(r#"<p><a href="{index}">All integrations</a></p>"#);
-    if slug == "zentao" {
-        html.push_str("<p>ZenTao settings are managed by the group.</p>");
-        if active {
-            html.push_str("<p>Active · Inherited</p>");
-        }
-        return html;
-    }
-    let csrf = view.token_input();
-    if inherited {
-        html.push_str(
-            "<p>Inherited from the group. Save changes to use custom project settings.</p>",
-        );
-    }
-    if state["parent"] == true && (!inherited || !active) {
-        write!(html,r#"<form method="post" action="{root}" class="gl-mb-5">{csrf}<button class="btn gl-button btn-default" name="integration[use_inherited_settings]" value="1">Use inherited settings</button></form>"#).unwrap();
-    }
-    write!(html,r#"<form method="post" action="{root}" autocomplete="off" class="gl-max-w-80">{csrf}<input type="hidden" name="_method" value="patch"><h2 class="gl-heading-3">Integration settings</h2>"#).unwrap();
-    let props = &state["properties"];
-    for field in spec.required.iter().chain(&spec.text) {
-        let v = &props[field];
-        if field == "issues_enabled" {
-            checkbox(&mut html, field, v == true);
-            continue;
-        }
-        let masked = spec.masked(slug, field);
-        let saved = masked && v == true;
-        let required = if spec.required.contains(field) && !saved {
-            " required"
-        } else {
-            ""
-        };
-        let attrs = format!(
-            r#"class="form-control gl-form-input" id="integration_{field}" name="integration[{field}]"{required}"#
-        );
-        write!(html,r#"<div class="form-group gl-mb-4"><label class="gl-font-bold" for="integration_{field}">{}</label>"#,label(field)).unwrap();
-        let value = match v {
-            _ if masked => String::new(),
-            Value::String(s) => s.clone(),
-            Value::Number(n) => n.to_string(),
-            Value::Array(values) => values
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", "),
-            _ => String::new(),
-        };
-        let options = choices(field);
-        if !options.is_empty() {
-            write!(html, r#"<select {attrs}>"#).unwrap();
-            for &(code, name) in options {
-                let selected = if code == value { " selected" } else { "" };
-                write!(html, r#"<option value="{code}"{selected}>{name}</option>"#).unwrap();
-            }
-            html.push_str("</select>");
-        } else {
-            let placeholder = if saved {
-                "Stored · leave blank to keep"
-            } else {
-                ""
-            };
-            if matches!(
-                field.as_str(),
-                "service_account_key" | "app_store_private_key"
-            ) {
-                write!(html,r#"<textarea {attrs} spellcheck="false" rows="4" placeholder="{placeholder}"></textarea>"#).unwrap();
-            } else {
-                let kind = if masked { "password" } else { "text" };
-                write!(html,r#"<input {attrs} type="{kind}" autocomplete="off" placeholder="{placeholder}" value="{}">"#,escape(&value)).unwrap();
-            }
-        }
-        match field.as_str() {
-            "issues_url"=>html.push_str("<small>Use <code>:id</code> for the issue identifier.</small>"),
-            "project_keys"=>html.push_str("<small>Separate keys with commas.</small>"),
-            "token" if slug=="mattermost-slash-commands"=>write!(html,"<p>Request URL <code>{}api/v4/projects/{}/integrations/mattermost_slash_commands/trigger</code></p>",escape(view.app.origin.as_str()),view.project.api_id).unwrap(),
-            _=>{}
-        }
-        html.push_str("</div>");
-    }
-    for field in &spec.booleans {
-        if slug == "datadog"
-            && matches!(
-                field.as_str(),
-                "build_events" | "subgroup_events" | "project_events" | "pipeline_events"
-            )
-        {
-            continue;
-        }
-        let default = matches!(
-            field.as_str(),
+fn enabled(field: &str, state: &Value) -> bool {
+    state["properties"][field]
+        .as_bool()
+        .or_else(|| state[field].as_bool())
+        .unwrap_or(matches!(
+            field,
             "enable_ssl_verification"
                 | "google_play_protected_refs"
                 | "app_store_protected_refs"
                 | "datadog_ci_visibility"
                 | "archive_trace_events"
-        );
-        let enabled = props[field]
-            .as_bool()
-            .or_else(|| state[field].as_bool())
-            .unwrap_or(default);
-        checkbox(&mut html, field, enabled);
+        ))
+}
+
+fn field_data(slug: &str, spec: &Spec, state: &Value, name: &str) -> Value {
+    let fields = &METADATA["fields"];
+    let mut field = fields
+        .get(format!("{slug}.{name}"))
+        .unwrap_or(&fields[name])
+        .clone();
+    field["name"] = json!(name);
+    field["required"] = json!(spec.required.iter().any(|key| key == name));
+    let prop = &state["properties"][name];
+    if name == "issues_enabled" || spec.booleans.iter().any(|key| key == name) {
+        field["type"] = json!("checkbox");
+        field["value"] = json!(enabled(name, state));
+    } else if spec.masked(slug, name) {
+        // The CE password field treats a non-empty value as a saved secret.
+        // Never project an existing credential into data attributes.
+        field["type"] = json!("password");
+        field["value"] = if prop == true {
+            json!(super::SECRET_MASK)
+        } else {
+            Value::Null
+        };
+    } else {
+        if field["type"].is_null() {
+            field["type"] = json!("text");
+        }
+        field["value"] = match prop {
+            Value::Array(values) => json!(
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Value::Number(number) => json!(number.to_string()),
+            _ => prop.clone(),
+        };
     }
-    write!(html,r#"<button type="submit" class="btn gl-button btn-confirm">Save changes</button> <a class="btn gl-button btn-default" href="{index}">Cancel</a></form>"#).unwrap();
-    if active {
-        write!(html,r#"<form action="{root}" method="post" class="gl-mt-5">{csrf}<input type="hidden" name="_method" value="delete"><button type="submit" class="btn gl-button btn-danger">Disable integration</button></form>"#).unwrap();
+    field
+}
+
+pub(super) fn form(view: &View<'_>, root: &str, slug: &str, spec: &Spec, state: &Value) -> String {
+    let mut result = mount(view, root, slug, spec, state, false);
+    if state["parent"].is_object() {
+        result.push_str(&mount(view, root, slug, spec, &state["parent"], true));
     }
-    html
+    result
+}
+
+fn mount(
+    view: &View<'_>,
+    root: &str,
+    slug: &str,
+    spec: &Spec,
+    state: &Value,
+    default: bool,
+) -> String {
+    let index = root.rsplit_once('/').unwrap().0;
+    let active = state["active"].as_bool().unwrap_or(true);
+    let inherited = state["inherited"] == true;
+    let parent = state["parent"]["id"].as_i64();
+    let id = state["id"].as_i64();
+    let mut events = vec![];
+    let mut channels = Vec::new();
+    let sections = METADATA["layouts"][slug]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|name| &METADATA["sections"][name])
+        .collect::<Vec<_>>();
+    let has_triggers = sections.is_empty() || sections.iter().any(|s| s["type"] == "trigger");
+    if has_triggers {
+        for name in &spec.booleans {
+            let mut event = METADATA["events"][name].clone();
+            if event.is_null() {
+                continue;
+            }
+            event["name"] = json!(name);
+            event["value"] = json!(enabled(name, state));
+            if let Some(channel) = METADATA["channels"][name].as_str()
+                && spec.text.iter().any(|k| k == channel)
+                && !spec.masked(slug, channel)
+            {
+                channels.push(channel);
+                event["field"] = json!({"name":channel,"value":state["properties"][channel]});
+            }
+            events.push(event);
+        }
+    }
+    let fields = spec
+        .required
+        .iter()
+        .chain(&spec.text)
+        .chain(&spec.booleans)
+        .filter(|field| {
+            !channels.contains(&field.as_str())
+                && !events.iter().any(|e| e["name"] == field.as_str())
+        })
+        .filter(|field| {
+            slug != "datadog"
+                || !matches!(
+                    field.as_str(),
+                    "build_events" | "subgroup_events" | "project_events" | "pipeline_events"
+                )
+        })
+        .map(|field| field_data(slug, spec, state, field))
+        .collect::<Vec<_>>();
+    let description = match slug {
+        "mattermost-slash-commands" => format!(
+            "Request URL {}api/v4/projects/{}/integrations/mattermost_slash_commands/trigger",
+            view.app.origin, view.project.api_id
+        ),
+        "zentao" => "ZenTao settings are managed by the group.".to_owned(),
+        _ => description(slug).to_owned(),
+    };
+    let editable = slug != "zentao";
+    format!(
+        include_str!("../../../../web/integrations/form.html"),
+        mount = if default {
+            "js-vue-default-integration-settings"
+        } else {
+            "js-vue-integration-settings"
+        },
+        kind = slug.replace('-', "_"),
+        index = index,
+        path = root,
+        project = view.project.api_id,
+        id = id.map_or_else(String::new, |id| id.to_string()),
+        inherited = parent
+            .filter(|_| inherited && !default)
+            .map_or_else(String::new, |id| id.to_string()),
+        active = active || default,
+        editable = editable,
+        disabled = !editable,
+        description = escape(&description),
+        fields = escape(&json!(fields).to_string()),
+        events = escape(&json!(events).to_string()),
+        sections = escape(&json!(sections).to_string())
+    )
 }
 
 fn params(slug: &str, spec: &Spec, fields: &Fields) -> Map<String, Value> {
@@ -221,7 +227,18 @@ pub(super) async fn change(
     headers: HeaderMap,
     Form(fields): Form<Vec<(String, String)>>,
 ) -> WebResult<Response> {
-    let fields = fields.into_iter().collect();
+    // Vue submits service[field]. Keep legacy integration[field] posts
+    // valid for existing clients using the project settings endpoint.
+    let mut fields: Fields = fields
+        .into_iter()
+        .map(|(key, value)| (key.replacen("service[", "integration[", 1), value))
+        .collect();
+    if let Some(parent) = fields.get("integration[inherit_from_id]") {
+        fields.insert(
+            "integration[use_inherited_settings]".into(),
+            (!parent.is_empty()).to_string(),
+        );
+    }
     let project = write_context(&app, &headers, &format!("{owner}/{name}"), &fields).await?;
     let (slug, spec) = find(&param)?;
     let root = super::integration_logs::root(&app, &project, &param)?;

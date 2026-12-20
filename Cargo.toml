@@ -14,10 +14,6 @@ description = "GitCrab, a self-hosted Git server"
 repository = "https://github.com/git-rust/git-crab"
 license = "MIT"
 
-[build-dependencies]
-flate2 = "1"
-sha2 = "0.10"
-
 [dependencies]
 anyhow = "1"
 anstyle-parse = "1"

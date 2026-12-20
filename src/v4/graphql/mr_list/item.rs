@@ -302,7 +302,11 @@ impl MergeRequestObject {
             .copied()
     }
 
-    async fn review_user(
+    pub(in crate::v4::graphql) fn project_id(&self) -> uuid::Uuid {
+        self.project.id
+    }
+
+    pub(in crate::v4::graphql) async fn review_user(
         &self,
         ctx: &Context<'_>,
         id: i64,

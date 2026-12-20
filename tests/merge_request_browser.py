@@ -4,12 +4,13 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from urllib.parse import quote, urlencode, urljoin
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
 import smoke
+import work_item_session
 
 
 def exercise(root):
@@ -58,27 +59,30 @@ def exercise(root):
             form("/labels", {"name":"UX","color":"#AABBDD"})
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=env.get("CHROMIUM","chromium"))
-                page=browser.new_page(http_credentials={"username":"owner","password":tokens["owner"]},locale="en-US")
+                page=browser.new_page(locale="en-US", viewport={"width":1512,"height":920})
+                work_item_session.sign_in(page,base,"owner",work_item_session.password(env,"owner"))
                 errors=[]
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 assert page.goto(url).status==200
                 page.get_by_test_id("new-merge-request-button").click()
                 source = page.locator('[data-qa-compare-side="source"]')
-                source.click()
-                choice = source.locator("..")
-                choice.get_by_role("searchbox").fill("update-docs")
-                choice.get_by_role("button",name=branch,exact=True).click()
+                source.get_by_test_id("base-dropdown-toggle").click()
+                page.get_by_test_id("listbox-search-input").filter(visible=True).fill("update-docs")
+                page.get_by_role("option",name=branch,exact=True).click()
                 page.get_by_test_id("compare-branches-button").click()
                 page.get_by_test_id("issuable-form-title-field").fill("Review documentation")
-                page.get_by_test_id("issuable-form-description-field").fill("Describe the **setup** in plain English.")
+                description = page.locator("form.merge-request-form textarea:visible").first
+                description.fill("Describe the **setup** in plain English.")
                 page.get_by_test_id("assign-to-me-link").click()
-                page.get_by_role("button",name="Select reviewer",exact=True).click()
-                page.get_by_role("button",name="reviewer",exact=True).click()
-                selector = page.get_by_test_id("issuable-milestone-dropdown")
-                selector.get_by_role("button",name="Select milestone").click()
-                selector.get_by_role("button",name="Launch").click()
+                page.locator(".js-reviewer-search").click()
+                reviewers = page.locator(".merge-request-reviewer")
+                reviewers.get_by_text("@reviewer",exact=True).first.click()
+                page.get_by_test_id("issuable-form-title-field").click()
+                page.locator(".issue-milestone button").first.click()
+                page.get_by_text("Launch",exact=True).click()
                 page.get_by_test_id("issuable-label-dropdown").click()
-                page.get_by_role("button",name="UX",exact=True).click()
+                page.get_by_text("UX",exact=True).click()
+                page.get_by_test_id("issuable-form-title-field").click()
                 page.get_by_test_id("issuable-create-button").click()
                 page.wait_for_url(url + "/1")
                 page.get_by_test_id("title-content").wait_for()
@@ -88,29 +92,41 @@ def exercise(root):
                 expect(page.get_by_test_id("description-content")).to_have_text("Describe the setup in plain English.")
                 expect(page.get_by_test_id("description-content").locator("strong")).to_have_text("setup")
                 assert page.get_by_test_id("description-content").locator("strong").inner_text()=="setup"
-                assert "owner" in page.get_by_test_id("assignee-block-container").inner_text()
-                reviewer_box = page.get_by_test_id("reviewer-block-container")
-                reviewer_box.get_by_text("reviewer",exact=True).wait_for()
-                reviewer_box.get_by_role("button",name="Change reviewer").click()
-                reviewer_box.get_by_role("button",name="None",exact=True).click()
-                reviewer_box.get_by_role("button",name="assign yourself").wait_for()
-                page.get_by_test_id("add-reaction-button").click()
-                page.get_by_role("searchbox",name="Search emoji").fill("heart")
-                page.get_by_role("button",name="heart",exact=True).click()
-                page.get_by_role("button",name="heart (1)").wait_for()
+                expect(page.get_by_test_id("assignee-block-container")).to_contain_text("owner")
+                reviewer_box = page.get_by_test_id("reviewers-block-container")
+                reviewer_box.get_by_test_id("reviewer").get_by_text("reviewer",exact=True).wait_for()
+                reviewer_box.get_by_test_id("reviewers-edit-button").click()
+                with page.expect_response(lambda r:r.url.endswith("/api/graphql") and "mergeRequestSetReviewers" in (r.request.post_data or "")) as updated_reviewers:
+                    page.get_by_role("button",name="Unassign",exact=True).click()
+                    page.get_by_test_id("title-content").click()
+                result=updated_reviewers.value.json()
+                mutations=result if isinstance(result,list) else [result]
+                assert any((row.get("data") or {}).get("mergeRequestSetReviewers",{}).get("errors")==[] for row in mutations),mutations
+                expect(reviewer_box.get_by_test_id("reviewer")).to_have_count(0)
+                assert not api(api_root+"/merge_requests/1")["reviewers"]
+                awards=page.locator(".js-noteable-awards")
+                awards.get_by_test_id("add-reaction-button").click()
+                page.get_by_label("Search for an emoji").fill("heart")
+                expect(page.get_by_test_id("category-buttons")).not_to_be_visible()
+                with page.expect_response(lambda r:r.request.method=="POST" and "award_emoji" in r.url) as awarded:
+                    page.get_by_role("button",name="heart",exact=True).click()
+                assert awarded.value.status==201
+                expect(awards.locator('[data-emoji-name="heart"] .js-counter')).to_have_text("1")
                 assert page.get_by_test_id("milestone-link").inner_text()=="Launch"
                 assert page.get_by_test_id("selected-label-content").inner_text()=="UX"
                 field = page.get_by_test_id("comment-field")
-                frame = field.locator("..")
+                frame = page.get_by_test_id("comment-form")
                 field.fill("Checked on Chromium")
                 field.evaluate("(el)=>el.setSelectionRange(11,19)")
                 field.press("Control+b")
                 assert field.input_value()=="Checked on **Chromium**"
-                frame.get_by_role("button",name="Preview",exact=True).click()
-                frame.locator(".work-preview strong",has_text="Chromium").wait_for()
-                frame.get_by_role("button",name="Continue editing").click()
+                frame.get_by_test_id("preview-toggle").click()
+                frame.locator(".js-vue-md-preview strong",has_text="Chromium").wait_for()
+                frame.get_by_test_id("preview-toggle").click()
                 field.evaluate("(el)=>el.setSelectionRange(el.value.length,el.value.length)")
-                frame.get_by_test_id("file-upload-field").set_input_files({
+                with page.expect_file_chooser() as picker:
+                    frame.get_by_test_id("button-attach-file").click()
+                picker.value.set_files({
                     "name":"example.txt", "mimeType":"text/plain", "buffer":b"MR attachment\n"
                 })
                 expect(field).to_have_value(re.compile(r"/uploads/"))
@@ -125,25 +141,34 @@ def exercise(root):
                 assert page.request.get(download, headers={"Authorization": auth["outsider"]}).status == 404
                 discussion_root = api_root + "/merge_requests/1/discussions"
                 assert api(discussion_root)[0]["individual_note"]
-                page.get_by_role("combobox", name="Comment type").select_option("thread")
                 page.get_by_test_id("comment-field").fill("Please review the example")
-                page.get_by_role("button",name="Start thread",exact=True).click()
-                page.get_by_text("Please review the example",exact=True).wait_for()
+                frame.get_by_test_id("comment-button").locator("button[aria-expanded]").click()
+                frame.get_by_role("option",name="Start thread",exact=False).click()
+                with page.expect_response(lambda r:r.request.method=="POST" and urlsplit(r.url).path.endswith(("/notes","/notes.json"))) as submitted:
+                    frame.get_by_role("button",name="Start thread",exact=True).click()
+                assert submitted.value.status==200
+                page.get_by_test_id("discussion-content").get_by_text("Please review the example",exact=True).wait_for()
                 assert any(not group["individual_note"] for group in api(discussion_root))
                 page.get_by_role("link",name="Commits 1",exact=True).click()
                 page.get_by_role("link",name="Describe how to configure",exact=True).wait_for()
                 page.get_by_role("link",name="Changes 2",exact=True).click()
-                page.get_by_text("+a real browser review",exact=False).wait_for()
+                changes=page.locator("#diffs")
+                changes.get_by_text("a real browser review",exact=False).first.wait_for()
+                page.goto(url+"/1/diffs?view=parallel&w=1")
+                changes.get_by_test_id("hunk-lines-parallel").first.wait_for()
+                changes.get_by_role("button",name="Preferences",exact=True).click()
+                page.get_by_role("option",name="Inline",exact=True).click()
+                changes.get_by_test_id("hunk-lines-inline").first.wait_for()
                 edit = page.get_by_test_id("edit-title-button")
                 assert edit.get_attribute("href").endswith("/1/edit")
                 edit.click()
                 page.wait_for_url(url+"/1/edit")
                 page.get_by_role("heading",name="Edit merge request !1").wait_for()
                 assert page.get_by_test_id("issuable-form-title-field").input_value()=="Review documentation"
-                page.get_by_test_id("issuable-form-description-field").fill("**Updated** branch documentation.")
+                description.fill("**Updated** branch documentation.")
                 api(api_root+"/labels","POST",{"name":"Concurrent","color":"#445566"},201)
                 api(api_root+"/merge_requests/1","PUT",{"add_labels":"Concurrent"})
-                page.get_by_test_id("issuable-save-button").click()
+                page.get_by_role("button",name="Save changes",exact=True).click()
                 page.wait_for_url(url+"/1")
                 page.get_by_test_id("description-content").locator("strong",has_text="Updated").wait_for()
                 assert set(api(api_root+"/merge_requests/1")["labels"])=={"UX","Concurrent"}

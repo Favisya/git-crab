@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     sessions::{browser_session_digest, page_locale, redirect_to_login, same_origin},
     v4::web_repository::stock_shell,
-    web::{auxiliary_page, escape},
+    web::{escape, stock_settings::SPRITE},
 };
 use axum::{
     Form,
@@ -12,7 +12,6 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use std::fmt::Write as _;
 
 const ROOT: &str = "/{owner}/{project}/-/pages";
 pub(crate) fn routes() -> Router<App> {
@@ -30,7 +29,7 @@ fn mac(key: [u8; 32], id: Uuid) -> Hmac<Sha256> {
     mac
 }
 
-async fn show(
+pub(crate) async fn show(
     State(app): State<App>,
     Path((owner, name)): Path<(String, String)>,
     OriginalUri(uri): OriginalUri,
@@ -49,78 +48,74 @@ async fn show(
             }
         })?;
 
-    let records:Vec<(i64,i64,String,String)>=sqlx::query_as("SELECT id,job_id,status,coalesce(root_directory,'public') FROM pages_deployments
-        WHERE project_id=$1 AND (delete_at IS NULL OR delete_at>now()) ORDER BY (status='active') DESC,id DESC LIMIT 50")
-        .bind(auth.site.id).fetch_all(&mut *auth.tx).await.map_err(internal)?;
+    // CE shows the setup wizard before a project's first Pages pipeline,
+    // a waiting page while it runs, and the deployments app afterwards.
+    let (deployed, running): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT FROM pages_deployments WHERE project_id=$1
+            AND (status='active' OR (status='stopped' AND delete_at>now()))),
+          EXISTS(SELECT FROM pages_deployments WHERE project_id=$1 AND status='pending')
+          OR EXISTS(SELECT FROM ci_jobs j JOIN ci_pipelines p ON p.id=j.pipeline_id
+            WHERE p.project_id=$1 AND j.pages_publish IS NOT NULL
+              AND j.status IN ('created','pending','running'))",
+    )
+    .bind(auth.site.id)
+    .fetch_one(&mut *auth.tx)
+    .await
+    .map_err(internal)?;
     auth.tx.commit().await.map_err(internal)?;
-    let path = escape(&format!("/{}/{}/-/pages", auth.site.owner, auth.site.name));
-    let url = escape(auth.site.url(auth.cfg)?.as_str().trim_end_matches('/'));
+    let path = escape(&format!("{}/{}", auth.site.owner, auth.site.name));
     let token = URL_SAFE_NO_PAD.encode(mac(session, auth.site.id).finalize().into_bytes());
-    // Stock JavaScript disables the submitter before the browser serializes the form.
-    let form = |action: &str| {
-        format!(
-            r#"<form action="{path}" method="post"><input type="hidden" name="authenticity_token" value="{token}"><input type="hidden" name="action" value="{action}">"#
+    let (id, script, body) = if uri.path().ends_with("/pages/new") || (!deployed && !running) {
+        (
+            "projects:pages:new",
+            "pages.projects.pages.new",
+            format!(
+                include_str!("../../../web/pages/new.html"),
+                path = path,
+                branch = escape(&auth.project.default_branch)
+            ),
         )
-    };
-    let mut body =
-        String::from(r#"<div class="gl-mt-5"><h1 class="gl-heading-1">GitCrab Pages</h1>"#);
-    if records.iter().any(|r| r.2 == "active") {
-        write!(
-            body,
-            r#"<p>Your pages are served under <a href="{url}/" rel="noreferrer">{url}</a></p>"#
+    } else if running && !deployed {
+        (
+            "projects:pages:show",
+            "pages.projects.pages.show",
+            format!(include_str!("../../../web/pages/waiting.html"), path = path),
         )
-        .unwrap();
     } else {
-        body.push_str(r#"<h2 class="gl-heading-2">Deploy your website</h2><p>Add a Pages job to <code>.gitlab-ci.yml</code> and run the pipeline. The job must create the directory it publishes.</p><pre>create-pages:
-  script:
-    - mkdir -p public
-    - echo "Hello" &gt; public/index.html
-  pages: true</pre>"#);
-    }
-    body.push_str(if auth.site.private(auth.cfg) {
-        "<p>Only project members can view this site.</p>"
-    } else {
-        "<p>Anyone can view this site.</p>"
-    });
-    if !records.is_empty() {
-        body.push_str(r#"<h2 class="gl-heading-2">Pages deployments</h2><table class="table"><thead><tr><th>Job</th><th>Root directory</th><th>Status</th><th>Actions</th></tr></thead><tbody>"#);
-        for (deployment, job, status, root) in records {
-            write!(
-                body,
-                r#"<tr><td>#{job}</td><td><code>{}</code></td><td>{status}</td><td>"#,
-                escape(&root)
+        let url = escape(auth.site.url(auth.cfg)?.as_str().trim_end_matches('/'));
+        let checked = |selected| if selected { " checked" } else { "" };
+        let unique = auth.site.pages_unique_domain_enabled;
+        let access = if auth.site.private(auth.cfg) {
+            format!(include_str!("../../../web/pages/access.html"), path = path)
+        } else {
+            String::new()
+        };
+        let regenerate = if unique {
+            format!(
+                include_str!("../../../web/pages/regenerate.html"),
+                path = path,
+                token = token
             )
-            .unwrap();
-            let operation = match status.as_str() {
-                "active" => Some(("stop", "Stop")),
-                "stopped" => Some(("restore", "Restore")),
-                _ => None,
-            };
-            if let Some((action, label)) = operation {
-                write!(body,r#"{form}<input type="hidden" name="deployment" value="{deployment}"><button type="submit" class="btn gl-button btn-default" value="{action}">{label}</button></form>"#,form=form(action)).unwrap();
-            }
-            body.push_str("</td></tr>");
-        }
-        body.push_str("</tbody></table><p>Stopped deployments can be restored for 30 minutes.</p>");
-    }
-    let checked = |v: bool| if v { " checked" } else { "" };
-    write!(body,r#"<h2 class="gl-heading-2">Pages settings</h2>{form}
-        <p><label><input type="checkbox" name="unique" value="true"{}> Use unique domain</label></p>
-        <p><label><input type="checkbox" name="https" value="true"{}> Force HTTPS</label></p>
-        <button type="submit" class="btn gl-button btn-confirm" value="save">Save changes</button></form>"#,checked(auth.site.pages_unique_domain_enabled),checked(auth.cfg.https && auth.site.pages_https_only),form=form("save")).unwrap();
-    if auth.site.pages_unique_domain_enabled {
-        write!(body,r#"{form}<button class="btn gl-button btn-default gl-mt-3" value="regenerate">Regenerate unique domain</button></form>"#,form=form("regenerate")).unwrap();
-    }
-    write!(body,r#"<details class="gl-mt-5"><summary>Remove Pages</summary><p>This permanently removes all published and stopped deployments.</p>{form}<button class="btn gl-button btn-danger" value="remove">Remove Pages</button></form></details></div>"#,form=form("remove")).unwrap();
-    if !stock_shell::enabled(&app) {
-        return Ok(auxiliary_page(
-            &headers,
-            "Pages",
-            &body,
-            false,
-            r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css">"#,
-        ));
-    }
+        } else {
+            String::new()
+        };
+        let content = format!(
+            include_str!("../../../web/pages/show.html"),
+            path = path,
+            token = token,
+            url = url,
+            access = access,
+            regenerate = regenerate,
+            sprite = SPRITE,
+            unique = checked(unique),
+            https = if auth.cfg.https {
+                checked(auth.site.pages_https_only)
+            } else {
+                " disabled"
+            },
+        );
+        ("projects:pages:show", "pages.projects.pages.show", content)
+    };
     stock_shell::render(
         &app,
         &auth.project,
@@ -129,8 +124,8 @@ async fn show(
             lang: page_locale(&headers),
             active: "pages",
             body: &body,
-            assets: &format!(r#"<meta name="csrf-token" content="{token}">"#),
-            id: "projects:pages:show",
+            assets: &stock_shell::scripts(&["pages.projects.pages", script]),
+            id,
             type_id: "",
             title: "Pages",
             reference: None,
@@ -193,7 +188,16 @@ async fn change(
         _ => return Err(bad_request("Unknown Pages operation")),
     }
     auth.tx.commit().await.map_err(internal)?;
-    Ok(Redirect::to(&format!("/{}/{}/-/pages", auth.site.owner, auth.site.name)).into_response())
+    let tab = if matches!(input.action.as_str(), "save" | "regenerate") {
+        "#domains-settings"
+    } else {
+        ""
+    };
+    Ok(Redirect::to(&format!(
+        "/{}/{}/-/pages{tab}",
+        auth.site.owner, auth.site.name
+    ))
+    .into_response())
 }
 
 impl Authorized<'_> {

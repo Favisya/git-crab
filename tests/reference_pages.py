@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 import gzip
+import re
 import requests
 from playwright.sync_api import expect, sync_playwright
 
@@ -20,7 +21,8 @@ import smoke
 
 
 def verify_asset_delivery(base):
-    url = base + "/assets/gitlab-ui/style.css"
+    styles = Path(__file__).resolve().parents[1] / "web/ce_styles.html"
+    url = base + re.search(r'/assets/application-[a-f0-9]+\.css', styles.read_text())[0]
     identity = requests.get(url, headers={"Accept-Encoding": "identity"}, timeout=5)
     identity.raise_for_status()
     assert "Content-Encoding" not in identity.headers
@@ -29,7 +31,7 @@ def verify_asset_delivery(base):
         assert compressed.headers["Content-Encoding"] == "gzip"
         assert compressed.headers["Vary"] == "Accept-Encoding"
         assert compressed.headers["X-Content-Type-Options"] == "nosniff"
-        assert compressed.headers["Cache-Control"] == "public, no-cache"
+        assert compressed.headers["Cache-Control"] == "public, max-age=31536000, immutable"
         encoded = compressed.raw.read()
         etag = compressed.headers["ETag"]
     assert gzip.decompress(encoded) == identity.content

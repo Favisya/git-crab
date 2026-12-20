@@ -10,7 +10,7 @@ With Git and Node.js 22.12 or later installed, run
 npm --prefix frontend run upstream
 ```
 
-This checks out the pinned [GitLab FOSS revision](../docs/upstream.md) in `frontend/upstream` and verifies the imported files in `frontend/vendor/gitlab` against Git. The checkout includes Vue components, GraphQL operations, stylesheets and Haml views. GitCrab ignores this nested checkout. You can edit it and run the command again without overwriting your work.
+This checks out the pinned [GitLab FOSS revision](../docs/upstream.md) in `frontend/upstream` and verifies the GraphQL fixtures and license in `frontend/vendor/gitlab` against Git. The checkout includes Vue components, GraphQL operations, stylesheets and Haml views. GitCrab ignores this nested checkout. You can edit it and run the command again without overwriting your work.
 
 ## Trace a page
 
@@ -41,13 +41,16 @@ GitCrab serves the original compiled CE scripts, CSS, icons, fonts and translati
 
 For a new page, find its original entry in `app/assets/javascripts/pages`. Use the Rspack manifest through `stock_ce_assets::scripts` for a standalone page or `stock_shell::scripts` for a project page. The latter skips chunks already loaded by the layout. Include any lazy-loaded chunks, illustrations and page styles in the asset manifest. Follow the [packaging instructions](../docs/ce-assets.md) to rebuild the archive. Run `python3 scripts/package-ce.py` to verify its contents.
 
-## Rebuild individual components
+## Check changes
 
-Some routes still embed isolated CE components. The inventory marks those rows as `component`. Rebuild them in `web/gitlab-ui` with
+Run the following checks from the repository root. They require no npm dependencies.
 
 ```sh
-npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
-npm --prefix frontend run build
+npm --prefix frontend run verify
+node frontend/verify_sources.mjs frontend/upstream
+cargo fmt --all -- --check
 ```
 
-Keep the [GitLab license](vendor/gitlab/LICENSE) and [third-party notices](../web/gitlab-ui/THIRD_PARTY.txt). If you already have a GitLab FOSS checkout, run `node frontend/verify_sources.mjs /path/to/gitlab-foss` to check the imported components against the pinned commit.
+The first command verifies the distribution against the per-file manifests. The second checks the [GraphQL fixtures](vendor/gitlab/) used in integration tests and the API probe against the pinned source tree. You can substitute an existing GitLab FOSS checkout.
+
+GitCrab serves the verified CE bundles directly. [Two small adaptations](../src/stock_ce_assets/) in the Rust asset loader cover the user picker and editor controls. When upgrading CE, inspect those changes against the new source and run the merge request and editor browser tests before updating their expected digests.

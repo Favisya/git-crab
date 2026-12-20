@@ -4,7 +4,7 @@ The default binary and container serve GitLab FOSS CE 19.6.2 from [web/ce.zip](.
 
 English is the default even when the browser requests a different language. Users can select Russian in the sign-in footer. GitCrab saves that preference in the `preferred_language` cookie.
 
-The sign-in page, project and group lists and creation forms, Explore and the supported project, repository and account pages load upstream JavaScript. GitCrab renders the CE layout around remaining local views, including some dashboard widgets, settings and editing forms. See [component builds](../frontend/README.md) for those views.
+The [frontend guide](../frontend/README.md) traces the original CE page sources to GitCrab templates, routes and tests. The browser uses CE’s Rspack entry points. GitCrab serves the HTML and handles the REST and GraphQL requests.
 
 The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.
 
@@ -85,9 +85,9 @@ For an upgrade, verify a new directory with the target binary or image before sw
 
 The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries to selected chunks and records the FOSS commit, package, image and dependency files. The optional external archive includes the same catalog as `provenance/provenance.json`, the size and SHA-256 of each of the 514 files in `provenance/asset-sha256.json`, both upstream asset maps, package.json, yarn.lock and both license notices. Preserve the archive contents. The combined asset manifest has SHA-256 `89f0c3cb8a7733e73b5867545fbd2f4a3a522c192c328d23b8b49a60db4597e4`.
 
-GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [component build](../frontend/README.md) uses verified source files for local forms. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
+GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
 
-The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, public profiles and Releases. Check the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
+For the role, renderer and known limitations of each page, see the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). The [user picker](../src/stock_ce_assets/user_select.rs) precompiles four static CE templates so the merge request forms work with the content security policy. The [blob controls](../src/stock_ce_assets/blob_controls.rs) keep the single-file editor available without the Web IDE. Both adapters pin the original and adapted script digests. The original filenames still serve the original bytes.
 
 ## Branding
 
@@ -100,7 +100,7 @@ GitCrab uses its own name, logo and favicon by default. To customize them, set t
 | `FORGE_BRAND_LOGO` | Path to a local PNG logo, up to 1 MiB |
 | `FORGE_BRAND_FAVICON` | Path to a local PNG favicon, up to 1 MiB |
 
-Changing the branding leaves user content and upstream notices intact. GitCrab uses the [MIT license](../LICENSE). Keep the [GitLab FOSS license](GitLab-LICENSE), the [component notices](../web/gitlab-ui/THIRD_PARTY.txt) and both license files in the archive. Before redistributing CE assets, review the [upstream sources and licenses](upstream.md) and applicable trademark terms. The [embedded frontend](../frontend/package.json) uses Vue 2.7.16.
+Changing the branding leaves user content and upstream notices intact. GitCrab uses the [MIT license](../LICENSE). Keep the [GitLab FOSS license](GitLab-LICENSE), the [icon license](../web/shell/icons-LICENSE.txt) and both license files in the archive. Before redistributing CE assets, review the [upstream sources and licenses](upstream.md) and applicable trademark terms.
 
 ## Verify offline
 

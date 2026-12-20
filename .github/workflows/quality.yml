@@ -50,9 +50,9 @@ jobs:
               deny.toml) dependencies=true ;;
               tests/*.py) rust=true python=true ;;
               ruff.toml) python=true ;;
-              web/gitlab-ui/*|web/ce.zip) rust=true frontend=true ;;
+              scripts/package-ce.py|scripts/ce-*-assets.json|web/ce.zip) rust=true frontend=true ;;
               frontend/*) frontend=true ;;
-              build.rs|src/*|interop/*|migrations/*|tests/*|web/*) rust=true ;;
+              src/*|interop/*|migrations/*|tests/*|web/*) rust=true ;;
               *) rust=true dependencies=true python=true frontend=true ;;
             esac
           done < "$paths"
@@ -181,7 +181,7 @@ jobs:
       - run: ruff check --no-cache tests scripts
 
   frontend:
-    name: Rebuild frontend assets
+    name: Verify GitLab CE frontend
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend != 'false') }}
     runs-on: ubuntu-24.04
@@ -191,15 +191,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/package-ce.py
-      - working-directory: frontend
-        run: |
-          node --version
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
-      - name: Compare with committed assets
-        run: |
-          changed=$(git status --porcelain --untracked-files=all -- web/gitlab-ui)
-          if [[ -n "$changed" ]]; then
-            printf '%s\n' "$changed"
-            exit 1
-          fi
+      - run: node --check frontend/verify_sources.mjs

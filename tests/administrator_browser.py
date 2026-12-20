@@ -58,7 +58,7 @@ def users(page, base):
     page.goto(base + "/admin/users")
     search = page.get_by_placeholder("Search by name, email, or username")
     search.fill("newaccount")
-    page.keyboard.press("Enter")
+    page.get_by_test_id("filtered-search-block").get_by_test_id("search-button").click()
     page.wait_for_url("**/admin/users?*search_query=newaccount*")
     expect(page.locator("main table")).to_contain_text("Updated user")
     expect(page.locator("main table")).not_to_contain_text("reader")
@@ -97,11 +97,11 @@ def hooks(page, base, env, server):
     secret = secrets.token_urlsafe(24)
     page.get_by_test_id("webhook-secret-token").fill(secret)
     page.get_by_role("button", name="Add webhook", exact=True).click()
-    expect(page.get_by_test_id("crud-body")).to_contain_text("Audit <log>")
+    expect(page.locator("#system-hooks > .crud-body")).to_contain_text("Audit <log>")
     smoke.run(smoke.BINARY, "create-user", "hooktest", env=env)
     event, event_id, token, signed = server.requests.get(timeout=15)
     assert event == "user_create" and event_id and token == secret and signed
-    page.get_by_test_id("crud-body").get_by_role("link", name="Edit").click()
+    page.locator("#system-hooks > .crud-body").get_by_role("link", name="Edit").click()
     expect(page.get_by_test_id("webhook-name")).to_have_value("Audit <log>")
     expect(page.get_by_test_id("signing-token-hidden")).to_be_visible()
     assert secret not in page.content()
@@ -117,7 +117,8 @@ def hooks(page, base, env, server):
     assert server.requests.get(timeout=15) == (event, event_id, secret, True)
     expect(page.get_by_role("link", name="View details")).to_have_count(2)
     page.get_by_role("button", name="Delete webhook").click()
-    expect(page.get_by_test_id("crud-body")).to_contain_text("No webhooks enabled")
+    page.get_by_role("dialog").get_by_role("button", name="Delete webhook").click()
+    expect(page.locator("#system-hooks > .crud-body")).to_contain_text("No webhooks enabled")
 
 
 def exercise(root, env):

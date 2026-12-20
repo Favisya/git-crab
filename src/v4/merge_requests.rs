@@ -251,25 +251,6 @@ pub(super) async fn detail(
         .await
 }
 
-pub(crate) async fn public_web_detail(
-    app: &App,
-    headers: &HeaderMap,
-    path: &str,
-    iid: i64,
-) -> WebResult<(String, Value)> {
-    let (project, repo) = readable_repository(app, headers, path).await?;
-    let mut db = app.db.acquire().await.map_err(internal)?;
-    if !super::merge_request_access::anonymous_public_access(&mut db, project.id).await? {
-        return Err(missing());
-    }
-    drop(db);
-    let detail = find_row(app, project.id, iid)
-        .await?
-        .detail(app, &project, &repo)
-        .await?;
-    Ok((project.owner, detail.0))
-}
-
 pub(super) async fn pipelines(
     State(app): State<App>,
     headers: HeaderMap,

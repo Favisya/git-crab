@@ -1,0 +1,21 @@
+<div class="flash-container flash-container-page sticky" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+{notice}
+{heading}
+<form action="{path}/retry" method="post" class="gl-float-right gl-ml-3">
+<input type="hidden" name="authenticity_token" value="{token}">
+<button type="submit" class="gl-button btn btn-md btn-default"><span class="gl-button-text">Resend Request</span></button>
+</form>
+<span class="gl-flex gl-items-center">
+<h5><span class="gl-badge badge badge-pill badge-info"><span class="gl-badge-content">POST</span></span> {url}</h5>
+<span class="gl-ml-3">{trigger}{attempt}</span>
+</span>
+<p>Completed in {duration:.2} seconds (<time class="js-timeago" datetime="{at}">{at}</time>)</p>
+<hr>
+<span class="gl-flex gl-items-center"><h3>Response {status}</h3></span>
+{response}
+<h3 class="gl-mt-6">Request</h3>
+{notice_metadata}
+<pre>{request}</pre>
+{request_headers}

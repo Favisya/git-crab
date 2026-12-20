@@ -199,7 +199,7 @@ pub(crate) async fn web_page(
             return super::web_repository::stock_pipeline::new_page(app, headers, &ctx, uri, role)
                 .await;
         }
-        return Ok(crate::web::page(headers));
+        return Err(missing());
     }
     let mut url = app.origin.clone();
     {

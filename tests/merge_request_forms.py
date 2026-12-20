@@ -77,6 +77,18 @@ def exercise(root, env):
             assert updated["title"] == "Updated documentation"
             for key in ["description", "assignee", "labels", "milestone", "source_branch", "target_branch"]:
                 assert created[key] == updated[key], key
+            assert smoke.api(base, path + "/1")[0] in (401, 404)
+            code, _ = smoke.api(base, "/api/v4/" + scope, "Bearer " + token, "PUT",
+                                {"visibility": "public", "merge_requests_access_level": "enabled"})
+            assert code == 200
+            guest = browser.new_page(locale="en-US")
+            assert guest.goto(base + path + "/1").status == 200
+            expect(guest.locator("body")).to_have_attribute("data-page", "projects:merge_requests:show")
+            expect(guest.get_by_test_id("title-content")).to_have_text(updated["title"])
+            expect(guest.get_by_test_id("description-content")).to_contain_text("Setup notes")
+            expect(guest.get_by_test_id("edit-title-button")).to_have_count(0)
+            expect(guest.get_by_test_id("comment-field")).to_have_count(0)
+            assert smoke.api(base, path + "/1/edit")[0] in (401, 404)
             assert not errors, errors
             browser.close()
     print("PASS: CE branch comparison, merge request creation and editing with metadata")

@@ -52,4 +52,4 @@ The installed command is `gitcrab`. The Cargo target and existing `forge-server`
 
 ## License
 
-GitCrab code is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [upstream sources and notices](docs/upstream.md) and [browser dependencies](web/gitlab-ui/THIRD_PARTY.txt).
+GitCrab code is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [upstream sources and notices](docs/upstream.md).

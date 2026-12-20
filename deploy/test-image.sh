@@ -28,7 +28,7 @@ start
     test /usr/local/bin/gitcrab -ef /usr/local/bin/forge-server
     test -s /usr/share/doc/gitcrab/LICENSE
     test -s /usr/share/doc/gitcrab/docs/GitLab-LICENSE
-    test -s /usr/share/doc/gitcrab/web/gitlab-ui/THIRD_PARTY.txt
+    test -s /usr/share/doc/gitcrab/web/shell/icons-LICENSE.txt
 '
 token=$("${compose[@]}" run --rm -T --no-deps app create-user imagecheck)
 [[ -n $token ]]

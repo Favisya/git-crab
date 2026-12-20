@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 #[derive(sqlx::FromRow)]
-struct Project {
+pub(in crate::v4) struct Project {
     id: i64,
     path: String,
     name: String,
@@ -77,7 +77,7 @@ pub(super) async fn list(
     Ok(Json(json!({"html":html,"count":rows.len()})))
 }
 impl Project {
-    fn partial(&self, cards: bool, show_namespace: bool) -> String {
+    pub(in crate::v4) fn partial(&self, cards: bool, show_namespace: bool) -> String {
         let name = escape(&self.name);
         let path = escape(&self.path);
         let color = self.id.rem_euclid(7) + 1;

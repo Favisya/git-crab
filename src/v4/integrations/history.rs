@@ -62,20 +62,23 @@ async fn active(db: &mut PgConnection, project: Uuid, slug: &str) -> WebResult<i
     .ok_or_else(missing)
 }
 
+#[derive(FromRow)]
+pub(in crate::v4) struct Service {
+    pub slug: String,
+    pub id: i64,
+    pub active: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
 pub(in crate::v4) async fn services(
     db: &mut PgConnection,
     project: Uuid,
-) -> WebResult<Vec<(String, String, bool)>> {
-    let rows: Vec<(String,bool)> = sqlx::query_as(
-        "SELECT slug, group_id IS NOT NULL FROM integration_sources($1,NULL) WHERE active ORDER BY slug"
-    ).bind(project).fetch_all(db).await.map_err(internal)?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(slug, inherited)| {
-            let title = &super::catalog::spec(&slug, false, false).ok()?.title;
-            Some((slug, title.clone(), inherited))
-        })
-        .collect())
+) -> WebResult<Vec<Service>> {
+    sqlx::query_as("SELECT slug,id,active,updated_at FROM integration_sources($1,NULL)")
+        .bind(project)
+        .fetch_all(db)
+        .await
+        .map_err(internal)
 }
 
 pub(in crate::v4) async fn list(

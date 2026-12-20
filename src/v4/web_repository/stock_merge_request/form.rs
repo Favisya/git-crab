@@ -19,7 +19,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::fmt::Write as _;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 const FORM_STYLE: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/merge_request-60be75ba6329411b74e4ee35e780114ea7bf56a0ed04d8194322aa1628644d5f.css">"#;
 const CREATE_STYLE: &str = include_str!("../../../../web/merge_requests/assets.html");
@@ -451,6 +451,14 @@ impl Fields<'_> {
             },
             squash = checked(self.project.squash_option.initial(row.map(|r| r.squash))),
             milestone = milestone,
+            initial_label_ids = labels
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|label| label["id"].as_i64())
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
             labels = escape(&labels.to_string()),
             assignee_id = row.and_then(|r| r.assignee_id).unwrap_or_default(),
             assignee = escape(assignee.unwrap_or_default()),
@@ -560,18 +568,33 @@ async fn attributes(
         .map(|(_, v)| v.as_str())
         .filter(|v| !v.is_empty() && *v != "0")
         .map(number)
-        .collect::<WebResult<Vec<_>>>()?;
-    if labels.len() > 100 {
+        .collect::<WebResult<BTreeSet<_>>>()?;
+    // Only submit the user's label changes. A concurrent label assignment
+    // must survive an edit of another field in the same form.
+    let original = value(fields, "initial_label_ids")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|id| !id.is_empty())
+        .map(number)
+        .collect::<WebResult<BTreeSet<_>>>()?;
+    if labels.len() > 100 || original.len() > 100 {
         return Err(bad_request("At most 100 labels are allowed"));
     }
-    if selection("label_ids").is_some() {
+    for (key, changes) in [
+        ("add_labels", labels.difference(&original)),
+        ("remove_labels", original.difference(&labels)),
+    ] {
+        let ids = changes.copied().collect::<Vec<_>>();
+        if ids.is_empty() {
+            continue;
+        }
         let names: Vec<String> = sqlx::query_scalar(
             "SELECT name FROM project_labels WHERE id=ANY($1) AND forge_planning_scope($2,project_id,group_id)",
-        ).bind(&labels).bind(target_project).fetch_all(&app.db).await.map_err(internal)?;
-        if names.len() != labels.len() {
+        ).bind(&ids).bind(target_project).fetch_all(&app.db).await.map_err(internal)?;
+        if names.len() != ids.len() {
             return Err(bad_request("Invalid merge request labels"));
         }
-        input["labels"] = json!(names);
+        input[key] = json!(names);
     }
     Ok(input)
 }

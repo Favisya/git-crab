@@ -1,8 +1,47 @@
-<h1>Authorization required</h1>
-<p>Authorize <strong>{name}</strong> to access your account?</p>
-<p>{scopes}</p>
-<form method="post" action="/oauth/authorize">
-    {fields}
-    <button class="btn btn-confirm" name="decision" value="authorize">Authorize</button>
-    <button class="btn btn-default" name="decision" value="deny">Deny</button>
+<div class="gl-mx-auto gl-pointer-events-none @sm/panel:gl-w-1/2" id="container">
+<div class="gl-text-size-h1">
+<strong>{name}</strong> is requesting access to your account on {brand}.
+</div>
+<div class="gl-flex gl-items-center gl-gap-2 gl-py-5">
+<img src="/api/v4/users/{account_id}/avatar" class="gl-avatar gl-avatar-s24 gl-avatar-circle" width="24" height="24" data-testid="user_avatar_content" alt="">
+
+<div class="gl-pl-1">
+<strong>{display_name}</strong>
+</div>
+·
+<div class="gl-text-subtle">
+<span>@{username}</span>
+</div>
+</div>
+<div class="gl-alert gl-mb-5 gl-alert-warning gl-alert-not-dismissible" role="alert">
+<div class="gl-alert-icon-container">
+<svg class="s16 gl-alert-icon gl-alert-icon-no-title" data-testid="warning-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#warning"></use></svg>
+</div>
+<div class="gl-alert-content" role="alert">
+<div class="gl-alert-body">
+{warning}
+
+</div>
+</div>
+</div>
+{scopes}
+<div class="info-well">
+<div class="well-segment">
+<p>You will be redirected to <strong>{domain}</strong> after authorizing.</p>
+</div>
+</div>
+<div>
+<form method="post" action="/oauth/authorize" class="gl-inline-block gl-pr-3">
+{fields}
+<button data-testid="authorization-button" name="decision" value="authorize" type="submit" class="gl-button btn btn-md btn-confirm"><span class="gl-button-text">
+Authorize {name}
+</span></button>
 </form>
+<form method="post" action="/oauth/authorize" class="gl-inline-block">
+{fields}
+<button name="decision" value="deny" type="submit" class="gl-button btn btn-md btn-default"><span class="gl-button-text">
+Cancel
+</span></button>
+</form>
+</div>
+</div>

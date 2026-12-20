@@ -3,7 +3,7 @@ use crate::{
     App,
     access::{WebError, WebResult, authenticated_token, identify, internal, missing},
     sessions::{redirect_to_login, same_origin},
-    web::{accepts_html, auxiliary_page, escape, stock_settings},
+    web::{accepts_html, escape, stock_settings},
 };
 use axum::{
     Form, Router,
@@ -17,7 +17,6 @@ use russh::keys::PublicKey;
 use serde::Deserialize;
 
 const INDEX: &str = "/-/user_settings/ssh_keys";
-const ASSETS: &str = r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css"><script type="module" src="/assets/gitlab-ui/ssh-keys.js"></script>"#;
 const STOCK_DEPS: &str = concat!(
     r#"<script defer src="/assets/webpack/40766.1f98c195.chunk.js"></script>"#,
     r#"<script defer src="/assets/webpack/55652.47759675.chunk.js"></script>"#,
@@ -194,16 +193,10 @@ async fn index_page(
     .fetch_all(&app.db)
     .await
     .map_err(internal)?;
-    let stock = stock_settings::enabled(app, stock_settings::SSH_KEYS);
     let body = if keys.is_empty() {
-        let illustration = if stock {
-            STOCK_EMPTY
-        } else {
-            "/assets/gitlab-ui/empty-access-md.svg"
-        };
         format!(
             include_str!("../../web/settings/ssh_keys/empty.html"),
-            illustration = illustration
+            illustration = STOCK_EMPTY
         )
     } else {
         format!(
@@ -211,40 +204,28 @@ async fn index_page(
             rows = keys.iter().map(key_row).collect::<String>(),
         )
     };
-    let hidden = if stock {
-        r#"style="display:none""#
-    } else {
-        "hidden"
-    };
+    let hidden = r#"style="display:none""#;
     let form = key_form(input, error);
     let page = format!(
         include_str!("../../web/settings/ssh_keys/index.html"),
+        sprite = stock_settings::SPRITE,
         count = keys.len(),
         toggle_hidden = if error.is_some() { hidden } else { "" },
         form_hidden = if error.is_none() { hidden } else { "" },
         form = form,
         body = body,
     );
-    if stock {
-        return stock_settings::render(
-            app,
-            headers,
-            user,
-            stock_settings::SSH_KEYS,
-            stock_settings::Body {
-                assets: STOCK_DEPS,
-                ..stock_settings::Body::html(&page)
-            },
-        )
-        .await;
-    }
-    Ok(auxiliary_page(
+    stock_settings::render(
+        app,
         headers,
-        "SSH keys · User Settings",
-        &page,
-        false,
-        ASSETS,
-    ))
+        user,
+        stock_settings::SSH_KEYS,
+        stock_settings::Body {
+            assets: STOCK_DEPS,
+            ..stock_settings::Body::html(&page)
+        },
+    )
+    .await
 }
 
 fn key_form(input: &KeyForm, error: Option<&str>) -> String {
@@ -297,7 +278,7 @@ fn time_ago(value: Option<DateTime<Utc>>) -> String {
         |date| {
             let display = date.format("%b %-d, %Y %-I:%M%P");
             format!(
-                r#"<time datetime="{}" title="{display}">{display}</time>"#,
+                r#"<time class="js-timeago" datetime="{}" title="{display}">{display}</time>"#,
                 date.to_rfc3339(),
             )
         },
@@ -344,6 +325,12 @@ fn delete_attributes(key: &Key) -> String {
 fn key_row(key: &Key) -> String {
     format!(
         include_str!("../../web/settings/ssh_keys/row.html"),
+        sprite = stock_settings::SPRITE,
+        icon = if key.expires_at.is_some_and(|date| date <= Utc::now()) {
+            "warning-solid"
+        } else {
+            "key"
+        },
         id = key.api_id,
         title = escape(&key.title),
         fingerprint = escape(md5_fingerprint(key).as_deref().unwrap_or(&key.fingerprint)),
@@ -362,7 +349,6 @@ async fn details_page(
     key: &Key,
 ) -> WebResult<Response> {
     let title = escape(&key.title);
-    let stock = stock_settings::enabled(app, stock_settings::SSH_KEY);
     let medium = "%b %-d, %Y %-I:%M%P";
     let page = format!(
         include_str!("../../web/settings/ssh_keys/details.html"),
@@ -373,11 +359,7 @@ async fn details_page(
         last_used = date(key.last_used_at, medium),
         expires = expiry(key.expires_at, medium),
         public_key = escape(key.public_key.as_deref().unwrap_or_default()),
-        clipboard_target = if stock {
-            r##"data-clipboard-target="#ssh-public-key""##
-        } else {
-            ""
-        },
+        sprite = stock_settings::SPRITE,
         md5 = escape(md5_fingerprint(key).as_deref().unwrap_or("Unavailable")),
         sha256 = escape(
             key.fingerprint
@@ -385,26 +367,17 @@ async fn details_page(
                 .unwrap_or(&key.fingerprint)
         ),
     );
-    if stock {
-        let key_path = format!("{INDEX}/{}", key.api_id);
-        return stock_settings::render(
-            app,
-            headers,
-            user,
-            stock_settings::SSH_KEY,
-            stock_settings::Body {
-                assets: STOCK_DEPS,
-                breadcrumb: Some((&key.title, &key_path)),
-                ..stock_settings::Body::html(&page)
-            },
-        )
-        .await;
-    }
-    Ok(auxiliary_page(
+    let key_path = format!("{INDEX}/{}", key.api_id);
+    stock_settings::render(
+        app,
         headers,
-        &format!("{title} · SSH keys"),
-        &page,
-        false,
-        ASSETS,
-    ))
+        user,
+        stock_settings::SSH_KEY,
+        stock_settings::Body {
+            assets: STOCK_DEPS,
+            breadcrumb: Some((&key.title, &key_path)),
+            ..stock_settings::Body::html(&page)
+        },
+    )
+    .await
 }

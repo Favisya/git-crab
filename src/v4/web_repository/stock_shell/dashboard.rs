@@ -14,8 +14,10 @@ use axum::{
 use serde_json::{Value, json};
 
 const STYLES: &str = include_str!("../../../../web/ce_styles.html");
-const PROJECTS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/dashboard_projects-f227daa82303faa1066949405020529290d8c3d61d99cc400ffc0664482930e9.css">
-<link rel="stylesheet" href="/assets/page_bundles/projects-e92cc37bd5ca9eb9e6aba38cff827c4af6b78a0160510ae2416cd83acf9a2da7.css">"#;
+const PROJECTS: &str = concat!(
+    r#"<link rel="stylesheet" href="/assets/page_bundles/dashboard_projects-f227daa82303faa1066949405020529290d8c3d61d99cc400ffc0664482930e9.css">"#,
+    include_str!("../../../../web/profile/projects_styles.html")
+);
 
 #[derive(Default, sqlx::FromRow)]
 struct Account {
@@ -283,6 +285,7 @@ pub(in crate::v4) async fn application_with_profile(
     let section = list(path, uri);
     let active = section.map(|(key, _)| key).unwrap_or_else(|| match root {
         "projects/new" => "projects",
+        "search" => "search",
         "explore/snippets" => "snippets",
         _ if path.starts_with("/-/snippets/") => "snippets",
         "dashboard/merge_requests/"
@@ -309,6 +312,7 @@ pub(in crate::v4) async fn application_with_profile(
             query
                 .clone()
                 .find_map(|(key, value)| match (key.as_ref(), value.as_ref()) {
+                    ("view", "keys") => Some("-/user_settings/ssh_keys"),
                     ("view", "todos") => Some("dashboard/todos"),
                     ("view", "assigned-merge-requests") => Some("dashboard/merge_requests"),
                     _ => None,
@@ -480,6 +484,9 @@ pub(in crate::v4) async fn application_with_profile(
         sidebar["pinned_items"] =
             json!(crate::navigation::read_current_pins(app, &actor, "group").await?);
         sidebar["work_items"] = json!({"full_path":ns.full_path});
+        sidebar["search"]["search_context"]["group"] = json!({
+            "id":ns.id, "name":ns.name, "full_name":ns.full_name
+        });
         sidebar["current_context"] = json!({"namespace":"groups","item":{
             "id":ns.id,"name":ns.name,"namespace":ns.full_name,"fullPath":ns.full_path,
             "webUrl":format!("/groups/{}",ns.full_path),"avatarUrl":null,
@@ -493,7 +500,7 @@ pub(in crate::v4) async fn application_with_profile(
         sidebar["name"] = json!(account.name);
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar);
-        sidebar["status"] = json!({"can_update":false});
+        sidebar["status"] = crate::v4::user_status::sidebar(app, &actor).await?;
         sidebar["admin_mode"] = json!({"user_is_admin":account.instance_admin});
         sidebar["user_counts"] = personal::navigation_counts(app, &actor).await?;
         sidebar["create_new_menu_groups"] = create_groups(
@@ -776,6 +783,15 @@ pub(in crate::v4) async fn application_with_profile(
             id = "help:index".into();
             entries.push("pages.help.index");
         }
+    }
+    if path == "/oauth/authorize" {
+        id = "oauth:authorizations:new".into();
+        breadcrumbs = vec![json!({"text": content.title, "href":path,"avatarPath":null})];
+    }
+    if path == "/search" {
+        breadcrumbs = vec![json!({"text":"Search","href":path,"avatarPath":null})];
+        id = "search:show".into();
+        entries.push("pages.search.show");
     }
     let shell = navigation(&id, sidebar, json!({}), breadcrumbs, &actions, user);
     document(

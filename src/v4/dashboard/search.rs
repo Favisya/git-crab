@@ -9,7 +9,6 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::HeaderMap,
-    response::Redirect,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -79,17 +78,9 @@ pub(super) async fn autocomplete(
     Ok(Json(results))
 }
 
-pub(super) async fn results(Query(query): Query<Search>) -> Redirect {
-    let section = if query.scope.as_deref() == Some("groups") {
-        "groups"
-    } else {
-        "projects"
-    };
-    let filter = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("name", query.search.as_deref().unwrap_or_default())
-        .finish();
-    Redirect::to(&format!("/explore/{section}/active?{filter}"))
-}
+mod query;
+mod show;
+pub(super) use show::{count, results};
 
 // Dashboard filters span projects. Only expose metadata where the viewer can
 // read issues, including inherited labels and milestones from ancestor groups.

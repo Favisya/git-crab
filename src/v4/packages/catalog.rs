@@ -1,3 +1,5 @@
+pub(in crate::v4) mod web;
+
 use super::super::{Pagination, bad_request, groups};
 use super::{FileRow, auth};
 use crate::{
@@ -109,6 +111,7 @@ struct Package {
     project_id: Uuid,
     project_api_id: i64,
     project_path: String,
+    project_name: String,
 }
 
 impl Package {
@@ -142,7 +145,7 @@ impl Package {
 
 const FIELDS: &str = "p.id,p.name,p.version,p.status,p.created_at,p.last_downloaded_at,a.api_id AS creator_id,
     p.latest_pipeline_id,p.package_type,pr.id AS project_id,pr.api_id AS project_api_id,
-    pr.owner || '/' || pr.name AS project_path,
+    pr.owner || '/' || pr.name AS project_path,coalesce(pr.display_name,pr.name) AS project_name,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.tag,'package_id',t.package_id,
                'project_id',pr.api_id,'created_at',t.created_at,'updated_at',t.updated_at) ORDER BY t.id)
               FROM npm_package_tags t WHERE t.package_id=p.id), '[]'::jsonb) AS tags";
@@ -241,11 +244,36 @@ pub(super) async fn list(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let mut access = auth::grant(&app, &headers, &id, Permission::Read).await?;
+    let page = q.pagination.validate()?;
+    let catalog = project_rows(
+        &app,
+        &headers,
+        &id,
+        &q,
+        i64::from(page.size),
+        page.offset() as i64,
+    )
+    .await?;
+    page.response(
+        &app.origin,
+        &uri,
+        catalog.items(&app, false),
+        catalog.total as u64,
+    )
+}
+
+async fn project_rows(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    q: &Options,
+    limit: i64,
+    offset: i64,
+) -> WebResult<Catalog> {
+    let mut access = auth::grant(app, headers, id, Permission::Read).await?;
     let column = q.column(false)?;
     q.validate_filters()?;
     let direction = q.direction()?;
-    let page = q.pagination.validate()?;
     let name = q.package_name.as_deref().unwrap_or("");
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {TABLES} {PROJECT} {FILTER}"))
         .bind(access.project.id)
@@ -259,24 +287,53 @@ pub(super) async fn list(
         .map_err(internal)?;
     let rows:Vec<Package>=sqlx::query_as(&format!("SELECT {FIELDS} {TABLES} {PROJECT} {FILTER} ORDER BY {column} {direction},p.id {direction} LIMIT $7 OFFSET $8"))
         .bind(access.project.id).bind(&q.status).bind(name).bind(&q.package_version).bind(&q.package_type).bind(q.include_versionless)
-        .bind(i64::from(page.size)).bind(page.offset() as i64).fetch_all(&mut *access.tx).await.map_err(internal)?;
+        .bind(limit).bind(offset).fetch_all(&mut *access.tx).await.map_err(internal)?;
     let available = project_pipelines(
-        &app,
+        app,
         &mut access,
         rows.iter().filter_map(|row| row.latest_pipeline_id),
     )
     .await?;
-    let can_delete = access.role.is_some_and(|role| role >= Permission::Maintain);
-    let items = rows
-        .iter()
-        .map(|row| {
-            let mut entity = row.entity(&app, can_delete, false);
-            attach_pipeline(&mut entity, row, &available);
-            entity
+    let access_level = access.role.map(|role| i32::from(role.level()));
+    let rows = rows
+        .into_iter()
+        .map(|package| GroupPackage {
+            package,
+            access_level,
         })
         .collect();
     access.tx.commit().await.map_err(internal)?;
-    page.response(&app.origin, &uri, items, total as u64)
+    Ok(Catalog {
+        rows,
+        available,
+        total,
+    })
+}
+
+struct Catalog {
+    rows: Vec<GroupPackage>,
+    available: PackagePipelines,
+    total: i64,
+}
+
+impl Catalog {
+    fn items(&self, app: &App, group: bool) -> Vec<Value> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let mut entity = row.package.entity(app, row.can_delete(), group);
+                attach_pipeline(&mut entity, &row.package, &self.available);
+                entity
+            })
+            .collect()
+    }
+}
+
+impl GroupPackage {
+    fn can_delete(&self) -> bool {
+        self.access_level
+            .is_some_and(|level| level >= i32::from(Permission::Maintain.level()))
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -301,8 +358,34 @@ pub(super) async fn group_list(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<Response> {
+    let page = q.pagination.validate()?;
+    let catalog = group_rows(
+        &app,
+        &headers,
+        &id,
+        &q,
+        i64::from(page.size),
+        page.offset() as i64,
+    )
+    .await?;
+    page.response(
+        &app.origin,
+        &uri,
+        catalog.items(&app, true),
+        catalog.total as u64,
+    )
+}
+
+async fn group_rows(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    q: &Options,
+    limit: i64,
+    offset: i64,
+) -> WebResult<Catalog> {
     let who = if headers.contains_key("authorization") || headers.contains_key("private-token") {
-        Some(crate::access::authenticated_v4(&app.db, &headers).await?)
+        Some(crate::access::authenticated_v4(&app.db, headers).await?)
     } else {
         None
     };
@@ -310,7 +393,6 @@ pub(super) async fn group_list(
     let column = q.column(true)?;
     let direction = q.direction()?;
     q.validate_filters()?;
-    let page = q.pagination.validate()?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     groups::lock_shared(&mut tx).await?;
     if let Some((actor, digest)) = who.as_ref() {
@@ -323,7 +405,7 @@ pub(super) async fn group_list(
     )
     .bind(actor)
     .bind(id.parse::<i64>().ok())
-    .bind(&id)
+    .bind(id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal)?
@@ -353,7 +435,7 @@ pub(super) async fn group_list(
          ORDER BY {column} {direction},p.id {tie} LIMIT $10 OFFSET $11",
     ))
     .bind(namespace).bind(&q.status).bind(name).bind(&q.package_version).bind(&q.package_type).bind(q.include_versionless)
-    .bind(actor).bind(q.exclude_subgroups).bind(read).bind(i64::from(page.size)).bind(page.offset() as i64)
+    .bind(actor).bind(q.exclude_subgroups).bind(read).bind(limit).bind(offset)
     .fetch_all(&mut *tx).await.map_err(internal)?;
     let targets = rows
         .iter()
@@ -364,22 +446,13 @@ pub(super) async fn group_list(
                 .map(|id| (row.package.project_id, id))
         })
         .collect();
-    let available = pipelines(&app, &mut tx, actor, targets, true).await?;
-    let maintain = i32::from(Permission::Maintain.level());
-    let items = rows
-        .iter()
-        .map(|row| {
-            let mut entity = row.package.entity(
-                &app,
-                row.access_level.is_some_and(|level| level >= maintain),
-                true,
-            );
-            attach_pipeline(&mut entity, &row.package, &available);
-            entity
-        })
-        .collect();
+    let available = pipelines(app, &mut tx, actor, targets, true).await?;
     tx.commit().await.map_err(internal)?;
-    page.response(&app.origin, &uri, items, total as u64)
+    Ok(Catalog {
+        rows,
+        available,
+        total,
+    })
 }
 
 async fn package(access: &mut auth::Grant, id: i64, lock: bool) -> WebResult<Package> {
@@ -398,29 +471,6 @@ async fn package(access: &mut auth::Grant, id: i64, lock: bool) -> WebResult<Pac
 async fn detailed_package(access: &mut auth::Grant, id: i64) -> WebResult<Package> {
     let row = package(access, id, false).await?;
     row.has_details().then_some(row).ok_or_else(missing)
-}
-
-pub(crate) async fn web_path(
-    app: &App,
-    headers: &HeaderMap,
-    project: &str,
-    package_id: Option<i64>,
-) -> WebResult<String> {
-    let mut access = auth::grant(app, headers, project, Permission::Read).await?;
-    let path = if let Some(id) = package_id {
-        let row = detailed_package(&mut access, id).await?;
-        format!("/{}?package={id}", row.project_path)
-    } else {
-        let project_path: String =
-            sqlx::query_scalar("SELECT owner || '/' || name FROM projects WHERE id=$1")
-                .bind(access.project.id)
-                .fetch_one(&mut *access.tx)
-                .await
-                .map_err(internal)?;
-        format!("/{project_path}?view=packages")
-    };
-    access.tx.commit().await.map_err(internal)?;
-    Ok(path)
 }
 
 pub(super) async fn detail(
@@ -552,16 +602,20 @@ pub(super) async fn delete_file(
     headers: HeaderMap,
 ) -> WebResult<StatusCode> {
     let mut access = auth::grant(&app, &headers, &project, Permission::Maintain).await?;
-    let package = package(&mut access, id, true).await?;
-    super::protection::check_delete(&app, &mut access, &package.package_type, &package.name)
-        .await?;
+    remove_file(&app, &mut access, id, file).await?;
+    access.tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_file(app: &App, access: &mut auth::Grant, id: i64, file: i64) -> WebResult<()> {
+    let package = package(access, id, true).await?;
+    super::protection::check_delete(app, access, &package.package_type, &package.name).await?;
     let result = sqlx::query("UPDATE generic_package_files SET pending_delete_at=forge_package_cleanup_at() WHERE package_id=$1 AND id=$2 AND pending_delete_at IS NULL")
         .bind(id).bind(file).execute(&mut *access.tx).await.map_err(internal)?;
     if result.rows_affected() == 0 {
         return Err(missing());
     }
-    access.tx.commit().await.map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 async fn cleanup(db: &PgPool) -> Result<(), sqlx::Error> {

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 mod review_details;
 
 const PROJECTS: [&str; 4] = ["git", "registry", "ci", "ui"];
-// frontend/vendor/gitlab/ci/constants.js and the two CE pipeline forms.
+// app/assets/javascripts/ci/constants.js and the two CE pipeline forms.
 const CI_FORM_POLLING_INTERVAL: Duration = Duration::from_secs(3);
 const CI_FORM_MAX_POLLING_TIME: Duration = Duration::from_secs(15);
 const MAX_ATTEMPTS: u64 = CI_FORM_MAX_POLLING_TIME.as_secs() / CI_FORM_POLLING_INTERVAL.as_secs();

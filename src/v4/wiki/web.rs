@@ -8,6 +8,29 @@ use crate::{
 };
 use axum::{Form, http::Uri, response::Redirect};
 
+pub(in crate::v4) const STYLESHEET: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/wiki-4d8b8c31a81368369cacf0804320c299f31dd310648174ac8028408a9824908d.css">"#;
+
+// CE renders both a new wiki and the Confluence landing page with
+// Pajamas::EmptyStateComponent and the empty-wiki-md illustration.
+pub(in crate::v4) fn empty_state(
+    title: &str,
+    description: &str,
+    button: Option<(&str, &str)>,
+) -> String {
+    let action = button.map_or_else(String::new, |(label, href)| {
+        format!(
+            r#"<div class="gl-flex gl-flex-wrap gl-mt-5 gl-gap-3 gl-justify-center"><a class="gl-button btn btn-md btn-confirm !gl-ml-0" href="{}" rel="noopener noreferrer"><span class="gl-button-text">{}</span></a></div>"#,
+            escape(href), escape(label)
+        )
+    });
+    format!(
+        include_str!("../../../web/wiki/empty.html"),
+        title = escape(title),
+        description = description,
+        action = action
+    )
+}
+
 pub(crate) fn path(app: &App, owner: &str, name: &str, slug: Option<&str>) -> WebResult<String> {
     Ok(stock_shell::with_path(
         &app.origin,
@@ -185,24 +208,19 @@ pub(crate) async fn show(
     let mut entry = "pages.projects.wikis.show";
     let content = match slug {
         None => {
-            let action = if can_write {
-                format!(
-                    r#"<div class="gl-flex gl-flex-wrap gl-mt-5 gl-gap-3 gl-justify-center"><a class="gl-button btn btn-md btn-confirm !gl-ml-0" href="{base}/home?view=create"><span class="gl-button-text">Create your first page</span></a></div>"#
-                )
+            let (title, usage) = if can_write {
+                ("Get started with wikis", "Use")
             } else {
-                String::new()
+                ("This wiki doesn't have any content yet", "You can use")
             };
-            include_str!("../../../web/wiki/empty.html")
-                .replace("@ACTION@", &action)
-                .replace(
-                    "@TITLE@",
-                    if can_write {
-                        "Get started with wikis"
-                    } else {
-                        "This wiki doesn't have any content yet"
-                    },
-                )
-                .replace("@USE@", if can_write { "Use" } else { "You can use" })
+            let href = format!("{base}/home?view=create");
+            empty_state(
+                title,
+                &format!(
+                    "{usage} GitCrab Wiki to collaborate on documentation in a project or group. You can store wiki pages written in markup formats like Markdown or AsciiDoc in a separate Git repository, and access the wiki through Git, the GitCrab web interface, or the API."
+                ),
+                can_write.then_some(("Create your first page", href.as_str())),
+            )
         }
         Some(s @ ("pages" | "templates")) => {
             page_kind = "projects:wikis:pages";
@@ -335,7 +353,7 @@ pub(crate) async fn show(
     };
     drop(db);
     let assets = format!(
-        r#"<link rel="stylesheet" href="/assets/page_bundles/wiki-4d8b8c31a81368369cacf0804320c299f31dd310648174ac8028408a9824908d.css">{}"#,
+        "{STYLESHEET}{}",
         stock_shell::scripts(&["pages.projects.wikis", entry])
     );
     let wikis = format!("/{owner}/{name}/-/autocomplete_sources/wikis");

@@ -1,11 +1,11 @@
-use super::{guest, stock_merge_request::changes, stock_shell};
+use super::{stock_merge_request::changes, stock_shell};
 use crate::{
     App,
     access::{Permission, WebError, WebResult, internal, missing},
     repository::{Repo, reference_names},
     reviews::{Revisions, versions::Snapshot},
     v4::{self, Page, Project, commit_signature, compare, forks, refs, review_changes, tree},
-    web::{escape, render_page},
+    web::escape,
 };
 use axum::{
     Form, Json, Router,
@@ -34,7 +34,9 @@ const FILE_LIMIT: u32 = 100;
 const SIGNATURE_LIMIT: usize = 100;
 
 #[derive(Default, Deserialize)]
-struct Params {
+pub(super) struct Params {
+    #[serde(skip)]
+    pub(super) options: changes::DiffOptions,
     from: Option<String>,
     to: Option<String>,
     from_project_id: Option<i64>,
@@ -347,100 +349,114 @@ impl Comparison {
         operation: &str,
         params: &Params,
     ) -> WebResult<Response> {
-        let patch = review_changes::file_patch(
+        let patch = review_changes::file_patch_for_view(
             &self.repo,
             Some(&self.tips.base_sha),
             &self.tips.head_sha,
             true,
+            params.options.ignore_space,
         )
         .await?;
-        let (files, total) = review_changes::diff_page(
-            &patch,
-            &Page {
-                number: 1,
-                size: FILE_LIMIT,
-            },
-            false,
-        )?;
-        match operation {
-            "diff_files_metadata" => Ok(Json(
-                json!({"diff_files":files.iter().map(changes::file_metadata).collect::<Vec<_>>() }),
-            )
-            .into_response()),
-            "diffs_stats" => {
-                let (added, removed) = files
-                    .iter()
-                    .map(changes::counts)
-                    .fold((0, 0), |(a, b), (x, y)| (a + x, b + y));
-                Ok(Json(json!({"diffs_stats":{"added_lines":added,"removed_lines":removed,"diffs_count":files.len(),"real_size":total.to_string()},"has_encoded_file_paths":false})).into_response())
-            }
-            "diffs_stream" | "diff_file" => {
-                let selected = operation == "diff_file";
-                let project_path = path(project);
-                let mut html = String::new();
-                let mut lines = 6_000;
-                let mut bytes = 1024 * 1024;
-                for file in files
-                    .iter()
-                    .skip(params.offset.unwrap_or_default())
-                    .filter(|file| {
-                        !selected
-                            || (params.old_path.as_deref() == Some(file.old_path.as_ref())
-                                && params.new_path.as_deref() == Some(file.new_path.as_ref()))
-                    })
-                {
-                    let (sha, name) = if file.deleted_file {
-                        (&self.tips.base_sha, &file.old_path)
-                    } else {
-                        (&self.tips.head_sha, &file.new_path)
-                    };
-                    let project_url = self
-                        .repo
-                        .project_url
-                        .as_ref()
-                        .ok_or_else(|| internal("missing comparison URL"))?;
-                    let link = stock_shell::with_path(
-                        project_url,
-                        project_path
-                            .trim_start_matches('/')
-                            .split('/')
-                            .chain(["-", "blob", sha])
-                            .chain(name.split('/')),
-                    )?;
-                    let used = file.diff.lines().take(lines + 1).count();
-                    let render = used <= lines && file.diff.len() <= bytes;
-                    if render {
-                        lines -= used;
-                        bytes -= file.diff.len();
-                    }
-                    changes::write_file(
-                        &mut html,
-                        file,
-                        Some(response_link(&link)),
-                        Some(&self.tips),
-                        render,
-                        false,
-                    )?;
-                }
-                if selected && html.is_empty() {
-                    return Err(missing());
-                }
-                Ok((
-                    [
-                        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                        (header::CACHE_CONTROL, "private, no-store"),
-                        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                        (
-                            header::CONTENT_SECURITY_POLICY,
-                            "default-src 'none'; frame-ancestors 'none'",
-                        ),
-                    ],
-                    html,
-                )
-                    .into_response())
-            }
-            _ => Err(missing()),
+        diff_response(&self.repo, project, &self.tips, operation, params, &patch)
+    }
+}
+
+pub(super) fn diff_response(
+    repo: &Repo,
+    project: &Project,
+    tips: &Snapshot,
+    operation: &str,
+    params: &Params,
+    patch: &[u8],
+) -> WebResult<Response> {
+    let (files, total) = review_changes::diff_page(
+        patch,
+        &Page {
+            number: 1,
+            size: FILE_LIMIT,
+        },
+        false,
+    )?;
+    match operation {
+        "diff_files_metadata" => Ok(Json(
+            json!({"diff_files":files.iter().map(changes::file_metadata).collect::<Vec<_>>() }),
+        )
+        .into_response()),
+        "diffs_stats" => {
+            let (added, removed) = files
+                .iter()
+                .map(changes::counts)
+                .fold((0, 0), |(a, b), (x, y)| (a + x, b + y));
+            Ok(Json(json!({"diffs_stats":{"added_lines":added,"removed_lines":removed,"diffs_count":files.len(),"real_size":total.to_string()},"has_encoded_file_paths":false})).into_response())
         }
+        "diffs_stream" | "diff_file" => {
+            let selected = operation == "diff_file";
+            let project_path = path(project);
+            let mut html = String::new();
+            let mut lines = 6_000;
+            let mut bytes = 1024 * 1024;
+            for file in files
+                .iter()
+                .skip(params.offset.unwrap_or_default())
+                .filter(|file| {
+                    !selected
+                        || (params.old_path.as_deref() == Some(file.old_path.as_ref())
+                            && params.new_path.as_deref() == Some(file.new_path.as_ref()))
+                })
+            {
+                let (sha, name) = if file.deleted_file {
+                    (&tips.base_sha, &file.old_path)
+                } else {
+                    (&tips.head_sha, &file.new_path)
+                };
+                let project_url = repo
+                    .project_url
+                    .as_ref()
+                    .ok_or_else(|| internal("missing comparison URL"))?;
+                let link = stock_shell::with_path(
+                    project_url,
+                    project_path
+                        .trim_start_matches('/')
+                        .split('/')
+                        .chain(["-", "blob", sha])
+                        .chain(name.split('/')),
+                )?;
+                let used = file.diff.lines().take(lines + 1).count();
+                let render = used <= lines && file.diff.len() <= bytes;
+                if render {
+                    lines -= used;
+                    bytes -= file.diff.len();
+                }
+                changes::write_file(
+                    &mut html,
+                    file,
+                    Some(response_link(&link)),
+                    Some(tips),
+                    render,
+                    // Commit comments are anchored to a line or the timeline.
+                    // File-level discussions are specific to merge requests.
+                    false,
+                    params.options.parallel,
+                )?;
+            }
+            if selected && html.is_empty() {
+                return Err(missing());
+            }
+            Ok((
+                [
+                    (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                    (header::CACHE_CONTROL, "private, no-store"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'none'; frame-ancestors 'none'",
+                    ),
+                ],
+                html,
+            )
+                .into_response())
+        }
+        _ => Err(missing()),
     }
 }
 
@@ -480,6 +496,7 @@ pub(crate) async fn dispatch(
 ) -> WebResult<Response> {
     let Query(mut input) = Query::<Params>::try_from_uri(uri)
         .map_err(|_| v4::bad_request("Invalid comparison selection"))?;
+    input.options = changes::DiffOptions::from_uri(uri);
     let (project, repo) = project_context(app, headers, owner, name).await?;
     if suffix == "target_projects" {
         return targets(app, &project, &repo, &input).await;
@@ -512,17 +529,6 @@ pub(crate) async fn dispatch(
         input.from = Some(from.to_owned());
         input.to = Some(to.to_owned());
         input.straight = Some(straight.to_string());
-    }
-    if !enabled(app, show) {
-        let query = input.query();
-        let mut fallback = url::form_urlencoded::Serializer::new(String::from(guest(headers)));
-        fallback.append_pair("view", "compare");
-        let mut fallback = fallback.finish();
-        if !query.is_empty() {
-            fallback.push('&');
-            fallback.push_str(&query);
-        }
-        return Ok(render_page(headers, &fallback));
     }
     let project_path = path(&project);
     let target_project = other.as_ref().unwrap_or(&project);
@@ -581,12 +587,12 @@ pub(crate) async fn dispatch(
                 body.push_str("</li>");
             }
             body.push_str("</ul>");
-            let data = escape(&json!({"diffs_stream_url":endpoint("diffs_stream"),"reload_stream_url":endpoint("diffs_stream"),
+            let data = escape(&json!({"diffs_stream_url":input.options.stream(&endpoint("diffs_stream")),"reload_stream_url":input.options.stream(&endpoint("diffs_stream")),
                 "diffs_stats_endpoint":endpoint("diffs_stats"),"diff_files_endpoint":endpoint("diff_files_metadata"),
-                "diff_file_endpoint":endpoint("diff_file"),"should_sort_metadata_files":false,"show_whitespace":true,
-                "diff_view_type":"inline","lazy":true,"file_by_file_mode":false}).to_string());
+                "diff_file_endpoint":endpoint("diff_file"),"should_sort_metadata_files":false,"show_whitespace":!input.options.ignore_space,
+                "diff_view_type":input.options.view(),"lazy":true,"file_by_file_mode":false}).to_string());
             write!(body,r#"<article aria-label="Changes view" class="rd-app" data-rapid-diffs="true" data-app-data="{data}">
- <header class="rd-app-header"><div class="rd-app-file-browser-toggle"><div data-file-browser-toggle></div></div><div data-after-browser-toggle></div><div class="rd-app-settings" hidden><div data-view-settings></div></div></header>
+ <header class="rd-app-header"><div class="rd-app-file-browser-toggle"><div data-file-browser-toggle></div></div><div data-after-browser-toggle></div><div class="rd-app-settings"><div data-view-settings></div></div></header>
  <div class="rd-app-body"><div class="rd-app-sidebar" data-file-browser></div><section class="rd-app-content" aria-label="Diff files"><div class="rd-app-diffs-list"><div data-commit-widget></div>
  <div data-hidden-files-warning></div><div data-diffs-overlay></div><div data-diffs-list-alert></div><div data-diffs-list></div><div data-file-by-file-navigation></div>
  <div class="rd-app-diffs-loading" data-list-loading hidden><div class="gl-spinner" role="status" aria-label="Loading"></div></div></div></section></div></article>"#).map_err(internal)?;

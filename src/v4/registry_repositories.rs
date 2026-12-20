@@ -1,6 +1,7 @@
 pub(super) mod cleanup;
 mod provider;
 pub(crate) mod rules;
+pub(crate) mod web;
 
 use super::{
     Pagination, Project, VISIBLE_PROJECTS, find_from_connection,

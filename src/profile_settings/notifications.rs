@@ -25,27 +25,29 @@ pub(super) async fn address_script() -> impl IntoResponse {
     )
 }
 
-pub(super) fn enabled(app: &App) -> bool {
-    stock_settings::enabled(app, stock_settings::NOTIFICATIONS)
-}
-
 pub(super) async fn render(
     app: &App,
     headers: &HeaderMap,
     actor: &str,
-    account: &Account,
+    account: Option<&Account>,
     scoped: &str,
     notice: &str,
 ) -> WebResult<Response> {
     let level = notification_settings::account_level(app, actor).await?;
-    let emails = email_list(account);
+    // Address fields are browser-only, as are updates to notification preferences.
+    let address = account.map_or_else(String::new, |account| {
+        format!(
+            include_str!("../../web/settings/notification_address.html"),
+            emails = email_list(account),
+            primary = escape(account.primary_email.as_deref().unwrap_or_default()),
+            notification_email = escape(account.notification_email.as_deref().unwrap_or_default()),
+        )
+    });
     let content = format!(
         include_str!("../../web/settings/stock_notifications.html"),
-        emails = emails,
-        primary = escape(account.primary_email.as_deref().unwrap_or_default()),
-        notification_email = escape(account.notification_email.as_deref().unwrap_or_default()),
+        address = address,
         levels = dropdown(&level, ""),
-        checked = if account.notified_of_own_activity {
+        checked = if account.is_some_and(|user| user.notified_of_own_activity) {
             "checked"
         } else {
             ""

@@ -30,7 +30,7 @@ pub(super) fn routes() -> Router<App> {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Minimum {
+pub(super) enum Minimum {
     Maintainer,
     Owner,
     Admin,
@@ -45,7 +45,7 @@ impl Minimum {
         }
     }
 
-    fn label(level: i16) -> &'static str {
+    pub(super) fn label(level: i16) -> &'static str {
         match level {
             40 => "maintainer",
             50 => "owner",
@@ -58,8 +58,8 @@ impl Minimum {
 pub(crate) struct Rule {
     id: i64,
     pub(crate) tag_name_pattern: String,
-    minimum_access_level_for_push: i16,
-    minimum_access_level_for_delete: i16,
+    pub(super) minimum_access_level_for_push: i16,
+    pub(super) minimum_access_level_for_delete: i16,
 }
 
 impl Rule {

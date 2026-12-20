@@ -64,11 +64,13 @@ for (const row of rows) {
   }
 }
 
-const app = read('web/app.js') + read('web/repository.js');
-for (const [, view] of app.matchAll(/params\.get\("view"\)\s*===\s*"([^"]+)"/g)) {
+// Legacy bookmark handling now lives on the server. Keep the public aliases
+// in the inventory even after removing their JavaScript implementations.
+for (const view of ['compare', 'tree', 'file', 'edit-file', 'new-file', 'history',
+  'commit', 'pipelines', 'reviews', 'keys', 'packages']) {
   assert.ok(aliases.some(query => query.get('view') === view), 'Missing view=' + view);
 }
-for (const [, key] of app.matchAll(/params\.has\("([^"]+)"\)/g)) {
+for (const key of ['review', 'job', 'pipeline', 'package', 'ref']) {
   assert.ok(aliases.some(query => query.has(key)), 'Missing query parameter ' + key);
 }
 console.log(JSON.stringify({

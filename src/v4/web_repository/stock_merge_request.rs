@@ -655,6 +655,7 @@ impl View {
         app: &App,
         headers: &HeaderMap,
         active_action: &str,
+        uri: &Uri,
     ) -> WebResult<Response> {
         let source = self.source(app).await?;
         let path = &self.path;
@@ -679,6 +680,7 @@ impl View {
                 &self.row.author,
                 self.row.source_api_id.is_some(),
             );
+        let can_award_emoji = writable && !self.repo.actor.is_empty();
         let description = description_html(&self.row.description, self.tracker.as_ref(), editable);
         let branches = |label: &str, branch: Option<String>| match branch {
             Some(url) => format!(
@@ -896,6 +898,12 @@ impl View {
         <div class="merge-request-overview">
           <section class="issuable-discussion js-vue-notes-event">
             <div class="detail-page-description">{description}</div>
+            <div class="emoji-block emoji-list-container js-noteable-awards">
+              <div class="gl-flex gl-flex-wrap gl-justify-between gl-pt-3">
+                <div id="js-vue-awards-block" data-path="/api/v4/projects/{project_id}/merge_requests/{iid}/award_emoji"
+                     data-can-award-emoji="{can_award_emoji}" data-show-default-award-emojis="true"></div>
+              </div>
+            </div>
             <h2 id="merge-request-widgets-heading" class="gl-sr-only">Merge request reports</h2>
             <div id="js-vue-mr-widget" class="mr-widget" role="region" aria-labelledby="merge-request-widgets-heading"></div>
             <div id="js-vue-mr-discussions" data-archived="{archived}" data-notes-data="{notes_data}" data-noteable-data="{noteable_data}" data-endpoint-metadata="{metadata_url}"
@@ -965,7 +973,7 @@ impl View {
                 ""
             },
             changes = if native_changes {
-                changes::mount(self, writable)
+                changes::mount(self, writable, changes::DiffOptions::from_uri(uri))
             } else {
                 String::new()
             },
@@ -1029,16 +1037,16 @@ pub(crate) async fn route(
 ) -> WebResult<Response> {
     let view = View::load(app, headers, path, iid).await?;
     match action {
-        Read::Overview => view.overview(app, headers, "show").await,
-        Read::Commits => view.overview(app, headers, "commits").await,
-        Read::Pipelines => view.overview(app, headers, "pipelines").await,
+        Read::Overview => view.overview(app, headers, "show", uri).await,
+        Read::Commits => view.overview(app, headers, "commits", uri).await,
+        Read::Pipelines => view.overview(app, headers, "pipelines", uri).await,
         Read::CommitData => crate::v4::json::response(&view.commits(app, uri).await?),
         Read::Discussions => view.discussions(app, uri).await,
         Read::Data => crate::v4::json::response(&view.data(app, uri).await?),
         Read::Widget => crate::v4::json::response(&view.widget(app).await?),
         Read::CachedWidget => crate::v4::json::response(&view.cached_widget(app).await?),
         Read::DiffMetadata => crate::v4::json::response(&view.diff_metadata(app).await?),
-        Read::Changes => view.overview(app, headers, "diffs").await,
+        Read::Changes => view.overview(app, headers, "diffs", uri).await,
         Read::ChangesFiles => crate::v4::json::response(&view.changes_files(app).await?),
         Read::ChangesStats => crate::v4::json::response(&view.changes_stats(app).await?),
         Read::ChangesStream => view.changes_html(app, uri, false).await,

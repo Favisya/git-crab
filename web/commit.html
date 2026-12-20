@@ -1,0 +1,108 @@
+<div class="container-fluid container-limited">
+<div class="page-content-header">
+<div class="header-main-content">
+<strong>
+Commit
+<span class="commit-sha" data-testid="commit-sha-content">{short}</span>
+</strong>
+<button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary " title="Copy commit SHA" aria-label="Copy commit SHA" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-html="true" data-clipboard-text="{sha}" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="copy-to-clipboard-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#copy-to-clipboard"></use></svg>
+
+</button>
+<span class="gl-hidden @sm/panel:gl-inline">authored</span>
+<time class="js-timeago" title="{date}" datetime="{date}" tabindex="0" data-toggle="tooltip" data-placement="top" data-container="body">{date}</time>
+<span>by</span>
+<strong>
+<span class="commit-author-name">{author}</span>
+</strong>
+
+</div>
+<a class="gl-button btn btn-md btn-default gl-mr-3 gl-w-full @sm/panel:gl-w-auto gl-mb-3 @sm/panel:gl-mb-0" href="/{full}/-/tree/{sha}"><span class="gl-button-text">
+Browse files
+</span>
+
+</a>
+<div data-can-cherry-pick="false" data-can-email-patches="true" data-can-revert="false" data-can-tag="{can_tag}" data-email-patches-path="/{full}/-/commit/{sha}.patch" data-new-project-tag-path="/{full}/-/tags/new?ref={sha}" data-plain-diff-path="/{full}/-/commit/{sha}.diff" id="js-commit-options-dropdown"></div>
+</div>
+<div class="commit-box" data-project-path="/{full}">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5 commit-title">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+{title}
+</h1>
+</div>
+</header>
+{description}
+</div>
+<div class="info-well">
+<div class="well-segment">
+<div class="icon-container commit-icon">
+<svg class="s16 gl-fill-icon-default" data-testid="commit-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#commit"></use></svg>
+</div>
+<span class="gl-text-default">{parent_label}</span>
+{parents}
+</div>
+<div class="gl-border-t gl-border-t-section" data-commit-sha="{short}" data-full-path="{full}" id="js-commit-branches-and-tags">
+<div class="well-segment">
+<svg class="s16 gl-fill-icon-default gl-ml-2 gl-mr-3" data-testid="branch-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#branch"></use></svg>
+<span class="gl-spinner-container gl-align-middle" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-sm gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</span>
+</div>
+<div class="well-segment">
+<svg class="s16 gl-fill-icon-default gl-ml-2 gl-mr-3" data-testid="tag-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#tag"></use></svg>
+<span class="gl-spinner-container gl-align-middle" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-sm gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</span>
+</div>
+</div>
+<div class="well-segment merge-request-info">
+<div class="icon-container">
+<svg class="s16 gl-fill-icon-default" data-testid="merge-request-icon"><use href="/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#merge-request"></use></svg>
+</div>
+<span class="commit-info" data-project-commit-path="/{full}/-/commit/{sha}/merge_requests.json" id="js-commit-merge-requests">
+<span class="gl-spinner-container gl-align-middle" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-sm gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</span>
+</span>
+</div>
+</div>
+
+
+</div>
+<div class="container-fluid container-limited js-fixed-layout">
+<article aria-label="Changes view" class="rd-app" data-app-data="{app_data}" data-rapid-diffs="">
+<header aria-label="View controls" class="rd-app-header">
+<div class="rd-app-file-browser-toggle">
+<div data-file-browser-toggle=""></div>
+</div>
+<div data-after-browser-toggle=""></div>
+<div class="rd-app-settings">
+<div data-view-settings=""></div>
+</div>
+</header>
+<div class="rd-app-body">
+<div class="rd-app-sidebar" data-file-browser="">
+<div class="rd-app-sidebar-loading" data-testid="rd-file-browser-loading">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-sm gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+</div>
+<section aria-label="Diff files" class="rd-app-content">
+<div class="rd-app-diffs-list">
+<div id="js-diff-file-finder"></div>
+{line_comment}
+
+<div class="rd-app-content-header" data-hidden-files-warning=""></div>
+<div class="rd-app-diffs-list-loading-overlay" data-diffs-overlay=""></div>
+<div class="flash-container !gl-mt-0 gl-mb-5 !gl-max-w-none !gl-px-0" data-diffs-list-alert=""></div>
+<div data-diffs-list="">
+</div>
+<div data-file-by-file-navigation=""></div>
+<div class="rd-app-diffs-loading" data-list-loading="" hidden="">
+<div class="gl-spinner-container" role="status"><span aria-hidden="" class="gl-spinner gl-spinner-lg gl-spinner-dark !gl-align-text-bottom"></span><span class="gl-sr-only !gl-absolute">Loading</span>
+</div>
+</div>
+<div data-commit-timeline=""></div>
+
+</div>
+</section>
+</div>
+</article>
+</div>

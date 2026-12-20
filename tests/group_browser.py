@@ -1,6 +1,7 @@
 """Administer a subgroup from Chromium; verify members' live Git and browser access."""
 from pathlib import Path
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -48,7 +49,7 @@ def group_lifecycle(owner, visitor, admin):
         assert admin.groups.get(lab.id).archived==(action=="archive")
     panel=edit()
     panel.get_by_test_id("transfer-locations-dropdown").get_by_role("button").first.click()
-    panel.get_by_test_id("group-transfer-item").filter(has_text="Research").click()
+    panel.get_by_test_id("group-transfer-item").filter(has_text=re.compile(r"^\s*Research\s*$")).click()
     panel.get_by_test_id("transfer-group-button").click()
     owner.get_by_test_id("confirm-danger-field").fill("lab-tools")
     with owner.expect_navigation():
