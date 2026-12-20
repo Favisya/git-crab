@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Security and fixes
+      labels: [security, bug]
+    - title: Features and compatibility
+      labels: [enhancement, compatibility]
+    - title: Installation and maintenance
+      labels: [deployment, dependencies]
+    - title: Documentation and contributing
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]

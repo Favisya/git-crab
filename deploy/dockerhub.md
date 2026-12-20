@@ -4,11 +4,13 @@ The [Docker Hub workflow](../.github/workflows/dockerhub.yml) publishes the same
 
 ## Start a new test instance
 
-Run these commands in a new directory. The Compose file starts GitCrab and PostgreSQL on the same machine. The database stays on the internal network. GitCrab listens on the loopback interface.
+The example pins an existing Docker Hub build and its matching Compose file. Run these commands in a new directory. The Compose file starts GitCrab and PostgreSQL on the same machine. The database stays on the internal network. GitCrab listens on the loopback interface.
 
 ```bash
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/git-rust/git-crab/main/compose.hub.yaml
-(umask 077; set -C; printf 'GITCRAB_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
+revision=cc5dac00a2a2d6e55a23ad923d31841ab05ba606
+image=ruthercode/gitcrab@sha256:5bc73ed2aa69640207cfacee296608736999b92a133a5c524230cf01f7044657
+curl -fsSLo compose.yaml "https://raw.githubusercontent.com/git-rust/git-crab/$revision/compose.hub.yaml"
+(umask 077; set -C; printf 'GITCRAB_IMAGE=%s\nGITCRAB_DB_PASSWORD=%s\n' "$image" "$(openssl rand -hex 32)" > .env)
 docker compose up -d --wait
 curl -fsS http://127.0.0.1:3030/health/ready
 docker compose exec app gitcrab create-user alice
@@ -24,8 +26,14 @@ Compose stores PostgreSQL and Git repositories in separate named volumes. Keep t
 
 The image includes the embedded interface and notices under `/usr/share/doc/gitcrab`. To use the full browser package, follow the [CE asset guide](../docs/ce-assets.md) and add the [read-only override](../compose.ce-assets.yaml).
 
-## Publish
+## Choose a published alpha
 
-Run **Docker Hub** manually from `main`. Pull requests can build and test images without registry credentials. The release job uses the `production` environment and the existing `DOCKER_PASSWORD` secret for Docker Hub user `ruthercode`. Give the token write access to the project repository without deletion rights. Approve publication only after reviewing the commit and both platform tests.
+For a [verified release](../docs/releasing.md#verify-a-download), replace the first two assignments above with the following lines. Set `repo=ghcr.io/git-rust/git-crab` to use GHCR. Take the Compose file and image from the same commit.
 
-For each architecture the runner starts the actual image, creates a user and a project, pushes a commit over HTTP, replaces the containers and verifies the exact commit through Git. Only those tested images reach the publish job. It checks the source revision and architecture, requires a passing Quality run and publishes the SHA tag. Before promoting it to `latest`, the job reads the public manifests without credentials and compares each image ID with the one tested. It then checks that both tags have the same manifest.
+```bash
+repo=docker.io/ruthercode/gitcrab
+revision=$(jq -er .commit downloads/release.json)
+image="$repo@$(jq -er --arg repo "$repo" '.images[$repo].index' downloads/release.json)"
+```
+
+You can also select the exact `v<version>` or `sha-<full-commit-id>` tag from either registry. Alpha publication leaves `latest` at its previous build. Follow the [maintainer guide](../docs/releasing.md) for approval, publishing, verification and recovery.

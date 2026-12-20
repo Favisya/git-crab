@@ -1,0 +1,53 @@
+# GitCrab alpha releases
+
+[Docker Hub](../.github/workflows/dockerhub.yml) is the workflow name used by installation and deployment checks. PR runs build disposable evaluation packages. A separate, approved manual run on `main` publishes both registries and a GitHub prerelease. It never deploys, publishes to Cargo or advances `latest`.
+
+## Verify a download
+
+Use Linux with Git, Bash, jq, Python 3.12+, GNU Coreutils, Docker Buildx and a [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) with `--bundle`, `--signer-workflow`, `--source-ref` and `--source-digest` (for example 2.108.0). Pick the release from [GitHub Releases](https://github.com/git-rust/git-crab/releases). Obtain the reviewed 40-character commit ID independently, for example from the approved Quality push on main. Verify the checkout before trusting its scripts.
+
+```bash
+repo=git-rust/git-crab
+version=0.1.0-alpha.1
+: "${sha:?set the reviewed commit ID}"
+git clone --branch "v$version" --depth 1 "https://github.com/$repo.git" gitcrab-source
+test "$(git -C gitcrab-source rev-parse HEAD)" = "$sha" || exit 1
+mkdir downloads
+gh release download "v$version" --repo "$repo" --dir downloads
+bash gitcrab-source/deploy/verify-release.sh downloads "$sha" "$version"
+```
+
+You can also download the eleven individual assets in a browser. Omit GitHub's automatic source archives. The verifier checks the signed `SHA256SUMS` and both archives against the main workflow. It checks every hash, archive, inventory and public manifest, including both registry bundles. The public index digest may differ between registries. Each platform's image config must match the one in its archive. Follow the [Linux](linux.md) or [Compose](../deploy/dockerhub.md) instructions only after verification.
+
+For offline file verification, obtain GitHub's trusted root over a separate trusted channel ahead of time (`gh attestation trusted-root > trusted_root.jsonl`). Keep it outside the download. From the download directory, set `TRUSTED_ROOT` to its absolute path and export it. The full verifier above also needs live registry access.
+
+```bash
+for file in SHA256SUMS gitcrab-v*.tar.gz; do
+  gh attestation verify "$file" --bundle files.jsonl --repo git-rust/git-crab \
+    --signer-workflow git-rust/git-crab/.github/workflows/dockerhub.yml \
+    --source-ref refs/heads/main --source-digest "$sha" \
+    --custom-trusted-root "${TRUSTED_ROOT:?provide the trusted root}" || exit 1
+done
+sha256sum --strict --check SHA256SUMS
+```
+
+## Before the first dispatch
+
+1. Confirm with the organization owner that `ghcr.io/git-rust/git-crab` is available or linked to this repository. Grant this repository Actions write access to that package and permit public reads. The image carries the repository source label. A 403 or 404 alone cannot establish ownership. For a first private upload, enable public visibility on the intended package before retrying verification.
+2. Create the `release` environment, restrict deployments to the `main` branch, require approval and disable administrator bypass. Use an independent reviewer when available. With a sole maintainer, explicitly agree on self-approval first. Test protection with a separate harmless environment job. Never use a successful manual Docker Hub run as a dry run. The installer treats success as evidence of publication.
+3. Put `RELEASE_DOCKER_PASSWORD` only in that environment. Scope the Docker Hub token to read and write `ruthercode/gitcrab` without delete access. Keep SSH and production secrets separate. Confirm the repository permits package publishing, OIDC, attestations and release creation. Protect `v*` tags against changes and deletion and allow creation only by the approved release identity. Confirm the workflow token can create the new tag under those rules.
+4. Review the [changelog](../CHANGELOG.md), the Cargo package and lockfile, upstream licenses, the candidate SHA and open [recovery work](https://github.com/git-rust/git-crab/issues/41). Verify the tag is free on GitHub and both registries. Record the exact Quality, image and archive runs. Record CE revision, browser and Runner results and restore evidence separately. Mark missing comparisons as pending.
+
+## Rehearse and publish
+
+Run `bash deploy/test-release.sh` for local failure cases, `bash deploy/test-host.sh` for the host checks and `bash deploy/test-install.sh` with an isolated Docker daemon. Review the PR's native amd64 and arm64 runs. Each starts PostgreSQL 17 and checks readiness, the login page, an authenticated HTTP push and persistent Git data after container replacement for both installation methods. Each builds the archive twice from the same image and compares bytes. SPDX inventories include declared Rust and UI dependencies from the lockfiles, including build dependencies. The image also includes installed Debian packages. Treat inventories as an aid to license review.
+
+After merge, wait for a successful **Quality** push on the current main SHA. With explicit release approval, select **Actions → Docker Hub → Run workflow** on `main`. Enter the bare alpha version and the reviewed full SHA. Review both native tests before approving the environment. Keep main unchanged until completion.
+
+The workflow loads only the current run's images and checks their IDs and labels. It writes `sha-<commit>-<arch>`, `sha-<commit>` and `v<version>` in Docker Hub and GHCR, then verifies them anonymously by digest. It signs the two indexes, archives and checksums, tags the reviewed SHA and downloads all draft assets for comparison before publishing a prerelease. The versioned changelog supplies the notes. The [category configuration](../.github/release.yml) is available when generating a draft changelog for review.
+
+## Retry and recovery
+
+Use **Re-run failed jobs** on the original manual run within seven days. Preserve the successful build, manifest and attestation jobs. Match the repository, workflow, run ID and commit in `release.json`. Identical registry objects and matching draft assets can be reused. A conflict, moved main, missing original, public-read error or failed Quality blocks completion. Registry writes can be partially visible. Inspect both registries and the draft before retrying. Never replace a tag or upload over an existing file. If the original inputs are lost, prepare a new version on a new commit.
+
+After publication, verify anonymous downloads and pulls by digest on both platforms before announcing the release. Link the actual run and release from the README and compatibility checklist. If defective, document the failing scope on the release and issue a new version. Restore a tested backup with its matching application on fresh volumes before any cutover. See [operations](operations.md#backup-and-restore).
