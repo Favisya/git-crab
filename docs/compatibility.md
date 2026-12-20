@@ -2,6 +2,8 @@
 
 **You can try GitCrab on an empty instance. Keep production traffic on GitLab CE.** GitCrab uses a different database schema. Mounting a CE database in the GitCrab container will not perform a migration. Start with the [migration rehearsal](migration.md).
 
+**[0.1.0-alpha.1 candidate](../CHANGELOG.md).** Track build and installation evidence by commit in the [release checklist](releasing.md). The historical results below belong to their linked revisions. Paired CE, browser, Runner and independent recovery evidence for this candidate is pending.
+
 This checklist covers the [published release `b38536dc`](https://github.com/git-rust/git-crab/tree/b38536dc3398a2c867b1e0bea21ec5a65f4506ab) and [GitLab FOSS CE 19.6.2](upstream.md). A checked box covers only the action described. An open box names a gap or a planned comparison for the CE replacement effort. The [server test suite](https://github.com/git-rust/git-crab/actions/runs/49727416237/job/153185164676) runs against GitCrab with PostgreSQL. Only a paired run can establish that CE behaves the same way.
 
 | Decision | Current status |
@@ -59,7 +61,9 @@ This checklist covers the [published release `b38536dc`](https://github.com/git-
 ## Outside this release target
 
 - GitLab Enterprise Edition features and GitLab.com hosted services fall outside the pinned FOSS CE reference.
-- This checklist covers a single node. Multi-node high availability and automatic failover need a separate design and acceptance criteria.
+- **[0.1.0-alpha.1 candidate](../CHANGELOG.md).** Track build and installation evidence by commit in the [release checklist](releasing.md). The historical results below belong to their linked revisions. Paired CE, browser, Runner and independent recovery evidence for this candidate is pending.
+
+This checklist covers a single node. Multi-node high availability and automatic failover need a separate design and acceptance criteria.
 - A production cutover, automatic conversion of every CE credential and a full CE installation on the application host are outside the Docker Hub installation procedure.
 
 When updating a checkbox, link the exact release and test that exercised the action. Record the role and any remaining differences. Keep private datasets, logs, credentials and generated reports outside the repository.
