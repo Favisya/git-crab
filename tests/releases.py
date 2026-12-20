@@ -120,8 +120,12 @@ def exercise(root):
                 page.get_by_role("heading", name="Browser release").wait_for()
                 edit=page.get_by_role("link", name="Edit release (Browser release)")
                 edit.click()
-                page.get_by_role("button", name="Switch to plain text editing").first.click()
-                page.locator("main textarea:visible").first.fill("Release text")
+                plain=page.locator("main textarea:visible").first
+                switch=page.get_by_role("button", name="Switch to plain text editing").first
+                plain.or_(switch).first.wait_for()
+                if not plain.is_visible():
+                    switch.click()
+                plain.fill("Release text")
                 page.get_by_role("button", name="Save changes", exact=True).click()
                 page.get_by_test_id("release-description").filter(has_text="Release text").wait_for()
                 edit.click()

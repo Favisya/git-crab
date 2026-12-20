@@ -289,7 +289,7 @@ pub(crate) async fn application(
         let mut destination = app.origin.join("dashboard/todos").map_err(internal)?;
         destination
             .query_pairs_mut()
-            .extend_pairs(query.clone().filter(|(key, _)| key != "view"));
+            .extend_pairs(query.filter(|(key, _)| key != "view"));
         return Ok(axum::response::IntoResponse::into_response(
             axum::response::Redirect::temporary(destination.as_str()),
         ));
