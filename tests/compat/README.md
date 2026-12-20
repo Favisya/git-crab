@@ -47,6 +47,22 @@ done
 
 To use a disposable CE server, add `--base "$CE_URL" --label ce --group "$QA_GROUP"` and choose a new output directory. Add `--group-visibility private` if the group is private. Set `GITLAB_USERNAME`, `GITLAB_PASSWORD` and `GITLAB_QA_ACCESS_TOKEN` for the owner of that test group.
 
+### Run a named suite against an existing disposable server
+
+The paired report calls [run-gitlab-qa](../../scripts/run-gitlab-qa) with selections from
+[qa-suites.tsv](qa-suites.tsv). To repeat a suite, export the owner credentials above
+and set `GITLAB_SANDBOX_NAME` to the group path. Use a fresh output directory for each run.
+Set `QA_GROUP_VISIBILITY=private` for a private group.
+
+```sh
+scripts/run-gitlab-qa "$CE_CHECKOUT" "$CE_URL" ce api "$OUT/api-ce"
+```
+
+For GitCrab, use its own test URL, group and credentials and replace `ce` with `forge`.
+The launcher checks the pinned QA checkout, then records RSpec IDs, counts, statuses
+and the runner exit code. The optional `--preload-user` argument changes user setup.
+The catalog keeps these diagnostic runs separate from unmodified QA results.
+
 ### Catalog QA examples
 
 Use the same Ruby and Bundler environment as GitLab QA. Capture the ordinary dry-run selection and the declarations for other environments, then collect the feature flags from the reference container.
@@ -76,7 +92,7 @@ python3 tests/compat/qa_catalog.py --upstream "$CE_CHECKOUT" --declarations "$QA
   --stock-settings "$QA_OUT/stock-settings.json" --output "$QA_OUT/qa-catalog.json"
 ```
 
-Append `--native-report ce PATH` or `--native-report forge PATH` to the catalog command for each `native.py` report. Check the declaration count and digests against the [pinned QA data](../fixtures/ce-19.6.2/ce-qa-19.6.2.json).
+Append `--native-report ce PATH` or `--native-report forge PATH` to the catalog command for each report from `scripts/run-gitlab-qa` or `native.py`. Check the declaration count and digests against the [pinned QA data](../fixtures/ce-19.6.2/ce-qa-19.6.2.json).
 
 ## GraphQL
 

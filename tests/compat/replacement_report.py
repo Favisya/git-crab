@@ -1,14 +1,16 @@
 """Run the paired CE replacement checks and write a report keyed by roadmap criteria."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import os
 import re
+from secrets import token_urlsafe
 import subprocess
 import sys
 
-from run import HERE, PIN, api, git, smoke
+from run import HERE, PIN, api, disposable_server, git, smoke
 
 
 ROOT = HERE.parents[1]
@@ -22,21 +24,44 @@ SUITES = {
 SERVER_SOURCE = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml", "src", "migrations", "web", "frontend", "interop")
 
 
-def execute(command, path, env, secrets):
+def write_log(path, log, secrets):
     path.parent.mkdir(parents=True, exist_ok=True)
+    for secret in secrets:
+        log = log.replace(secret, "[redacted]")
+    log = re.sub(r"(?:glpat-|glrt-|glcbt-|fg_)[A-Za-z0-9_-]+", "[redacted]", log)
+    path.write_text(log, encoding="utf-8")
+
+
+def execute(command, path, env, secrets):
     try:
-        result = subprocess.run([sys.executable, *command], cwd=ROOT, env=env,
+        result = subprocess.run(command, cwd=ROOT, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=700)
         raw, code = result.stdout, result.returncode
     except subprocess.TimeoutExpired as error:
         raw, code = error.output or b"", 124
-    log = raw.decode(errors="replace")
-    for secret in secrets:
-        log = log.replace(secret, "[redacted]")
-    log = re.sub(r"(?:glpat-|glrt-|glcbt-|fg_)[A-Za-z0-9_-]+", "[redacted]", log)
-    path.write_text(log, encoding="utf-8")
+    write_log(path, raw.decode(errors="replace"), secrets)
     return code
+
+
+@contextmanager
+def qa_target(args, ce, env):
+    group, visibility = args.ce_qa_group, args.ce_qa_group_visibility
+    settings = {"GITLAB_SANDBOX_NAME": group, "QA_GROUP_VISIBILITY": visibility}
+    if ce:
+        yield args.ce_base, env | settings, ()
+        return
+    with disposable_server(None, prefix="forge-native-qa-") as (_, local_env, base, user, token):
+        password = token_urlsafe(24)
+        subprocess.run([smoke.BINARY, "set-password", user], env=local_env, check=True,
+                       input=(password + "\n").encode(), timeout=60)
+        status, _ = api(base, token, "/groups", "POST", {"name": group, "path": group, "visibility": visibility})
+        if status != 201:
+            raise RuntimeError(f"Create local QA group: HTTP {status}")
+        local_env.pop("GITLAB_QA_ADMIN_ACCESS_TOKEN", None)
+        settings.update(GITLAB_USERNAME=user, GITLAB_PASSWORD=password, GITLAB_QA_ACCESS_TOKEN=token,
+                        QA_NO_ADMIN_ENV="true")
+        yield base, local_env | settings, (password, token)
 
 
 def read_json(path):
@@ -61,7 +86,7 @@ def target_checks(args, target, env, results, secrets):
     contracts = root / "contracts"
     contract_file = contracts / "report.json"
     contract_log = contracts / "command.log"
-    code = execute([HERE / "run.py", ROOT, upstream, "--label", target,
+    code = execute([sys.executable, HERE / "run.py", ROOT, upstream, "--label", target,
                     "--output", contracts, *remote], contract_log, env, secrets)
     evidence = str((contract_file if contract_file.is_file() else contract_log).relative_to(args.output))
     contract = read_json(contract_file)
@@ -72,17 +97,22 @@ def target_checks(args, target, env, results, secrets):
     for suite in ("api", "browser"):
         directory = root / f"native-{suite}"
         native_file, native_log = directory / "report.json", directory / "command.log"
-        code = execute([HERE / "native.py", upstream, "--label", target, "--suite", suite,
-                        "--group", args.ce_qa_group, "--group-visibility", args.ce_qa_group_visibility,
-                        "--output", directory, *remote], native_log, env, secrets)
+        try:
+            with qa_target(args, ce, env) as (base, qa_env, qa_secrets):
+                code = execute([ROOT / "scripts/run-gitlab-qa", upstream, base, target, suite, native_file.parent],
+                               native_log, qa_env, [*secrets, *qa_secrets])
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            code = 1
+            write_log(native_log, f"{error}\n", secrets)
         native = read_json(native_file)
-        check(results, f"qa_native_{suite}", target, code == 0 and bool(native.get("examples")),
+        passed = code == 0 and native.get("exit") == 0 and native.get("mode") == "upstream_qa"
+        check(results, f"qa_native_{suite}", target, passed,
               str((native_file if native_file.is_file() else native_log).relative_to(args.output)), command_exit=code,
               examples=native.get("examples", []))
 
     if args.performance:
         log = root / "performance.json"
-        code = execute([HERE.parent / "performance.py", "--label", target, *remote], log, env, secrets)
+        code = execute([sys.executable, HERE.parent / "performance.py", "--label", target, *remote], log, env, secrets)
         performance = read_json(log)
         check(results, "performance", target, code == 0 and bool(performance.get("measurements")),
               str(log.relative_to(args.output)), command_exit=code)
@@ -133,7 +163,7 @@ def main():
     args.output.mkdir(parents=True)
     results = report["results"]
     fixture = args.output / "paired-fixture.json"
-    code = execute([HERE / "paired_fixture.py", "--ce-base", args.ce_base, "--ce-actors", args.ce_actors,
+    code = execute([sys.executable, HERE / "paired_fixture.py", "--ce-base", args.ce_base, "--ce-actors", args.ce_actors,
                     "--upstream", args.upstream, "--output", fixture],
                    args.output / "paired-fixture.log", env, secrets)
     pair = read_json(fixture)

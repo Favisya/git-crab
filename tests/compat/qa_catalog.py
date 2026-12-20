@@ -175,6 +175,9 @@ def record_execution(rows, reports):
         report, digest = read(path)
         if target not in ("ce", "forge") or report.get("upstream") != PIN or report.get("runner") != SUITE:
             raise ValueError(f"Expected a pinned native CE or Forge run in {path}")
+        if report.get("target", target) != target:
+            raise ValueError(f"QA target does not match {target} in {path}")
+        mode = "upstream_qa_with_preload" if report.get("setup") else report.get("mode", "upstream_qa")
         summaries = report["rspec"]
         summary = EXAMPLES.fullmatch(summaries[-1]) if summaries else None
         descriptions = report.get("examples")
@@ -191,17 +194,29 @@ def record_execution(rows, reports):
                          and int(summary[2]) == 0 and int(summary[3] or 0) == 0)
         specs = [spec.partition(":")[0].removeprefix("./") for spec in report["specs"]]
         observed, unresolved = [], []
-        for description in descriptions:
+        # Prefer exact RSpec IDs. Older native.py reports only have descriptions.
+        results = report.get("results")
+        if results is not None:
+            ids = [row["id"] for row in results]
+            if (len(set(ids)) != len(results)
+                    or [row["full_description"] for row in results] != descriptions
+                    or any(row["status"] != "passed" for row in results)):
+                asserted_pass = False
+        for index, description in enumerate(descriptions):
             candidates = [row for row in by_description[description] if row["file"] in specs]
+            if results is not None:
+                example_id = results[index]["id"] if index < len(results) else None
+                candidates = [row for row in candidates if row["id"] == example_id]
             if len(candidates) != 1:
                 unresolved.append(description)
                 continue
             row = candidates[0]
             observed.append(row["id"])
-            if asserted_pass:
+            if asserted_pass and mode == "upstream_qa":
                 row["execution"][target] = "passed"
         evidence.append({
             "target": target, "report_target_label": report.get("target"), "report_sha256": digest,
+            "mode": mode, "setup": report.get("setup"),
             "names_log_sha256": log_hash,
             "group_visibility": report.get("group_visibility"),
             "exit": report["exit"], "rspec_summary": summaries, "observed_ids": sorted(observed),
@@ -251,6 +266,6 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", type=Path, help="Clean pinned CE checkout for spec-file evidence")
     parser.add_argument("--stock-settings", type=Path, help="Pinned CE settings from the test instance")
     parser.add_argument("--native-report", action="append", nargs=2, metavar=("ce|forge", "REPORT"),
-                        help="One report.json from an executed native.py run. Repeat for more reports.")
+                        help="One report.json from GitLab QA. Repeat for more reports.")
     parser.add_argument("--output", type=Path, required=True)
     main(parser.parse_args())
