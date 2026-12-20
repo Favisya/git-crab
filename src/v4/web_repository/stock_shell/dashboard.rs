@@ -176,7 +176,17 @@ pub(crate) async fn application(
     app: &App,
     headers: &HeaderMap,
     uri: &Uri,
+    content: Content,
+) -> WebResult<Response> {
+    application_with_profile(app, headers, uri, content, None).await
+}
+
+pub(in crate::v4) async fn application_with_profile(
+    app: &App,
+    headers: &HeaderMap,
+    uri: &Uri,
     mut content: Content,
+    profile: Option<crate::v4::profiles::Navigation>,
 ) -> WebResult<Response> {
     let actor = if content.guest {
         String::new()
@@ -194,6 +204,11 @@ pub(crate) async fn application(
         .unwrap_or_default();
     let first = root.split('/').next().unwrap_or_default();
     let mut query = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    if path == "/"
+        && let Some((_, id)) = query.clone().find(|(key, _)| key == "profile")
+    {
+        return crate::v4::profiles::redirect(app, &actor, &id).await;
+    }
     if root.contains('/')
         && !matches!(
             first,
@@ -265,6 +280,11 @@ pub(crate) async fn application(
     let section = list(path, uri);
     let active = section.map(|(key, _)| key).unwrap_or_else(|| match root {
         "projects/new" => "projects",
+        "explore/snippets" => "snippets",
+        _ if path.starts_with("/-/snippets/") => "snippets",
+        "dashboard/merge_requests/"
+        | "dashboard/merge_requests/merged"
+        | "dashboard/merge_requests/search" => "merge_requests",
         "groups/new" => "groups",
         _ => root.strip_prefix("dashboard/").unwrap_or("home"),
     });
@@ -282,11 +302,16 @@ pub(crate) async fn application(
         ));
     }
     if path == "/"
-        && query
-            .clone()
-            .any(|(key, value)| key == "view" && value == "todos")
+        && let Some(route) =
+            query
+                .clone()
+                .find_map(|(key, value)| match (key.as_ref(), value.as_ref()) {
+                    ("view", "todos") => Some("dashboard/todos"),
+                    ("view", "assigned-merge-requests") => Some("dashboard/merge_requests"),
+                    _ => None,
+                })
     {
-        let mut destination = app.origin.join("dashboard/todos").map_err(internal)?;
+        let mut destination = app.origin.join(route).map_err(internal)?;
         destination
             .query_pairs_mut()
             .extend_pairs(query.filter(|(key, _)| key != "view"));
@@ -327,6 +352,13 @@ pub(crate) async fn application(
             "total_merge_requests",
         ),
         (
+            "milestones",
+            "milestones_menu",
+            text("Milestones", "Этапы"),
+            "milestone",
+            "",
+        ),
+        (
             "todos",
             "todos_menu",
             text("To-Do List", "Список дел"),
@@ -348,7 +380,7 @@ pub(crate) async fn application(
             "",
         ),
     ] {
-        if explore && !matches!(key, "groups" | "projects") {
+        if explore && !matches!(key, "groups" | "projects" | "snippets") {
             continue;
         }
         let mut row = json!({"id":id,"title":title,"link":format!("{base}/{key}"),"icon":icon,"is_active":key==active,"items":[]});
@@ -364,66 +396,95 @@ pub(crate) async fn application(
         text("Your work", "Ваша работа")
     };
     let mut breadcrumbs = vec![json!({"text":heading,"href":base,"avatarPath":null})];
+    let mut group_context = None;
     if let Some(group) = root.strip_prefix("groups/").filter(|p| *p != "new") {
         let group = percent_encoding::percent_decode_str(group).decode_utf8_lossy();
         let ns = groups::web_group(&app.db, &actor, &group).await?;
         panel = "group";
         heading = text("Group", "Группа");
         let url = format!("/groups/{}", ns.full_path);
-        let mut overview = item("group_overview", &ns.name, &url, "group_overview");
+        let section = path
+            .split_once("/-/")
+            .and_then(|(_, tail)| tail.split('/').next())
+            .unwrap_or("");
+        let current = match section {
+            "" => "group_overview",
+            "group_members" => "members",
+            "work_items" | "issues" => "group_issue_list",
+            "boards" => "issue_boards",
+            "merge_requests" => "group_merge_request_list",
+            "edit" => "general",
+            section => section,
+        };
+        let mut overview = item("group_overview", &ns.name, &url, current);
         overview["entity_id"] = json!(ns.id);
         menu = vec![overview];
-        let mut plan = Vec::new();
-        for (key, name) in [
-            ("work_items", text("Work items", "Рабочие элементы")),
-            ("boards", text("Issue boards", "Доски задач")),
-            ("labels", text("Labels", "Метки")),
-            ("milestones", text("Milestones", "Этапы")),
-            (
-                "merge_requests",
-                text("Merge requests", "Запросы на слияние"),
-            ),
-        ] {
-            plan.push(item(
-                key,
-                name,
-                &format!("{url}/-/{key}"),
-                path.split("/-/")
-                    .nth(1)
-                    .and_then(|tail| tail.split('/').next())
-                    .unwrap_or(""),
-            ));
-        }
+        let link = |id, title, suffix| item(id, title, &format!("{url}/-/{suffix}"), current);
+        menu.push(super::group(
+            "manage_menu",
+            text("Manage", "Управление"),
+            "users",
+            vec![
+                link("members", text("Members", "Участники"), "group_members"),
+                link("labels", text("Labels", "Метки"), "labels"),
+            ],
+        ));
+        let mut issues = link(
+            "group_issue_list",
+            text("Work items", "Рабочие элементы"),
+            "work_items",
+        );
+        issues["pill_count_field"] = json!("openWorkItemsCount");
         menu.push(super::group(
             "plan_menu",
             text("Plan", "План"),
             "planning",
-            plan,
+            vec![
+                issues,
+                link("issue_boards", text("Issue board", "Доска задач"), "boards"),
+                link("milestones", text("Milestones", "Этапы"), "milestones"),
+            ],
+        ));
+        let mut reviews = link(
+            "group_merge_request_list",
+            text("Merge requests", "Запросы на слияние"),
+            "merge_requests",
+        );
+        reviews["pill_count_field"] = json!("openMergeRequestsCount");
+        menu.push(super::group(
+            "code_menu",
+            text("Code", "Код"),
+            "code",
+            vec![reviews],
         ));
         if ns.access_level >= 50 {
             menu.push(super::group(
                 "settings_menu",
                 text("Settings", "Настройки"),
                 "settings",
-                vec![item(
-                    "general",
-                    text("General", "Общие"),
-                    &format!("{url}/-/edit"),
-                    "",
-                )],
+                vec![link("general", text("General", "Общие"), "edit")],
             ));
         }
         breadcrumbs = vec![json!({"text":ns.full_name,"href":url,"avatarPath":null})];
+        group_context = Some(ns);
     } else if let Some(row) = menu.iter().find(|row| row["is_active"] == true) {
         breadcrumbs.push(json!({"text":row["title"],"href":row["link"],"avatarPath":null}));
     }
     let mut sidebar = json!({"logo_url":crate::web::brand::current().logo_url(),"panel_type":panel,
         "current_context_header":heading,"current_menu_items":menu,"current_context":{},
         "is_logged_in":!actor.is_empty(),"create_new_menu_groups":[],"search":{"search_context":{}}});
+    if let Some(ns) = group_context {
+        sidebar["pinned_items"] =
+            json!(crate::navigation::read_current_pins(app, &actor, "group").await?);
+        sidebar["work_items"] = json!({"full_path":ns.full_path});
+        sidebar["current_context"] = json!({"namespace":"groups","item":{
+            "id":ns.id,"name":ns.name,"namespace":ns.full_name,"fullPath":ns.full_path,
+            "webUrl":format!("/groups/{}",ns.full_path),"avatarUrl":null,
+        }});
+    }
     let mut user = Value::Null;
     if !actor.is_empty() {
-        let avatar = account
-            .avatar
+        let avatar = (account.avatar || path == "/dashboard/home")
             .then(|| format!("/api/v4/users/{}/avatar", account.id));
         user = json!({"id":account.id,"name":account.name,"username":actor,"avatar_url":avatar});
         sidebar["name"] = json!(account.name);
@@ -441,6 +502,13 @@ pub(crate) async fn application(
     }
     let mut entries = vec!["super_sidebar", "main"];
     let mut id = String::from("dashboard");
+    if panel == "group" && path.ends_with("/-/work_items") {
+        entries.push("pages.groups.work_items");
+        id = "groups:work_items:index".into();
+        breadcrumbs.push(
+            json!({"text":text("Work items","Рабочие элементы"),"href":path,"avatarPath":null}),
+        );
+    }
     if panel == "group"
         && let Some((_, section)) = path.rsplit_once("/-/")
         && (section == "boards" || section.starts_with("boards/"))
@@ -459,7 +527,8 @@ pub(crate) async fn application(
         && let Some((_, section)) = path.rsplit_once("/-/")
     {
         let parts = section.split('/').collect::<Vec<_>>();
-        let planning = match parts.as_slice() {
+        let page_entry = match parts.as_slice() {
+            ["group_members"] => Some(("group_members:index", "pages.groups.group_members")),
             ["labels"] => Some(("labels:index", "pages.groups.labels.index")),
             ["labels", "new"] => Some(("labels:new", "pages.groups.labels.new")),
             ["labels", _, "edit"] => Some(("labels:edit", "pages.groups.labels.edit")),
@@ -469,13 +538,24 @@ pub(crate) async fn application(
             ["milestones", _, "edit"] => Some(("milestones:edit", "pages.groups.milestones.edit")),
             _ => None,
         };
-        if let Some((page, entry)) = planning {
+        if let Some((page, entry)) = page_entry {
             entries.push(entry);
             id = format!("groups:{page}");
             breadcrumbs.push(json!({"text": &content.title,"href":path,"avatarPath":null}));
         }
     }
-    if path == "/dashboard/home" {
+    if path == "/dashboard/snippets" || path == "/explore/snippets" {
+        id = format!("{first}:snippets:index");
+    } else if let Some(section) = path.strip_prefix("/-/snippets/") {
+        let (action, entry) = match section {
+            "new" => ("new", "pages.snippets.new"),
+            _ if section.ends_with("/edit") => ("edit", "pages.snippets.edit"),
+            _ => ("show", "pages.snippets.show"),
+        };
+        entries.push(entry);
+        id = format!("snippets:{action}");
+        breadcrumbs.push(json!({"text": &content.title,"href":path,"avatarPath":null}));
+    } else if path == "/dashboard/home" {
         entries.push("pages.dashboard.home");
         id = "dashboard:home".into();
         content.assets = r#"<link rel="stylesheet" href="/assets/page_bundles/personal_homepage-da4ba269444310d2d8cf0b316f40e353acf96c8cc12e136352cafa8b09c81154.css">"#.into();
@@ -499,6 +579,16 @@ pub(crate) async fn application(
         id = "dashboard:work_items".into();
         content.assets.clear();
         content.body = include_str!("../../../../web/dashboard/work_items.html").to_owned();
+    } else if active == "merge_requests" && first == "dashboard" {
+        entries.push("pages.dashboard.merge_requests");
+        id = "dashboard:merge_requests".into();
+        content.assets = r#"<link rel="stylesheet" href="/assets/page_bundles/issuable_list-2011c09d156c199953618a4f91d5e4977cbe0e55950809e0520ff63f69a4a658.css">"#.into();
+        content.body = personal::merge_requests_page(app, &actor).await?;
+    } else if path == "/dashboard/milestones" {
+        entries.push("pages.dashboard.milestones.index");
+        id = "dashboard:milestones:index".into();
+        content.assets = crate::v4::planning_pages::MILESTONE.to_owned();
+        content.body = crate::v4::planning_pages::dashboard(app, &actor, uri).await?;
     } else if path == "/dashboard/todos" {
         entries.push("pages.dashboard.todos.index");
         id = "dashboard:todos:index".into();
@@ -636,7 +726,19 @@ pub(crate) async fn application(
             .unwrap_or(heading)
             .to_owned();
     }
-    let shell = navigation(&id, sidebar, json!({}), breadcrumbs, "", user);
+    let mut actions = String::new();
+    if let Some(profile) = profile {
+        entries.push("pages.users.show");
+        id = "users:show".into();
+        sidebar["panel_type"] = json!("user_profile");
+        sidebar["current_context_header"] = json!(text("Profile", "Профиль"));
+        sidebar["current_menu_items"] = json!(profile.menu);
+        breadcrumbs = vec![
+            json!({"text":text("User profile", "Профиль пользователя"), "href":profile.path,"avatarPath":null}),
+        ];
+        actions = profile.actions;
+    }
+    let shell = navigation(&id, sidebar, json!({}), breadcrumbs, &actions, user);
     document(
         app,
         None,

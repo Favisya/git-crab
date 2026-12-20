@@ -1,4 +1,5 @@
 mod notifications;
+mod preferences;
 mod primary_email;
 mod stock;
 
@@ -44,6 +45,13 @@ pub(crate) fn routes() -> Router<App> {
                 .put(update)
                 .post(update)
                 .layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            preferences::PATH,
+            get(show)
+                .put(preferences::update)
+                .post(preferences::update)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             NOTIFICATIONS,
@@ -119,6 +127,9 @@ async fn show(
         }
         Err(error) => return Err(error),
     };
+    if uri.path() == preferences::PATH {
+        return preferences::show(&app, &headers, &actor).await;
+    }
     if uri.path() == NOTIFICATIONS {
         let account = load(&app, &actor).await?;
         let browser = has_browser_authorization(&headers);
@@ -667,7 +678,7 @@ fn email_options(account: &Account, selected: Option<&str>) -> String {
         .collect()
 }
 
-fn email_fields(headers: &HeaderMap, account: &Account) -> String {
+fn email_fields(headers: &HeaderMap, account: &Account, stock: bool) -> String {
     if !has_browser_authorization(headers) {
         return String::new();
     }
@@ -684,6 +695,8 @@ fn email_fields(headers: &HeaderMap, account: &Account) -> String {
         include_str!("../web/settings/profile_email_fields.html"),
         email = escape(account.primary_email.as_deref().unwrap_or_default()),
         pending = pending,
+        password_prompt = if stock { "hidden" } else { "" },
+        password_type = if stock { "hidden" } else { "password" },
         public_email = format_args!(
             include_str!("../web/settings/profile_public_email.html"),
             options = email_options(account, account.public_email.as_deref()),
@@ -955,7 +968,7 @@ async fn page(
     } else {
         None
     };
-    let email_fields = email_fields(headers, &account);
+    let email_fields = email_fields(headers, &account, stock);
     let empty_profile = Profile::default();
     let profile = account
         .profile_details

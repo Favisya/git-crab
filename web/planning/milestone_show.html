@@ -126,11 +126,11 @@ Work items
 {create}</div>
 <div class="value hide-collapsed gl-font-bold">
 <span class="milestone-stat">
-<a href="/{path}/-/work_items?{query}">Open:
+<a href="/{path}/-/work_items?milestone_title={query}">Open:
 {open_issues}
 </a></span>
 <span class="milestone-stat">
-<a href="/{path}/-/work_items?{query}&amp;state=closed">Closed:
+<a href="/{path}/-/work_items?milestone_title={query}&amp;state=closed">Closed:
 {closed_issues}
 </a></span>
 </div>
@@ -151,15 +151,15 @@ Merge requests
 </div>
 <div class="value hide-collapsed gl-font-bold">
 <span class="milestone-stat">
-<a href="/{path}/-/merge_requests?{query}">Open:
+<a href="/{path}/-/merge_requests?{mr_milestone}={query}">Open:
 {open_reviews}
 </a></span>
 <span class="milestone-stat">
-<a href="/{path}/-/merge_requests?{query}&amp;state=closed">Closed:
+<a href="/{path}/-/merge_requests?{mr_milestone}={query}&amp;state=closed">Closed:
 {closed_reviews}
 </a></span>
 <span class="milestone-stat">
-<a href="/{path}/-/merge_requests?{query}&amp;state=merged">Merged:
+<a href="/{path}/-/merge_requests?{mr_milestone}={query}&amp;state=merged">Merged:
 {merged_reviews}
 </a></span>
 </div>

@@ -5,6 +5,7 @@ mod group;
 pub(in crate::v4) use group::{group_page, group_write};
 mod label;
 mod milestone;
+pub(in crate::v4) use milestone::dashboard;
 
 use super::{
     Pagination, bad_request, group_planning::Scope, groups, issues, viewer,
@@ -34,6 +35,10 @@ pub(crate) fn routes() -> Router<App> {
             get(label::index).post(label::save),
         )
         .route("/{owner}/{project}/-/labels/new", get(label::form))
+        .route(
+            "/{owner}/{project}/-/labels/generate",
+            post(label::generate),
+        )
         .route(
             "/{owner}/{project}/-/labels/set_priorities",
             post(label::prioritize),
@@ -180,7 +185,7 @@ impl Context {
 
 const PATCH: &str = r#"<input type="hidden" name="_method" value="patch" autocomplete="off">"#;
 const LABELS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/labels-b0b5ba3e5f6e1a541667c57dea134c151fd0ff3823e3218246f5147a12654fbf.css">"#;
-const MILESTONE: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/milestone-3b0877128cee050c3d00f48d7e7a97fff5d46fb210cace74a64e04e4db41ef2f.css">"#;
+pub(in crate::v4) const MILESTONE: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/milestone-3b0877128cee050c3d00f48d7e7a97fff5d46fb210cace74a64e04e4db41ef2f.css">"#;
 const ISSUABLE: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/issuable-c567ade67730ef2ddd55f48caa85219505c112279db452c78b33836a61a0a30f.css">"#;
 
 async fn render(
@@ -298,23 +303,7 @@ impl Filters {
     }
 
     fn pagination(&self, page: &super::Page, total: i64) -> String {
-        let mut links = String::new();
-        let mut add = |number: u64, text: &str| {
-            let query = escape(&self.query());
-            let sort = encoded(self.sort.as_deref().unwrap_or_default());
-            links.push_str(&format!(r#"<li class="page-item"><a class="page-link" href="?page={number}&amp;per_page={}&amp;sort={sort}&amp;{query}">{text}</a></li>"#,page.size));
-        };
-        if page.number > 1 {
-            add(u64::from(page.number - 1), "Previous");
-        }
-        if page.offset() + u64::from(page.size) < total as u64 {
-            add(u64::from(page.number) + 1, "Next");
-        }
-        if links.is_empty() {
-            return links;
-        }
-        format!(
-            r#"<nav aria-label="Pagination"><ul class="gl-pagination pagination">{links}</ul></nav>"#
-        )
+        let sort = encoded(self.sort.as_deref().unwrap_or_default());
+        page.pagination(total, &format!("sort={sort}&{}", self.query()))
     }
 }

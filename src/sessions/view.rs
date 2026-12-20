@@ -248,17 +248,20 @@ pub async fn page(
     let mut result = super::account_lock::sign_in_notice(&app, &headers, language, &csrf)
         .unwrap_or_else(|| sign_in_form(language, &csrf, None, None, signup_enabled));
     if let Some(lang) = selected {
-        result.headers_mut().append(
-            header::SET_COOKIE,
-            format!(
-                "preferred_language={}; Path=/; Max-Age=31536000; SameSite=Lax",
-                lang.text("en", "ru")
-            )
-            .parse()
-            .expect("fixed language code"),
-        );
+        set_language_cookie(&mut result, lang.text("en", "ru"));
     }
     Ok(result)
+}
+
+pub(crate) fn set_language_cookie(response: &mut Response, language: &str) {
+    if matches!(language, "en" | "ru") {
+        response.headers_mut().append(
+            header::SET_COOKIE,
+            format!("preferred_language={language}; Path=/; Max-Age=31536000; SameSite=Lax")
+                .parse()
+                .expect("fixed language code"),
+        );
+    }
 }
 
 pub async fn asset(Path(name): Path<String>) -> Response {

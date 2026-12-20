@@ -67,6 +67,21 @@ pub(in crate::v4::graphql) struct WorkItemSavedViewTypeConnection {
     page_info: PageInfo,
 }
 
+impl WorkItemSavedViewTypeConnection {
+    // Saved views are stored at project scope only.
+    pub(in crate::v4::graphql) fn empty() -> Self {
+        Self {
+            nodes: Vec::new(),
+            page_info: PageInfo {
+                start_cursor: None,
+                end_cursor: None,
+                has_previous_page: false,
+                has_next_page: false,
+            },
+        }
+    }
+}
+
 #[derive(SimpleObject)]
 struct WorkItemSavedViewType {
     id: WorkItemsSavedViewsSavedViewId,

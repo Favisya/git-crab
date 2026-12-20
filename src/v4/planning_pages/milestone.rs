@@ -3,6 +3,39 @@ use crate::v4::{input::WriteResult, milestones};
 use chrono::NaiveDate;
 
 mod details;
+mod personal;
+pub(in crate::v4) use personal::dashboard;
+
+fn state(filters: &Filters) -> &'static str {
+    match filters.state.as_deref() {
+        Some("closed") => "closed",
+        Some("all") => "all",
+        _ => "opened",
+    }
+}
+
+fn tabs(url: &str, state: &str, opened: i64, closed: i64) -> String {
+    format!(
+        include_str!("../../../web/planning/milestone_tabs.html"),
+        url = url,
+        active = tab_class(state == "opened"),
+        closed_class = tab_class(state == "closed"),
+        all_class = tab_class(state == "all"),
+        opened = opened,
+        closed = closed,
+        total = opened + closed
+    )
+}
+
+fn search(url: &str, state: &str, sort: &str, filters: &Filters) -> String {
+    format!(
+        include_str!("../../../web/planning/milestone_search.html"),
+        url = url,
+        state = state,
+        sort = sort,
+        search = escape(&filters.search)
+    )
+}
 
 const SORTS: &[(&str, &str, &str)] = &[
     ("due_date_asc", "Due soon", "m.due_date ASC NULLS LAST"),
@@ -40,13 +73,7 @@ struct Milestone {
 }
 
 // All counts must use the same actor visibility as the tab contents.
-const SELECT: &str = "WITH visible AS (
-    SELECT p.id FROM forge_visible_projects($2) p
-    WHERE p.id=$1 OR forge_project_in_group(p.id,$3))
-    SELECT m.id,m.iid,m.title,m.description,m.state,m.start_date,m.due_date,
-    coalesce(i.issues,0) AS issues,coalesce(i.done,0) AS done,coalesce(r.reviews,0) AS reviews
-    FROM project_milestones m
-    LEFT JOIN (SELECT milestone_id,count(*) AS issues,
+const COUNTS: &str = "    LEFT JOIN (SELECT milestone_id,count(*) AS issues,
         count(*) FILTER(WHERE is_closed) AS done FROM visible v
         CROSS JOIN LATERAL forge_readable_issues($2,v.id)
         WHERE milestone_id IS NOT NULL GROUP BY milestone_id) i ON i.milestone_id=m.id
@@ -54,11 +81,23 @@ const SELECT: &str = "WITH visible AS (
         WHERE milestone_id IS NOT NULL AND forge_repository_code_readable(v.id,$2)
         AND forge_merge_requests_available(v.id,$2)
         GROUP BY milestone_id) r ON r.milestone_id=m.id
-    WHERE (m.project_id=$1 OR m.group_id=$3)";
+";
+
+fn select() -> String {
+    format!(
+        "WITH visible AS (
+    SELECT p.id FROM forge_visible_projects($2) p
+    WHERE forge_planning_scope(p.id,$1,$3))
+    SELECT m.id,m.iid,m.title,m.description,m.state,m.start_date,m.due_date,
+    coalesce(i.issues,0) AS issues,coalesce(i.done,0) AS done,coalesce(r.reviews,0) AS reviews
+    FROM project_milestones m
+    {COUNTS}    WHERE (m.project_id=$1 OR m.group_id=$3)"
+    )
+}
 
 impl Milestone {
     async fn lookup(app: &App, ctx: &Context, iid: i64) -> WebResult<Self> {
-        sqlx::query_as(&format!("{SELECT} AND m.iid=$4"))
+        sqlx::query_as(&format!("{} AND m.iid=$4", select()))
             .bind(ctx.scope().project())
             .bind(ctx.actor())
             .bind(ctx.scope().group())
@@ -93,7 +132,7 @@ impl Milestone {
             .collect::<Vec<_>>()
             .join(" – ")
     }
-    fn actions(&self, path: &str, detail: bool) -> String {
+    fn actions(&self, path: &str, detail: bool, show_delete: bool) -> String {
         let mut actions = String::new();
         if detail {
             let (action, label) = if self.active() {
@@ -109,6 +148,7 @@ impl Milestone {
         actions.push_str(&format!(
             include_str!("../../../web/planning/milestone_actions.html"),
             active = self.active(),
+            show_delete = show_delete,
             title = escape(&self.title),
             path = path,
             id = self.id,
@@ -123,11 +163,11 @@ impl Milestone {
         ));
         actions
     }
-    fn row(&self, path: &str, ctx: &Context) -> String {
+    fn row(&self, path: &str, owner: &str, edit: bool, dashboard: bool) -> String {
         format!(
             include_str!("../../../web/planning/milestone.html"),
-            actions = if can_edit(ctx) {
-                self.actions(path, false)
+            actions = if edit {
+                self.actions(path, false, !dashboard)
             } else {
                 String::new()
             },
@@ -139,7 +179,12 @@ impl Milestone {
             iid = self.iid,
             path = path,
             title = escape(&self.title),
-            project = project_name(ctx),
+            project = owner,
+            icon = if path.starts_with("groups/") {
+                "group"
+            } else {
+                "project"
+            },
             progress = self.progress(),
             state = self.status().to_lowercase(),
             status = self.status(),
@@ -157,11 +202,7 @@ pub(super) async fn index(
     let ctx = route.read(&app, &headers).await?;
     let path = escape(&route.path());
     let page = filters.paging.validate()?;
-    let state = match filters.state.as_deref() {
-        Some("closed") => "closed",
-        Some("all") => "all",
-        _ => "opened",
-    };
+    let state = state(&filters);
     let (sort, label, order) = SORTS
         .iter()
         .find(|s| Some(s.0) == filters.sort.as_deref())
@@ -176,8 +217,9 @@ pub(super) async fn index(
     .fetch_one(&mut *tx)
     .await
     .map_err(internal)?;
+    let select = select();
     let records = sqlx::query_as::<_, Milestone>(&format!(
-        "{SELECT}
+        "{select}
         AND ($4='all' OR (m.state='active')=($4='opened')) AND strpos(lower(m.title),lower($5))>0
         ORDER BY {order},m.iid LIMIT $6 OFFSET $7"
     ))
@@ -214,23 +256,16 @@ pub(super) async fn index(
     } else {
         format!(
             include_str!("../../../web/planning/milestones_list.html"),
-            path = path,
+            tabs = tabs(&format!("/{path}/-/milestones"), state, opened, closed),
+            search = search(&format!("/{path}/-/milestones"), state, sort, &filters),
             icons = SPRITE,
-            active = tab_class(state == "opened"),
-            closed_class = tab_class(state == "closed"),
-            all_class = tab_class(state == "all"),
-            state = state,
-            opened = opened,
-            closed = closed,
-            total = total,
             create = create,
-            search = escape(&filters.search),
             sort = sort,
             sort_label = label,
             sort_options = filters.sort_options(SORTS),
             rows = records
                 .iter()
-                .map(|m| m.row(&path, &ctx))
+                .map(|m| m.row(&path, &project_name(&ctx), can_edit(&ctx), false))
                 .collect::<String>(),
             pagination = filters.pagination(&page, visible)
         )

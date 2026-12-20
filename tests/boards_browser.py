@@ -46,19 +46,8 @@ def exercise(root, env):
             errors = []
 
             def response(res):
-                # The work item drawer can still be loading when the next
-                # navigation starts. Read only the board app's own responses.
-                data = res.request.post_data or ""
-                if not res.url.endswith("/api/graphql") or not any(
-                    key in data for key in ("Board", "CreateIssue", "issueMoveList")
-                ):
-                    return
-                if not res.ok:
+                if res.url.endswith("/api/graphql") and not res.ok:
                     errors.append(res.status)
-                    return
-                payload = res.json()
-                for reply in payload if isinstance(payload, list) else [payload]:
-                    errors.extend(e["message"] for e in reply.get("errors", []))
 
             browser = driver.chromium.launch(executable_path=env["CHROMIUM"])
             page = browser.new_page(locale="en-US")
@@ -69,7 +58,9 @@ def exercise(root, env):
                     and operation in (res.request.post_data or "")
                 ) as saved:
                     button.click()
-                assert saved.value.ok and saved.value.json() and not errors, errors
+                reply = saved.value.json()
+                assert saved.value.ok and not reply.get("errors"), reply
+                assert not any(result.get("errors") for result in reply["data"].values()), reply
 
             work_item_session.sign_in(page, base, "owner", work_item_session.password(env, "owner"))
             page.on("response", response)
@@ -83,7 +74,7 @@ def exercise(root, env):
             main.get_by_test_id("boards-create-list").filter(visible=True).first.click()
             main.locator("#board-value-dropdown").click()
             page.get_by_role("option", name="Triage").click()
-            main.get_by_test_id("addNewColumnButton").click()
+            submit(main.get_by_test_id("addNewColumnButton"), "createBoardList")
             triage = main.get_by_test_id("board-list").filter(has_text="Triage")
             expect(triage).to_be_visible()
             for title in ("Created on board", "Second card"):
@@ -95,6 +86,20 @@ def exercise(root, env):
                 page.goto(base + board_path)
                 expect(triage.get_by_test_id("board-card").first).to_contain_text(title)
             expect(cards).to_have_count(3)
+            # SortableJS tracks the pointer between columns during a drag.
+            closed = main.get_by_test_id("board-list").filter(has_text="Closed")
+            source = cards.filter(has_text="Original card").bounding_box()
+            target = closed.get_by_test_id("tree-root-wrapper").bounding_box()
+            with page.expect_response(lambda r: "issueMoveList" in (r.request.post_data or "")) as moved:
+                page.mouse.move(source["x"] + 30, source["y"] + 40)
+                page.mouse.down()
+                page.mouse.move(source["x"] + 105, source["y"] + 70, steps=8)
+                page.mouse.move(target["x"] + 70, target["y"] + 60, steps=22)
+                page.mouse.move(target["x"] + 105, target["y"] + 90, steps=8)
+                page.mouse.up()
+            assert not moved.value.json()["data"]["issuableMoveList"]["errors"]
+            expect(closed.get_by_test_id("board-card")).to_contain_text("Original card")
+            assert call(path + "/issues/1")["state"] == "closed"
             assert {row["title"] for row in call(path + "/issues?labels=Triage")} == {
                 "Created on board", "Second card",
             }
@@ -119,9 +124,16 @@ def exercise(root, env):
             page.goto(base + "/groups/planning/-/boards")
             expect(page.locator("body")).to_have_attribute("data-page", "groups:boards:index")
             expect(cards).to_have_count(3)
+            main.get_by_test_id("new-issue-btn").first.click()
+            main.locator('input[name="issue_title"]').fill("Group issue")
+            main.get_by_test_id("project-select-dropdown").click()
+            page.get_by_role("option", name="Planning / demo").click()
+            submit(main.get_by_test_id("create-button"), "CreateIssue")
+            expect(main).to_contain_text("Group issue")
+            assert call(path + "/issues/4")["title"] == "Group issue"
             assert not errors, errors
             browser.close()
-    print("PASS: CE issue boards, default board, label lists, creation, collapse, filtering and private access")
+    print("PASS: CE project and group boards, labels, inline creation, drag, collapse, filters and access")
 
 
 if __name__ == "__main__":

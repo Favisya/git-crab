@@ -53,7 +53,7 @@ pub(crate) use job_play::{
 mod json;
 pub(crate) mod labels;
 pub(crate) mod lifecycle;
-mod members;
+pub(crate) mod members;
 pub(crate) mod merge_request_access;
 mod merge_requests;
 pub(crate) use merge_requests::draft_event;
@@ -675,6 +675,26 @@ impl Pagination {
 }
 
 impl Page {
+    fn pagination(&self, total: i64, query: &str) -> String {
+        let mut links = String::new();
+        let mut add = |number: u64, text: &str| {
+            let query = crate::web::escape(query);
+            links.push_str(&format!(r#"<li class="page-item"><a class="page-link" href="?page={number}&amp;per_page={}&amp;{query}">{text}</a></li>"#,self.size));
+        };
+        if self.number > 1 {
+            add(u64::from(self.number - 1), "Previous");
+        }
+        if self.offset() + u64::from(self.size) < total as u64 {
+            add(u64::from(self.number) + 1, "Next");
+        }
+        if links.is_empty() {
+            return links;
+        }
+        format!(
+            r#"<nav aria-label="Pagination"><ul class="gl-pagination pagination">{links}</ul></nav>"#
+        )
+    }
+
     fn offset(&self) -> u64 {
         u64::from(self.number - 1) * u64::from(self.size)
     }

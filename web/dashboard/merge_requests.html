@@ -1,0 +1,53 @@
+<div
+  data-autocomplete-award-emojis-path="/-/autocomplete/award_emojis"
+  data-autocomplete-users-path="/-/autocomplete/users"
+  data-base-path="/dashboard/merge_requests"
+  data-dashboard-labels-path="/dashboard/labels.json?include_ancestor_groups=true"
+  data-dashboard-milestones-path="/dashboard/milestones.json"
+  data-has-scoped-labels-feature="false"
+  data-initial-data='{
+  "tabs": [
+    {
+      "title": "Active",
+      "key": "",
+      "lists": @ACTIVE@
+    },
+    {
+      "title": "Merged",
+      "key": "merged",
+      "lists": [
+        [
+          {
+            "id": "merged_recently_reviews",
+            "title": "Reviews",
+            "helpContent": "Your review requests merged in the last 2 weeks.",
+            "query": "reviewRequestedMergeRequests",
+            "variables": {
+              "state": "merged",
+              "mergedAfter": "@MERGED_AFTER@",
+              "sort": "MERGED_AT_DESC"
+            }
+          },
+          {
+            "id": "merged_recently_assigned",
+            "title": "@MERGED_TITLE@",
+            "helpContent": "Your merge requests merged in the last 2 weeks.",
+            "query": "authorOrAssigneeMergeRequests",
+            "variables": {
+              "state": "merged",
+              "mergedAfter": "@MERGED_AFTER@",
+              "sort": "MERGED_AT_DESC"
+            }
+          }
+        ]
+      ]
+    }
+  ]
+}'
+  data-is-public-visibility-restricted="false"
+  data-is-signed-in="true"
+  data-list-type="@LIST_TYPE@"
+  data-saved-view-limit="5"
+  data-saved-views-enabled="false"
+  data-show-drafts="@SHOW_DRAFTS@"
+  id="js-merge-request-dashboard"></div>

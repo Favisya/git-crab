@@ -122,6 +122,27 @@ pub(crate) async fn page(
             group.full_path,
         )
     };
+    // A project planner can move that project's issues on a group board
+    // without permission to reconfigure the group's lists.
+    let can_plan = !actor.is_empty() && level >= 15 && writable;
+    let can_move = if let Some(group) = scope.group()
+        && !can_plan
+        && !actor.is_empty()
+        && writable
+    {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM project_membership p
+             WHERE p.actor=$1 AND forge_project_in_group(p.id,$2)
+             AND greatest(p.direct_level,p.group_level)>=15 AND forge_issues_available(p.id,$1))",
+        )
+        .bind(&actor)
+        .bind(group)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?
+    } else {
+        can_plan
+    };
     tx.commit().await.map_err(internal)?;
     let lang = page_locale(headers);
     let heading = if lang == "ru" {
@@ -131,7 +152,7 @@ pub(crate) async fn page(
     };
     let title = format!("{} · {heading} · {name}", board.name);
     let signed_in = !actor.is_empty();
-    let can_plan = signed_in && level >= 15 && writable;
+    let disabled = !can_move;
     let can_report = signed_in && writable;
     let can_create_label = can_plan && (project.is_some() || level >= 30);
     let path = escape(&full_path);
@@ -155,7 +176,7 @@ pub(crate) async fn page(
 <div id="js-issuable-board-app" data-board-id="{}" data-board-type="Board" data-root-path="/"
  data-full-path="{path}" data-parent="{resource}" data-board-base-url="{base}/boards"
  data-can-update="{can_plan}" data-can-admin-board="{can_plan}" data-can-admin-list="{can_plan}"
- data-disabled="false" data-has-missing-boards="false" data-multiple-boards-available="{multiple}"
+ data-disabled="{disabled}" data-has-missing-boards="false" data-multiple-boards-available="{multiple}"
  data-time-tracking-limit-to-hours="false" data-labels-manage-path="{base}/labels" data-releases-fetch-path="{base}/releases"
  data-wi-full-path="{path}" data-wi-is-signed-in="{signed_in}" data-wi-can-edit="{can_plan}"
  data-wi-show-new-work-item="{can_report}" data-wi-can-create-label="{can_create_label}" data-wi-labels-manage-path="{base}/labels"

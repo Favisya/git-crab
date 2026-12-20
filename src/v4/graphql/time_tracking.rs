@@ -90,13 +90,26 @@ pub(super) struct Timelog {
 
 #[derive(SimpleObject)]
 struct WorkItemTimelog {
-    #[graphql(flatten)]
-    log: Timelog,
+    id: ID,
+    time_spent: i32,
+    user: PipelineUser,
+    spent_at: Option<Time>,
+    note: Option<WorkItemNote>,
+    summary: Option<String>,
+    user_permissions: TimelogPermissions,
 }
 
 impl From<Timelog> for WorkItemTimelog {
     fn from(log: Timelog) -> Self {
-        Self { log }
+        Self {
+            id: log.id,
+            time_spent: log.time_spent,
+            user: log.user,
+            spent_at: log.spent_at,
+            note: log.note,
+            summary: log.summary,
+            user_permissions: log.user_permissions,
+        }
     }
 }
 

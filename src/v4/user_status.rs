@@ -83,7 +83,7 @@ fn escape(value: &str) -> String {
         .replace('\n', "&#x000A;")
 }
 
-fn render_message(text: &str) -> String {
+pub(super) fn render_message(text: &str) -> String {
     let mut out = String::new();
     let mut index = 0;
     while index < text.len() {

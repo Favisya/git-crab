@@ -237,12 +237,24 @@ pub(in crate::v4::graphql) async fn template_content(
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Enum)]
+#[graphql(name = "LabelSearchFieldList")]
 pub(in crate::v4::graphql) enum LabelSearchIn {
     Title,
+    Description,
+}
+
+impl LabelSearchIn {
+    pub(in crate::v4::graphql) fn fields(fields: Option<Vec<Self>>) -> (bool, bool) {
+        let fields = fields.as_deref().unwrap_or(&[Self::Title]);
+        (
+            fields.contains(&Self::Title),
+            fields.contains(&Self::Description),
+        )
+    }
 }
 
 #[derive(sqlx::FromRow)]
-struct Label {
+pub(in crate::v4::graphql) struct Label {
     id: i64,
     group_id: Option<i64>,
     name: String,
@@ -251,11 +263,24 @@ struct Label {
     archived: bool,
 }
 
+impl Label {
+    pub(in crate::v4::graphql) fn connection(rows: Vec<Self>) -> LabelConnection {
+        LabelConnection::new(
+            rows.into_iter()
+                .map(|l| {
+                    LabelObject::new(l.id, l.group_id, l.name, l.color, l.description, l.archived)
+                })
+                .collect(),
+        )
+    }
+}
+
 pub(in crate::v4::graphql) async fn labels(
     ctx: &Context<'_>,
     project: &Project,
     search: Option<String>,
     ancestors: bool,
+    search_in: Option<Vec<LabelSearchIn>>,
 ) -> Result<LabelConnection> {
     let request = ctx.data::<ApiRequest>()?;
     if !issues::available(&request.app.db, project.id, &request.actor)
@@ -264,23 +289,23 @@ pub(in crate::v4::graphql) async fn labels(
     {
         return Err(Error::new(DENIED));
     }
+    let (title, description) = LabelSearchIn::fields(search_in);
     let rows = sqlx::query_as::<_, Label>(
         "SELECT id,group_id,name,color,description,archived FROM project_labels
         WHERE (project_id=$1 OR ($2 AND forge_project_in_group($1,group_id)))
-        AND NOT archived AND strpos(lower(name),lower($3))>0 ORDER BY lower(name),id LIMIT 100",
+        AND NOT archived AND (($4 AND strpos(lower(name),lower($3))>0)
+         OR ($5 AND strpos(lower(description),lower($3))>0)) ORDER BY lower(name),id LIMIT 100",
     )
     .bind(project.id)
     .bind(ancestors)
     .bind(search.unwrap_or_default())
+    .bind(title)
+    .bind(description)
     .fetch_all(&request.app.db)
     .await
     .map_err(internal)
     .map_err(graphql_error)?;
-    Ok(LabelConnection::new(
-        rows.into_iter()
-            .map(|l| LabelObject::new(l.id, l.group_id, l.name, l.color, l.description, l.archived))
-            .collect(),
-    ))
+    Ok(Label::connection(rows))
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Enum)]

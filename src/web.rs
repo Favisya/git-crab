@@ -71,7 +71,9 @@ pub(crate) async fn layout(
     };
     match crate::v4::web_repository::stock_shell::application(&app, &headers, &uri, content).await {
         Ok(mut page) => {
-            *page.status_mut() = response.status();
+            if !page.status().is_redirection() {
+                *page.status_mut() = response.status();
+            }
             response.headers_mut().remove(header::CONTENT_LENGTH);
             page.headers_mut()
                 .extend(std::mem::take(response.headers_mut()));
@@ -1062,9 +1064,7 @@ pub async fn work_item_script() -> impl IntoResponse {
         concat!(
             include_str!("../web/work-items.js"),
             "\n",
-            include_str!("../web/boards.js"),
-            "\n",
-            include_str!("../web/snippets.js")
+            include_str!("../web/boards.js")
         ),
     )
 }

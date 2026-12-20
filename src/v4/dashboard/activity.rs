@@ -1,16 +1,16 @@
 //! Dashboard::Activity and the event partial consumed by the CE homepage.
 use crate::{
     App,
-    access::{WebResult, identify_v4, internal, missing},
+    access::{WebResult, identify_v4, internal},
     v4::{bad_request, web_repository::stock_shell::with_path},
     web::escape,
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Query, State},
     http::{HeaderMap, Uri, header},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -90,7 +90,7 @@ pub(in crate::v4) fn page(headers: &HeaderMap, uri: &Uri, lang: &str) -> String 
 }
 
 #[derive(Deserialize)]
-pub(super) struct Params {
+pub(in crate::v4) struct Params {
     filter: Option<String>,
     page: Option<u32>,
     offset: Option<u32>,
@@ -119,7 +119,14 @@ pub(super) struct Event {
     namespace: String,
 }
 
-async fn events(app: &App, actor: &str, q: Params, kind: &str) -> WebResult<Vec<Event>> {
+async fn events(
+    app: &App,
+    actor: &str,
+    q: Params,
+    kind: &str,
+    profile: Option<&str>,
+    date: Option<NaiveDate>,
+) -> WebResult<Vec<Event>> {
     let filter = match q.filter.as_deref().unwrap_or("your_activity") {
         "projects" | "your_projects" => "your_projects",
         "your_activity" => "your_activity",
@@ -127,6 +134,8 @@ async fn events(app: &App, actor: &str, q: Params, kind: &str) -> WebResult<Vec<
         "followed" => "followed",
         _ => return Err(bad_request("Invalid activity query")),
     };
+    let filter = if profile.is_some() { "profile" } else { filter };
+    let subject = profile.or_else(|| (filter == "your_activity").then_some(actor));
     let limit = q.limit.unwrap_or(20).clamp(1, 100);
     let page = q
         .page
@@ -136,15 +145,20 @@ async fn events(app: &App, actor: &str, q: Params, kind: &str) -> WebResult<Vec<
     let offset = q
         .offset
         .map_or(i64::from(page) * i64::from(limit), i64::from);
-    sqlx::query_as(include_str!("activity.sql"))
-        .bind(actor)
-        .bind(filter)
-        .bind(offset)
-        .bind(kind)
-        .bind(i64::from(limit))
-        .fetch_all(&app.db)
-        .await
-        .map_err(internal)
+    sqlx::query_as(concat!(
+        include_str!("activity.sql"),
+        include_str!("event_list.sql")
+    ))
+    .bind(actor)
+    .bind(filter)
+    .bind(subject)
+    .bind(kind)
+    .bind(i64::from(limit))
+    .bind(date)
+    .bind(offset)
+    .fetch_all(&app.db)
+    .await
+    .map_err(internal)
 }
 
 pub(super) async fn list(
@@ -153,27 +167,75 @@ pub(super) async fn list(
     Query(q): Query<Params>,
 ) -> WebResult<Json<Vec<Event>>> {
     let actor = identify_v4(&app.db, &headers).await?;
-    events(&app, &actor, q, "all").await.map(Json)
+    events(&app, &actor, q, "all", None, None).await.map(Json)
 }
 
-pub(super) async fn personal(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Path(username): Path<String>,
-    Query(mut q): Query<Params>,
+pub(in crate::v4) async fn calendar(
+    app: &App,
+    actor: &str,
+    username: &str,
 ) -> WebResult<Json<Value>> {
-    let actor = identify_v4(&app.db, &headers).await?;
-    if actor != username {
-        return Err(missing());
-    }
+    sqlx::query_scalar(concat!(
+        include_str!("activity.sql"),
+        "
+        SELECT coalesce(jsonb_object_agg(day, count),'{}'::jsonb) FROM (
+            SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS count
+            FROM activity WHERE created_at >= now()-interval '1 year 1 week' GROUP BY 1
+        ) days"
+    ))
+    .bind(actor)
+    .bind("profile")
+    .bind(username)
+    .fetch_one(&app.db)
+    .await
+    .map(Json)
+    .map_err(internal)
+}
+
+pub(in crate::v4) async fn personal(
+    app: &App,
+    actor: &str,
+    username: &str,
+    mut q: Params,
+    homepage: bool,
+) -> WebResult<Json<Value>> {
     q.filter = None;
-    render(&app, events(&app, &actor, q, "all").await?, true)
+    let first = q.offset.unwrap_or_default() == 0;
+    let rows = events(app, actor, q, "all", Some(username), None).await?;
+    if first && !homepage && rows.is_empty() {
+        return Ok(Json(
+            json!({"html":include_str!("../../../web/dashboard/empty_activity.html"),"count":0}),
+        ));
+    }
+    render(app, rows, true)
+}
+
+pub(in crate::v4) async fn daily(
+    app: &App,
+    actor: &str,
+    username: &str,
+    date: NaiveDate,
+) -> WebResult<String> {
+    let q = Params {
+        filter: None,
+        page: None,
+        offset: None,
+        limit: Some(100),
+    };
+    let mut html = format!(
+        r#"<h4 class="gl-mt-5">Contributions for <strong>{}</strong></h4>"#,
+        date.format("%b %-d, %Y")
+    );
+    for row in events(app, actor, q, "all", Some(username), Some(date)).await? {
+        html.push_str(&row.partial(app, true, true)?);
+    }
+    Ok(html)
 }
 
 pub(super) async fn feed(app: &App, headers: &HeaderMap, q: Params) -> WebResult<Json<Value>> {
     let actor = identify_v4(&app.db, headers).await?;
     let first = q.offset.unwrap_or_default() == 0;
-    let rows = events(app, &actor, q, event_filter(headers)).await?;
+    let rows = events(app, &actor, q, event_filter(headers), None, None).await?;
     if first && rows.is_empty() {
         let html = include_str!("../../../web/dashboard/empty_activity.html");
         return Ok(Json(json!({"html":html,"count":0})));
@@ -184,19 +246,28 @@ pub(super) async fn feed(app: &App, headers: &HeaderMap, q: Params) -> WebResult
 fn render(app: &App, rows: Vec<Event>, personal: bool) -> WebResult<Json<Value>> {
     let mut html = String::new();
     for row in &rows {
-        html.push_str(&row.partial(app, personal)?);
+        html.push_str(&row.partial(app, personal, false)?);
     }
     Ok(Json(json!({"html":html,"count":rows.len()})))
 }
 
 impl Event {
     // app/views/events/_event.html.haml with the same project and user variants.
-    fn partial(&self, app: &App, personal: bool) -> WebResult<String> {
-        const SPRITE: &str =
-            "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg";
+    fn partial(&self, app: &App, personal: bool, daily: bool) -> WebResult<String> {
+        use crate::v4::web_repository::stock_shell::SPRITE_ICONS as SPRITE;
         let time = self.created_at.format("%Y-%m-%dT%H:%M:%SZ");
         let timestamp = self.created_at.format("%b %-d, %Y %-I:%M%P");
         let day = self.created_at.format("%b %-d, %Y");
+        let time_tag = if daily {
+            format!(
+                r#"<span class="js-localtime" data-datetime="{time}" data-placement="top" data-toggle="tooltip">{}</span>"#,
+                self.created_at.format("%-I:%M%P")
+            )
+        } else {
+            format!(
+                r#"<time class="js-timeago" title="{timestamp}" datetime="{time}" tabindex="0" aria-label="{timestamp}" data-toggle="tooltip" data-placement="top" data-container="body">{day}</time>"#
+            )
+        };
         let (kind, icon) = match self.kind.as_str() {
             "issue" => ("opened", "status_open"),
             "comments" => ("commented", "comment"),
@@ -255,7 +326,7 @@ impl Event {
         let action = escape(&self.action);
         Ok(format!(
             r#"<li class="event-item gl-border-b-0 gl-pb-3 gl-list-none {class}">
-<div class="event-item-timestamp gl-text-sm"><time class="js-timeago" title="{timestamp}" datetime="{time}" tabindex="0" aria-label="{timestamp}" data-toggle="tooltip" data-placement="top" data-container="body">{day}</time></div>
+<div class="event-item-timestamp gl-text-sm">{time_tag}</div>
 {user}
 <div class="event-title gl-flex">{inline}
 <div class="event-title-block gl-inline-block gl-mr-2">

@@ -1,10 +1,16 @@
 //! Data for the shared/milestones sidebar and its four lazy-loaded tabs.
+use super::super::label::badge;
 use super::*;
-use crate::{
-    repository::Repo,
-    v4::{merge_requests, releases, web_repository::markdown},
-};
+use crate::v4::{merge_requests, releases, web_repository::markdown};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Deserialize)]
+struct Badge {
+    id: i64,
+    name: String,
+    color: String,
+    description: String,
+}
 
 #[derive(sqlx::FromRow)]
 struct Item {
@@ -14,7 +20,10 @@ struct Item {
     title: String,
     author: String,
     assignee_name: Option<String>,
-    labels: Vec<String>,
+    assignee_id: Option<i64>,
+    labels: sqlx::types::Json<Vec<Badge>>,
+    confidential: bool,
+    project_title: String,
     review_id: Option<uuid::Uuid>,
     closed: bool,
     #[sqlx(default)]
@@ -32,7 +41,7 @@ impl Item {
         }
     }
 
-    fn row(&self, path: &str) -> String {
+    fn row(&self, path: &str, milestone: &str) -> String {
         let (kind, prefix, icon) = if self.review_id.is_some() {
             ("merge_requests", "!", "merge-request")
         } else {
@@ -43,12 +52,42 @@ impl Item {
         let scope = if path == project {
             String::new()
         } else {
-            format!("<strong>{project} · </strong>")
+            format!("<strong>{} · </strong>", escape(&self.project_title))
+        };
+        let filtered = format!(
+            "/{project}/-/{kind}?milestone_title={}&amp;state=all",
+            encoded(milestone)
+        );
+        let labels = self
+            .labels
+            .iter()
+            .map(|label| {
+                badge(
+                    &label.name,
+                    &label.color,
+                    &format!("{filtered}&amp;label_name%5B%5D={}", encoded(&label.name)),
+                )
+            })
+            .collect::<String>();
+        let assignee = if let (Some(name), Some(id)) = (&self.assignee_name, self.assignee_id) {
+            format!(
+                r#"<a href="{filtered}&amp;assignee_id={id}"><img class="avatar s16" title="Assigned to {}" data-container="body" data-toggle="tooltip" data-placement="top" alt="" src="/api/v4/users/{id}/avatar"></a>"#,
+                escape(name)
+            )
+        } else {
+            String::new()
+        };
+        let confidential = if self.confidential {
+            format!(
+                r#"<svg class="s16 gl-fill-icon-warning" aria-label="Confidential"><use href="{SPRITE}#eye-slash"></use></svg>"#
+            )
+        } else {
+            String::new()
         };
         format!(
             r#"<li class="!gl-border-b-section"><span><svg class="s16"><use href="{SPRITE}#{icon}"></use></svg>
-{scope}<a class="gl-text-default gl-break-words" href="{href}" title="{title}">{title}</a></span>
-<div class="issuable-detail"><a class="issue-link" href="{href}"><span class="issuable-number">{prefix}{iid}</span></a></div></li>"#,
+{scope}{confidential}<a class="gl-text-default gl-break-words" href="{href}" title="{title}">{title}</a></span>
+<div class="issuable-detail"><a class="issue-link" href="{href}"><span class="issuable-number">{prefix}{iid}</span></a>{labels}<span class="assignee-icon">{assignee}</span></div></li>"#,
             title = escape(&self.title),
             iid = self.iid
         )
@@ -59,34 +98,49 @@ struct Contents {
     issues: Vec<Item>,
     reviews: Vec<Item>,
     users: BTreeSet<String>,
-    labels: BTreeMap<String, (usize, usize)>,
+    labels: BTreeMap<(String, i64), (Badge, usize, usize)>,
 }
 
 impl Contents {
     async fn load(app: &App, ctx: &Context, m: &Milestone) -> WebResult<Self> {
         let issues=sqlx::query_as::<_,Item>("SELECT f.project_id,p.owner||'/'||p.name AS project_path,
-            f.iid,f.title,f.author,f.assignee_name,f.labels,NULL::uuid AS review_id,f.is_closed AS closed
+            f.iid,f.title,f.author,f.assignee_name,f.assignee_id,p.display_name AS project_title,f.confidential,
+            (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.name),'[]') FROM issue_labels x
+                JOIN project_labels l ON l.id=x.label_id
+                WHERE x.project_id=p.id AND x.issue_iid=f.iid
+                AND forge_planning_scope(p.id,l.project_id,l.group_id)) AS labels,
+            NULL::uuid AS review_id,f.is_closed AS closed
             FROM forge_visible_projects($1) p CROSS JOIN LATERAL forge_readable_issues($1,p.id) f
-            WHERE (p.id=$2 OR forge_project_in_group(p.id,$3)) AND f.milestone_id=$4 ORDER BY f.iid DESC")
+            WHERE forge_planning_scope(p.id,$2,$3) AND f.milestone_id=$4 ORDER BY f.iid DESC")
             .bind(ctx.actor()).bind(ctx.scope().project()).bind(ctx.scope().group()).bind(m.id)
             .fetch_all(&app.db).await.map_err(internal)?;
         let mut reviews = Vec::new();
         if m.reviews > 0 {
             reviews=sqlx::query_as::<_,Item>("SELECT r.project_id,p.owner||'/'||p.name AS project_path,
-                r.iid,r.title,r.author,r.assignee_name,r.labels,r.id AS review_id,false AS closed
+                r.iid,r.title,r.author,r.assignee_name,r.assignee_id,p.display_name AS project_title,false AS confidential,
+            (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.name),'[]') FROM review_labels x
+                JOIN project_labels l ON l.id=x.label_id
+                WHERE x.project_id=p.id AND x.review_iid=r.iid
+                AND forge_planning_scope(p.id,l.project_id,l.group_id)) AS labels,
+            r.id AS review_id,false AS closed
                 FROM forge_visible_projects($1) p JOIN review_details r ON r.project_id=p.id
-                WHERE (p.id=$2 OR forge_project_in_group(p.id,$3)) AND r.milestone_id=$4
+                WHERE forge_planning_scope(p.id,$2,$3) AND r.milestone_id=$4
                 AND forge_repository_code_readable(p.id,$1) AND forge_merge_requests_available(p.id,$1)
                 ORDER BY p.id,r.iid DESC")
                 .bind(ctx.actor()).bind(ctx.scope().project()).bind(ctx.scope().group()).bind(m.id)
                 .fetch_all(&app.db).await.map_err(internal)?;
             for project in reviews.chunk_by_mut(|a, b| a.project_id == b.project_id) {
-                let repo = Repo::authorized(
+                let visible = crate::v4::find_from(
                     app,
-                    ctx.actor().to_owned(),
-                    project[0].project_id,
-                    Permission::Read,
-                )?;
+                    ctx.actor(),
+                    &project[0].project_path,
+                    crate::v4::READABLE_PROJECTS,
+                )
+                .await?;
+                if visible.id != project[0].project_id {
+                    return Err(missing());
+                }
+                let (_, repo) = crate::v4::open_repository(app, ctx.actor().to_owned(), visible)?;
                 let states = merge_requests::states(&app.db, &repo).await?;
                 for item in project {
                     let state = item.review_id.and_then(|id| states.get(&id)).copied();
@@ -102,8 +156,10 @@ impl Contents {
         }
         let mut labels = BTreeMap::new();
         for row in &issues {
-            for name in &row.labels {
-                let (opened, closed) = labels.entry(name.clone()).or_insert((0, 0));
+            for label in row.labels.iter() {
+                let (_, opened, closed) = labels
+                    .entry((label.name.clone(), label.id))
+                    .or_insert_with(|| (label.clone(), 0, 0));
                 if row.closed {
                     *closed += 1;
                 } else {
@@ -140,7 +196,7 @@ pub(super) async fn show(app: &App, ctx: &Context, m: &Milestone, path: &str) ->
         "SELECT coalesce(sum(i.time_estimate),0),
             coalesce(sum((SELECT sum(t.time_spent) FROM timelogs t WHERE t.issue_id=i.id)),0)::bigint
             FROM forge_visible_projects($1) p CROSS JOIN LATERAL forge_readable_issues($1,p.id) f
-            JOIN issues i ON i.id=f.id WHERE (p.id=$2 OR forge_project_in_group(p.id,$3)) AND f.milestone_id=$4")
+            JOIN issues i ON i.id=f.id WHERE forge_planning_scope(p.id,$2,$3) AND f.milestone_id=$4")
         .bind(ctx.actor()).bind(ctx.scope().project()).bind(ctx.scope().group()).bind(m.id).fetch_one(&app.db).await.map_err(internal)?;
     let mut releases = String::new();
     let mut release_count = 0;
@@ -166,7 +222,7 @@ pub(super) async fn show(app: &App, ctx: &Context, m: &Milestone, path: &str) ->
     let mut actions = String::new();
     let mut edit = String::new();
     if can_edit(ctx) {
-        actions = m.actions(path, true);
+        actions = m.actions(path, true, true);
         edit = format!(
             r#"<a class="js-sidebar-dropdown-toggle edit-link gl-float-right" href="/{path}/-/milestones/{}/edit">Edit</a>"#,
             m.iid
@@ -200,15 +256,12 @@ pub(super) async fn show(app: &App, ctx: &Context, m: &Milestone, path: &str) ->
         },
         iid = m.iid,
         title = escape(&m.title),
-        query = format!(
-            "{}={}",
-            if ctx.scope().group().is_some() {
-                "milestone"
-            } else {
-                "milestone_title"
-            },
-            encoded(&m.title)
-        ),
+        query = encoded(&m.title),
+        mr_milestone = if ctx.scope().group().is_some() {
+            "milestone"
+        } else {
+            "milestone_title"
+        },
         group = ctx.scope().group().is_some(),
         sidebar_offset = if ctx.scope().group().is_some() {
             102
@@ -243,7 +296,7 @@ pub(super) async fn show(app: &App, ctx: &Context, m: &Milestone, path: &str) ->
     ))
 }
 
-fn columns(path: &str, items: &[Item], reviews: bool) -> String {
+fn columns(path: &str, milestone: &str, items: &[Item], reviews: bool) -> String {
     let (kind, titles): (&str, &[(&str, &str)]) = if reviews {
         (
             "merge_requests",
@@ -270,7 +323,7 @@ fn columns(path: &str, items: &[Item], reviews: bool) -> String {
         let mut rows = String::new();
         for item in items.iter().filter(|r| r.column() == column) {
             count += 1;
-            rows.push_str(&item.row(path));
+            rows.push_str(&item.row(path, milestone));
         }
         html.push_str(&format!(
             include_str!("../../../../web/planning/milestone_column.html"),
@@ -297,8 +350,8 @@ pub(super) async fn tab(
 ) -> WebResult<String> {
     let contents = Contents::load(app, ctx, m).await?;
     match key {
-        "issues.json" => Ok(columns(path, &contents.issues, false)),
-        "merge_requests.json" => Ok(columns(path, &contents.reviews, true)),
+        "issues.json" => Ok(columns(path, &m.title, &contents.issues, false)),
+        "merge_requests.json" => Ok(columns(path, &m.title, &contents.reviews, true)),
         "participants.json" => {
             let mut html = String::from(r#"<ul class="bordered-list">"#);
             let users:Vec<(String,String,i64)>=sqlx::query_as("SELECT username,coalesce(display_name,username),api_id FROM accounts WHERE username=ANY($1) ORDER BY username")
@@ -317,19 +370,17 @@ pub(super) async fn tab(
                 );
             }
             let mut html = String::from(r#"<ul class="manage-labels-list gl-px-0 gl-mb-0">"#);
-            for (name, (open, closed)) in contents.labels {
-                let (milestone, label) = if ctx.scope().group().is_some() {
-                    ("milestone", "labels")
-                } else {
-                    ("milestone_title", "label_name%5B%5D")
-                };
+            for (label, open, closed) in contents.labels.into_values() {
                 let href = format!(
-                    "/{path}/-/work_items?{milestone}={}&amp;{label}={}",
+                    "/{path}/-/work_items?milestone_title={}&amp;label_name%5B%5D={}",
                     encoded(&m.title),
-                    encoded(&name)
+                    encoded(&label.name)
                 );
                 html.push_str(&format!(r#"<li class="gl-list-none gl-border-b gl-px-5 gl-py-4 gl-gap-5 gl-items-baseline last-of-type:gl-border-b-0 @md/panel:gl-flex">
-<a class="gl-grow" href="{href}">{}</a><a href="{href}&amp;state=opened">{open} Open issues</a><a href="{href}&amp;state=closed">{closed} Closed issues</a></li>"#,escape(&name)));
+<div class="gl-shrink-0 gl-grow gl-mb-4 @md/panel:gl-w-20 @md/panel:gl-mb-0">{}</div><div class="gl-w-full gl-mb-4 @md/panel:gl-mb-0">{}</div>
+<a class="gl-button btn btn-link" href="{href}&amp;state=opened">{open} Open {}</a><a class="gl-button btn btn-link" href="{href}&amp;state=closed">{closed} Closed {}</a></li>"#,
+                    badge(&label.name,&label.color,&href),crate::v4::labels::description_html(&label.description),
+                    if open==1 {"issue"} else {"issues"},if closed==1 {"issue"} else {"issues"}));
             }
             html.push_str("</ul>");
             Ok(html)

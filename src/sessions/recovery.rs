@@ -49,7 +49,7 @@ fn request_form(lang: Language, message: &str, status: StatusCode) -> Response {
         .replace(
             "{{description}}",
             lang.text(
-                "Requires your primary GitCrab email address.",
+                "Requires the primary email address of your GitCrab account.",
                 "Укажите основной адрес электронной почты GitCrab.",
             ),
         )

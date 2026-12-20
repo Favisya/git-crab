@@ -1,3 +1,5 @@
+mod page;
+mod projects;
 use super::{Pagination, bad_request, issues};
 use crate::{
     App,
@@ -10,6 +12,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
+pub(super) use page::{Navigation, is_page, overview, redirect, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{FromRow, types::Json as SqlJson};
@@ -22,7 +25,7 @@ pub(super) const PUBLIC_EMAIL: &str =
 
 pub(super) fn basic(app: &App, id: i64, username: &str) -> Value {
     json!({"id":id,"name":username,"username":username,"public_email":null,"state":"active","locked":false,
-        "avatar_url":format!("{}api/v4/users/{id}/avatar",app.origin),"web_url":format!("{}?profile={id}",app.origin)})
+        "avatar_url":format!("{}api/v4/users/{id}/avatar",app.origin),"web_url":format!("{}{username}",app.origin)})
 }
 
 fn public_account(

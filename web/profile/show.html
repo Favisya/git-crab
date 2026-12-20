@@ -1,0 +1,43 @@
+<div class="flash-container flash-container-page sticky container-limited" data-testid="flash-container">
+<div id="js-global-alerts"></div>
+</div>
+
+<div class="container-limited">
+<div class="gl-base-layout user-profile">
+<header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5">
+<div class="gl-flex gl-flex-wrap gl-justify-between gl-gap-x-5 gl-gap-y-3 gl-w-full @md/panel:gl-flex-nowrap">
+<h1 class="gl-heading-1 !gl-m-0" data-testid="page-heading">
+<span class="user-profile-header gl-flex gl-items-start gl-gap-5" data-testid="user-profile-header">
+<span class="user-image gl-relative gl-shrink-0">
+<a target="_blank" rel="noopener noreferrer" title="View large avatar" href="{avatar}"><div class="gl-block @md:gl-hidden">
+<img class="gl-avatar gl-avatar-s64  gl-avatar-circle" height="64" width="64" loading="lazy" alt="User profile picture" src="{avatar}">
+
+</div>
+<div class="gl-hidden @md:gl-block">
+<img class="gl-avatar gl-avatar-s96  gl-avatar-circle" height="96" width="96" loading="lazy" itemprop="image" alt="User profile picture" src="{avatar}">
+
+</div>
+</a>{busy}</span>
+<span class="gl-flex gl-flex-col gl-self-stretch gl-wrap-anywhere gl-py-2 {align} @md:gl-justify-center">
+<span class="gl-leading-1">
+<span itemprop="name">{name}</span>{pronouns}
+</span>
+<span class="gl-heading-3 gl-text-subtle gl-font-normal gl-mt-2 gl-mb-0">@{username}</span>{status}
+</span>
+</span>
+
+</h1>
+</div>
+</header>
+<div data-testid="base-layout-content">
+<div class="gl-detail-layout-container{sidebar_class}" data-testid="detail-layout-container">
+{sidebar}
+<div class="gl-detail-layout-content" data-testid="detail-layout-content">
+<div class="user-profile-content">
+{tabs}
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>

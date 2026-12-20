@@ -15,6 +15,14 @@ use url::{ParseError, Url};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
 
+pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
+    crate::v4::issues::validate_text(text, 65536, false)?;
+    Ok(Json(json!({
+        "body": render_with_uploads(text, None),
+        "references": {"users": [], "suggestions": [], "commands": ""}
+    })))
+}
+
 pub(in crate::v4) fn supports_path(path: &str) -> bool {
     let extension = std::path::Path::new(path)
         .extension()

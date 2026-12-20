@@ -2,8 +2,8 @@ use super::{ApiRequest, graphql_error, work_items};
 use crate::{
     access::{WebResult, internal},
     v4::{
-        Project, VISIBLE_PROJECTS, find_from, groups, merge_request_access, merge_requests,
-        open_repository,
+        Project, VISIBLE_PROJECTS, find_from, group_planning::Scope, groups, merge_request_access,
+        merge_requests, open_repository,
     },
 };
 use async_graphql::{Context, Error, ID, Json, Object, Result, SimpleObject};
@@ -19,6 +19,16 @@ pub(super) enum Namespace {
 impl Namespace {
     pub(super) fn project(project: Project) -> Self {
         Self::Project(Box::new(project))
+    }
+
+    pub(super) fn work_item_scope(&self) -> Result<Scope> {
+        match self {
+            Self::Project(project) => Ok(Scope::Project(project.id)),
+            Self::Group(group) => Ok(Scope::Group(group.id)),
+            Self::Personal(_) => Err(Error::new(
+                "This field requires a project or group namespace",
+            )),
+        }
     }
 
     fn project_ref(&self) -> Result<&Project> {
@@ -58,27 +68,50 @@ pub(super) async fn project(ctx: &Context<'_>, full_path: &str) -> Result<Option
         .map(|group| group.map(|group| Namespace::Group(group.0)))
 }
 
+#[derive(Clone, Copy, Eq, PartialEq, async_graphql::Enum)]
+enum NamespaceProjectSort {
+    ActivityDesc,
+}
+
 #[Object]
 impl Namespace {
+    #[allow(clippy::too_many_arguments)]
     async fn projects(
         &self,
         ctx: &Context<'_>,
         first: Option<i32>,
+        search: Option<String>,
+        include_subgroups: Option<bool>,
+        include_sibling_projects: Option<bool>,
+        include_archived: Option<bool>,
+        with_issues_enabled: Option<bool>,
+        sort: Option<NamespaceProjectSort>,
     ) -> Result<super::projects::ProjectConnection> {
-        let path = match self {
-            Self::Group(group) | Self::Personal(group) => &group.full_path,
+        use super::projects::{ProjectArchived, Query, UserScope};
+        let mut query = Query {
+            search,
+            with_issues_enabled,
+            archived: (include_archived == Some(false)).then_some(ProjectArchived::Exclude),
+            sort: sort.map(|_| "latest_activity_desc".to_owned()),
+            ..Default::default()
+        };
+        match self {
+            Self::Group(group) if include_subgroups == Some(true) => {
+                query.scope = Some(UserScope::Group(group.id));
+            }
+            Self::Group(group) | Self::Personal(group) => {
+                query.namespace_path = Some(ID(group.full_path.clone()));
+            }
+            Self::Project(p) if include_sibling_projects == Some(true) => {
+                query.namespace_path = Some(ID(p.owner.clone()));
+            }
             Self::Project(_) => {
                 return Err(Error::new(
                     "This field requires a group or personal namespace",
                 ));
             }
-        };
-        super::projects::Query {
-            namespace_path: Some(ID(path.clone())),
-            ..Default::default()
         }
-        .load(ctx, None, None, first, None)
-        .await
+        query.load(ctx, None, None, first, None).await
     }
 
     async fn visibility(&self) -> &str {
@@ -125,6 +158,11 @@ impl Namespace {
 
     async fn sidebar(&self, ctx: &Context<'_>) -> Result<NamespaceSidebar> {
         let request = ctx.data::<ApiRequest>()?;
+        if let Self::Group(group) = self {
+            return group_sidebar(request, group.id)
+                .await
+                .map_err(graphql_error);
+        }
         let project = self.project_ref()?;
         let open_issues_count = open_issues(request, project).await?;
         let open_merge_requests_count = open_merge_requests(request, project)
@@ -206,7 +244,6 @@ impl Namespace {
     }
 
     async fn link_paths(&self, ctx: &Context<'_>) -> Result<work_items::NamespacesLinkPaths> {
-        let project = self.project_ref()?;
         let request = ctx.data::<ApiRequest>()?;
         let email =
             if !request.actor.is_empty() && ctx.look_ahead().field("userExportEmail").exists() {
@@ -221,7 +258,10 @@ impl Namespace {
             } else {
                 None
             };
-        Ok(work_items::ProjectNamespaceLinks::project(project, email).into())
+        if let Self::Group(group) = self {
+            return Ok(work_items::NamespacesLinkPaths::group(group, email));
+        }
+        Ok(work_items::ProjectNamespaceLinks::project(self.project_ref()?, email).into())
     }
 
     async fn markdown_paths(&self) -> Result<ProjectNamespaceMarkdownPaths> {
@@ -238,7 +278,22 @@ impl Namespace {
     ) -> Result<work_items::NamespacePermissions> {
         let request = ctx.data::<ApiRequest>()?;
         if let Self::Group(group) = self {
-            return Ok(work_items::NamespacePermissions::group(group));
+            let mut permissions = work_items::NamespacePermissions::group(group);
+            if ctx.look_ahead().field("createProjects").exists() {
+                let mut db = request
+                    .app
+                    .db
+                    .acquire()
+                    .await
+                    .map_err(internal)
+                    .map_err(graphql_error)?;
+                let allowed =
+                    crate::projects::creation_permissions(&mut db, &request.actor, &[group.id])
+                        .await
+                        .map_err(graphql_error)?;
+                permissions.create_projects = allowed.get(&group.id).copied().unwrap_or_default();
+            }
+            return Ok(permissions);
         }
         work_items::NamespacePermissions::project(
             &request.app.db,
@@ -252,6 +307,19 @@ impl Namespace {
 
     async fn metadata(&self, ctx: &Context<'_>) -> Result<work_items::Metadata> {
         let request = ctx.data::<ApiRequest>()?;
+        if let Self::Group(group) = self {
+            let has_projects = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM forge_visible_projects($1) p
+                 WHERE forge_project_in_group(p.id,$2))",
+            )
+            .bind(&request.actor)
+            .bind(group.id)
+            .fetch_one(&request.app.db)
+            .await
+            .map_err(internal)
+            .map_err(graphql_error)?;
+            return Ok(work_items::Metadata::group(has_projects));
+        }
         let project = self.project_ref()?;
         let (permissions, writable) =
             work_items::NamespacePermissions::project(&request.app.db, project, &request.actor)
@@ -278,6 +346,9 @@ impl Namespace {
         first: Option<i32>,
         after: Option<String>,
     ) -> Result<work_items::saved_views::WorkItemSavedViewTypeConnection> {
+        if matches!(self, Self::Group(_)) {
+            return Ok(work_items::saved_views::WorkItemSavedViewTypeConnection::empty());
+        }
         work_items::saved_views::list(
             ctx,
             self.project_ref()?,
@@ -342,16 +413,10 @@ impl Namespace {
         last: Option<i32>,
     ) -> Result<work_items::WorkItemConnection> {
         use work_items::{CountInput, WorkItemConnection};
-        let _ = (
-            exclude_group_work_items,
-            include_descendants,
-            sort,
-            after,
-            before,
-            last,
-        );
-        WorkItemConnection::new(
-            self.project_ref()?.clone(),
+        let _ = (exclude_group_work_items, sort, after, before, last);
+        WorkItemConnection::for_scope(
+            self.work_item_scope()?,
+            include_descendants.unwrap_or_default(),
             first,
             CountInput {
                 iid,
@@ -436,6 +501,47 @@ struct NamespaceSidebar {
     open_issues_count: i32,
     open_merge_requests_count: Option<i32>,
     open_work_items_count: i32,
+}
+
+async fn group_sidebar(request: &ApiRequest, group: i64) -> WebResult<NamespaceSidebar> {
+    let open_issues_count: i32 = sqlx::query_scalar(
+        "SELECT count(*)::int FROM forge_visible_projects($1) p
+         CROSS JOIN LATERAL forge_readable_issues($1,p.id) i
+         WHERE forge_project_in_group(p.id,$2) AND forge_issues_available(p.id,$1)
+           AND NOT i.is_closed AND (NOT i.confidential OR greatest(p.direct_level,p.group_level)>=15)",
+    )
+    .bind(&request.actor)
+    .bind(group)
+    .fetch_one(&request.app.db)
+    .await
+    .map_err(internal)?;
+    // Merge request states also depend on Git refs. Reuse the project
+    // calculation only for repositories with reviews visible to this viewer.
+    let projects: Vec<Project> = sqlx::query_as(&format!(
+        "SELECT {} {} WHERE p.actor=$1 AND forge_project_in_group(p.id,$2)
+         AND forge_merge_requests_available(p.id,$1) AND forge_repository_code_readable(p.id,$1)
+         AND EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id)",
+        crate::v4::PROJECT_FIELDS,
+        crate::v4::READABLE_PROJECTS,
+    ))
+    .bind(&request.actor)
+    .bind(group)
+    .fetch_all(&request.app.db)
+    .await
+    .map_err(internal)?;
+    let mut reviews = 0_i32;
+    for project in projects {
+        reviews = reviews.saturating_add(
+            open_merge_requests(request, &project)
+                .await?
+                .unwrap_or_default(),
+        );
+    }
+    Ok(NamespaceSidebar {
+        open_issues_count,
+        open_work_items_count: open_issues_count.min(10_000),
+        open_merge_requests_count: Some(reviews),
+    })
 }
 
 pub(super) async fn open_issues(request: &ApiRequest, project: &Project) -> Result<i32> {

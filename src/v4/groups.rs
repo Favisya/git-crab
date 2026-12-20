@@ -768,7 +768,7 @@ fn member_from(all: bool) -> &'static str {
     }
 }
 #[derive(sqlx::FromRow, serde::Serialize)]
-struct Member {
+pub(super) struct Member {
     id: i64,
     username: String,
     name: String,
@@ -803,7 +803,7 @@ struct MemberFilter {
     pagination: Pagination,
     query: Option<String>,
 }
-async fn visible_members_group(
+pub(super) async fn visible_members_group(
     db: &mut PgConnection,
     actor: &str,
     id: &str,
@@ -888,7 +888,7 @@ struct Level {
     expires_at: crate::membership::Expiry,
     access_level: i32,
 }
-enum Change {
+pub(super) enum Change {
     Add(i32),
     Set(i32),
     Remove { skip_subresources: bool },
@@ -942,7 +942,7 @@ pub(super) async fn accept_invitation(
     .map(|_| ())
 }
 
-async fn change_membership(
+pub(super) async fn change_membership(
     conn: &mut PgConnection,
     actor: &str,
     id: &str,

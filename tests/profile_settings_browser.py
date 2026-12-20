@@ -100,7 +100,8 @@ def exercise(root, env):
                 identifier = int(field(form, "id").input_value())
                 expect(form.get_by_role("heading", name="Public avatar")).to_be_visible()
                 expect(form.locator(".avatar-image img")).to_have_js_property("complete", True)
-                expect(field(form, "avatar")).to_be_visible()
+                expect(form.get_by_role("button", name="Choose file")).to_be_visible()
+                expect(form.locator("#user_avatar-trigger")).to_be_enabled()
                 form.get_by_label("Time zone",exact=True).select_option("America/New_York")
                 form.get_by_label("Include private contributions on your profile").check()
                 form.get_by_label("Notify me when I am awarded an achievement").uncheck()
@@ -115,7 +116,7 @@ def exercise(root, env):
                 private.press("Space")
                 expect(private).to_be_checked()
                 assert save(page, form, base)["message"] == "Profile was successfully updated"
-                expect(page.get_by_role("status").filter(has_text="Profile was successfully updated")).to_be_visible()
+                expect(page.get_by_text("Profile was successfully updated", exact=True)).to_be_visible()
                 own = owner.request.get(base + "/api/v4/user").json()
                 for name in ("name", "pronouns", "website_url", "location", "job_title", "bio", "discord"):
                     assert own[name] == CHANGE[name], name

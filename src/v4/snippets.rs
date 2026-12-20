@@ -74,6 +74,16 @@ pub(super) fn routes() -> Router<App> {
         )
 }
 
+pub(super) async fn can_create(db: &mut PgConnection, id: Uuid) -> WebResult<bool> {
+    let enabled: bool =
+        sqlx::query_scalar("SELECT snippets_access_level <> 'disabled' FROM projects WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *db)
+            .await
+            .map_err(internal)?;
+    Ok(enabled && super::lifecycle::is_writable(db, id).await?)
+}
+
 pub(crate) fn web_routes() -> Router<App> {
     Router::new()
         .route("/snippets/{id}/raw", get(raw))
@@ -204,6 +214,7 @@ struct Snippet {
 
 #[derive(sqlx::FromRow)]
 struct ListedSnippet {
+    author_name: String,
     #[sqlx(flatten)]
     snippet: Snippet,
     project_api_id: Option<i64>,
@@ -603,7 +614,6 @@ struct Filter {
     paging: Pagination,
     created_after: Option<DateTime<Utc>>,
     created_before: Option<DateTime<Utc>>,
-    search: Option<String>,
 }
 
 async fn list(
@@ -614,18 +624,7 @@ async fn list(
     Query(filter): Query<Filter>,
 ) -> WebResult<Response> {
     let actor = authenticated_v4(&app.db, &headers).await?.0;
-    list_in(
-        &app,
-        &actor,
-        &uri,
-        Filter {
-            search: None,
-            ..filter
-        },
-        scope,
-        None,
-    )
-    .await
+    list_in(&app, &actor, &uri, filter, scope, None).await
 }
 
 async fn list_project(
@@ -636,18 +635,7 @@ async fn list_project(
     Query(filter): Query<Filter>,
 ) -> WebResult<Response> {
     let actor = authenticated_v4(&app.db, &headers).await?.0;
-    list_in(
-        &app,
-        &actor,
-        &uri,
-        Filter {
-            search: None,
-            ..filter
-        },
-        Scope::Project,
-        Some(&project),
-    )
-    .await
+    list_in(&app, &actor, &uri, filter, Scope::Project, Some(&project)).await
 }
 
 async fn list_in(
@@ -658,6 +646,33 @@ async fn list_in(
     scope: Scope,
     route: Option<&str>,
 ) -> WebResult<Response> {
+    let (page, rows, counts) = page_rows(app, actor, filter, scope, route, None).await?;
+    let data = rows
+        .iter()
+        .map(|row| {
+            row.snippet
+                .json(app, row.project_api_id.zip(row.project_path.as_deref()))
+        })
+        .collect::<WebResult<Vec<Value>>>()?;
+    page.response(&app.origin, uri, data, counts.total as u64)
+}
+
+#[derive(sqlx::FromRow)]
+struct Counts {
+    total: i64,
+    private: i64,
+    internal: i64,
+    public: i64,
+}
+
+async fn page_rows(
+    app: &App,
+    actor: &str,
+    filter: Filter,
+    scope: Scope,
+    route: Option<&str>,
+    visibility: Option<&str>,
+) -> WebResult<(super::Page, Vec<ListedSnippet>, Counts)> {
     let page = filter.paging.validate()?;
     let mut tx = snapshot(&app.db).await?;
     let project = ProjectScope::load(&mut tx, actor, route).await?;
@@ -690,43 +705,39 @@ async fn list_in(
                     SELECT FROM accounts WHERE username=$1 AND instance_admin))
             ELSE s.project_id=$4 AND (s.owner=$1 OR s.visibility='public' OR
                  (s.visibility='internal' AND forge_can_read_internal($1)) OR p.level>=10)
-        END)
-        AND (strpos(lower(s.title),lower($6))>0 OR strpos(lower(coalesce(s.description,'')),lower($6))>0)";
-    let total: i64 = sqlx::query_scalar(&format!("{projects_sql} SELECT count(*) {filter_sql}"))
-        .bind(actor)
-        .bind(filter.created_after)
-        .bind(filter.created_before)
-        .bind(project_id)
-        .bind(scope)
-        .bind(filter.search.as_deref().unwrap_or(""))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(internal)?;
-    let rows: Vec<ListedSnippet> = sqlx::query_as(&format!(
-        "{projects_sql} SELECT s.*,a.api_id AS author_id,
-            p.api_id AS project_api_id,p.path AS project_path
-        {filter_sql} ORDER BY s.id DESC LIMIT $7 OFFSET $8"
+        END)";
+    let counts = sqlx::query_as(&format!(
+        "{projects_sql} SELECT count(*) AS total,
+        count(*) FILTER(WHERE s.visibility='private') AS private,
+        count(*) FILTER(WHERE s.visibility='internal') AS internal,
+        count(*) FILTER(WHERE s.visibility='public') AS public {filter_sql}"
     ))
     .bind(actor)
     .bind(filter.created_after)
     .bind(filter.created_before)
     .bind(project_id)
     .bind(scope)
-    .bind(filter.search.as_deref().unwrap_or(""))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let rows: Vec<ListedSnippet> = sqlx::query_as(&format!(
+        "{projects_sql} SELECT s.*,a.api_id AS author_id,coalesce(a.display_name,a.username) AS author_name,
+            p.api_id AS project_api_id,p.path AS project_path
+        {filter_sql} AND ($6::text IS NULL OR s.visibility::text=$6) ORDER BY s.id DESC LIMIT $7 OFFSET $8"
+    ))
+    .bind(actor)
+    .bind(filter.created_after)
+    .bind(filter.created_before)
+    .bind(project_id)
+    .bind(scope)
+    .bind(visibility)
     .bind(i64::from(page.size))
     .bind(page.offset() as i64)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    let data = rows
-        .iter()
-        .map(|row| {
-            row.snippet
-                .json(app, row.project_api_id.zip(row.project_path.as_deref()))
-        })
-        .collect::<WebResult<Vec<Value>>>()?;
-    page.response(&app.origin, uri, data, total as u64)
+    Ok((page, rows, counts))
 }
 
 async fn lookup(

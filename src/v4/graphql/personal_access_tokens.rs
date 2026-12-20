@@ -270,6 +270,13 @@ enum GroupPermissionScope {
 
 #[ComplexObject]
 impl ScheduleOwner {
+    async fn user_permissions(&self, ctx: &Context<'_>) -> Result<UserPermissions> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(UserPermissions {
+            create_snippet: !request.actor.is_empty() && request.actor == self.username,
+        })
+    }
+
     async fn recently_viewed_items(
         &self,
         ctx: &Context<'_>,
@@ -277,40 +284,89 @@ impl ScheduleOwner {
         super::home::recent(ctx, &self.username).await
     }
 
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
     async fn authored_merge_requests(
         &self,
         ctx: &Context<'_>,
         first: Option<i32>,
+        after: Option<String>,
         sort: Option<super::mr_list::Sort>,
         state: Option<super::blob_merge_requests::State>,
+        review_state: Option<super::mr_list::MergeRequestReviewState>,
+        review_states: Option<Vec<super::mr_list::MergeRequestReviewState>>,
+        merged_after: Option<Time>,
+        not: Option<super::mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<super::mr_list::UnionedMergeRequestFilterInput>,
+        reviewer_wildcard_id: Option<super::mr_list::ReviewerWildcard>,
+        ignored_reviewer_username: Option<String>,
+        draft: Option<bool>,
         include_assigned: Option<bool>,
     ) -> Result<super::mr_list::MergeRequestConnection> {
-        super::home::reviews(
-            ctx,
-            &self.username,
-            first,
+        use super::dashboard_merge_requests::{Filters, Scope};
+        Filters {
             sort,
             state,
-            super::home::Reviews::Authored(include_assigned.unwrap_or_default()),
+            review_state,
+            review_states,
+            merged_after,
+            not,
+            or,
+            reviewer_wildcard_id,
+            ignored_reviewer_username,
+            draft,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            Some(&self.username),
+            Scope::Authored(include_assigned.unwrap_or_default()),
+            super::mr_list::Pagination {
+                first,
+                after,
+                before: None,
+                last: None,
+            },
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
     async fn review_requested_merge_requests(
         &self,
         ctx: &Context<'_>,
         first: Option<i32>,
+        after: Option<String>,
         sort: Option<super::mr_list::Sort>,
         state: Option<super::blob_merge_requests::State>,
+        review_state: Option<super::mr_list::MergeRequestReviewState>,
         review_states: Option<Vec<super::mr_list::MergeRequestReviewState>>,
+        merged_after: Option<Time>,
+        not: Option<super::mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<super::mr_list::UnionedMergeRequestFilterInput>,
     ) -> Result<super::mr_list::MergeRequestConnection> {
-        super::home::reviews(
-            ctx,
-            &self.username,
-            first,
+        use super::dashboard_merge_requests::{Filters, Scope};
+        Filters {
             sort,
             state,
-            super::home::Reviews::Requested(review_states),
+            review_state,
+            review_states,
+            merged_after,
+            not,
+            or,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            Some(&self.username),
+            Scope::Requested,
+            super::mr_list::Pagination {
+                first,
+                after,
+                before: None,
+                last: None,
+            },
         )
         .await
     }
@@ -778,4 +834,9 @@ pub(super) async fn rotate(
         errors,
         client_mutation_id: input.client_mutation_id,
     })
+}
+
+#[derive(SimpleObject)]
+struct UserPermissions {
+    create_snippet: bool,
 }

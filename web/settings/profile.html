@@ -1,7 +1,7 @@
 <!-- GitLab CE user_settings/profiles/show.html.haml (default HAML branch), _name.html.haml and _private_profile.html.haml. -->
 <div class="profile-settings gl-@container/panel">
   {notice}
-  <form id="edit_user_{id}" action="/-/user_settings/profile" method="post" enctype="multipart/form-data" data-remote="true" class="edit-user js-edit-user js-quick-submit gl-show-field-errors">
+  <form id="edit_user_{id}" action="/-/user_settings/profile" method="post" enctype="multipart/form-data" class="edit-user js-edit-user js-quick-submit gl-show-field-errors js-password-prompt-form">
     <input type="hidden" name="_method" value="put">
     <section class="settings-section js-search-settings-section">
       <div class="settings-sticky-header"><h2 class="gl-mb-0">Public avatar</h2></div>
@@ -156,5 +156,6 @@
     </div>
   </form>
   <form id="remove-avatar" action="/-/profile/avatar" method="post"><input type="hidden" name="_method" value="delete"></form>
+  <div id="password-prompt-modal"></div>
   {avatar_crop}
 </div>

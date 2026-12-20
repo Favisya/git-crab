@@ -12,6 +12,7 @@ The templates adapt the rendered HTML of these upstream Haml views for the Rust 
 | `request-password.html`, `reset-password.html` | `devise/passwords/new`, `edit` |
 | `unlock-form.html` | `devise/unlocks/new` |
 | `../settings/active_sessions.html` | `user_settings/active_sessions/index`, `_active_session` |
+| `../settings/preferences.html` | `profiles/preferences/show`, `tabs/_editing`, `tabs/_localization` |
 | `../settings/new_passkey.html`, `../settings/passkeys.html` | `profiles/passkeys/new`, `profiles/two_factor_auths/_passkeys` |
 | `../settings/two_factor_*.html` | `profiles/two_factor_auths/show`, `_otp_registration`, `_recovery_codes`, `_configure_later_button` |
 

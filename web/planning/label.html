@@ -1,7 +1,7 @@
 <li class="js-label-list-item gl-list-none gl-border-b last-of-type:gl-border-b-0" data-id="{id}" id="{dom}">
 <div class="label-content gl-flex gl-justify-between gl-pl-3 gl-pr-2 gl-py-3">
 <div class="label-name gl-shrink-0 gl-mr-5 gl-mt-1">
-<span class="gl-label"><a class="gl-link gl-label-link has-tooltip" data-title="{name}" aria-label="{name}" href="/{path}/-/work_items?{query}"><span class="gl-label-text gl-label-text-{tone}" data-container="body" data-html="true" style="background-color: {color}">{name}</span></a></span>
+{badge}
 <div class="gl-mt-2">
 <div class="gl-text-sm gl-font-semibold gl-text-subtle">
 <svg class="s12 gl-fill-icon-subtle" data-testid="project-icon"><use href="{icons}#project"></use></svg>
@@ -15,10 +15,10 @@
 </div>
 <ul class="label-links gl-m-0 gl-mt-1 gl-p-0 gl-whitespace-nowrap gl-flex gl-gap-5">
 <li class="gl-inline-flex">
-<a href="/{path}/-/work_items?{query}">Work items</a>
+<a href="/{path}/-/work_items?label_name%5B%5D={query}">Work items</a>
 </li>
 <li class="gl-inline-flex">
-<a href="/{path}/-/merge_requests?{query}">Merge requests</a>
+<a href="/{path}/-/merge_requests?{mr_label}={query}">Merge requests</a>
 </li>
 </ul>
 </div>

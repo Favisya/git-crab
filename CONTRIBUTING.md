@@ -51,7 +51,9 @@ Write new tests in Rust or use [upstream GitLab QA scenarios](tests/compat/READM
 
 ## Frontend
 
-After changing `frontend/`, rebuild `web/gitlab-ui/` and include the generated changes in your pull request. CI compares the build output with the checked-in files.
+Run `npm --prefix frontend run upstream` to check out the matching GitLab CE sources. The [frontend guide](frontend/README.md) traces a page from its Haml template and Vue entry point to GitCrab's Rust handlers and browser test. Rebuild the server after changing embedded HTML or the CE archive. Verify the archive with `python3 scripts/package-ce.py`.
+
+After changing the component build in `frontend/src`, rebuild `web/gitlab-ui/` and include the generated changes in your pull request. CI compares the build output with the checked-in files.
 
 ```sh
 npm --prefix frontend ci --ignore-scripts --no-audit --no-fund

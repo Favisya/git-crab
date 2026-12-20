@@ -15,7 +15,6 @@ const revision = '1d622aeef067af01274e9569ac3760c8c15c7e1d';
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const release = { name: 'Interface release', tag_name: 'interface-v1', description: 'Release notes for the interface fixture.' };
 const edit = '/-/user_settings/profile';
-const exists = (page, selector) => page.locator(selector).count();
 
 async function assertProjectNavigation(page) {
   const duplicate = page.locator('#project > .tabs, #project > .heading .clone-buttons');
@@ -76,14 +75,7 @@ async function checkEditor(page, account) {
   assert.ok(await field.isEditable());
 }
 
-async function checkUser(page, account, gap) {
-  if (await exists(page, '#profile')) {
-    await page.locator('#profile-username').getByText('@' + account.username, { exact: true }).waitFor();
-    assert.equal(await page.locator('#profile-name').innerText(), account.name);
-    assert.equal(await page.locator('#profile-id').innerText(), String(account.id));
-    gap('legacy-profile');
-    return;
-  }
+async function checkUser(page, account) {
   await requireEntry(page, 'users.show');
   const header = page.getByTestId('user-profile-header');
   await header.waitFor();
@@ -218,20 +210,15 @@ async function scenario(browser, options, report, size) {
       else await avatar.waitFor();
       await capture('edit-profile', edit);
 
-      // Chromium rejects navigation to Forge's empty HTTP 405 response.
-      const canonical = await page.request.get(user, { maxRedirects: 0 });
-      const missing = side === 'forge' && canonical.status() === 405;
-      if (missing) gap('profile-url-405');
-      else assert.equal(canonical.status(), 200);
-      const profile = missing ? '/?profile=me' : user;
-      await direct(profile);
-      await checkUser(page, account, gap);
+      await direct(user);
+      await checkUser(page, account);
       await capture('profile', user);
       await page.reload();
-      await checkUser(page, account, gap);
+      await checkUser(page, account);
       if (side === 'forge') {
         await direct('/?profile=me');
-        await checkUser(page, account, gap);
+        assert.equal(new URL(page.url()).pathname, user);
+        await checkUser(page, account);
       }
       await capture('profile-reload', user);
       if (state === 'profile') return;
@@ -243,8 +230,8 @@ async function scenario(browser, options, report, size) {
     if (state === 'empty') {
       await page.getByTestId('user-menu-toggle').click();
       await page.getByTestId('user-profile-link').click();
-      await page.waitForURL(url => url.pathname === user || url.searchParams.get('profile') === 'me');
-      await checkUser(page, account, gap);
+      await page.waitForURL(url => url.pathname === user);
+      await checkUser(page, account);
       await capture('profile-menu', user);
       await page.goBack();
       await checkReleases(page, state);

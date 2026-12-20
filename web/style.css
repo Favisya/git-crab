@@ -57,7 +57,6 @@ textarea { min-height:60px; }
 #line-note-form select { max-width:min(75ch, 80vw); }
 
 #group-index,#group-view section { margin-top:26px; }
-#group-members li>button { margin-left:12px; }
 #group-view .heading { margin-bottom:8px; }
 
 #blame-groups { list-style:none; padding:0; }

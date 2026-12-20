@@ -188,6 +188,47 @@ pub(super) async fn notify(
     Ok(())
 }
 
+// CE merge_requests_helper.rb supplies these lists and an instance-relative
+// two-week window for the Merged tab. Vue handles grouping and all rendering.
+pub(super) async fn merge_requests_page(app: &App, actor: &str) -> WebResult<String> {
+    let (role, drafts): (bool, bool) = sqlx::query_as(
+        "SELECT mr_dashboard_role_based,mr_dashboard_show_drafts
+         FROM work_item_user_preferences WHERE username=$1",
+    )
+    .bind(actor)
+    .fetch_optional(&app.db)
+    .await
+    .map_err(internal)?
+    .unwrap_or((false, true));
+    let (kind, active) = if role {
+        (
+            "role_based",
+            include_str!("../../web/dashboard/merge_requests_role.json"),
+        )
+    } else {
+        (
+            "action_based",
+            include_str!("../../web/dashboard/merge_requests_workflow.json"),
+        )
+    };
+    let active = active.replace(r#""@SHOW_DRAFTS@""#, if drafts { "true" } else { "false" });
+    let after = (Utc::now() - chrono::Duration::weeks(2))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+    Ok(include_str!("../../web/dashboard/merge_requests.html")
+        .replace("@ACTIVE@", &crate::web::escape(&active))
+        .replace("@LIST_TYPE@", kind)
+        .replace("@SHOW_DRAFTS@", if drafts { "true" } else { "false" })
+        .replace(
+            "@MERGED_TITLE@",
+            if role {
+                "Assigned"
+            } else {
+                "Your merge requests"
+            },
+        )
+        .replace("@MERGED_AFTER@", &after))
+}
+
 pub(super) const AWAKE: &str = "(t.snoozed_until IS NULL OR t.snoozed_until<=now())";
 
 pub(super) async fn todos_page(app: &App, actor: &str, lang: &str) -> WebResult<String> {

@@ -1,0 +1,29 @@
+<li class="gl-py-4 gl-items-center gl-justify-between gl-border-b @sm/panel:gl-flex" data-qa-snippet-title="@TITLE@" data-testid="snippet-link">
+<div class="gl-hidden @sm/panel:gl-block @sm/panel:gl-mr-3">
+<img class="gl-avatar gl-avatar-s32 gl-avatar-circle" height="32" width="32" loading="lazy" alt="" src="/api/v4/users/@AUTHOR_ID@/avatar">
+</div>
+<div class="gl-justify-between gl-items-center gl-grow @sm/panel:gl-flex">
+<div>
+<a class="title gl-text-default gl-font-bold" href="@PATH@">@TITLE@</a>
+<div class="snippet-info gl-text-sm !gl-text-subtle">
+<div class="gl-inline" data-testid="snippet-created-at">
+$@ID@ ·
+created @CREATED@ by <a data-user-id="@AUTHOR_ID@" class="gl-text-default" href="/@OWNER@">@NAME@</a>@PROJECT@
+</div>
+</div>
+</div>
+<div class="gl-flex gl-items-center @sm/panel:gl-items-end" data-qa-snippet-files="@COUNT@" data-testid="snippet-file-count-content">
+<div class="gl-flex gl-gap-3 gl-items-center">
+<button title="@FILES@" data-toggle="tooltip" data-container="body" aria-label="@FILES@" class="gl-button btn btn-sm btn-default btn-default-tertiary file_count gl-min-h-0 gl-min-w-0 !gl-bg-transparent !gl-p-0" type="button"><svg class="s16 gl-icon gl-button-icon " data-testid="documents-icon"><use href="@ICONS@#documents"></use></svg>
+<span class="gl-button-text">
+ @COUNT@
+</span>
+</button>
+<button class="gl-button btn btn-sm btn-default btn-default-tertiary has-tooltip !gl-bg-transparent !gl-p-0" title="@VISIBILITY@" aria-label="@LEVEL@" data-testid="snippet-visibility-content" data-qa-snippet-visibility="@VISIBILITY@" type="button"><span class="gl-button-text">
+<svg class="s16" data-testid="@ICON@-icon"><use href="@ICONS@#@ICON@"></use></svg>
+</span>
+</button></div>
+<div class="gl-whitespace-nowrap gl-text-sm gl-text-subtle">updated @UPDATED@</div>
+</div>
+</div>
+</li>

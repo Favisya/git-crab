@@ -1,21 +1,14 @@
 //! Data for the GitLab CE personal homepage.
 use super::{
     ApiRequest, DENIED, ProjectObject, Time,
-    blob_merge_requests::State,
     boards::label_lists::cards::Card,
     graphql_error,
-    mr_list::{
-        self, MergeRequestConnection, MergeRequestId, MergeRequestObject, MergeRequestReviewState,
-        Sort,
-    },
+    mr_list::{self, MergeRequestObject},
     work_items::detail::{self, WorkItem},
 };
 use crate::v4::{
     Project, READABLE_PROJECTS,
-    dashboard::{
-        home_reviews,
-        recent::{self, Kind},
-    },
+    dashboard::recent::{self, Kind},
     find_from,
 };
 use async_graphql::{Context, Error, ID, Result, SimpleObject, Union};
@@ -111,61 +104,4 @@ pub(super) async fn recent(ctx: &Context<'_>, username: &str) -> Result<Vec<Rece
         });
     }
     Ok(rows)
-}
-
-pub(super) enum Reviews {
-    Authored(bool),
-    Requested(Option<Vec<MergeRequestReviewState>>),
-}
-
-pub(super) async fn reviews(
-    ctx: &Context<'_>,
-    username: &str,
-    first: Option<i32>,
-    sort: Option<Sort>,
-    state: Option<State>,
-    scope: Reviews,
-) -> Result<MergeRequestConnection> {
-    let request = ctx.data::<ApiRequest>()?;
-    if request.actor.is_empty() || request.actor != username {
-        return Err(Error::new(DENIED));
-    }
-    if !matches!(state, None | Some(State::Opened))
-        || !matches!(
-            sort,
-            None | Some(Sort::UpdatedDesc | Sort::LegacyUpdatedDesc)
-        )
-    {
-        return Err(Error::new(
-            "This list supports open merge requests ordered by last update",
-        ));
-    }
-    let (tab, include_assigned) = match scope {
-        Reviews::Authored(include_assigned) => ("assigned", include_assigned),
-        Reviews::Requested(states) => {
-            use MergeRequestReviewState::{ReviewStarted, Unapproved, Unreviewed};
-            if states.is_some_and(|states| {
-                states
-                    .iter()
-                    .any(|s| !matches!(s, Unapproved | Unreviewed | ReviewStarted))
-            }) {
-                return Err(Error::new("This list supports pending reviews"));
-            }
-            ("review", false)
-        }
-    };
-    let size = first.unwrap_or(8).clamp(0, 100);
-    let sections = home_reviews::sections(&request.app, username, include_assigned, size)
-        .await
-        .map_err(graphql_error)?;
-    let Some(section) = sections.into_iter().find(|row| row.tab == tab) else {
-        return Ok(MergeRequestConnection::from_nodes(Vec::new()));
-    };
-    let mut nodes = Vec::with_capacity(section.ids.len());
-    for id in section.ids {
-        if let Some(review) = mr_list::by_id(ctx, MergeRequestId(id)).await? {
-            nodes.push(review);
-        }
-    }
-    Ok(MergeRequestConnection::with_total(section.total, nodes))
 }

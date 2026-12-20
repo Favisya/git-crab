@@ -126,7 +126,13 @@ pub(in crate::v4) async fn create(
         .unwrap_or_default()
         .into_iter()
         .map(|action| {
-            if action.action != Action::Create || action.previous_path.is_some() {
+            // CE snippets/utils/blob.js repeats filePath as previousPath on creation.
+            if action.action != Action::Create
+                || action
+                    .previous_path
+                    .as_ref()
+                    .is_some_and(|path| path != &action.file_path)
+            {
                 return Err(bad_request("New snippets require create actions"));
             }
             let content = action

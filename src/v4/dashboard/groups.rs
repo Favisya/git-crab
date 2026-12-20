@@ -139,17 +139,13 @@ pub(super) async fn namespace(
     State(app): State<App>,
     headers: HeaderMap,
     Path(path): Path<String>,
+    OriginalUri(uri): OriginalUri,
 ) -> WebResult<Response> {
     let actor = super::super::viewer(&app, &headers).await?;
-    if !actor.is_empty()
-        && let Some(id) =
-            sqlx::query_scalar::<_, i64>("SELECT api_id FROM accounts WHERE username=$1")
-                .bind(&path)
-                .fetch_optional(&app.db)
-                .await
-                .map_err(internal)?
+    if let Some(page) =
+        super::super::profiles::overview(&app, &actor, &path, &headers, &uri).await?
     {
-        return Ok(axum::response::Redirect::temporary(&format!("/?profile={id}")).into_response());
+        return Ok(page);
     }
     super::super::groups::visible_access(&app.db, &actor, &path).await?;
     let mut url = app.origin.clone();
@@ -171,6 +167,12 @@ pub(super) async fn page(
     }
     let actor = super::super::viewer(&app, &headers).await?;
     if let Some((group, section)) = path.rsplit_once("/-/") {
+        if matches!(
+            section,
+            "group_members" | "group_members/invite_search.json"
+        ) {
+            return super::super::members::group_page(&app, &headers, &uri, group).await;
+        }
         if section == "boards" || section.starts_with("boards/") {
             return super::super::boards::page(
                 &app,
@@ -185,7 +187,36 @@ pub(super) async fn page(
             return super::super::planning_pages::group_page(app, headers, &uri, group, section)
                 .await;
         }
-        if matches!(section, "issues" | "work_items" | "merge_requests") {
+        if matches!(section, "issues" | "work_items") {
+            let mut conn = app.db.acquire().await.map_err(internal)?;
+            let ns = super::super::groups::planning(&mut conn, &actor, group).await?;
+            let path = format!("/groups/{}/-/work_items", ns.full_path);
+            if section == "issues" {
+                let url = uri
+                    .query()
+                    .map_or_else(|| path.clone(), |q| format!("{path}?{q}"));
+                return Ok(axum::response::Redirect::temporary(&url).into_response());
+            }
+            let lang = crate::sessions::page_locale(&headers);
+            let heading = if lang == "ru" {
+                "Рабочие элементы"
+            } else {
+                "Work items"
+            };
+            return Ok(axum::Extension(web::Content {
+                title: format!("{heading} · {}", ns.name),
+                body: format!(
+                    r#"<div id="js-work-items" data-full-path="{}" data-router-path="{}"></div>"#,
+                    web::escape(&ns.full_path),
+                    web::escape(&path)
+                ),
+                assets: String::new(),
+                guest: actor.is_empty(),
+                lang,
+            })
+            .into_response());
+        }
+        if section == "merge_requests" {
             let mut conn = app.db.acquire().await.map_err(internal)?;
             super::super::groups::planning(&mut conn, &actor, group).await?;
             return Ok(web::render_page(

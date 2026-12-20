@@ -43,6 +43,12 @@ pub(crate) const EMAILS: Page = Page {
     id: "profiles:emails:index",
     entry: Some("pages.profiles.e1df13f7.chunk.js"),
 };
+pub(crate) const PREFERENCES: Page = Page {
+    title: "Preferences",
+    path: "/-/profile/preferences",
+    id: "profiles:preferences:show",
+    entry: None,
+};
 pub(crate) const NOTIFICATIONS: Page = Page {
     title: "Notifications",
     path: "/-/profile/notifications",
@@ -197,6 +203,7 @@ pub(crate) async fn render(
         "current_menu_items":[
             link("profile_menu", "Profile", PROFILE, "profile"),
             link("emails_menu", "Emails", EMAILS, "mail"),
+            link("preferences_menu", "Preferences", PREFERENCES, "preferences"),
             link("notifications_menu", "Notifications", NOTIFICATIONS, "notifications"),
             {"id":"access_menu","title":"Access","link":"/-/profile/two_factor_auth","icon":"key",
              "is_active":access,"items":access_items}

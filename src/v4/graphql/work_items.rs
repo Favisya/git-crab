@@ -225,7 +225,8 @@ pub(super) struct CountInput {
 }
 
 pub(super) struct WorkItemConnection {
-    project: Project,
+    scope: Scope,
+    descendants: bool,
     first: i32,
     filters: data::Filters,
     empty: bool,
@@ -233,10 +234,20 @@ pub(super) struct WorkItemConnection {
 
 impl WorkItemConnection {
     pub(super) fn new(project: Project, first: Option<i32>, input: CountInput) -> Result<Self> {
+        Self::for_scope(Scope::Project(project.id), true, first, input)
+    }
+
+    pub(super) fn for_scope(
+        scope: Scope,
+        descendants: bool,
+        first: Option<i32>,
+        input: CountInput,
+    ) -> Result<Self> {
         let empty =
             input.exclude_projects == Some(true) || input.state == Some(IssuableState::Locked);
         Ok(Self {
-            project,
+            scope,
+            descendants,
             first: first.unwrap_or(20).clamp(0, 100),
             empty,
             filters: input.filters()?,
@@ -597,35 +608,52 @@ impl WorkItemConnection {
         let mut query = self
             .filters
             .matching(
-                "SELECT i.iid",
+                "SELECT p.api_id,i.iid",
                 &request.actor,
-                Scope::Project(self.project.id),
-                true,
+                self.scope,
+                self.descendants,
                 true,
             )
             .map_err(graphql_error)?;
         query
             .push(" ORDER BY i.created_at DESC,i.id DESC LIMIT ")
             .push_bind(self.first);
-        let ids: Vec<i64> = query
-            .build_query_scalar()
+        let matches: Vec<(i64, i64)> = query
+            .build_query_as()
             .fetch_all(&request.app.db)
             .await
             .map_err(crate::access::internal)
             .map_err(graphql_error)?;
-        if ids.is_empty() {
-            return Ok(Vec::new());
+        // IIDs are unique within each project. Read each project's
+        // metadata and visible details once, then restore the original order.
+        let mut projects = std::collections::BTreeMap::<i64, Vec<i64>>::new();
+        for &(project, iid) in &matches {
+            projects.entry(project).or_default().push(iid);
         }
-        let rows = data::details(&request.app, &request.actor, self.project.id, &ids)
+        let mut items = std::collections::HashMap::new();
+        for (id, iids) in projects {
+            let project = crate::v4::find_from(
+                &request.app,
+                &request.actor,
+                &id.to_string(),
+                crate::v4::VISIBLE_PROJECTS,
+            )
             .await
             .map_err(graphql_error)?;
-        let tracker = crate::v4::integrations::tracker::load(&request.app, &self.project)
-            .await
-            .map_err(graphql_error)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| detail::WorkItem::new(request, &self.project, row, tracker.as_ref()))
-            .collect())
+            let rows = data::details(&request.app, &request.actor, project.id, &iids)
+                .await
+                .map_err(graphql_error)?;
+            let tracker = crate::v4::integrations::tracker::load(&request.app, &project)
+                .await
+                .map_err(graphql_error)?;
+            for row in rows {
+                items.insert(
+                    (id, row.row.iid),
+                    detail::WorkItem::new(request, &project, row, tracker.as_ref()),
+                );
+            }
+        }
+        Ok(matches.iter().filter_map(|key| items.remove(key)).collect())
     }
 
     async fn count(&self, ctx: &Context<'_>, limit: Option<i32>) -> Result<i32> {
@@ -639,9 +667,9 @@ impl WorkItemConnection {
         data::count(
             &request.app,
             &request.actor,
-            Scope::Project(self.project.id),
+            self.scope,
             &self.filters,
-            true,
+            self.descendants,
             // CE returns one extra match when more results exist than requested.
             limit.map(|n| n.saturating_add(1)),
         )

@@ -727,6 +727,7 @@ async fn run() -> Result<()> {
                 .merge(ssh_keys::settings::routes())
                 .route("/{owner}/{project}", get(web::project))
                 .merge(v4::forks::browser_routes())
+                .merge(v4::members::browser_routes())
                 .route("/{owner}/{project}/-/commits", get(web::history_root))
                 .route(
                     "/{owner}/{project}/-/merge_requests",

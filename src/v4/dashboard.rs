@@ -1,6 +1,6 @@
 pub(super) mod activity;
 mod groups;
-pub(super) mod home_reviews;
+mod home_reviews;
 pub(super) mod recent;
 mod search;
 use crate::{
@@ -49,9 +49,13 @@ const PAGES: &[&str] = &[
     "/dashboard/projects/member",
     "/dashboard/projects/inactive",
     "/dashboard/merge_requests",
+    "/dashboard/merge_requests/",
+    "/dashboard/merge_requests/merged",
+    "/dashboard/merge_requests/search",
     "/dashboard/work_items",
     "/dashboard/issues",
     "/dashboard/todos",
+    "/dashboard/milestones",
     "/dashboard/groups",
     "/dashboard/groups/member",
     "/dashboard/groups/inactive",
@@ -68,12 +72,7 @@ const PAGES: &[&str] = &[
 ];
 
 pub fn is_page(path: &str) -> bool {
-    PAGES.contains(&path)
-        || path.starts_with("/groups/")
-        || path
-            .strip_prefix("/users/")
-            .and_then(|rest| rest.strip_suffix("/activity"))
-            .is_some_and(|username| !username.is_empty() && !username.contains('/'))
+    PAGES.contains(&path) || path.starts_with("/groups/") || super::profiles::is_page(path)
 }
 
 pub fn routes() -> Router<App> {
@@ -108,7 +107,7 @@ pub fn routes() -> Router<App> {
         )
         .route("/assets/dashboard.js", get(script))
         .route("/api/dashboard/activity", get(activity::list))
-        .route("/users/{username}/activity", get(activity::personal))
+        .merge(super::profiles::routes())
         .route("/dashboard/groups.json", get(groups::browser_list))
         .route("/explore/groups.json", get(groups::browser_list))
         .route("/api/dashboard/groups", get(groups::list))

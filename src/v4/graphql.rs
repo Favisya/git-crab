@@ -27,11 +27,13 @@ use std::sync::Arc;
 mod autocomplete;
 mod blob_merge_requests;
 pub(super) mod boards;
+mod dashboard_merge_requests;
 mod environment_changes;
 mod environment_history;
 mod fork_targets;
 mod home;
 mod job_actions;
+mod label_update;
 mod mr_list;
 pub(super) use mr_list::item::TaskCompletionStatus;
 use mr_list::todos;
@@ -210,6 +212,71 @@ struct Query;
 
 #[Object]
 impl Query {
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        sort: Option<mr_list::Sort>,
+        state: Option<blob_merge_requests::State>,
+        approved_by: Option<Vec<String>>,
+        assignee_usernames: Option<Vec<String>>,
+        assignee_wildcard_id: Option<boards::label_lists::cards::AssigneeWildcard>,
+        reviewer_username: Option<String>,
+        reviewer_wildcard_id: Option<mr_list::ReviewerWildcard>,
+        author_username: Option<String>,
+        draft: Option<bool>,
+        label_name: Option<Vec<String>>,
+        merged_by: Option<String>,
+        milestone_title: Option<String>,
+        milestone_wildcard_id: Option<boards::label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        subscribed: Option<mr_list::SubscriptionStatus>,
+        merged_before: Option<Time>,
+        merged_after: Option<Time>,
+        not: Option<mr_list::MergeRequestsResolverNegatedParams>,
+        or: Option<mr_list::UnionedMergeRequestFilterInput>,
+        before: Option<String>,
+        after: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<mr_list::MergeRequestConnection> {
+        dashboard_merge_requests::Filters {
+            sort,
+            state,
+            approved_by,
+            assignee_usernames,
+            assignee_wildcard_id,
+            reviewer_username,
+            reviewer_wildcard_id,
+            author_username,
+            draft,
+            label_name,
+            merged_by,
+            milestone_title,
+            milestone_wildcard_id,
+            my_reaction_emoji,
+            subscribed,
+            merged_before,
+            merged_after,
+            not,
+            or,
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            None,
+            dashboard_merge_requests::Scope::Search,
+            mr_list::Pagination {
+                before,
+                after,
+                first,
+                last,
+            },
+        )
+        .await
+    }
+
     async fn board_list(
         &self,
         ctx: &Context<'_>,
@@ -575,6 +642,7 @@ impl ProjectObject {
 
 #[derive(SimpleObject)]
 struct ProjectPermissions {
+    create_snippet: bool,
     create_issue: bool,
     push_code: bool,
     download_code: bool,
@@ -645,7 +713,7 @@ impl ProjectObject {
     async fn labels(
         &self,
         ctx: &Context<'_>,
-        #[graphql(name = "searchIn")] _search_in: Option<work_items::create::LabelSearchIn>,
+        search_in: Option<Vec<work_items::create::LabelSearchIn>>,
         search_term: Option<String>,
         include_ancestor_groups: Option<bool>,
         #[graphql(name = "fuzzySearch")] _fuzzy_search: Option<bool>,
@@ -655,6 +723,7 @@ impl ProjectObject {
             &self.0,
             search_term,
             include_ancestor_groups.unwrap_or_default(),
+            search_in,
         )
         .await
     }
@@ -1073,7 +1142,22 @@ impl ProjectObject {
         } else {
             false
         };
+        let create_snippet = if fields.field("createSnippet").exists() && level >= Some(20) {
+            let mut db = request
+                .app
+                .db
+                .acquire()
+                .await
+                .map_err(internal)
+                .map_err(graphql_error)?;
+            super::snippets::can_create(&mut db, self.0.id)
+                .await
+                .map_err(graphql_error)?
+        } else {
+            false
+        };
         Ok(ProjectPermissions {
+            create_snippet,
             create_issue,
             push_code: writable
                 && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
@@ -2101,6 +2185,8 @@ enum UserCalloutFeatureNameEnum {
     InlineBlamePopover,
     FileTreeBrowserPopover,
     UseGitlabLocallyHomepageWidget,
+    MergeRequestDashboardDisplayPreferencesPopover,
+    MergeRequestDashboardShowDrafts,
 }
 
 impl UserCalloutFeatureNameEnum {
@@ -2109,6 +2195,10 @@ impl UserCalloutFeatureNameEnum {
             "inline_blame_popover" => Some(Self::InlineBlamePopover),
             "file_tree_browser_popover" => Some(Self::FileTreeBrowserPopover),
             "use_gitlab_locally_homepage_widget" => Some(Self::UseGitlabLocallyHomepageWidget),
+            "merge_request_dashboard_display_preferences_popover" => {
+                Some(Self::MergeRequestDashboardDisplayPreferencesPopover)
+            }
+            "merge_request_dashboard_show_drafts" => Some(Self::MergeRequestDashboardShowDrafts),
             _ => None,
         }
     }
@@ -2871,6 +2961,14 @@ impl Mutation {
         input: snippet_content::mutations::DestroySnippetInput,
     ) -> Result<snippet_content::mutations::DestroySnippetPayload> {
         snippet_content::mutations::destroy(ctx, input).await
+    }
+
+    async fn label_update(
+        &self,
+        ctx: &Context<'_>,
+        input: label_update::LabelUpdateInput,
+    ) -> Option<label_update::LabelUpdatePayload> {
+        mutation_payload(ctx, label_update::update(ctx, input).await)
     }
 
     async fn release_create(

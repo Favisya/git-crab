@@ -10,10 +10,25 @@ struct Label {
     group_id: Option<i64>,
     group_path: Option<String>,
     priority: Option<i32>,
+    archived: bool,
+}
+
+pub(super) fn badge(name: &str, color: &str, url: &str) -> String {
+    format!(
+        include_str!("../../../web/planning/label_badge.html"),
+        url = url,
+        name = escape(name),
+        color = color,
+        tone = if text_color(color) == "#FFFFFF" {
+            "light"
+        } else {
+            "dark"
+        }
+    )
 }
 
 impl Label {
-    fn item(&self, path: &str, ctx: &Context) -> String {
+    fn item(&self, path: &str, ctx: &Context, show_priority: bool) -> String {
         let name = escape(&self.name);
         let color = &self.color;
         let text = text_color(color);
@@ -29,8 +44,9 @@ impl Label {
         let actions = if ctx.permits(Permission::Write) && self.group_id == ctx.scope().group() {
             format!(
                 include_str!("../../../web/planning/label_actions.html"),
+                archived = self.archived,
                 color = color,
-                priority = if self.group_id.is_none() {
+                priority = if show_priority {
                     format!(
                         include_str!("../../../web/planning/label_priority.html"),
                         dom = dom,
@@ -53,28 +69,30 @@ impl Label {
         format!(
             include_str!("../../../web/planning/label.html"),
             actions = actions,
-            color = color,
+            badge = badge(
+                &self.name,
+                color,
+                &format!(
+                    "/{path}/-/work_items?label_name%5B%5D={}",
+                    encoded(&self.name)
+                )
+            ),
             description = labels::description_html(&self.description),
             dom = dom,
             id = self.id,
-            name = name,
             path = path,
-            query = format!(
-                "{}={}",
-                if ctx.scope().group().is_some() {
-                    "labels"
-                } else {
-                    "label_name%5B%5D"
-                },
-                encoded(&self.name)
-            ),
+            query = encoded(&self.name),
+            mr_label = if ctx.scope().group().is_some() {
+                "labels"
+            } else {
+                "label_name%5B%5D"
+            },
             icons = SPRITE,
             project = self
                 .group_path
                 .as_deref()
                 .map(escape)
                 .unwrap_or_else(|| project_name(ctx)),
-            tone = if text == "#FFFFFF" { "light" } else { "dark" }
         )
     }
 }
@@ -103,7 +121,7 @@ pub(super) async fn index(
         WHERE (l.project_id=$1 OR forge_project_in_group($1,l.group_id) OR
             EXISTS(SELECT FROM namespaces scope WHERE scope.id=$4 AND l.group_id=ANY(scope.traversal_ids)))
             AND l.archived=$2
-        AND strpos(lower(l.name),lower($3))>0";
+        AND (strpos(lower(l.name),lower($3))>0 OR strpos(lower(l.description),lower($3))>0)";
     let mut tx = issues::snapshot(&app.db).await?;
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
         .bind(ctx.scope().project())
@@ -114,7 +132,7 @@ pub(super) async fn index(
         .await
         .map_err(internal)?;
     let records = sqlx::query_as::<_, Label>(&format!(
-        "SELECT l.id,l.name,l.color,l.description,l.priority,l.group_id,n.full_path AS group_path
+        "SELECT l.id,l.name,l.color,l.description,l.priority,l.archived,l.group_id,n.full_path AS group_path
         {filter} ORDER BY l.priority NULLS LAST,{order},l.id LIMIT $5 OFFSET $6"
     ))
     .bind(ctx.scope().project())
@@ -128,13 +146,16 @@ pub(super) async fn index(
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     let empty = total == 0 && !filters.archived && filters.search.is_empty();
-    let create = if ctx.permits(Permission::Write) {
+    let mut create = if ctx.permits(Permission::Write) {
         format!(
             r#"<a data-testid="create-new-label-button" title="New label" class="gl-button btn btn-md btn-confirm" href="/{path}/-/labels/new"><span class="gl-button-text">New label</span></a>"#
         )
     } else {
         String::new()
     };
+    if empty && !route.group && !create.is_empty() {
+        create.push_str(&format!(r#"<a title="Generate a default set of labels" id="generate_labels_link" class="gl-button btn btn-md btn-confirm btn-confirm-secondary" rel="nofollow" data-method="post" href="/{path}/-/labels/generate"><span class="gl-button-text">Generate a default set of labels</span></a>"#));
+    }
     let mut body = format!(
         include_str!("../../../web/planning/labels_header.html"),
         path = path,
@@ -153,20 +174,30 @@ pub(super) async fn index(
             include_str!("../../../web/planning/labels_empty.html"),
             create = create
         ));
+    } else if records.is_empty() {
+        let message = if filters.search.is_empty() && filters.archived {
+            "No archived labels"
+        } else {
+            "No labels with such name or description"
+        };
+        body.push_str(&format!(
+            r#"<div class="nothing-here-block">{message}</div>"#
+        ));
     } else {
         let mut priorities = String::new();
         let mut rows = String::new();
         let mut priority_count = 0;
+        let group = ctx.scope().group().is_some();
+        let show_priority = !group && page.number == 1 && !filters.archived;
         for record in &records {
-            if record.priority.is_some() && ctx.scope().group().is_none() {
-                priorities.push_str(&record.item(&path, &ctx));
+            if record.priority.is_some() && show_priority {
+                priorities.push_str(&record.item(&path, &ctx, show_priority));
                 priority_count += 1;
             } else {
-                rows.push_str(&record.item(&path, &ctx));
+                rows.push_str(&record.item(&path, &ctx, show_priority));
             }
         }
-        let group = ctx.scope().group().is_some();
-        let top = if group {
+        let top = if !show_priority {
             String::new()
         } else {
             let empty = format!(
@@ -177,6 +208,11 @@ pub(super) async fn index(
                 include_str!("../../../web/planning/labels_prioritized.html"),
                 icons = SPRITE,
                 path = path,
+                sortable = if ctx.permits(Permission::Write) {
+                    r#" data-sortable="""#
+                } else {
+                    ""
+                },
                 priorities = priorities,
                 empty = empty,
                 priority_count = priority_count
@@ -185,13 +221,17 @@ pub(super) async fn index(
         body.push_str(&format!(
             include_str!("../../../web/planning/labels_list.html"),
             icons = SPRITE,
-            intro = if group {
+            intro = if !filters.search.is_empty() || !ctx.permits(Permission::Write) {
                 ""
+            } else if filters.archived {
+                "Archived labels are not available for use. Unarchive a label you want to use, or delete a label you want to permanently remove."
+            } else if group {
+                "Labels can be applied to issues and merge requests."
             } else {
-                " Star a label to make it a priority label."
+                "Labels can be applied to issues and merge requests. Star a label to make it a priority label."
             },
             top = top,
-            title = if group { "Labels" } else { "Other labels" },
+            title = if show_priority { "Other labels" } else { "Labels" },
             rows = rows,
             count = total - priority_count,
             pagination = filters.pagination(&page, total)
@@ -267,9 +307,11 @@ pub(super) async fn form(
 
 #[derive(Deserialize)]
 pub(super) struct Fields {
-    #[serde(rename = "label[title]")]
+    #[serde(rename = "_method")]
+    method: Option<String>,
+    #[serde(default, rename = "label[title]")]
     name: String,
-    #[serde(rename = "label[color]")]
+    #[serde(default, rename = "label[color]")]
     color: String,
     #[serde(default, rename = "label[description]")]
     description: String,
@@ -282,6 +324,10 @@ pub(super) async fn save(
     Form(fields): Form<Fields>,
 ) -> WebResult<Redirect> {
     let path = route.path();
+    if fields.method.as_deref() == Some("delete") {
+        remove(State(app), headers, Path(route)).await?;
+        return Ok(Redirect::to(&format!("/{path}/-/labels")));
+    }
     let id = route.item.as_ref().map(|_| route.id()).transpose()?;
     if route.group {
         group_planning::save_label(
@@ -331,6 +377,31 @@ pub(super) async fn remove(
     }
 }
 
+// GitLab FOSS lib/gitlab/issues_labels.rb. Skip inherited and existing labels.
+pub(super) async fn generate(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(route): Path<Route>,
+) -> WebResult<Redirect> {
+    let (project, mut tx) = labels::writer(&app, &headers, &route.path()).await?;
+    sqlx::query(
+        "INSERT INTO project_labels(project_id,name,color)
+        SELECT $1,d.name,d.color FROM (VALUES
+            ('bug','#d9534f'),('critical','#d9534f'),('confirmed','#d9534f'),
+            ('documentation','#f0ad4e'),('support','#f0ad4e'),('discussion','#428bca'),
+            ('suggestion','#428bca'),('enhancement','#5cb85c')) AS d(name,color)
+        WHERE NOT EXISTS (SELECT FROM project_labels l WHERE l.name=d.name
+            AND forge_planning_scope($1,l.project_id,l.group_id))
+        ON CONFLICT(project_id,name) DO NOTHING",
+    )
+    .bind(project)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Redirect::to(&format!("/{}/-/labels", route.path())))
+}
+
 #[derive(Deserialize)]
 pub(super) struct Priorities {
     label_ids: Vec<i64>,
@@ -342,21 +413,17 @@ pub(super) async fn prioritize(
     Path(route): Path<Route>,
     Json(input): Json<Priorities>,
 ) -> WebResult<StatusCode> {
-    let ctx = route.read_project(&app, &headers).await?;
-    ctx.require_writer()?;
     if input.label_ids.len() > 100 {
         return Err(bad_request("Too many labels"));
     }
-    let mut tx = app.db.begin().await.map_err(internal)?;
-    ctx.lock_issue_membership(&mut tx).await?;
-    labels::lock(&mut tx, ctx.project.id).await?;
+    let (project, mut tx) = labels::writer(&app, &headers, &route.path()).await?;
     let updated = sqlx::query(
         "UPDATE project_labels l SET priority=s.pos::integer
         FROM unnest($1::bigint[]) WITH ORDINALITY AS s(id,pos)
         WHERE l.project_id=$2 AND l.id=s.id",
     )
     .bind(&input.label_ids)
-    .bind(ctx.project.id)
+    .bind(project)
     .execute(&mut *tx)
     .await
     .map_err(internal)?;
@@ -373,14 +440,10 @@ pub(super) async fn deprioritize(
     Path(route): Path<Route>,
 ) -> WebResult<StatusCode> {
     let id = route.id()?;
-    let ctx = route.read_project(&app, &headers).await?;
-    ctx.require_writer()?;
-    let mut tx = app.db.begin().await.map_err(internal)?;
-    ctx.lock_issue_membership(&mut tx).await?;
-    labels::lock(&mut tx, ctx.project.id).await?;
+    let (project, mut tx) = labels::writer(&app, &headers, &route.path()).await?;
     let updated =
         sqlx::query("UPDATE project_labels SET priority=NULL WHERE project_id=$1 AND id=$2")
-            .bind(ctx.project.id)
+            .bind(project)
             .bind(id)
             .execute(&mut *tx)
             .await

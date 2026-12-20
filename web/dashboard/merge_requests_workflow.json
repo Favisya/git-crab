@@ -1,0 +1,110 @@
+[
+  [
+    {
+      "id": "returned_to_you",
+      "title": "Returned to you",
+      "helpContent": "Reviewers left feedback, or requested changes from you, on these merge requests.",
+      "query": "authorOrAssigneeMergeRequests",
+      "variables": {
+        "reviewStates": [
+          "REVIEWED",
+          "REQUESTED_CHANGES"
+        ],
+        "ignoredReviewerUsername": "GitLabDuo"
+      }
+    },
+    {
+      "id": "reviews_requested",
+      "title": "Review requested",
+      "helpContent": "These merge requests need a review from you.",
+      "query": "reviewRequestedMergeRequests",
+      "variables": {
+        "reviewStates": [
+          "UNAPPROVED",
+          "UNREVIEWED",
+          "REVIEW_STARTED"
+        ],
+        "updatedAt": true
+      }
+    },
+    {
+      "id": "assigned_to_you",
+      "title": "Your merge requests",
+      "helpContent": "Merge requests you authored or are assigned to, without reviewers.",
+      "query": "authorOrAssigneeMergeRequests",
+      "variables": {
+        "draft": "@SHOW_DRAFTS@",
+        "or": {
+          "reviewerWildcard": "NONE",
+          "onlyReviewerUsername": "GitLabDuo"
+        }
+      }
+    }
+  ],
+  [
+    {
+      "id": "waiting_for_assignee",
+      "title": "Waiting for author or assignee",
+      "hideCount": true,
+      "helpContent": "Your reviews you've requested changes for or commented on.",
+      "query": "reviewRequestedMergeRequests",
+      "variables": {
+        "reviewStates": [
+          "REVIEWED",
+          "REQUESTED_CHANGES"
+        ]
+      }
+    },
+    {
+      "id": "waiting_for_approvals",
+      "title": "Waiting for approvals",
+      "hideCount": true,
+      "helpContent": "Your merge requests that are waiting for approvals.",
+      "query": "authorOrAssigneeMergeRequests",
+      "variables": {
+        "ignoredReviewerUsername": "GitLabDuo",
+        "reviewStates": [
+          "UNREVIEWED",
+          "UNAPPROVED",
+          "REVIEW_STARTED"
+        ],
+        "not": {
+          "reviewStates": [
+            "REQUESTED_CHANGES",
+            "REVIEWED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "approved_by_you",
+      "title": "Approved by you",
+      "hideCount": true,
+      "helpContent": "You've reviewed and approved these merge requests.",
+      "query": "reviewRequestedMergeRequests",
+      "variables": {
+        "reviewState": "APPROVED"
+      }
+    },
+    {
+      "id": "approved_by_others",
+      "title": "Approved by others",
+      "hideCount": true,
+      "helpContent": "Your merge requests with approvals by all assigned reviewers.",
+      "query": "authorOrAssigneeMergeRequests",
+      "variables": {
+        "ignoredReviewerUsername": "GitLabDuo",
+        "reviewState": "APPROVED",
+        "not": {
+          "reviewStates": [
+            "REQUESTED_CHANGES",
+            "REVIEWED",
+            "UNREVIEWED",
+            "REVIEW_STARTED",
+            "UNAPPROVED"
+          ]
+        }
+      }
+    }
+  ]
+]

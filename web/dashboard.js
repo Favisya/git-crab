@@ -2,14 +2,10 @@
 
 function dashboardRoute() {
   const path = location.pathname;
-  if (path === "/dashboard/merge_requests") {
-    return personal;
-  }
   if (path.startsWith("/groups/")) {
-    const route = path.match(/^\/groups\/(.+?)\/-\/(issues|work_items|merge_requests)$/);
+    const route = path.match(/^\/groups\/(.+?)\/-\/merge_requests$/);
     if (route) {
       const group = route[1].split("/").map(decodeURIComponent).join("/");
-      if (route[2]==="issues" || route[2]==="work_items") return () => groupWorkItems(group);
       return () => groupReviews(group);
     }
     params.set("group", path.slice("/groups/".length).split("/").map(decodeURIComponent).join("/"));
@@ -228,5 +224,5 @@ const dashboard = (() => {
   document.addEventListener("forge:set-status",()=>statusDialog().catch(error=>{
     document.dispatchEvent(new CustomEvent("forge:status-error",{detail:error.message}));
   }));
-  return {groupDetail,recordView,statusEmoji};
+  return {groupDetail,recordView};
 })();

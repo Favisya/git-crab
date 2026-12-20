@@ -12,7 +12,8 @@ if (fetch) {
     execFileSync('git', ['init', '-q', checkout]);
     git('remote', 'add', 'origin', 'https://gitlab.com/gitlab-org/gitlab-foss.git');
     git('fetch', '--depth=1', '--filter=blob:none', 'origin', pin);
-    git('sparse-checkout', 'set', 'app/assets/javascripts', 'app/assets/stylesheets', 'app/views');
+    git('sparse-checkout', 'set', 'app/assets/javascripts', 'app/assets/stylesheets',
+      'app/assets/images', 'app/graphql/queries', 'app/views');
     git('checkout', '--detach', pin);
   } else if (execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== pin) {
     throw new Error(`Expected GitLab CE ${pin} in ${checkout}. Your checkout was left intact.`);

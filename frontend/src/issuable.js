@@ -22,5 +22,3 @@ export function mountStatusBadge(element, { issuableType, state, isDraft, archiv
   }, { provide: { glFeatures: { showMergeRequestStatusDraft: false } } });
   return (next) => { status.state = next; };
 }
-
-export { mountProfileStatus } from './profile-status.js';

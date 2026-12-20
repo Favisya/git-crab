@@ -14,6 +14,7 @@ mod view;
 pub(crate) fn page_locale(headers: &axum::http::HeaderMap) -> &'static str {
     view::Language::preferred(headers).text("en", "ru")
 }
+pub(crate) use view::set_language_cookie;
 pub use view::{asset, page};
 
 use crate::{
@@ -612,6 +613,13 @@ async fn issue_session(
         None
     };
     insert_session(&mut tx, headers, username, &digest, SESSION_TTL).await?;
+    let language: Option<String> = sqlx::query_scalar(
+        "SELECT profile_details->>'preferred_language' FROM accounts WHERE username=$1",
+    )
+    .bind(username)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
     totp_login::clear(app, headers, &mut tx).await?;
     tx.commit().await.map_err(internal)?;
     let saved_path = cookie_values(headers, RETURN_COOKIE).next();
@@ -630,6 +638,9 @@ async fn issue_session(
         Redirect::to(destination.as_deref().and_then(return_path).unwrap_or("/")),
     )
         .into_response();
+    if let Some(language) = language {
+        set_language_cookie(&mut response, &language);
+    }
     if remembered.is_some() || remember::secret(headers).is_some() {
         response.headers_mut().append(
             header::SET_COOKIE,

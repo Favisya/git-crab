@@ -1,11 +1,11 @@
 <div class="form-group gl-form-group">
   <label for="user_email">Email</label>
-  <input id="user_email" name="user[email]" type="email" autocomplete="email" value="{email}" maxlength="254" class="gl-form-input gl-md-form-input-lg">
+  <input id="user_email" name="user[email]" type="email" autocomplete="email" value="{email}" maxlength="254" class="gl-form-input form-control gl-md-form-input-lg">
   {pending}
 </div>
-<div class="form-group gl-form-group">
+<div class="form-group gl-form-group" {password_prompt}>
   <label for="user_validation_password">Enter your password to confirm the email change</label>
-  <input id="user_validation_password" name="user[validation_password]" type="password" maxlength="1024" autocomplete="current-password" class="gl-form-input gl-md-form-input-lg">
+  <input id="user_validation_password" name="user[validation_password]" type="{password_type}" maxlength="1024" autocomplete="current-password" class="js-password-prompt-field gl-form-input gl-md-form-input-lg">
 </div>
 {public_email}
 <div class="form-group gl-form-group">

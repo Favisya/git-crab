@@ -1,17 +1,4 @@
   <p id="notice" role="status" hidden></p>
-  <section id="global-work" class="work-items" hidden>
-    <div class="work-heading"><h2 data-work-en="Work items">Задачи</h2><details class="global-projects"><summary data-work-en="Select project to create issue">Выбрать проект для создания задачи</summary><div><label><span data-work-en="Select a project">Выберите проект</span><input type="search" id="global-project-search"></label><ul id="global-project-list"></ul></div></details></div>
-    <div id="global-work-states" class="work-views" aria-label="State"></div>
-    <form id="global-work-filter" class="work-filter">
-      <details id="global-token-menu"><summary aria-label="Add filter">＋</summary><div><button type="button" data-filter="author_username">Author</button><button type="button" data-filter="assignee_username">Assignee</button><button type="button" data-filter="labels">Label</button><button type="button" data-filter="milestone">Milestone</button></div></details>
-      <div class="work-search"><div id="global-work-tokens"></div><input type="search" name="search" data-testid="filtered-search-term-input" aria-label="Search" placeholder="Search or filter results…"><button type="submit" data-testid="search-button" aria-label="Search">⌕</button></div>
-      <select name="sort" aria-label="Sort by"><option value="created_date">Created date</option><option value="updated_desc">Updated date</option><option value="due_date">Due date</option></select>
-      <button type="button" id="global-direction" aria-label="Sort direction">↓</button>
-    </form>
-    <form id="global-token-value" hidden><label><span></span><input name="value" required></label><button data-work-en="Apply">Применить</button><button type="button" data-work-en="Cancel">Отмена</button></form>
-    <div id="global-work-message" aria-live="polite"></div><ul id="global-work-list"></ul>
-    <div id="global-work-pages"><button id="global-prev" type="button" data-work-en="Previous" hidden>Назад</button><button id="global-next" type="button" data-work-en="Next" hidden>Вперёд</button></div>
-  </section>
   <section id="planning-collection" class="work-items" hidden>
     <h1 id="planning-collection-title"></h1>
     <form id="planning-collection-form" class="planning-toolbar">
@@ -27,37 +14,8 @@
     </form>
     <ul class="panel" id="planning-collection-list"></ul><button id="planning-collection-more" data-work-en="Show more" hidden>Показать ещё</button>
   </section>
-  <section id="snippets-page" class="work-items" hidden>
-    <div class="work-heading"><h1 id="snippets-heading"></h1><a id="snippet-new-action" data-work-en="New snippet" hidden>Новый сниппет</a></div>
-    <form id="snippets-search" class="work-filter" hidden>
-      <label><span data-work-en="Search">Поиск</span><input type="search" name="search"></label><button data-work-en="Search">Найти</button>
-    </form>
-    <ul class="panel" id="snippets-list"></ul><button id="more-snippets" data-work-en="Show more" hidden>Показать ещё</button>
-    <div id="snippet-metadata" hidden></div><div id="snippet-description" class="work-prose" hidden></div>
-    <div id="snippet-actions" class="work-row" hidden></div>
-    <div id="snippet-clone" class="work-row" hidden></div>
-    <div id="snippet-content"></div>
-    <form id="snippet-form" class="work-form" hidden>
-      <label><span data-work-en="Title">Название</span><input name="title" maxlength="255" required></label>
-      <label><span data-work-en="Description">Описание</span><textarea name="description"></textarea></label>
-      <label><span data-work-en="Visibility">Видимость</span><select name="visibility"><option value="private" data-work-en="Private">Приватный</option><option value="internal" data-work-en="Internal">Внутренний</option><option value="public" data-work-en="Public">Публичный</option></select></label>
-      <div id="snippet-edit-files"></div>
-      <button id="snippet-add-file" type="button" data-work-en="Add file">Добавить файл</button>
-      <div class="work-row"><button type="submit" class="work-primary" data-work-en="Save snippet">Сохранить сниппет</button><a id="snippet-cancel" data-work-en="Cancel">Отмена</a></div>
-    </form>
-  </section>
   <section id="repository-settings-page" hidden></section>
   <section id="ref-page" hidden></section>
-  <section id="profile" hidden>
-    <div class="heading"><img id="profile-avatar" width="56" height="56" alt=""><h1 id="profile-name"></h1><span id="profile-pronouns" hidden></span></div>
-    <div id="profile-status"></div>
-    <p id="profile-bio" hidden></p>
-    <dl><dt>Username</dt><dd id="profile-username"></dd><dt>ID</dt><dd id="profile-id"></dd><dt id="profile-email-label" hidden>Public email</dt><dd id="profile-email" hidden></dd></dl>
-  </section>
-  <section id="personal" hidden>
-    <div class="heading"><h1 id="personal-title"></h1></div>
-    <ul class="panel" id="personal-list"></ul><button id="personal-more" hidden>Show more</button>
-  </section>
   <section id="keys" hidden>
     <div class="heading"><h1>SSH keys</h1></div>
     <ul id="key-list" class="panel"></ul>
@@ -96,14 +54,6 @@
     </section>
     <section><div class="heading"><h2>Group projects</h2><a id="new-group-project" hidden>Create project in group</a></div>
       <ul id="group-projects" class="panel"></ul><button id="more-group-projects" hidden>More projects</button>
-    </section>
-    <section><h2>Group members</h2><ul id="group-members" class="panel"></ul><button id="more-group-members" hidden>More members</button>
-      <form id="add-group-member" class="issue-form" hidden>
-        <label>Username <input name="username" required maxlength="64"></label>
-        <label>Group role <select name="level"><option value="20">Reader</option><option value="30">Writer</option><option value="40">Maintainer</option><option value="50">Owner</option></select></label>
-        <label>Access expiration (UTC) <input type="date" name="expires_at"></label>
-        <button>Add to group</button>
-      </form>
     </section>
   </section>
   <section id="project" hidden>
@@ -292,15 +242,6 @@
         <label>Allowed to create <select name="level"><option value="40">Maintainers and Owners</option><option value="30">Members with write access</option><option value="0">No one</option></select></label>
         <button>Protect tag</button>
       </form>
-      <section id="members-view" hidden>
-        <h2>Project members</h2><ul id="member-list" class="panel"></ul>
-        <form id="member-form">
-          <label>User <input name="username" maxlength="64" required></label>
-          <label for="member-role">Permissions</label><select id="member-role" name="role"><option value="reader">Reader</option><option value="writer">Writer</option><option value="maintainer">Maintainer</option></select>
-          <label>Access expiration (UTC) <input type="date" name="expires_at"></label>
-          <button>Save permissions</button>
-        </form>
-      </section>
     </section>
     <section id="ce-merge-requests" class="mr-page" hidden></section>
     <section id="reviews-view" hidden>

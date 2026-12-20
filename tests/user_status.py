@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import subprocess
@@ -85,13 +86,15 @@ def check(base, username, token, password, dsn=None, peer_password=None):
         page.goto(profile_settings)
         form = page.get_by_test_id("form-ready")
         form.get_by_role("textbox", name="Status message").fill(message)
-        busy = form.get_by_test_id("user-availability-checkbox")
-        busy.check()
-        form.get_by_test_id("clear-status-at-dropdown").select_option("30_minutes")
+        busy = form.get_by_role("checkbox", name="Set yourself as busy")
+        busy.press("Space")
+        expect(busy).to_be_checked()
+        form.locator("#clear-status-after-value-listbox").press("Enter")
+        page.get_by_role("option", name=re.compile("30 min", re.I)).click()
         form.locator("#user_bio").fill("Profile status verification")
         submitted_at = datetime.now(timezone.utc)
         with page.expect_response(lambda response: response.url == profile_settings and response.request.method == "POST") as result:
-            form.get_by_role("button", name="Update profile settings").click()
+            form.get_by_role("button", name="Update profile settings").press("Enter")
         assert result.value.json()["message"] == "Profile was successfully updated"
         saved = request("/user/status")[1]
         assert saved["message"] == message and saved["availability"] == "busy"
@@ -135,7 +138,7 @@ def check(base, username, token, password, dsn=None, peer_password=None):
         if peer_password:
             peer = sign_in("statuspeer", peer_password)
             peer.goto(user["web_url"])
-            profile_status = peer.locator("#profile-status")
+            profile_status = peer.get_by_test_id("user-profile-header").locator(".cover-status")
             expect(profile_status).to_contain_text(message)
             peer_path = f"{base}/api/v4/users/{user['id']}/status"
             assert peer.request.get(peer_path).json() == saved
@@ -149,7 +152,7 @@ def check(base, username, token, password, dsn=None, peer_password=None):
             owner.reload()
             expect(owner.get_by_role("textbox", name="Status message")).to_have_value("")
             peer.reload()
-            expect(profile_status).not_to_contain_text(message)
+            expect(profile_status).to_have_count(0)
             assert peer.request.get(peer_path).json() == blank
             assert request("/user/status")[1] == blank
             set_status({"message": message, "clear_status_after": "30_minutes"})
@@ -161,15 +164,21 @@ def check(base, username, token, password, dsn=None, peer_password=None):
         assert request("/user/status")[1]["clear_status_at"] is None
         owner.reload()
         form = owner.get_by_test_id("form-ready")
-        form.get_by_role("button", name="Clear status", exact=True).click()
-        form.get_by_test_id("user-availability-checkbox").uncheck()
+        form.get_by_role("button", name="Clear status", exact=True).press("Enter")
+        busy = form.get_by_role("checkbox", name="Set yourself as busy")
+        if busy.is_checked():
+            busy.press("Space")
+        expect(busy).not_to_be_checked()
         with owner.expect_response(lambda response: response.url == profile_settings and response.request.method == "POST") as result:
-            form.get_by_role("button", name="Update profile settings").click()
-        assert result.value.json()["message"] == "Profile was successfully updated"
+            form.get_by_role("button", name="Update profile settings").press("Enter")
+        if result.value.status == 302:
+            expect(owner.get_by_text("Profile was successfully updated", exact=True)).to_be_visible()
+        else:
+            assert result.value.json()["message"] == "Profile was successfully updated"
         assert request("/user/status")[1] == blank
 
         set_status({"message": message})
-        owner.goto(base + "/")
+        owner.goto(base + "/dashboard/home")
         owner.get_by_test_id("status-emoji-badge").click()
         dialog = owner.get_by_role("dialog", name="Set a status")
         dialog.get_by_role("button",name="Remove status",exact=True).click()

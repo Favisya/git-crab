@@ -144,46 +144,10 @@ async function groupPage(existing) {
     const list=byId(id);await issuePages(url+path,list,byId(more),render);
     if (!list.children.length) node("li",empty,list);
   }
-  const roles={20:"Reader",30:"Writer",40:"Maintainer",50:"Owner"};
-  async function roster(){
-    // Allow changes only to direct grants. Read-only members can see the effective roster.
-    await section("/members/all","group-members","more-group-members","No members yet.",(m,row)=>{
-      node("span",m.username+" · "+roles[m.access_level],row);
-      if (m.expires_at) node("small","Until "+m.expires_at+" (UTC)",row);
-      if (canManage) {
-        action(row,"Edit access",async()=>{
-          const response=await requestApi(url+"/members/"+m.id);
-          if (response.status===404) {notice("Access is inherited from the parent group.");return;}
-          if (!response.ok) throw new Error("HTTP "+response.status);
-          if (row.querySelector("form")) return;
-          const direct=await response.json();
-          const edit=node("form","",row);
-          const select=node("select","",node("label","Direct role",edit));
-          for (const [value,name] of Object.entries(roles)) node("option",name,select).value=value;
-          select.value=direct.access_level;
-          const expiry=node("input","",node("label","Access expiration (UTC)",edit));
-          expiry.type="date";expiry.value=direct.expires_at || "";
-          node("button","Save role",edit);
-          edit.onsubmit=e=>{e.preventDefault();run(async()=>{
-            await sendJson(url+"/members/"+m.id,{access_level:Number(select.value),expires_at:expiry.value || null},"PUT");await roster();
-          });};
-          action(edit,"Remove from group",async()=>{await sendJson(url+"/members/"+m.id,undefined,"DELETE");await roster();});
-        });
-      }
-    });
-  }
   await Promise.all([
     section("/subgroups","subgroup-list","more-subgroups","No subgroups yet.",(g,row)=>link(row,g.name,g.web_url)),
-    section("/projects","group-projects","more-group-projects","No projects yet.",(p,row)=>link(row,p.name,p.web_url)),
-    roster()
+    section("/projects","group-projects","more-group-projects","No projects yet.",(p,row)=>link(row,p.name,p.web_url))
   ]);
-  if (canManage) {
-    const form=byId("add-group-member");form.hidden=false;
-    form.onsubmit=e=>{e.preventDefault();run(async()=>{
-      await sendJson(url+"/members",{username:form.elements.username.value,access_level:Number(form.elements.level.value),expires_at:form.elements.expires_at.value || null});
-      form.reset();await roster();
-    });};
-  }
 }
 function lineAuthors(fileApi,sha,source) {
   const toggle=byId("show-blame"),view=byId("blame-view"),more=byId("blame-more");
@@ -1137,7 +1101,6 @@ async function settings(project) {
   const form = byId("rule-form");
   form.hidden = !canManage;
   await tagRules(canManage);
-  byId("members-view").hidden = !canManage;
   if (!canManage) return;
   form.onsubmit = event => {
     event.preventDefault();
@@ -1145,46 +1108,6 @@ async function settings(project) {
       await sendJson(rulesUrl,{name:form.elements.pattern.value,push_access_level:Number(form.elements.push.value),
         merge_access_level:Number(form.elements.merge.value),allow_force_push:form.elements.force.checked});
       form.reset();
-      await settings();
-    });
-  };
-  const membersUrl = api + "/members";
-  const members = await json(membersUrl);
-  const roster = byId("member-list");
-  roster.replaceChildren();
-  const memberForm = byId("member-form");
-  let editingUser;
-  for (const member of members) {
-    const row = node("li","",roster);
-    const roles = {owner:"Owner",maintainer:"Maintainer",reader:"Reader",writer:"Writer"};
-    node("span",member.username + " · " + roles[member.role],row);
-    if (member.expires_at) node("small","Until "+member.expires_at+" (UTC)",row);
-    if (member.direct_role) action(row,"Edit access",()=>{
-      editingUser=member.username;
-      memberForm.elements.username.value=member.username;
-      memberForm.elements.role.value=member.direct_role;
-      memberForm.elements.expires_at.value=member.direct_expires_at || "";
-      memberForm.elements.role.focus();
-    });
-    if (member.inherited) node("small","Access through group",row);
-    if (member.removable) action(row, "Remove", async () => {
-      await sendJson(membersUrl+"/"+encodeURIComponent(member.username),undefined,"DELETE");
-      await settings();
-    });
-  }
-  // The fragment target was hidden when the browser performed its initial scroll.
-  if (location.hash === "#members-view" && !memberForm.onsubmit && document.activeElement === document.body) {
-    memberForm.elements.username.focus();
-  }
-  memberForm.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      const username=memberForm.elements.username.value;
-      const grant={role:memberForm.elements.role.value};
-      const date=memberForm.elements.expires_at.value;
-      if (date || editingUser===username) grant.expires_at=date || null;
-      await sendJson(membersUrl+"/"+encodeURIComponent(username),grant,"PUT");
-      memberForm.reset();
       await settings();
     });
   };
@@ -1395,41 +1318,5 @@ function todoButton(button, target) {
     button.disabled = true;
   });
 }
-async function personal() {
-  const title = "Merge requests assigned to me";
-  byId("personal").hidden = false;
-  byId("personal-title").textContent = title;
-  document.title = title+" · GitCrab";
-  const list = byId("personal-list");
-  await issuePages("/api/dashboard/assigned-merge-requests", list, byId("personal-more"), (item, row) => {
-    const target = item.target;
-    link(row, item.project_path+" !"+target.iid+" · "+target.title, target.web_url);
-  });
-  if (!list.children.length) node("li", "No assignments yet.", list);
-}
-async function profile() {
-  const id = params.get("profile");
-  const user = await json(id==="me" ? "/api/v4/user" : "/api/v4/users/"+encodeURIComponent(id));
-  document.title = user.name+" · GitCrab";
-  byId("profile").hidden = false;
-  byId("profile-name").textContent = user.name;
-  byId("profile-username").textContent = "@"+user.username;
-  byId("profile-id").textContent = user.id;
-  byId("profile-avatar").src = user.avatar_url;
-  for (const field of ["pronouns", "bio"]) {
-    const element = byId("profile-"+field);
-    element.textContent = user[field] || "";
-    element.hidden = !user[field];
-  }
-  const email = byId("profile-email");
-  email.textContent = user.public_email || "";
-  byId("profile-email-label").hidden = email.hidden = !user.public_email;
-  const status = await json("/api/v4/users/"+encodeURIComponent(user.id)+"/status");
-  if (!status.emoji) return;
-  const [{mountProfileStatus},emoji] = await Promise.all([
-    loadGitLabUI("issuable"), dashboard.statusEmoji(status.emoji),
-  ]);
-  mountProfileStatus(byId("profile-status"),status,emoji);
-}
 const repositorySettings = separator >= 2 && pathParts.slice(separator+1,separator+3).join("/") === "settings/repository";
-run(snippetRoute() || dashboardRoute() || (repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("profile") ? profile : params.has("group") ? groupPage : params.get("view")==="assigned-merge-requests" ? personal : params.get("view")==="keys" ? keys : index));
+run(dashboardRoute() || (repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("group") ? groupPage : params.get("view")==="keys" ? keys : index));

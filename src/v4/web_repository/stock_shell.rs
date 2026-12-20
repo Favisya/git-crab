@@ -11,17 +11,21 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 pub(crate) use dashboard::application;
+pub(in crate::v4) use dashboard::application_with_profile;
 use serde_json::{Value, json};
 use url::Url;
 
 const ASSET_TAGS: &str = include_str!("stock_blob_assets.html");
-pub(super) const SPRITE_ICONS: &str =
+pub(in crate::v4) const SPRITE_ICONS: &str =
     "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg";
 pub(super) const ILLUSTRATIONS: &str =
     "/assets/illustrations-abf0747f9891deb08a469a5f72715538ac6f7b700051333c9c5d86bffcbd1fc3.svg";
 // Inline styles emitted by the pinned webpack chunks for the stock pages.
 // The loader inserts an empty style element before applying the bundled CSS.
 const STOCK_STYLE_HASHES: &str = concat!(
+    "'sha256-NCokRQD8KvoouVeW8v/Gd0HJ09SFkBljykNWKtPXDg8=' ",
+    "'sha256-TuOaQ7drobgig2mdALDkOayHjjFZkLRLVzj26793Azw=' ",
+    "'sha256-2VyFXM/OOYoPtWrxyZ80u1jh02gHsrIlIXOyKFQlM00=' ",
     "'sha256-W7n2kEBv+G6XvKH85YLKSI4fXj/UjWH+pJm+Nc1GoeE=' ",
     "'sha256-PeaBxOfnGjdaloAHXkV1KeUDzm+IkySeood6ugLiFZA=' ",
     "'sha256-0m4RDH5XAiSphI+u4vFSHwQBIbu74TRmLDPrl2D8El0=' ",
@@ -134,12 +138,15 @@ fn document(
     {
         bootstrap["illustrations_path"] = json!(ILLUSTRATIONS);
     }
-    if id.starts_with("projects:work_items:") {
+    if id.starts_with("projects:work_items:") || id.starts_with("groups:work_items:") {
         bootstrap["features"] = json!({
             "workItemRestApiFrontendUsers": true,
             "workItemFeaturesField": true,
             "useWorkItemUrl": true,
         });
+    }
+    if id == "users:show" {
+        bootstrap["first_day_of_week"] = json!(0);
     }
     if id == "projects:merge_requests:show" {
         bootstrap["features"]["mrPipelinesGraphql"] = json!(true);
@@ -148,6 +155,10 @@ fn document(
         id,
         "projects:environments:new"
             | "projects:environments:edit"
+            | "snippets:new"
+            | "snippets:edit"
+            | "projects:snippets:new"
+            | "projects:snippets:edit"
             | "projects:releases:new"
             | "projects:releases:edit"
     ) {
@@ -155,6 +166,11 @@ fn document(
     }
     let viewer = &shell.viewer;
     if !viewer.is_null() {
+        if let Some(editor @ ("rich_text_editor" | "plain_text_editor" | "not_set")) =
+            viewer["text_editor"].as_str()
+        {
+            bootstrap["text_editor"] = json!(editor);
+        }
         bootstrap["current_user_id"] = viewer["id"].clone();
         bootstrap["current_username"] = viewer["username"].clone();
         bootstrap["current_user_fullname"] = viewer["name"].clone();
@@ -166,8 +182,18 @@ fn document(
     globals["duoEvents"] = json!([]);
     let globals = globals.to_string().replace('<', "\\u003c");
     let nonce = uuid::Uuid::new_v4().simple();
+    // Monaco loads additional inline styles from the CE editor chunks.
+    let editor_styles = match id {
+        "snippets:new"
+        | "snippets:edit"
+        | "projects:snippets:new"
+        | "projects:snippets:edit"
+        | "projects:blob:new"
+        | "projects:blob:edit" => include_str!("stock_shell/editor_styles.txt").trim(),
+        _ => "",
+    };
     let policy = HeaderValue::from_str(&format!(
-        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STOCK_STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STOCK_STYLE_HASHES} {editor_styles}; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     ))
     .map_err(internal)?;
     let locale_tag = app
@@ -177,6 +203,19 @@ fn document(
         .map_or_else(String::new, |source| {
             format!(r#"<script defer src="{}"></script>"#, escape(source))
         });
+    // CE initializes Jed once from window.translations before the page bundle runs.
+    let translations = if id == "dashboard:home" && lang == "en" {
+        let brand = crate::web::brand::current().name_html();
+        let data = json!({"domain":"messages","locale_data":{"messages":{
+            "":{"domain":"messages","lang":"en","plural_forms":"nplurals=2; plural=(n != 1);"},
+            "Homepage|Use GitLab locally":[format!("Use {brand} locally")],
+            "Homepage|Remove Use GitLab locally widget":[format!("Remove Use {brand} locally widget")],
+            "Homepage|Use GitLab locally widget was removed.":[format!("Use {brand} locally widget was removed.")]
+        }}});
+        format!("window.translations={data};")
+    } else {
+        String::new()
+    };
     let shell_start = shell.before_content;
     let shell_end = shell.after_content;
     let login = if actor.is_empty() {
@@ -195,6 +234,13 @@ fn document(
         }
         context.push_str(&format!(r#" data-namespace-id="{}" data-project="{}" data-project-full-path="{}/{}" data-project-id="{}""#,
             project.namespace_id, escape(&project.name), escape(&project.owner), escape(&project.name), project.api_id));
+    } else if let Some(full_path) = shell.group_path {
+        let short = full_path.rsplit('/').next().unwrap_or(&full_path);
+        context = format!(
+            r#" data-group="{}" data-group-full-path="{}""#,
+            escape(short),
+            escape(&full_path),
+        );
     }
     // shared/boards/show supplies a full-width content wrapper and a sidebar target.
     let (page_classes, container, portal) = if boards_page(id) {
@@ -203,6 +249,8 @@ fn document(
             "issue-boards-content js-focus-mode-board",
             r#"<div id="js-right-sidebar-portal"></div>"#,
         )
+    } else if id == "groups:work_items:index" {
+        ("", "container-fluid not-container-limited", "")
     } else {
         ("", "container-fluid repository-max-width", "")
     };
@@ -211,7 +259,7 @@ fn document(
 <html lang="{lang}" class="gl-system ui-neutral with-top-bar{page_classes} with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
-<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};</script>
+<script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};{translations}</script>
 {locale_tag}
 {base_assets}
 {assets}
@@ -282,11 +330,13 @@ struct Shell {
     before_content: String,
     after_content: &'static str,
     viewer: Value,
+    group_path: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
 struct SidebarViewer {
     id: i64,
+    text_editor: Option<String>,
     name: String,
     has_avatar: bool,
     can_create_project: bool,
@@ -563,7 +613,7 @@ async fn project(
                 vec![item(
                     "members",
                     text("Members", "Участники"),
-                    &format!("{path}?view=settings#members-view"),
+                    &format!("{path}/-/project_members"),
                     active,
                 )],
             ),
@@ -652,6 +702,7 @@ async fn project(
     if !actor.is_empty() {
         let account: SidebarViewer = sqlx::query_as(
             "SELECT a.api_id AS id,coalesce(a.display_name,a.username) AS name,
+                a.profile_details->>'text_editor' AS text_editor,
                 EXISTS(SELECT FROM account_avatars WHERE username=$1) AS has_avatar,
                 forge_personal_project_allowed(a.username) AS can_create_project,
                 a.instance_admin OR (a.can_create_group AND s.top_level_group_creation_enabled) AS can_create_group,
@@ -681,7 +732,8 @@ async fn project(
             ..
         } = account;
         let avatar_path = has_avatar.then(|| format!("/api/v4/users/{id}/avatar"));
-        viewer = json!({"id":id,"username":actor,"name":name,"avatar_url":avatar_path});
+        viewer = json!({"id":id,"username":actor,"name":name,"avatar_url":avatar_path,
+            "text_editor": account.text_editor});
         sidebar["name"] = json!(name);
         sidebar["username"] = json!(actor);
         sidebar["avatar_url"] = json!(avatar_path);
@@ -722,11 +774,17 @@ fn navigation(
     actions: &str,
     viewer: Value,
 ) -> Shell {
+    let group_path = sidebar["current_context"]["item"]["fullPath"]
+        .as_str()
+        .filter(|_| sidebar["panel_type"] == "group")
+        .map(str::to_owned);
     let sidebar = escape(&sidebar.to_string());
     let command_palette = escape(&command_palette.to_string());
     let breadcrumbs = escape(&json!(breadcrumbs).to_string());
     let layout = if id.ends_with(":milestones:show") {
         " right-sidebar-expanded"
+    } else if id == "groups:work_items:index" {
+        " issuable-bulk-update-sidebar"
     } else {
         ""
     };
@@ -759,6 +817,7 @@ fn navigation(
         before_content,
         after_content: "</div></div></div><div id=\"contextual-panel-portal\" class=\"paneled-view-portal\"></div></div></div></div>",
         viewer,
+        group_path,
     }
 }
 
@@ -849,7 +908,7 @@ fn create_menu(
             project.push(create_link(
                 "invite",
                 text("Invite members", "Пригласить участников"),
-                &format!("{path}?view=settings#members-view"),
+                &format!("{path}/-/project_members"),
             ));
         }
     }
@@ -924,6 +983,7 @@ mod tests {
     fn create_menu_respects_roles_features_and_creation_limits() {
         let mut viewer = SidebarViewer {
             id: 1,
+            text_editor: None,
             name: "Reader".into(),
             has_avatar: false,
             can_create_project: false,

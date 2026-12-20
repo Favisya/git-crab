@@ -1,0 +1,50 @@
+<li class="project-row">
+<div class="project-cell gl-w-11">
+<a class="project" href="/{path}"><span class="gl-sr-only">
+View {name} project
+</span>
+<div aria-hidden="true" class="gl-avatar gl-avatar-s48  gl-avatar-identicon gl-avatar-identicon-bg{color}">
+{initial}
+</div>
+
+</a></div>
+<div class="project-cell @sm/panel:gl-flex gl-items-center !gl-align-middle">
+<div class="project-details gl-pr-9 gl-sm-pr-0 gl-w-full gl-flex gl-flex-col" data-qa-project-name="{name}" data-testid="project-content">
+<div class="gl-flex gl-items-baseline gl-flex-wrap">
+<h2 class="gl-text-base gl-leading-20 gl-my-0 gl-wrap-anywhere">
+<a class="gl-text-default hover:gl-text-default gl-mr-3 js-prefetch-document" title="{name}" href="/{path}">{namespace}
+<span class="project-name">{name}</span>
+</a></h2>
+{visibility}
+
+{role}
+
+</div>
+
+<div class="gl-flex gl-items-center gl-mt-3 @sm/panel:gl-flex !gl-align-middle @sm/panel:!gl-hidden">
+<div class="controls gl-flex gl-items-center">
+
+{stars}</div>
+<div class="updated-note gl-text-sm gl-ml-3 gl-sm-ml-0">
+<span>
+Updated
+{updated}
+</span>
+</div>
+
+</div>
+</div>
+</div>
+<div class="project-cell project-controls gl-text-subtle @sm/panel:gl-flex gl-items-center !gl-align-middle !gl-hidden @sm/panel:!gl-table-cell" data-testid="project_controls">
+<div class="controls gl-flex gl-items-center gl-mb-2 gl-gap-4 !gl-pr-0 !gl-justify-end">
+
+{stars}
+</div>
+<div class="updated-note gl-text-sm gl-whitespace-nowrap gl-justify-end">
+<span>
+Updated
+{updated}
+</span>
+</div>
+</div>
+</li>

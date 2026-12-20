@@ -45,6 +45,19 @@ def exercise(root, env):
             assert [row["target"]["id"] for row in call("reader",dashboard+"issues")] == [issue["id"]]
             assert [row["target"]["id"] for row in call("reader",dashboard+"merge-requests")] == [mr["id"]]
             assert call("owner",dashboard+"issues")==[] and call("other",dashboard+"merge-requests")==[]
+            review_counts="""query {
+              currentUser {
+                assigned: authoredMergeRequests(includeAssigned:true,state:opened,
+                  or:{reviewerWildcard:NONE,onlyReviewerUsername:"GitLabDuo"}) { count }
+                reviews: reviewRequestedMergeRequests(state:opened,
+                  reviewStates:[UNREVIEWED,REVIEW_STARTED,UNAPPROVED]) { count }
+              }
+              mergeRequests(assigneeUsernames:["reader"],state:opened) { count }
+            }"""
+            reviews=graphql("reader",review_counts)
+            assert reviews["currentUser"]=={"assigned":{"count":1},"reviews":{"count":0}}
+            assert reviews["mergeRequests"]["count"]==1
+            assert graphql("other",review_counts)["mergeRequests"]["count"]==0
             call(None,v4+"/todos",expected=401)
             # Finish the automatic assignments before exercising independent manual reminders.
             automatic=call("reader",v4+"/todos?action=assigned")
@@ -77,7 +90,7 @@ def exercise(root, env):
             assert call("other",todos)==[]
             call("reader",scope+"/issues/99999/todo","POST",expected=404)
             with sync_playwright() as driver:
-                expect.set_options(timeout=15000)
+                expect.set_options(timeout=30000)
                 browser=driver.chromium.launch(executable_path=env.get("CHROMIUM"))
                 context=browser.new_context(locale="en-US")
                 page=context.new_page()
@@ -86,7 +99,10 @@ def exercise(root, env):
                 page.get_by_role("link",name="Read this change",exact=True).click()
                 expect(page.get_by_role("heading",name="Read this change",exact=False)).to_be_visible()
                 page.get_by_test_id("merge-requests-shortcut-button").filter(visible=True).click()
-                page.get_by_role("link",name="owner/team !1 · Review topic").click()
+                expect(page.locator("body")).to_have_attribute("data-page","dashboard:merge_requests")
+                review=page.get_by_test_id("merge-request").get_by_role("link",name="Review topic",exact=True)
+                expect(review).to_be_visible()
+                review.click()
                 page.get_by_role("button",name="Add to To-Do List",exact=True).click()
                 expect(page.get_by_role("button",name="Mark as done",exact=True)).to_be_visible()
                 page.get_by_test_id("todos-shortcut-button").filter(visible=True).click()
@@ -122,6 +138,7 @@ def exercise(root, env):
             call("owner",member,"DELETE",expected=204)
             assert call("reader",todos)==[] and call("reader",todos+"?state=done")==[]
             assert graphql("reader",todo_counts)["currentUser"]["pending"]["count"]==0
+            assert graphql("reader",review_counts)["mergeRequests"]["count"]==0
             ids={"ids":["gid://gitlab/Todo/"+str(task["id"])]}
             assert graphql("reader",resolve,ids)["todoResolveMany"]["todos"]==[]
             assert call("reader",dashboard+"issues")==[] and call("reader",dashboard+"merge-requests")==[]

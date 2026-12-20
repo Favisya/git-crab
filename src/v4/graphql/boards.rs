@@ -319,30 +319,39 @@ impl GroupObject {
         ctx: &Context<'_>,
         search_term: Option<String>,
         include_ancestor_groups: Option<bool>,
-        #[graphql(name = "onlyGroupLabels")] _only_group_labels: Option<bool>,
+        include_descendant_groups: Option<bool>,
+        only_group_labels: Option<bool>,
+        search_in: Option<Vec<super::work_items::create::LabelSearchIn>>,
     ) -> Result<super::mr_list::item::LabelConnection> {
         let req = ctx.data::<ApiRequest>()?;
-        let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(
-            "SELECT l.id,l.group_id,l.name,l.color,l.description FROM project_labels l
+        let (title, description) = super::work_items::create::LabelSearchIn::fields(search_in);
+        let rows = sqlx::query_as(
+            "SELECT l.id,l.group_id,l.name,l.color,l.description,l.archived FROM project_labels l
              JOIN namespaces n ON n.id=$1
-             WHERE (l.group_id=n.id OR ($2 AND n.traversal_ids @> ARRAY[l.group_id]))
-             AND NOT l.archived AND strpos(lower(l.name),lower($3))>0
+             WHERE (l.group_id=n.id OR ($2 AND n.traversal_ids @> ARRAY[l.group_id])
+             OR ($4 AND EXISTS(SELECT FROM namespaces g WHERE g.id=l.group_id
+                 AND g.traversal_ids @> ARRAY[n.id]
+                 AND (g.visibility='public' OR (g.visibility='internal' AND forge_can_read_internal($6))
+                    OR EXISTS(SELECT FROM namespace_membership a WHERE a.namespace_id=g.id AND a.actor=$6))))
+             OR (NOT $5 AND EXISTS(SELECT FROM forge_visible_projects($6) p
+                 WHERE p.id=l.project_id AND forge_project_in_group(p.id,n.id))))
+             AND NOT l.archived AND (($7 AND strpos(lower(l.name),lower($3))>0)
+                OR ($8 AND strpos(lower(l.description),lower($3))>0))
              ORDER BY lower(l.name),l.id LIMIT 100",
         )
         .bind(self.0.id)
         .bind(include_ancestor_groups.unwrap_or_default())
         .bind(search_term.unwrap_or_default())
+        .bind(include_descendant_groups.unwrap_or_default())
+        .bind(only_group_labels.unwrap_or_default())
+        .bind(&req.actor)
+        .bind(title)
+        .bind(description)
         .fetch_all(&req.app.db)
         .await
         .map_err(internal)
         .map_err(graphql_error)?;
-        Ok(super::mr_list::item::LabelConnection::new(
-            rows.into_iter()
-                .map(|(id, group, name, color, description)| {
-                    label_lists::LabelObject::new(id, Some(group), name, color, description, false)
-                })
-                .collect(),
-        ))
+        Ok(super::work_items::create::Label::connection(rows))
     }
 
     async fn milestones(
@@ -361,10 +370,13 @@ impl GroupObject {
             Some(MilestoneStateEnum::Closed) => Some("closed"),
             _ => None,
         };
-        let rows: Vec<serde_json::Value> = sqlx::query_scalar(
-            "SELECT m.data FROM milestone_details m
-             JOIN namespaces n ON n.id=$1 JOIN namespaces g ON g.id=m.group_id
+        let rows: Vec<(serde_json::Value, String)> = sqlx::query_as(
+            "SELECT m.data,coalesce(p.owner||'/'||p.name,g.full_path) FROM milestone_details m
+             JOIN namespaces n ON n.id=$1
+             LEFT JOIN namespaces g ON g.id=m.group_id
+             LEFT JOIN forge_visible_projects($6) p ON $3 AND p.id=m.project_id
              WHERE (g.id=n.id OR ($2 AND n.traversal_ids @> ARRAY[g.id])
+              OR (p.id IS NOT NULL AND forge_project_in_group(p.id,n.id))
               OR ($3 AND g.traversal_ids @> ARRAY[n.id] AND
                    (g.visibility='public' OR (g.visibility='internal' AND forge_can_read_internal($6))
                     OR EXISTS(SELECT FROM namespace_membership a WHERE a.namespace_id=g.id AND a.actor=$6))))
@@ -384,9 +396,7 @@ impl GroupObject {
         Ok(MilestoneConnection {
             nodes: rows
                 .iter()
-                .filter_map(|row| {
-                    label_lists::cards::CardMilestone::from_data(&self.0.full_path, row)
-                })
+                .filter_map(|(row, path)| label_lists::cards::CardMilestone::from_data(path, row))
                 .collect(),
         })
     }
