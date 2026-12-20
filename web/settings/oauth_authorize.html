@@ -33,13 +33,15 @@
 <div>
 <form method="post" action="/oauth/authorize" class="gl-inline-block gl-pr-3">
 {fields}
-<button data-testid="authorization-button" name="decision" value="authorize" type="submit" class="gl-button btn btn-md btn-confirm"><span class="gl-button-text">
+<input type="hidden" name="decision" value="authorize">
+<button data-testid="authorization-button" type="submit" class="gl-button btn btn-md btn-confirm"><span class="gl-button-text">
 Authorize {name}
 </span></button>
 </form>
 <form method="post" action="/oauth/authorize" class="gl-inline-block">
 {fields}
-<button name="decision" value="deny" type="submit" class="gl-button btn btn-md btn-default"><span class="gl-button-text">
+<input type="hidden" name="decision" value="deny">
+<button type="submit" class="gl-button btn btn-md btn-default"><span class="gl-button-text">
 Cancel
 </span></button>
 </form>

@@ -69,6 +69,10 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
     assert_eq!(status, 200, "{body}");
     let rendered: Value = serde_json::from_str(&body).unwrap();
     let html = rendered["html"].as_str().unwrap();
+    assert!(
+        html.starts_with(r#"<div class="file-content js-markup-content md">"#),
+        "{html}"
+    );
     assert!(html.contains("<h1>Synthetic heading</h1>"), "{html}");
     assert!(html.contains("<a href=\"./guide.md\">guide</a>"), "{html}");
     assert!(

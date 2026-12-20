@@ -230,7 +230,7 @@ fn blob_file_type(path: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn blob_language(path: &str) -> Option<&'static str> {
+pub(in crate::v4) fn blob_language(path: &str) -> Option<&'static str> {
     if markdown::supports_path(path) {
         return Some("markdown");
     }

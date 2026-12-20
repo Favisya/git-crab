@@ -57,18 +57,20 @@ pub(super) struct WikiPageMeta {
 }
 
 impl WikiPageMeta {
-    fn new((id, title, subscribed): (i64, String, bool)) -> Self {
-        Self {
+    async fn new(req: &ApiRequest, (id, title, subscribed): (i64, String, bool)) -> Result<Self> {
+        let (award_emoji, discussions, allowed, internal) =
+            super::work_items::detail::notes::wiki::read(req, id).await?;
+        Ok(Self {
             id: ID(format!("{PREFIX}{id}")),
             title,
             subscribed,
-            award_emoji: AwardEmojiConnection::new(false, false),
+            award_emoji,
             user_permissions: WikiPagePermissions {
-                mark_note_as_internal: false,
-                award_emoji: false,
+                mark_note_as_internal: internal,
+                award_emoji: allowed,
             },
-            discussions: DiscussionConnection::empty(),
-        }
+            discussions,
+        })
     }
 }
 pub(super) async fn read(
@@ -83,7 +85,10 @@ pub(super) async fn read(
     let row = crate::v4::wiki::metadata(&req.app, &req.headers, project.number(), &slug)
         .await
         .map_err(graphql_error)?;
-    Ok(row.map(WikiPageMeta::new))
+    match row {
+        Some(row) => WikiPageMeta::new(req, row).await.map(Some),
+        None => Ok(None),
+    }
 }
 #[derive(InputObject)]
 pub(super) struct WikiPageSubscribeInput {
@@ -107,7 +112,7 @@ pub(super) async fn subscribe(
         .await
         .map_err(graphql_error)?;
     Ok(WikiPageSubscribePayload {
-        wiki_page: WikiPageMeta::new((input.id.0, title, input.subscribed)),
+        wiki_page: WikiPageMeta::new(req, (input.id.0, title, input.subscribed)).await?,
         errors: vec![],
         client_mutation_id: input.client_mutation_id,
     })

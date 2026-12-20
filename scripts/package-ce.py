@@ -1,6 +1,7 @@
 """Reproduce the embedded GitLab CE browser distribution from the pinned Omnibus image."""
 
 import argparse
+import csv
 import hashlib
 import io
 import json
@@ -42,6 +43,18 @@ def check(archive):
             raise ValueError("Unexpected CE archive contents")
         for name, expected in files.items():
             verify(name, package.read(name), expected)
+        entries = json.loads(package.read("provenance/rspack.json"))["entrypoints"]
+        with (ROOT / "tests/fixtures/ce-19.6.2/ce-web-routes.tsv").open(encoding="utf-8", newline="") as routes:
+            for page in csv.DictReader(routes, delimiter="\t"):
+                if page["kind"] != "upstream":
+                    raise ValueError(f"Expected a CE page for {page['path']}")
+                entry = page["action"] if page["entry"] == "=" else page["entry"]
+                if entry == "-":
+                    continue
+                key = "pages." + entry.replace("/", ".")
+                for asset in entries[key]["assets"]:
+                    if asset.endswith((".js", ".css")) and "assets/webpack/" + asset not in files:
+                        raise ValueError(f"Missing {key} dependency: {asset}")
 
 
 def build(container):

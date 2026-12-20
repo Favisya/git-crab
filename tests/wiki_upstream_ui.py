@@ -10,10 +10,94 @@ import smoke
 from work_item_session import password, sign_in
 
 
+def discussions(page, base, project, owner, outsider):
+    def graphql(actor, query, variables=None, denied=False):
+        status, content = smoke.api(
+            base, "/api/graphql", "Bearer " + actor if actor else None, "POST",
+            {"query": query, "variables": variables or {}},
+        )
+        result = json.loads(content)
+        assert status == 200 and bool(result.get("errors")) == denied, (status, result)
+        if denied:
+            assert "permission" in result["errors"][0]["message"], result
+        return result.get("data")
+
+    query = """query Wiki($project:ProjectID!) {
+      wikiPage(projectId:$project, slug:"Home") {
+        id
+        awardEmoji { nodes { name } }
+        userPermissions { markNoteAsInternal }
+        discussions { nodes { id resolved notes { nodes { id body internal } } } }
+      }
+    }"""
+    variables = {"project": f"gid://gitlab/Project/{project['id']}"}
+    notes = page.get_by_test_id("wiki-note-content")
+    form = page.get_by_test_id("wiki-note-comment-form")
+    expect(form).to_be_visible()
+    form.get_by_test_id("note-textarea").fill("Read **this** first")
+    form.get_by_test_id("wiki-note-comment-button").click()
+    expect(notes.locator("strong")).to_have_text("this")
+    thumbs_up = page.locator('.wiki-comments [data-emoji-name="thumbsup"]')
+    with page.expect_response(lambda response: "/api/graphql" in response.url and "awardEmojiToggle" in (
+        response.request.post_data or ""
+    )):
+        thumbs_up.click()
+    expect(thumbs_up.locator(".js-counter")).to_have_text("1")
+    page.reload()
+    expect(thumbs_up.locator(".js-counter")).to_have_text("1")
+    expect(notes).to_have_text("Read this first")
+    page.get_by_test_id("wiki-note-edit-button").click()
+    edit = form.filter(has=page.get_by_test_id("wiki-note-save-button"))
+    edit.get_by_test_id("note-textarea").fill("Edited public comment")
+    edit.get_by_test_id("wiki-note-save-button").click()
+    expect(notes).to_have_text("Edited public comment")
+    page.get_by_test_id("wiki-note-reply-button").click()
+    edit.get_by_test_id("note-textarea").fill("A reply")
+    edit.get_by_test_id("wiki-note-save-button").click()
+    expect(notes).to_have_count(2)
+    expect(notes.filter(has_text="A reply")).to_be_visible()
+    page.get_by_test_id("wiki-internal-note-checkbox").click()
+    form.get_by_test_id("note-textarea").fill("Member-only note")
+    form.get_by_test_id("wiki-note-comment-button").click()
+    expect(notes.filter(has_text="Member-only note")).to_be_visible()
+    saved = graphql(owner, query, variables)["wikiPage"]
+    assert saved["awardEmoji"]["nodes"] == [{"name": "thumbsup"}], saved
+    public, private = saved["discussions"]["nodes"]
+    assert [n["body"] for n in public["notes"]["nodes"]] == ["Edited public comment", "A reply"]
+    assert private["notes"]["nodes"][0]["internal"]
+    for actor in (None, outsider):
+        visible = graphql(actor, query, variables)["wikiPage"]
+        assert not visible["userPermissions"]["markNoteAsInternal"]
+        assert visible["discussions"]["nodes"] == [public], visible
+
+    # A known internal discussion or note ID never confers access to it.
+    graphql(outsider, """mutation ($input: CreateNoteInput!) {
+        createNote(input:$input) { note { id } }
+    }""", {"input": {"noteableId": saved["id"], "body": "Untrusted", "discussionId": private["id"]}}, denied=True)
+    graphql(outsider, """mutation ($input: AwardEmojiToggleInput!) {
+        awardEmojiToggle(input:$input) { toggledOn }
+    }""", {"input": {"awardableId": private["notes"]["nodes"][0]["id"], "name": "heart"}}, denied=True)
+    graphql(outsider, """mutation ($input: UpdateNoteInput!) {
+        updateNote(input:$input) { note { id } }
+    }""", {"input": {"id": public["notes"]["nodes"][0]["id"], "body": "Unauthorized edit"}}, denied=True)
+    graphql(owner, """mutation ($id:DiscussionID!) {
+        discussionToggleResolve(input:{id:$id, resolve:true}) { discussion { resolved } }
+    }""", {"id": public["id"]})
+    assert graphql(owner, query, variables)["wikiPage"]["discussions"]["nodes"][0]["resolved"]
+    page.reload()
+    private_note = page.get_by_test_id("wiki-note-parent").filter(has_text="Member-only note")
+    private_note.get_by_test_id("wiki-note-more-actions").click()
+    page.get_by_test_id("wiki-note-delete-button").click()
+    page.get_by_role("button", name="Delete comment", exact=True).last.click()
+    expect(private_note).to_have_count(0)
+    assert len(graphql(owner, query, variables)["wikiPage"]["discussions"]["nodes"]) == 1
+
+
 def exercise(root, env):
     with smoke.cluster(root, env) as dsn:
         env = env | {"DATABASE_URL": dsn}
         owner_token = smoke.run(smoke.BINARY, "create-user", "editor", env=env).stdout.decode().strip()
+        outsider_token = smoke.run(smoke.BINARY, "create-user", "outsider", env=env).stdout.decode().strip()
         owner_auth = smoke.auth("editor", owner_token)
         secret = password(env, "editor")
         with smoke.application(root, env) as base, sync_playwright() as playwright:
@@ -57,6 +141,7 @@ def exercise(root, env):
 
             sign_in(page, base, "editor", secret)
             page.goto(wiki)
+            discussions(page, base, project, owner_token, outsider_token)
             page.get_by_test_id("wiki-more-dropdown").get_by_test_id("base-dropdown-toggle").click()
             page.get_by_test_id("page-new-button").click()
             title = page.get_by_test_id("wiki-title-textbox")
@@ -108,4 +193,4 @@ def exercise(root, env):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="forge-wiki-ui-") as scratch:
         exercise(Path(scratch), os.environ.copy())
-    print("PASS: upstream CE wiki browse, create, edit, real Git clone, authorization, deletion and Confluence")
+    print("PASS: upstream CE wiki browse, create, edit, threaded notes, reactions, real Git clone, authorization, deletion and Confluence")

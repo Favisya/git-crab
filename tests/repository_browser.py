@@ -147,6 +147,12 @@ def exercise(root):
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.goto(url)
+            sidebar = page.get_by_test_id("project-page-sidebar")
+            expect(sidebar.get_by_role("link", name="README", exact=True)).to_have_attribute(
+                "href", urlsplit(url).path + "/-/blob/main/README.md"
+            )
+            expect(sidebar.get_by_role("link", name="Add LICENSE")).to_have_count(0)
+            expect(sidebar).not_to_contain_text("Project Storage")
             menu = page.get_by_test_id("code-dropdown")
             menu.get_by_role("button", name="Code").click()
             expect(menu.locator("input#copy-http-url-input")).to_have_value(project.http_url_to_repo)
@@ -168,7 +174,8 @@ def exercise(root):
             page.goto(url)
             table = page.get_by_test_id("file-tree-table")
             expect(table.get_by_role("link", name="docs", exact=True)).to_be_visible()
-            expect(page.get_by_test_id("blob-viewer-content").get_by_role("heading", name="Read me")).to_be_visible()
+            readme = page.get_by_test_id("blob-viewer-content").locator(".file-content.js-markup-content.md")
+            expect(readme.get_by_role("heading", name="Read me")).to_be_visible()
             expect(table.get_by_text("Add README and docs").first).to_be_visible()
             table.get_by_role("link", name="Add README and docs").first.click()
             expect(page).to_have_url(url + "/-/commit/" + old)
@@ -227,6 +234,11 @@ def exercise(root):
             with browser.new_context(locale="en-US", extra_http_headers={"Authorization":git_auth}) as writer:
                 first = writer.new_page()
                 first.on("pageerror", lambda exc: errors.append(str(exc)))
+                first.goto(url)
+                sidebar = first.get_by_test_id("project-page-sidebar")
+                expect(sidebar).to_contain_text("Project Storage")
+                sidebar.get_by_role("link", name="Add LICENSE").click()
+                expect(first.get_by_test_id("file-name-field")).to_have_value("LICENSE")
                 first.goto(url)
                 first.get_by_test_id("ref-dropdown-container").get_by_test_id("base-dropdown-toggle").click()
                 first.get_by_test_id("listbox-search-input").fill("unUsually")

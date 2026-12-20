@@ -318,6 +318,19 @@ pub(crate) async fn show(
                 "templates":templates,"format-options":{"Markdown":"markdown","RDoc":"rdoc","AsciiDoc":"asciidoc","Org":"org"},
                 "is-page-template":slug.starts_with("templates/"),"is-page-historical":false,"noteable-type":"Wiki","markdown-preview-path":preview,
                 "sign-in-path":"/users/sign_in?redirect_to_referer=yes","register-path":"/users/sign_up","report-abuse-path":"/-/abuse_reports/add_category"});
+            if !repo.actor.is_empty() {
+                let (id, display_name): (i64, String) = sqlx::query_as(
+                    "SELECT api_id,coalesce(display_name,username) FROM accounts WHERE username=$1",
+                )
+                .bind(&repo.actor)
+                .fetch_one(&mut *db)
+                .await
+                .map_err(internal)?;
+                let mut user = crate::v4::profiles::basic(app, id, &repo.actor);
+                user["name"] = json!(display_name);
+                user["path"] = json!(format!("/{}", repo.actor));
+                data["current-user-data"] = user;
+            }
             if slug.starts_with("templates/") {
                 let template = url::form_urlencoded::Serializer::new(String::new())
                     .append_pair("selected_template_slug", slug)

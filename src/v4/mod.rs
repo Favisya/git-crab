@@ -141,8 +141,19 @@ use serde_json::{Value, json};
 use url::Url;
 use uuid::Uuid;
 
+// CE's diff view sends this counter whenever a signed-in user changes
+// preferences. Acknowledge it without storing or forwarding telemetry.
+async fn ignore_usage_event(State(app): State<App>, headers: HeaderMap) -> WebResult<StatusCode> {
+    identify_v4(&app.db, &headers).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn routes(app: App) -> Router<App> {
     Router::new()
+        .route(
+            "/usage_data/increment_unique_users",
+            axum::routing::post(ignore_usage_event),
+        )
         .route("/projects/{id}/events", get(events::list))
         .merge(templates::routes())
         .merge(profile_emails::api_routes())

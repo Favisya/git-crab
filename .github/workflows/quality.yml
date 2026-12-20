@@ -50,7 +50,7 @@ jobs:
               deny.toml) dependencies=true ;;
               tests/*.py) rust=true python=true ;;
               ruff.toml) python=true ;;
-              scripts/package-ce.py|scripts/ce-*-assets.json|web/ce.zip) rust=true frontend=true ;;
+              scripts/package-ce.py|scripts/ce-*-assets.json|web/ce.zip|tests/fixtures/ce-*/ce-web-routes.tsv) rust=true frontend=true ;;
               frontend/*) frontend=true ;;
               src/*|interop/*|migrations/*|tests/*|web/*) rust=true ;;
               *) rust=true dependencies=true python=true frontend=true ;;

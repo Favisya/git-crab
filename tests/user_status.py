@@ -189,7 +189,8 @@ def check(base, username, token, password, dsn=None, peer_password=None):
             and response.request.method == "PATCH"
         ) as update:
             menu_status.get_by_role("button", name="Set status", exact=True).click()
-        assert update.value.ok and update.value.json()["message"] == message
+        # CE immediately reloads the document on success. Read the stored status independently.
+        assert update.value.ok
         expect(menu_status).not_to_be_visible()
         assert request("/user/status")[1]["message"] == message
 

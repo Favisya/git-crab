@@ -32,6 +32,16 @@ mod stock_overview;
 pub(crate) mod stock_pipeline;
 pub(crate) mod stock_shell;
 
+fn human_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
 pub(crate) fn guest(headers: &HeaderMap) -> &'static str {
     if headers.contains_key(header::AUTHORIZATION) || headers.contains_key("private-token") {
         ""
@@ -696,8 +706,21 @@ pub(crate) async fn browse(
         }
     }
     if matches!(kind, "new" | "edit") && stock_shell::enabled(app) {
-        return stock_editor::page(app, headers, &info, &repo, reference, path, kind == "edit")
-            .await;
+        let new_name = (kind == "new").then(|| {
+            query
+                .find_map(|(key, value)| (key == "file_name").then_some(value))
+                .unwrap_or_default()
+        });
+        return stock_editor::page(
+            app,
+            headers,
+            &info,
+            &repo,
+            reference,
+            path,
+            new_name.as_deref(),
+        )
+        .await;
     }
     Err(missing())
 }

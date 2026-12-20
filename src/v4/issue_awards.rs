@@ -188,7 +188,7 @@ static EMOJI: std::sync::LazyLock<EmojiCatalog> = std::sync::LazyLock::new(|| {
         .expect("checked-in CE emoji catalog")
 });
 
-fn canonical_name(input: &str) -> Option<&str> {
+pub(super) fn canonical_name(input: &str) -> Option<&str> {
     let name = EMOJI.aliases.get(input).map_or(input, String::as_str);
     EMOJI.glyphs.contains_key(name).then_some(name)
 }

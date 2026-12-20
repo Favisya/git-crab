@@ -665,13 +665,17 @@ impl View {
         let review_id = self.row.api_id;
         let iid = self.row.iid;
         let status = self.state();
-        let (archived, writable): (bool, bool) = sqlx::query_as(
-            "SELECT archived, NOT archived AND deletion_marked_at IS NULL AND NOT forge_group_pending_deletion(namespace_id) FROM projects WHERE id=$1",
+        let (archived, writable, author_name): (bool, bool, String) = sqlx::query_as(
+            "SELECT p.archived, NOT p.archived AND p.deletion_marked_at IS NULL
+                AND NOT forge_group_pending_deletion(p.namespace_id),
+                coalesce(a.display_name,a.username)
+             FROM projects p JOIN accounts a ON a.api_id=$2 WHERE p.id=$1",
         )
-            .bind(self.project.id)
-            .fetch_one(&app.db)
-            .await
-            .map_err(internal)?;
+        .bind(self.project.id)
+        .bind(self.row.author_id)
+        .fetch_one(&app.db)
+        .await
+        .map_err(internal)?;
         let editable = writable
             && !self.row.historical
             && !self.repo.actor.is_empty()
@@ -682,25 +686,22 @@ impl View {
             );
         let can_award_emoji = writable && !self.repo.actor.is_empty();
         let description = description_html(&self.row.description, self.tracker.as_ref(), editable);
-        let branches = |label: &str, branch: Option<String>| match branch {
-            Some(url) => format!(
-                r#"<a href="{}"><code>{}</code></a>"#,
-                escape(&url),
-                escape(label)
-            ),
-            None => format!("<code>{}</code>", escape(label)),
-        };
-        let source_link = branches(
-            &self.row.source_branch,
-            source
-                .as_ref()
-                .map(|name| self.branch_url(app, name, "tree", &self.row.source_branch))
-                .transpose()?,
-        );
-        let target_link = branches(
-            &self.row.target_branch,
-            Some(self.branch_url(app, &self.project_path, "tree", &self.row.target_branch)?),
-        );
+        let author = escape(&self.row.author);
+        let author_name = escape(&author_name);
+        let source_branch = escape(&self.row.source_branch);
+        let target_branch = escape(&self.row.target_branch);
+        let target_url =
+            escape(&self.branch_url(app, &self.project_path, "tree", &self.row.target_branch)?);
+        let source_url = source
+            .as_ref()
+            .map(|name| self.branch_url(app, name, "tree", &self.row.source_branch))
+            .transpose()?
+            .map(|url| format!(r#" href="{}""#, escape(&url)))
+            .unwrap_or_default();
+        let created = self.row.created_at;
+        let created_title = created.format("%b %-d, %Y %-I:%M%P");
+        let created_date = created.format("%b %-d, %Y");
+        let created_at = created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let note_count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM review_comments WHERE review_id=$1")
                 .bind(self.row.id)
@@ -770,7 +771,12 @@ impl View {
             let link_extra = if *tab == "diffs" {
                 format!(r#" data-gid="gid://gitlab/MergeRequest/{review_id}" data-preparing="false""#)
             } else { String::new() };
-            format!(r##"<li class="{tab}-tab{active}" data-testid="{tab}-tab"><a href="{}" data-action="{action}" data-target="#{tab}"{toggle}{current}>{label} <span class="gl-badge badge-neutral badge-pill"><span class="{class}"{link_extra}>{}</span></span></a></li>"##,escape(href),escape(&count))
+            let (class_extra, id) = if *tab == "diffs" {
+                (" js-diffs-tab", r#" id="diffs-tab""#)
+            } else {
+                ("", "")
+            };
+            format!(r##"<li class="{tab}-tab{active}{class_extra}"{id} data-testid="{tab}-tab"><a href="{}" data-action="{action}" data-target="#{tab}"{toggle}{current}>{label} <span class="gl-badge badge badge-pill badge-neutral"><span class="gl-badge-content"><span class="{class}"{link_extra}>{}</span></span></span></a></li>"##,escape(href),escape(&count))
         }).collect::<String>();
         let note_poll_path = format!(
             "/{}/noteable/merge_request/{review_id}/notes",
@@ -865,15 +871,22 @@ impl View {
             "clipboard_text":format!("{}!{iid}",self.project_path),"show_lock":false,
         }).to_string());
         let path = escape(path);
+        // CE projects/merge_requests/{_mr_title,_mr_box,_page}.html.haml.
         let body = format!(
-            r#"
+            r##"
 <div class="merge-request" data-mr-action="{action}" data-project-path="{project_path}" data-url="{path}.json">
-  <div class="detail-page-header gl-flex gl-items-center gl-pt-3 gl-gap-3">
-    <h1 class="title gl-heading-1 gl-self-center gl-mb-0 gl-flex-1" data-testid="title-content">{title}</h1>
-    {checkout}
-    <div class="js-mr-title-actions" data-project-path="{project_path}" data-iid="{iid}" data-id="{review_id}"
-      data-can-update="{can_edit}" data-edit-path="{path}/edit" data-is-signed-in="{signed_in}"
-      data-code-dropdown="{dropdown}" data-more-dropdown="{actions}"></div>
+  <div class="detail-page-header gl-flex gl-pt-3 gl-gap-3 gl-flex-wrap gl-mb-3 @sm/panel:gl-flex-nowrap @sm/panel:gl-mb-0 is-merge-request">
+    <h1 class="title gl-heading-1 gl-self-center gl-mb-0 gl-flex-1 gl-wrap-anywhere" data-testid="title-content">{title}</h1>
+    <div class="gl-flex gl-flex-row gl-gap-3 gl-w-full js-issuable-actions @sm/panel:gl-w-auto">
+      {checkout}
+      <div class="js-mr-title-actions" data-project-path="{project_path}" data-iid="{iid}" data-id="{review_id}"
+        data-can-update="{can_edit}" data-edit-path="{path}/edit" data-is-signed-in="{signed_in}"
+        data-code-dropdown="{dropdown}" data-more-dropdown="{actions}"></div>
+      <button class="gl-button btn btn-md btn-default btn-icon gl-h-fit gutter-toggle js-sidebar-toggle @lg/panel:!gl-hidden" type="button">
+        <svg class="s16 gl-icon gl-button-icon" data-testid="chevron-double-lg-left-icon"><use href="{icons}#chevron-double-lg-left"></use></svg>
+        <span class="gl-button-text"><span class="gl-sr-only">Expand sidebar</span></span>
+      </button>
+    </div>
   </div>
   <div id="js-review-drawer" data-new-comment-template-paths="[]" data-diffs-path="{path}/diffs"></div>
   <script class="js-sidebar-options" type="application/json">{sidebar_options}</script>
@@ -881,14 +894,21 @@ impl View {
   <div class="merge-request-details issuable-details" data-id="{project_id}">
     <div class="merge-request-sticky-header-wrapper js-merge-request-sticky-header-wrapper">
       <div class="merge-request-sticky-header gl-border-b">
-        <div class="detail-page-description gl-pt-2 gl-pb-4 gl-flex gl-items-baseline gl-flex-wrap gl-gap-2">
-          <div class="js-mr-header" data-project-path="{project_path}" data-iid="{iid}" data-state="{status}" data-is-draft="{draft}" data-imported="{imported}"></div>
-          {source_link} <span>→</span> {target_link}
+        <div class="detail-page-description gl-pt-2 gl-pb-4 gl-flex gl-items-baseline gl-text-subtle gl-relative gl-whitespace-nowrap gl-flex-wrap is-merge-request @md/panel:gl-flex-nowrap">
+          <div class="js-mr-header" data-hidden="false" data-project-path="{project_path}" data-iid="{iid}" data-state="{status}" data-is-draft="{draft}" data-imported="{imported}"></div>
+          <a class="gl-my-0 gl-ml-1 gl-mr-2 gl-hidden gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap gl-font-bold gl-text-default merge-request-sticky-title gl-flex-shrink-0" aria-hidden="true" href="#top">{title}</a>
+          <div class="merge-request-author-container"><a class="author-link gl-text-link gl-font-bold gl-mr-2 js-user-link" data-user-id="{author_id}" data-username="{author}" data-name="{author_name}" data-testid="author-link" href="/{author}"><span class="author">{author_name}</span></a>requested to merge </div>
+          <a title="{source_branch}" class="ref-container gl-inline-block gl-truncate gl-ml-2 gl-flex-[0_999_auto] !gl-min-w-[6ch]"{source_url}>{source_branch}</a>
+          <button class="gl-button btn btn-icon btn-sm btn-default btn-default-tertiary gl-inline-block gl-mx-1 js-source-branch-copy" title="Copy branch name &lt;kbd class='flat gl-ml-2' aria-hidden=true&gt;b&lt;/kbd&gt;" aria-keyshortcuts="b" aria-label="Copy branch name" aria-live="polite" data-toggle="tooltip" data-placement="bottom" data-container="body" data-html="true" data-clipboard-text="{source_branch}" type="button"><svg class="s16 gl-icon gl-button-icon" data-testid="copy-to-clipboard-icon"><use href="{icons}#copy-to-clipboard"></use></svg></button>
+          into <a title="{target_branch}" class="ref-container gl-inline-block gl-truncate gl-flex-initial gl-mx-2" href="{target_url}">{target_branch}</a>
+          <time class="js-timeago gl-inline-block" title="{created_title}" datetime="{created_at}" tabindex="0" aria-label="{created_title}" data-toggle="tooltip" data-placement="top" data-container="body">{created_date}</time>
         </div>
-        <div class="merge-request-tabs-container gl-flex gl-justify-between gl-gap-2">
+        <div class="merge-request-tabs-container gl-flex gl-justify-between gl-relative gl-gap-2 is-merge-request js-tabs-affix">
           <ul class="merge-request-tabs nav-tabs nav nav-links gl-flex gl-flex-nowrap gl-m-0 gl-p-0 gl-border-0 gl-w-full">{tabs}</ul>
-          <div id="js-vue-discussion-counter" data-blocks-merge="{blocks_merge}"></div>
-          <div id="js-submit-review-button"></div>
+          <div class="merge-request-tabs-actions gl-flex gl-flex-wrap gl-items-center gl-gap-3">
+            <div id="js-vue-discussion-counter" data-blocks-merge="{blocks_merge}"></div>
+            <div id="js-submit-review-button"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -897,7 +917,7 @@ impl View {
       <div id="notes" class="tab-pane notes voting_notes{notes_active}">
         <div class="merge-request-overview">
           <section class="issuable-discussion js-vue-notes-event">
-            <div class="detail-page-description">{description}</div>
+            <div class="detail-page-description gl-pb-0">{description}</div>
             <div class="emoji-block emoji-list-container js-noteable-awards">
               <div class="gl-flex gl-flex-wrap gl-justify-between gl-pt-3">
                 <div id="js-vue-awards-block" data-path="/api/v4/projects/{project_id}/merge_requests/{iid}/award_emoji"
@@ -941,7 +961,8 @@ impl View {
   </div>
 </div>
 <div id="js-reviewer-drawer-portal"></div>
-"#,
+"##,
+            author_id = self.row.author_id,
             draft = self.row.draft,
             imported = self.row.historical,
             blocks_merge = self.project.require_resolved_discussions,

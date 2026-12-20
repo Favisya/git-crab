@@ -41,7 +41,14 @@ pub(in crate::v4::graphql) async fn set(
         .ok()
         .filter(|n| *n > 0)
         .ok_or_else(|| Error::new(DENIED))?;
-    let errors = apply(request, &input, iid).await.map_err(graphql_error)?;
+    let errors = apply(
+        request,
+        &input,
+        iid,
+        ctx.data::<super::super::cable::Updates>()?,
+    )
+    .await
+    .map_err(graphql_error)?;
     Ok(MergeRequestSetReviewersPayload {
         errors,
         client_mutation_id: input.client_mutation_id,
@@ -52,6 +59,7 @@ async fn apply(
     request: &ApiRequest,
     input: &MergeRequestSetReviewersInput,
     iid: i64,
+    updates: &super::super::cable::Updates,
 ) -> WebResult<Vec<String>> {
     let app = &request.app;
     let (actor, digest) = authenticated_v4(&app.db, &request.headers).await?;
@@ -133,5 +141,7 @@ async fn apply(
         .await?;
     }
     tx.commit().await.map_err(internal)?;
+    // Only committed changes are visible to other open tabs.
+    let _ = updates.send(row.api_id);
     Ok(Vec::new())
 }

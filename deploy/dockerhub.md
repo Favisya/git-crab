@@ -22,7 +22,7 @@ Store the API token printed by `create-user` securely. Open [GitCrab](http://127
 
 Compose stores PostgreSQL and Git repositories in separate named volumes. Keep the project directory, project name and database password stable. `docker compose down` preserves the volumes. The `--volumes` option deletes them. Follow the [backup and restore guide](../docs/operations.md) before upgrades. To pin a tested revision, set `GITCRAB_IMAGE=ruthercode/gitcrab:sha-<full-commit-id>` in `.env`. Run `docker compose pull` and `docker compose up -d --wait` to apply the selected revision.
 
-The image includes the embedded interface and notices under `/usr/share/doc/gitcrab`. To use the full browser package, follow the [CE asset guide](../docs/ce-assets.md) and add the [read-only override](../compose.ce-assets.yaml).
+The image includes the GitLab CE frontend and stores its notices under `/usr/share/doc/gitcrab`. To mount an external asset package, follow the [CE asset guide](../docs/ce-assets.md) and add the [read-only override](../compose.ce-assets.yaml).
 
 ## Publish
 

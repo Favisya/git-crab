@@ -28,8 +28,9 @@ pub(super) async fn page(
     repo: &Repo,
     reference: &str,
     path: &str,
-    edit: bool,
+    new_name: Option<&str>,
 ) -> WebResult<Response> {
+    let edit = new_name.is_none();
     let branch = reference.strip_prefix("refs/heads/").ok_or_else(missing)?;
     if repo.permission < Permission::Write
         || !crate::v4::lifecycle::is_writable(
@@ -99,7 +100,7 @@ pub(super) async fn page(
         (
             String::new(),
             String::new(),
-            json!({"label":"File name","id":"file_name","name":"file_name","value":"","required":true,"placeholder":"Filename","testid":"file-name-field","class":"new-file-name js-file-path-name-input"}),
+            json!({"label":"File name","id":"file_name","name":"file_name","value":new_name,"required":true,"placeholder":"Filename","testid":"file-name-field","class":"new-file-name js-file-path-name-input"}),
         )
     };
     let suggested = format!(
@@ -246,7 +247,10 @@ pub(crate) async fn preview(
         .as_deref()
         .is_some_and(markdown::supports_path)
     {
-        markdown::render(&input.content)
+        format!(
+            r#"<div class="file-content md">{}</div>"#,
+            markdown::render(&input.content)
+        )
     } else {
         format!("<pre><code>{}</code></pre>", escape(&input.content))
     };

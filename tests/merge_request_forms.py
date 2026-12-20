@@ -1,6 +1,7 @@
 """Exercise the CE branch chooser and shared create/edit form with real Git refs."""
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -77,6 +78,18 @@ def exercise(root, env):
             assert updated["title"] == "Updated documentation"
             for key in ["description", "assignee", "labels", "milestone", "source_branch", "target_branch"]:
                 assert created[key] == updated[key], key
+            page.set_viewport_size({"width": 390, "height": 844})
+            summary = page.locator(".merge-request-sticky-header .detail-page-description")
+            expect(summary.get_by_test_id("author-link")).to_have_attribute("href", "/owner")
+            expect(summary).to_contain_text("requested to merge")
+            expect(summary.locator("time.js-timeago[datetime]")).to_be_visible()
+            copy = summary.get_by_role("button", name="Copy branch name")
+            expect(copy).to_have_attribute("data-clipboard-text", "feature/docs")
+            expect(copy).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator(".detail-page-header .js-sidebar-toggle").click()
+            expect(page.get_by_test_id("issuable-sidebar")).not_to_have_class(re.compile("right-sidebar-collapsed"))
+            expect(page.get_by_test_id("sidebar-milestones")).to_contain_text("Launch")
             assert smoke.api(base, path + "/1")[0] in (401, 404)
             code, _ = smoke.api(base, "/api/v4/" + scope, "Bearer " + token, "PUT",
                                 {"visibility": "public", "merge_requests_access_level": "enabled"})

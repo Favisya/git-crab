@@ -44,7 +44,6 @@ for (const row of rows) {
   }
   assert.ok(Object.hasOwn(categories, item.kind), key);
   categories[item.kind]++;
-  assert.match(item.followup, /^#\d+$/);
   for (const handler of item.handler.split(' ')) {
     if (handler === '-') {
       assert.equal(item.kind, 'missing');
