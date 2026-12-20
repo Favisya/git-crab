@@ -203,6 +203,10 @@ pub(super) async fn group(ctx: &Context<'_>, full_path: ID) -> Result<Option<Gro
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "CE group query arguments are part of the GraphQL schema"
+)]
 #[Object(name = "Group")]
 impl GroupObject {
     #[graphql(complexity = "50 + child_complexity")]

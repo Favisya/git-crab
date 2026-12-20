@@ -172,7 +172,8 @@ async fn history(
 ) -> Result<Response, Failure> {
     let (_, digest, mut tx) = admin(&app, &headers, &uri).await?;
     let hook = get_hook(&mut tx, id, false).await?;
-    let events: Vec<(i64, DateTime<Utc>, f64, String, Option<String>)> = sqlx::query_as(
+    type HookEvent = (i64, DateTime<Utc>, f64, String, Option<String>);
+    let events: Vec<HookEvent> = sqlx::query_as(
         "SELECT id,created_at,execution_duration,response_status,coalesce(request_data->>'event_name',request_data->>'object_kind')
          FROM system_webhook_events WHERE hook_id=$1 ORDER BY id DESC LIMIT 100",
     ).bind(id).fetch_all(&mut *tx).await.map_err(internal)?;

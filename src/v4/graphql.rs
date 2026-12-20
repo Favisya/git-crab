@@ -1401,6 +1401,7 @@ impl ProjectObject {
         mr_list::by_iid(ctx, self, &iid).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn pipelines(
         &self,
         ctx: &Context<'_>,
