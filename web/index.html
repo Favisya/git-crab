@@ -323,43 +323,6 @@
         <p>The tag will remain in the repository.</p><button id="delete-release-confirm" type="button">Confirm release deletion</button>
       </details>
     </section>
-    <section id="issues-view" class="work-items" data-testid="work-item-router-view" hidden>
-      <div class="work-heading"><h2><span data-work-en="Work items">Задачи</span></h2><div class="work-row"><details class="work-overflow"><summary aria-label="More actions">⋯</summary><div><a id="manage-labels"><span data-work-en="Labels">Метки проекта</span></a><a id="work-milestones"><span data-work-en="Milestones">Этапы проекта</span></a></div></details><button type="button" id="issue-new" class="work-primary"><span data-work-en="New item">Новая задача</span></button></div></div>
-      <div class="work-views"><span><span data-work-en="All items">Все элементы</span></span></div>
-      <form id="issue-filter" class="work-filter">
-        <div class="work-search"><input type="hidden" name="state" value="opened">
-        <button type="button" id="issue-state-chip" class="work-state-select" aria-expanded="false"><span>State</span><span>is</span><span id="issue-state-name">Open</span></button>
-        <div id="issue-state-menu" class="gl-filtered-search-suggestion-list" hidden></div>
-        <input type="search" name="search" data-testid="filtered-search-term-input" aria-label="Search issues">
-        <button type="button" id="issue-clear" data-testid="filtered-search-clear-button" aria-label="Clear"><span data-testid="clear-icon">×</span></button><button type="submit" data-testid="search-button" aria-label="Search">⌕</button></div>
-        <details id="work-filters"><summary><span data-work-en="Display">Фильтры</span></summary><div>
-        <label><span data-work-en="Label">Фильтр по меткам</span><input name="labels"></label>
-        <label><span data-work-en="Assignee">По исполнителю</span><select name="assignee_id"><option value="">All</option><option value="Any">Any</option><option value="None">None</option></select></label>
-        <label><span data-work-en="Milestone">По этапу</span><select name="milestone_id"><option value="">All</option><option value="Any">Any</option><option value="None">None</option></select></label>
-        <label><span data-work-en="Sort by">Сортировка</span><select name="sort"><option value="created_date">Created date</option><option value="updated_desc">Updated date</option><option value="created_asc">Oldest created</option><option value="updated_asc">Oldest updated</option></select></label>
-        <button><span data-work-en="Apply">Применить</span></button></div></details>
-      </form>
-      <p id="issue-count" aria-live="polite"></p><ul id="issue-list"></ul>
-      <div id="work-empty" hidden><img src="/assets/work-item-empty.svg" alt="" width="144" height="144"><h3><span data-work-en="No results found">Ничего не найдено</span></h3><p><span data-work-en="To widen your search, change or remove filters above.">Чтобы расширить поиск, измените или удалите фильтры.</span></p></div>
-      <div class="work-page-footer"><button id="more-issues" hidden><span data-work-en="Show more">Ещё задачи</span></button><select id="issue-page-size" aria-label="Items per page"><option value="20">Show 20 items</option><option value="50">Show 50 items</option><option value="100">Show 100 items</option></select></div>
-    </section>
-    <section id="issue-new-view" class="work-items" hidden><div id="work-create-panel"><div class="work-heading"><h2 id="work-dialog-title"><span data-work-en="New issue">Новая задача</span></h2><a id="work-full-page" data-testid="new-work-item-modal-link" hidden><span data-work-en="Open in full page">Открыть на отдельной странице</span></a></div>
-    <form id="issue-create" class="work-form" >
- <div class="work-fields"><label class="work-type"><span data-work-en="Type">Тип</span><select name="issue_type" data-testid="work-item-types-select"><option value="issue" data-work-en="Issue">Задача</option><option value="task" data-work-en="Task">Подзадача</option><option value="incident" data-work-en="Incident">Инцидент</option></select></label>
- <label><span data-work-en="Title (required)">Название задачи</span><input name="title" data-testid="work-item-title-input" required maxlength="255"></label>
- <label class="work-description-label" for="issue-create-description"><span data-work-en="Description">Описание задачи</span></label>
- <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-create-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Issue description"></textarea>
- <button class="work-editor-preview" type="button"><span data-work-en="Preview">Предпросмотр</span></button><div class="work-preview" hidden></div></div>
- <label class="work-checkbox"><input type="checkbox" name="confidential" data-testid="confidential-checkbox"><span data-work-en="Turn on confidentiality: Limit visibility to project members with at least the Planner role.">Конфиденциальная задача</span></label>
- </div><aside class="work-attributes">
- <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Assignee" disabled><option value="0">Unassigned</option></select></label>
- <label><span data-work-en="Labels">Метки через запятую</span><input name="labels" disabled></label>
- <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Milestone" disabled><option value="0">No milestone</option></select></label>
- <label><span data-work-en="Due date">Срок</span><input name="due_date" type="date"></label>
- </aside>
- <div class="work-form-actions"><button type="submit" class="work-primary" data-testid="create-button"><span data-work-en="Create issue">Создать задачу</span></button><button class="work-cancel" type="button" data-testid="cancel-button"><span data-work-en="Cancel">Отмена</span></button></div>
- </form></div></section>
-    <dialog id="work-dialog" class="work-items" aria-labelledby="work-dialog-title"></dialog>
     <section id="milestones-view" hidden>
       <div class="heading"><h2>Project milestones</h2><button id="milestone-new" hidden>New milestone</button></div>
       <form id="milestone-search" class="toolbar"><label>Milestone state <select name="state" aria-label="Milestone state"><option value="">All</option><option value="active">Active</option><option value="closed">Closed</option></select></label><label>Search milestones <input name="search" type="search"></label><button>Find milestones</button></form>
@@ -388,49 +351,6 @@
       </form>
       <form id="label-search" class="toolbar"><label>Search labels <input name="search" type="search"></label><button>Find labels</button></form>
       <ul id="labels-list" class="panel"></ul><button id="more-labels" hidden>More labels</button>
-    </section>
-    <section id="issue-view" class="work-items" hidden>
-      <dialog id="issue-delete-dialog" data-testid="work-item-confirm-delete" aria-labelledby="issue-delete-title"><h2 id="issue-delete-title" data-work-en="Delete issue">Удалить задачу</h2><p data-work-en="Are you sure you want to delete the issue? This action cannot be reversed.">Удалить задачу? Это действие нельзя отменить.</p><div><button type="button" id="issue-delete-cancel" data-work-en="Cancel">Отмена</button><button type="button" class="work-danger" id="issue-delete-confirm" data-work-en="Delete issue">Удалить задачу</button></div></dialog>
-      <div class="work-heading"><h2 id="issue-title" data-testid="work-item-title"></h2><div class="work-row"><button id="issue-edit" data-testid="work-item-edit-form-button" hidden><span data-work-en="Edit">Изменить задачу</span></button>
-      <details class="work-overflow" id="issue-actions"><summary data-testid="work-item-actions-dropdown" aria-label="Actions">⋯</summary><div><button type="button" id="issue-todo"><span data-work-en="Add a to-do item">Добавить в список дел</span></button><button id="issue-state" data-testid="state-toggle-action" hidden></button><button id="issue-delete" data-testid="delete-action" hidden></button></div></details></div></div>
-      <p id="issue-status"></p>
-      <form id="issue-update" class="work-form" data-testid="work-item-description-wrapper" hidden>
- <div class="work-fields">
- <label><span data-work-en="Title (required)">Название задачи</span><input name="title" data-testid="work-item-title-input" required maxlength="255"></label>
- <label class="work-type"><span data-work-en="Type">Тип</span><select name="issue_type"><option value="issue" data-work-en="Issue">Задача</option><option value="incident" data-work-en="Incident">Инцидент</option></select></label>
- <label class="work-description-label" for="issue-update-description"><span data-work-en="Description">Описание задачи</span></label>
- <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-update-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Issue description"></textarea>
- <button class="work-editor-preview" type="button"><span data-work-en="Preview">Предпросмотр</span></button><div class="work-preview" hidden></div></div>
- <label class="work-checkbox"><input type="checkbox" name="confidential" data-testid="confidential-checkbox"><span data-work-en="Turn on confidentiality: Limit visibility to project members with at least the Planner role.">Конфиденциальная задача</span></label>
- </div><aside class="work-attributes">
- <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Assignee" disabled><option value="0">Unassigned</option></select></label>
- <label><span data-work-en="Labels">Метки через запятую</span><input name="labels" disabled></label>
- <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Milestone" disabled><option value="0">No milestone</option></select></label>
- <label><span data-work-en="Due date">Срок</span><input name="due_date" type="date"></label>
- </aside>
- <div class="work-form-actions"><button type="submit" class="work-primary" data-testid="save-description"><span data-work-en="Save changes">Сохранить задачу</span></button><button class="work-cancel" type="button" data-testid="cancel-button"><span data-work-en="Cancel">Отмена</span></button></div>
- </form>
-      <div class="work-detail-layout"><div class="work-detail-main">
-      <div id="issue-description" data-testid="work-item-description" class="work-prose"></div>
-      <div id="issue-votes" class="work-row"></div>
-      <section id="work-links" class="work-relations" aria-label="Linked items">
-        <div class="work-relations-heading"><button id="work-link-toggle" type="button" aria-expanded="false" disabled><span data-work-en="Linked items">Связанные элементы</span> <span id="work-link-count"></span></button>
-        <button id="work-link-add" type="button" data-testid="link-item-add-button" aria-label="Add item" hidden>＋</button></div>
-        <div id="work-link-contents" hidden><form id="work-link-form" hidden><label><span data-work-en="Add linked item">Добавить связанный элемент</span><input name="target" data-testid="work-item-token-select-input" placeholder="#1" required></label><button type="submit" data-testid="link-work-item-button"><span data-work-en="Add">Добавить</span></button><button type="button" id="work-link-cancel"><span data-work-en="Cancel">Отмена</span></button></form>
-        <ul id="work-link-list" data-testid="work-item-linked-items-list"></ul><p id="work-link-empty" hidden><span data-work-en="No linked items">Связанные элементы отсутствуют</span></p></div></section>
-      <section id="issue-reviews" hidden><h3><span data-work-en="Development">Связанные запросы на слияние</span></h3><ul id="issue-review-list"></ul><button id="more-issue-reviews" hidden><span data-work-en="Show more">Ещё связанные запросы</span></button></section>
-      <div class="work-heading"><h3><span data-work-en="Activity">Обсуждение</span></h3><details id="work-activity"><summary data-testid="work-item-filter">All activity</summary><div></div></details><select id="work-note-sort" aria-label="Sort activity"><option value="asc">Oldest first</option><option value="desc">Newest first</option></select></div>
-      <ul id="issue-notes"></ul><button id="more-notes" hidden><span data-work-en="Show more">Ещё комментарии</span></button>
-      <form id="issue-note" class="new-note" hidden>
-        <label class="work-comment-label" for="issue-note-body"><span data-work-en="Comment">Комментарий к задаче</span></label>
-        <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-note-body" name="body" data-work-markdown-field maxlength="16384" required></textarea><button class="work-editor-preview" type="button"><span data-work-en="Preview">Предпросмотр</span></button><div class="work-preview" hidden></div></div>
-        <div id="issue-note-visibility" hidden>
-          <label><input type="checkbox" name="internal" data-testid="internal-note-checkbox" aria-describedby="issue-note-visibility-hint" disabled><span data-work-en="Make this an internal note">Сделать внутренней заметкой</span></label>
-          <small id="issue-note-visibility-hint" data-work-en="Internal notes are only visible to project members with the role of Reporter or higher">Внутренние заметки видны участникам проекта с ролью Reporter или выше</small>
-        </div>
-        <div class="work-note-buttons"><button type="submit" class="work-primary" data-testid="confirm-button"><span data-work-en="Comment">Добавить комментарий</span></button></div>
-      </form>
-      </div><aside class="work-attributes" id="issue-metadata"></aside></div>
     </section>
     <section id="settings-view" hidden>
       <div id="project-state-actions" class="toolbar" hidden></div>

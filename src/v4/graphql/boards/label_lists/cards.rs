@@ -65,10 +65,10 @@ struct Negated {
 
 #[derive(Clone, Default, InputObject)]
 #[graphql(name = "UnionedIssueFilterInput")]
-struct Unioned {
-    label_names: Option<Vec<String>>,
-    assignee_usernames: Option<Vec<String>>,
-    author_usernames: Option<Vec<String>>,
+pub(in crate::v4::graphql) struct Unioned {
+    pub(in crate::v4::graphql) label_names: Option<Vec<String>>,
+    pub(in crate::v4::graphql) assignee_usernames: Option<Vec<String>>,
+    pub(in crate::v4::graphql) author_usernames: Option<Vec<String>>,
 }
 
 #[derive(Clone, Default, InputObject)]
@@ -351,8 +351,17 @@ pub(in crate::v4::graphql) struct Card {
     description: Option<String>,
     confidential: bool,
     author: PipelineUser,
+    created_at: String,
+    updated_at: String,
     closed_at: Option<String>,
     due_date: Option<String>,
+    start_date: Option<String>,
+    state: &'static str,
+    moved: bool,
+    upvotes: i64,
+    downvotes: i64,
+    user_notes_count: i64,
+    merge_requests_count: i64,
     time_estimate: i64,
     total_time_spent: i64,
     emails_disabled: bool,
@@ -373,6 +382,18 @@ pub(in crate::v4::graphql) struct Card {
 
 #[ComplexObject]
 impl Card {
+    async fn user_discussions_count(&self) -> i64 {
+        self.user_notes_count
+    }
+    async fn human_time_estimate(&self) -> Option<String> {
+        crate::v4::graphql::time_tracking::duration::display(self.time_estimate as i32)
+    }
+    async fn task_completion_status(&self) -> crate::v4::graphql::TaskCompletionStatus {
+        crate::v4::graphql::TaskCompletionStatus::from_description(
+            self.description.as_deref().unwrap_or_default(),
+        )
+    }
+
     async fn reference(&self, full: Option<bool>) -> String {
         if full.unwrap_or_default() {
             format!("{}#{}", self.project_path, self.iid)
@@ -402,8 +423,16 @@ struct StoredCard {
     author_id: i64,
     author: String,
     author_name: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
     closed_at: Option<DateTime<Utc>>,
     due_date: Option<NaiveDate>,
+    is_closed: bool,
+    upvotes: i64,
+    downvotes: i64,
+    note_count: i64,
+    merge_requests_count: i64,
+    time_estimate: i32,
     position: Option<i64>,
     issue_type: String,
     project_path: String,
@@ -440,7 +469,16 @@ impl StoredCard {
             author: PipelineUser::account(app, self.author_id, self.author, self.author_name),
             closed_at: self.closed_at.map(|date| date.to_rfc3339()),
             due_date: self.due_date.map(|date| date.to_string()),
-            time_estimate: 0,
+            created_at: self.created_at.to_rfc3339(),
+            updated_at: self.updated_at.to_rfc3339(),
+            upvotes: self.upvotes,
+            downvotes: self.downvotes,
+            user_notes_count: self.note_count,
+            state: if self.is_closed { "closed" } else { "opened" },
+            start_date: None,
+            moved: false,
+            merge_requests_count: self.merge_requests_count,
+            time_estimate: i64::from(self.time_estimate),
             total_time_spent: 0,
             emails_disabled: false,
             hidden: false,
@@ -478,6 +516,10 @@ impl StoredCard {
 
 const FIELDS: &str = "i.id,i.iid,i.title,i.confidential,i.author_id,i.author,coalesce(author.display_name,author.username) AS author_name,
     CASE WHEN NOT i.description_is_null THEN i.description END AS description,
+    i.created_at,i.updated_at,i.upvotes,i.downvotes,i.note_count,i.is_closed,
+    (SELECT time_estimate FROM issues WHERE id=i.id) AS time_estimate,
+    (SELECT count(*) FROM merge_closing_links l JOIN reviews r ON r.id=l.review_id
+       WHERE l.issue_id=i.id AND forge_merge_requests_available(r.project_id,$1)) AS merge_requests_count,
     i.closed_at,i.due_date,i.issue_type,p.owner || '/' || p.name AS project_path,i.milestone,
     i.assignee_id,i.assignee_name,assigned.display_name AS assignee_display_name,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',l.id,'group_id',l.group_id,'name',l.name,
@@ -552,6 +594,50 @@ pub(in crate::v4::graphql) struct CardCount {
 pub(in crate::v4::graphql) type IssueConnection =
     Connection<OpaqueCursor<i64>, Card, CardCount, EmptyFields>;
 
+#[derive(Clone, Copy, Eq, PartialEq, Enum, Default)]
+pub(in crate::v4::graphql) enum IssueSort {
+    #[default]
+    CreatedDesc,
+    CreatedAsc,
+    UpdatedDesc,
+    UpdatedAsc,
+    DueDateAsc,
+    DueDateDesc,
+    TitleAsc,
+    TitleDesc,
+    PopularityAsc,
+    PopularityDesc,
+    #[graphql(name = "updated_desc")]
+    RecentlyUpdated,
+}
+
+impl IssueSort {
+    fn order(self) -> &'static str {
+        match self {
+            Self::CreatedDesc => "i.created_at DESC",
+            Self::CreatedAsc => "i.created_at ASC",
+            Self::UpdatedDesc | Self::RecentlyUpdated => "i.updated_at DESC",
+            Self::UpdatedAsc => "i.updated_at ASC",
+            Self::DueDateAsc => "i.due_date ASC NULLS LAST",
+            Self::DueDateDesc => "i.due_date DESC NULLS LAST",
+            Self::TitleAsc => "lower(i.title) ASC",
+            Self::TitleDesc => "lower(i.title) DESC",
+            Self::PopularityAsc => "i.upvotes ASC",
+            Self::PopularityDesc => "i.upvotes DESC",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(in crate::v4::graphql) struct IssuePage {
+    pub(in crate::v4::graphql) project: Option<uuid::Uuid>,
+    pub(in crate::v4::graphql) sort: Option<IssueSort>,
+    pub(in crate::v4::graphql) after: Option<String>,
+    pub(in crate::v4::graphql) before: Option<String>,
+    pub(in crate::v4::graphql) first: Option<i32>,
+    pub(in crate::v4::graphql) last: Option<i32>,
+}
+
 pub(in crate::v4::graphql) async fn project_issues(
     ctx: &Context<'_>,
     project: uuid::Uuid,
@@ -559,23 +645,78 @@ pub(in crate::v4::graphql) async fn project_issues(
     after: Option<String>,
     first: Option<i32>,
 ) -> Result<IssueConnection> {
+    let filters = crate::v4::work_items::Filters {
+        iids: iid.into_iter().collect(),
+        ..Default::default()
+    };
+    issues(
+        ctx,
+        filters,
+        IssuePage {
+            project: Some(project),
+            after,
+            first,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+pub(in crate::v4::graphql) async fn issues(
+    ctx: &Context<'_>,
+    filters: crate::v4::work_items::Filters,
+    page: IssuePage,
+) -> Result<IssueConnection> {
     let request = ctx.data::<ApiRequest>()?;
-    connection::query(after,None,first,None, |after: Option<OpaqueCursor<i64>>, _: Option<OpaqueCursor<i64>>, first, _| async move {
-        let mut tx = crate::v4::issues::snapshot(&request.app.db).await.map_err(graphql_error)?;
-        let db_error = |error| graphql_error(internal(error));
-        let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM forge_readable_issues($1,$2) WHERE $3::bigint IS NULL OR iid=$3"
-        ).bind(&request.actor).bind(project).bind(iid).fetch_one(&mut *tx).await.map_err(db_error)?;
-        let (start,end)=window(total,after,None,Some(first.unwrap_or(20).min(PAGE_LIMIT)),None);
-        let rows: Vec<StoredCard> = sqlx::query_as(&format!(
-            "SELECT {FIELDS},NULL::bigint AS position FROM forge_readable_issues($1,$2) i
-             JOIN projects p ON p.id=i.project_id {ACCOUNT_JOINS}
-             WHERE $3::bigint IS NULL OR i.iid=$3 ORDER BY i.created_at DESC,i.id DESC LIMIT $4 OFFSET $5"
-        )).bind(&request.actor).bind(project).bind(iid).bind(end-start).bind(start)
-            .fetch_all(&mut *tx).await.map_err(db_error)?;
-        tx.commit().await.map_err(db_error)?;
-        Ok::<_, Error>(card_page(&request.app,rows,total,start,end))
-    }).await
+    let scope = page.project.map(crate::v4::group_planning::Scope::Project);
+    if scope.is_none() && request.actor.is_empty() {
+        return Err(Error::new(crate::v4::graphql::DENIED));
+    }
+    let look = ctx.look_ahead();
+    let wants_data = look.field("edges").exists()
+        || look.field("nodes").exists()
+        || look.field("pageInfo").exists()
+        || !look.field("count").exists();
+    connection::query(
+        page.after,
+        page.before,
+        page.first,
+        page.last,
+        |after: Option<OpaqueCursor<i64>>, before: Option<OpaqueCursor<i64>>, first, last| async move {
+            let mut tx = crate::v4::issues::snapshot(&request.app.db)
+                .await
+                .map_err(graphql_error)?;
+            let db_error = |error| graphql_error(internal(error));
+            let mut count = filters
+                .matching("SELECT count(*)", &request.actor, scope, true, true)
+                .map_err(graphql_error)?;
+            let total: i64 = count.build_query_scalar()
+                .fetch_one(&mut *tx).await.map_err(db_error)?;
+            let (start, end) = window(total, after, before, first, last);
+            let mut rows = vec![];
+            if wants_data && start < end {
+                let order = page.sort.unwrap_or_default().order();
+                let mut query = filters
+                    .matching("WITH selected AS (SELECT i.*", &request.actor, scope, true, true)
+                    .map_err(graphql_error)?;
+                query.push(format!(" ORDER BY {order},i.id DESC LIMIT "))
+                    .push_bind(end - start)
+                    .push(" OFFSET ")
+                    .push_bind(start)
+                    .push(format!(") SELECT {FIELDS},NULL::bigint AS position
+                        FROM selected i JOIN projects p ON p.id=i.project_id {ACCOUNT_JOINS}
+                        ORDER BY {order},i.id DESC"));
+                rows = query.build_query_as::<StoredCard>()
+                    .fetch_all(&mut *tx).await.map_err(db_error)?;
+            }
+            tx.commit().await.map_err(db_error)?;
+            Ok::<_, Error>(card_page(&request.app, rows, total, start, end))
+        },
+    ).await
+}
+
+pub(in crate::v4::graphql) fn empty_issues() -> IssueConnection {
+    Connection::with_additional_fields(false, false, CardCount { count: 0 })
 }
 
 fn card_page(

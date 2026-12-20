@@ -227,6 +227,36 @@ pub async fn project(
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
         return Ok(response);
     }
+    // Older GitCrab bookmarks should use the same CE router as repository links.
+    let filters = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    if let Some((key, value)) = filters.clone().find(|(k, v)| {
+        k == "issue" || (k == "view" && matches!(v.as_ref(), "issues" | "issue-new"))
+    }) {
+        let suffix = if key == "issue" {
+            let iid = value
+                .parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(missing)?;
+            format!("/{iid}")
+        } else if value == "issue-new" {
+            "/new".to_owned()
+        } else {
+            String::new()
+        };
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in filters {
+            if !matches!(k.as_ref(), "view" | "issue") {
+                query.append_pair(if k == "labels" { "label_name[]" } else { &k }, &v);
+            }
+        }
+        return Ok(work_item_redirect(
+            &current,
+            &name,
+            &suffix,
+            Some(&query.finish()),
+        ));
+    }
     if plain_home
         && !metadata
         && let Some(response) =
@@ -320,7 +350,7 @@ pub async fn issue_index(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let (current, actor, member) =
+    let (current, actor, _) =
         match crate::v4::browser_project_access(&app, &headers, &owner, &name, false).await {
             Ok(result) => result,
             Err(error) => {
@@ -359,20 +389,17 @@ pub async fn issue_index(
     if current != owner {
         return Ok(work_item_redirect(&current, &name, "", uri.query()));
     }
-    if let Some(page) = crate::v4::web_repository::stock_lists::work_items(
+    crate::v4::web_repository::stock_lists::work_items(
         &app,
         &headers,
         &actor,
         &owner,
         &name,
-        None,
+        crate::v4::web_repository::stock_lists::WorkItemPage::Index,
         uri.query(),
     )
     .await?
-    {
-        return Ok(page);
-    }
-    Ok(project_listing(&headers, member))
+    .ok_or_else(missing)
 }
 
 pub async fn board_index(
@@ -785,8 +812,8 @@ pub async fn revision(
             .ok()
             .filter(|id| *id > 0)
             .ok_or_else(missing)?;
-        let row: Option<(String, bool, String)> = sqlx::query_as(
-            "SELECT p.owner, (p.direct_level IS NOT NULL OR p.group_level IS NOT NULL), i.title
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT p.owner, i.title
              FROM forge_visible_projects($1) p
              JOIN LATERAL forge_readable_issues($1,p.id) i ON i.iid=$4
              WHERE p.id=forge_project_for_route($2,$3)
@@ -800,7 +827,7 @@ pub async fn revision(
         .fetch_optional(&app.db)
         .await
         .map_err(internal)?;
-        let Some((current, member, title)) = row else {
+        let Some((current, title)) = row else {
             return repository_route_login(
                 &app,
                 &headers,
@@ -819,26 +846,17 @@ pub async fn revision(
                 uri.query(),
             ));
         }
-        if let Some(page) = crate::v4::web_repository::stock_lists::work_items(
+        return crate::v4::web_repository::stock_lists::work_items(
             &app,
             &headers,
             &actor,
             &owner,
             &name,
-            Some((iid, &title)),
+            crate::v4::web_repository::stock_lists::WorkItemPage::Show(iid, &title),
             None,
         )
         .await?
-        {
-            return Ok(page);
-        }
-        return Ok(if member {
-            page(&headers)
-        } else if actor.is_empty() {
-            render_page(&headers, "guest=true&work-item-readonly=1")
-        } else {
-            render_page(&headers, "work-item-readonly=1")
-        });
+        .ok_or_else(missing);
     }
     if kind == "merge_requests" {
         return review_revision(&app, &headers, &owner, &name, &reference, &uri, &method).await;
@@ -888,11 +906,21 @@ pub async fn revision(
         };
     if matches!(kind.as_str(), "issues" | "work_items") {
         require_issue_access(&app, &current, &name, &actor).await?;
-        return Ok(if kind == "issues" || current != owner {
-            work_item_redirect(&current, &name, "/new", uri.query())
-        } else {
-            page(&headers)
-        });
+        if kind == "issues" || current != owner {
+            return Ok(work_item_redirect(&current, &name, "/new", uri.query()));
+        }
+        use crate::v4::web_repository::stock_lists::{self, WorkItemPage};
+        return stock_lists::work_items(
+            &app,
+            &headers,
+            &actor,
+            &owner,
+            &name,
+            WorkItemPage::New,
+            uri.query(),
+        )
+        .await?
+        .ok_or_else(missing);
     }
     Err(missing())
 }

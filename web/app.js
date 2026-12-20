@@ -4,7 +4,6 @@ const byId = id => document.getElementById(id);
 const pathParts = location.pathname.split("/").filter(Boolean);
 const separator = pathParts.indexOf("-");
 const wikiPath = separator >= 2 && pathParts[separator + 1] === "wikis";
-const workItemPath = separator >= 2 && ["work_items", "issues"].includes(pathParts[separator + 1]);
 const mergeRequestPath = separator >= 2 && pathParts[separator + 1] === "merge_requests";
 const forkPath = separator >= 2 && pathParts[separator + 1] === "forks";
 const forkNew = forkPath && pathParts[separator + 2] === "new";
@@ -31,11 +30,6 @@ if (wikiPath) {
   const page = pathParts.slice(separator + 2).map(decodeURIComponent).join("/");
   if (!page || page === "pages") params.set("view", page ? "wiki-pages" : "wiki");
   else params.set("wiki",page);
-}
-if (workItemPath) {
-  const item = pathParts[separator + 2];
-  if (item && item !== "new") params.set("issue", item);
-  else params.set("view", item ? "issue-new" : "issues");
 }
 if (mergeRequestPath) {
   const number = pathParts[separator + 2];
@@ -354,12 +348,11 @@ async function project() {
       } finally { submit.disabled = false; }
     });
   };
-  const issueId = params.get("issue");
   const showCommit = params.get("view") === "commit";
   const showLabels = params.get("view") === "labels";
   const milestoneId=params.get("milestone");
   const showMilestones=params.get("view")==="milestones" || milestoneId;
-  const showIssues = ["issues","issue-new"].includes(params.get("view")) || showLabels || showMilestones || issueId;
+  const showIssues = showLabels || showMilestones;
   const releaseTag = params.get("release");
   const showReleases = params.get("view") === "releases" || Boolean(releaseTag);
   const showReviews = params.get("view") === "reviews";
@@ -552,11 +545,8 @@ async function project() {
   if (showCommit) await showCommitDetail(params.get("sha"), info);
   else if (releaseTag) await releaseDetail(info,releaseTag);
   else if (showReleases) await releaseList(info);
-  else if (issueId) await renderIssue(issueId);
   else if (showMilestones) await milestones(milestoneId);
   else if (showLabels) await labelList();
-  else if (params.get("view") === "issue-new") await createWorkItemPage(info);
-  else if (showIssues) await issueList(info);
   else if (reviewId && mergeRequestPath && pathParts[separator+3]==="edit") await mrEditPage(info,reviewId);
   else if (reviewId) await renderReview(reviewId);
   else if (showReviews && mergeRequestPath && pathParts[separator + 2] === "new") await mrNewPage(info);
@@ -1696,7 +1686,7 @@ async function labelList() {
     const q=new URLSearchParams(new FormData(search));
     q.set("with_counts","true");
     await issuePages(projectApi+"/labels?"+q,list,byId("more-labels"),(item,row)=>{
-      const badge=link(row,item.name,projectPath+"?"+new URLSearchParams({view:"issues",labels:item.name}));
+      const badge=link(row,item.name,projectPath+"/-/work_items?"+new URLSearchParams({"label_name[]":item.name}));
       badge.className="issue-label";
       badge.style.backgroundColor=item.color;
       badge.style.color=item.text_color;
@@ -1755,7 +1745,6 @@ function todoButton(button, target) {
   });
 }
 const personalTitles = new Map([
-  ["assigned-issues", "Issues assigned to me"],
   ["assigned-merge-requests", "Merge requests assigned to me"],
   ["todos", "My to-do list"]
 ]);
@@ -1773,7 +1762,7 @@ async function personal() {
   await issuePages(url, list, byId("personal-more"), (item, row) => {
     const target = item.target;
     const path = todos ? item.project.path_with_namespace : item.project_path;
-    const issue = todos ? item.target_type === "Issue" : view === "assigned-issues";
+    const issue = todos && item.target_type === "Issue";
     link(row, path+(issue?" #":" !")+target.iid+" · "+target.title, item.target_url || target.web_url);
     if (todos && ["mentioned","directly_addressed"].includes(item.action_name)) {
       node("small","@"+item.author.username+" mentioned you",row);

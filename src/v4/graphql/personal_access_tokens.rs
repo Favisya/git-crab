@@ -20,7 +20,7 @@ use serde_json::Value as JsonValue;
 const USER_PREFIX: &str = "gid://gitlab/User/";
 const CURSOR_TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S%.9f %z";
 
-pub(super) struct UserId(i64);
+pub(super) struct UserId(pub(super) i64);
 
 #[Scalar(name = "UserID")]
 impl ScalarType for UserId {

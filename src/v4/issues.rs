@@ -443,16 +443,18 @@ pub(super) async fn detail(
 
 #[derive(Default, Deserialize)]
 pub(super) struct NewIssue {
-    issue_type: Option<String>,
+    #[serde(skip)]
+    pub(super) label_ids: Vec<i64>,
+    pub(super) issue_type: Option<String>,
     #[serde(default)]
     confidential: bool,
     #[serde(flatten)]
     metadata: super::labels::Changes,
     #[serde(flatten)]
-    assignment: super::members::Assignment,
-    milestone_id: Option<i64>,
+    pub(super) assignment: super::members::Assignment,
+    pub(super) milestone_id: Option<i64>,
     #[serde(default, deserialize_with = "super::present")]
-    due_date: Option<Option<String>>,
+    pub(super) due_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
     title: Option<Option<String>>,
     description: Option<String>,
@@ -522,7 +524,7 @@ pub(super) async fn create_locked(
     app: &App,
     tx: &mut Transaction<'_, Postgres>,
     ctx: &Context,
-    input: NewIssue,
+    mut input: NewIssue,
 ) -> super::input::WriteResult<Issue> {
     ctx.require_issue_write(tx, None).await?;
     let title = input
@@ -538,9 +540,24 @@ pub(super) async fn create_locked(
     if input.assignment.requested() || input.milestone_id.is_some() {
         ctx.require_writer()?;
     }
-    if input.metadata.requested() {
+    if input.metadata.requested() || !input.label_ids.is_empty() {
         ctx.require_writer()?;
         super::labels::lock(tx, ctx.project.id).await?;
+        if !input.label_ids.is_empty() {
+            let names: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM project_labels WHERE id=ANY($1) AND NOT archived
+                 AND forge_planning_scope($2,project_id,group_id) FOR SHARE",
+            )
+            .bind(&input.label_ids)
+            .bind(ctx.project.id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(internal)?;
+            if names.len() != input.label_ids.len() {
+                return Err(parameter_error("Invalid label selection").into());
+            }
+            input.metadata = super::labels::Changes::for_push(names, vec![]);
+        }
     }
     let milestone =
         super::milestones::resolve(tx, ctx.project.id, input.milestone_id.unwrap_or(0)).await?;

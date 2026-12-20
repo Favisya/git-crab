@@ -123,8 +123,8 @@ async fn assigned(
 }
 
 #[derive(sqlx::FromRow)]
-struct Todo {
-    id: i64,
+pub(super) struct Todo {
+    pub(super) id: i64,
     note_id: Option<i64>,
     note_body: Option<String>,
     author_name: String,
@@ -384,7 +384,20 @@ async fn mark(
     Path((id, iid)): Path<(String, i64)>,
     Extension(kind): Extension<Kind>,
 ) -> WebResult<Response> {
-    let ctx = issues::Context::load(&app, &headers, &id).await?;
+    Ok(match create_todo(&app, &headers, &id, iid, kind).await? {
+        Some(todo) => (StatusCode::CREATED, Json(todo.json(&app))).into_response(),
+        None => StatusCode::NOT_MODIFIED.into_response(),
+    })
+}
+
+pub(super) async fn create_todo(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    iid: i64,
+    kind: Kind,
+) -> WebResult<Option<Todo>> {
+    let ctx = issues::Context::load(app, headers, id).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     super::groups::lock(&mut tx).await?;
     let target: bool = sqlx::query_scalar(
@@ -414,17 +427,12 @@ async fn mark(
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal)?;
-    let response = if let Some(todo) = todo {
-        (
-            StatusCode::CREATED,
-            Json(one(&mut tx, &ctx.actor, todo).await?.json(&app)),
-        )
-            .into_response()
-    } else {
-        StatusCode::NOT_MODIFIED.into_response()
+    let created = match todo {
+        Some(id) => Some(one(&mut tx, &ctx.actor, id).await?),
+        None => None,
     };
     tx.commit().await.map_err(internal)?;
-    Ok(response)
+    Ok(created)
 }
 
 async fn done_all(
@@ -451,7 +459,12 @@ async fn done(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> WebResult<Response> {
-    let actor = identify_v4(&app.db, &headers).await?;
+    let todo = complete_todo(&app, &headers, id).await?;
+    Ok((StatusCode::CREATED, Json(todo.json(&app))).into_response())
+}
+
+pub(super) async fn complete_todo(app: &App, headers: &HeaderMap, id: i64) -> WebResult<Todo> {
+    let actor = identify_v4(&app.db, headers).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     sqlx::query(
         "UPDATE personal_todos t SET done_at=coalesce(done_at,now()) WHERE id=$1 AND username=$2
@@ -464,5 +477,5 @@ async fn done(
     .map_err(internal)?;
     let todo = one(&mut tx, &actor, id).await?;
     tx.commit().await.map_err(internal)?;
-    Ok((StatusCode::CREATED, Json(todo.json(&app))).into_response())
+    Ok(todo)
 }

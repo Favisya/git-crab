@@ -120,16 +120,23 @@ pub(crate) async fn branch_proposal(
     crate::v4::json::response(&json!({"can_create_branch":can_create,"suggested_branch_name":name}))
 }
 
+pub(crate) enum WorkItemPage<'a> {
+    Index,
+    New,
+    Show(i64, &'a str),
+}
+
 pub(crate) async fn work_items(
     app: &App,
     headers: &HeaderMap,
     actor: &str,
     owner: &str,
     name: &str,
-    detail: Option<(i64, &str)>,
+    view: WorkItemPage<'_>,
     query: Option<&str>,
 ) -> WebResult<Option<Response>> {
-    if !available(app, WORK_ITEMS_ENTRY) || (detail.is_some() && !available(app, WORK_ITEM_EDITOR))
+    if !available(app, WORK_ITEMS_ENTRY)
+        || (!matches!(view, WorkItemPage::Index) && !available(app, WORK_ITEM_EDITOR))
     {
         return Ok(None);
     }
@@ -147,13 +154,18 @@ pub(crate) async fn work_items(
         escape(&project.default_branch),
         escape(router_path.path())
     );
-    let (page, type_id, title) = match detail {
-        Some((iid, title)) => (
+    let (page, type_id, title) = match view {
+        WorkItemPage::New => (
+            "projects:work_items:new",
+            String::new(),
+            "New issue".to_owned(),
+        ),
+        WorkItemPage::Show(iid, title) => (
             "projects:work_items:show",
             iid.to_string(),
             format!("{title} (#{iid})"),
         ),
-        None => (
+        WorkItemPage::Index => (
             "projects:work_items:index",
             String::new(),
             "Work items".to_owned(),

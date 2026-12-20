@@ -192,10 +192,7 @@ enum WorkItemStateEvent {
     Reopen,
 }
 
-#[derive(InputObject)]
-struct WorkItemWidgetDescriptionInput {
-    description: Option<String>,
-}
+use super::super::create::WorkItemWidgetDescriptionInput;
 
 #[derive(InputObject)]
 pub(in crate::v4::graphql) struct WorkItemUpdateInput {

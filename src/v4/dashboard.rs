@@ -80,6 +80,10 @@ pub fn routes() -> Router<App> {
             "/groups",
             axum::routing::post(super::groups::create_from_form),
         )
+        .route("/dashboard/labels.json", get(search::labels))
+        .route("/dashboard/milestones.json", get(search::milestones))
+        .route("/-/autocomplete/users", get(super::profiles::list))
+        .route("/-/autocomplete/award_emojis", get(search::reactions))
         .route("/search", get(search::results))
         .route("/search/autocomplete", get(search::autocomplete))
         .route(
@@ -137,6 +141,7 @@ async fn explore_page(
 
 async fn dashboard_page(
     State(app): State<App>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
     headers: HeaderMap,
 ) -> WebResult<axum::response::Response> {
     if !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key("private-token") {
@@ -148,6 +153,13 @@ async fn dashboard_page(
             ],
         )
             .into_response());
+    }
+    if uri.path() == "/dashboard/issues" {
+        let path = uri
+            .query()
+            .map(|q| format!("/dashboard/work_items?{q}"))
+            .unwrap_or_else(|| "/dashboard/work_items".into());
+        return Ok(axum::response::Redirect::temporary(&path).into_response());
     }
     web::home(State(app), headers).await
 }

@@ -2,10 +2,8 @@
 
 function dashboardRoute() {
   const path = location.pathname;
-  if (["/dashboard/issues","/dashboard/work_items"].includes(path) && typeof dashboardWorkItems === "function") return dashboardWorkItems;
   const personalViews = {
-    "/dashboard/todos": "todos", "/dashboard/merge_requests": "assigned-merge-requests",
-    "/dashboard/issues": "assigned-issues", "/dashboard/work_items": "assigned-issues"
+    "/dashboard/todos": "todos", "/dashboard/merge_requests": "assigned-merge-requests"
   };
   if (personalViews[path]) {
     params.set("view", personalViews[path]);
@@ -17,7 +15,7 @@ function dashboardRoute() {
     if (route) {
       const group = route[1].split("/").map(decodeURIComponent).join("/");
       if (route[2]==="boards") return () => issueBoards(true);
-      if (route[2]==="issues" || route[2]==="work_items") return () => dashboardWorkItems(group);
+      if (route[2]==="issues" || route[2]==="work_items") return () => groupWorkItems(group);
       if (route[2]==="merge_requests") return () => groupReviews(group);
       return () => groupPlanningMetadata(group,route[2],route[3]);
     }

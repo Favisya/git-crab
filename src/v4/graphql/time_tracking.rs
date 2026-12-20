@@ -1,4 +1,4 @@
-mod duration;
+pub(super) mod duration;
 pub(in crate::v4) mod rest;
 
 use super::{

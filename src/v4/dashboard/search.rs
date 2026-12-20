@@ -90,3 +90,55 @@ pub(super) async fn results(Query(query): Query<Search>) -> Redirect {
         .finish();
     Redirect::to(&format!("/explore/{section}/active?{filter}"))
 }
+
+// Dashboard filters span projects. Only expose metadata where the viewer can
+// read issues, including inherited labels and milestones from ancestor groups.
+pub(super) async fn labels(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<Search>,
+) -> WebResult<Json<Vec<Value>>> {
+    let actor = crate::access::identify_v4(&app.db, &headers).await?;
+    let rows: Vec<(i64,String,String,Option<i64>)> = sqlx::query_as(
+        "SELECT DISTINCT l.id,l.name,l.color,p.api_id
+         FROM project_labels l LEFT JOIN projects p ON p.id=l.project_id
+         WHERE NOT l.archived AND strpos(lower(l.name),lower($2))>0 AND EXISTS (
+             SELECT FROM forge_visible_projects($1) v WHERE forge_planning_scope(v.id,l.project_id,l.group_id)
+                 AND forge_issues_available(v.id,$1))
+         ORDER BY l.name,l.id LIMIT 100")
+        .bind(actor).bind(query.search.or(query.term).unwrap_or_default())
+        .fetch_all(&app.db).await.map_err(internal)?;
+    Ok(Json(rows.into_iter().map(|(id,title,color,project_id)|{
+        let text_color=crate::v4::boards::lists::text_color(&color);
+        json!({"id":id,"title":title,"color":color,"text_color":text_color,"project_id":project_id})
+    }).collect()))
+}
+
+pub(super) async fn milestones(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<Search>,
+) -> WebResult<Json<Vec<Value>>> {
+    let actor = crate::access::identify_v4(&app.db, &headers).await?;
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',m.id,'name',m.title,'title',m.title,'due_date',m.due_date)
+         FROM project_milestones m WHERE strpos(lower(m.title),lower($2))>0 AND EXISTS (
+             SELECT FROM forge_visible_projects($1) v WHERE forge_planning_scope(v.id,m.project_id,m.group_id)
+                 AND forge_issues_available(v.id,$1))
+         ORDER BY m.title,m.id LIMIT 100")
+        .bind(actor).bind(query.search.or(query.term).unwrap_or_default())
+        .fetch_all(&app.db).await.map(Json).map_err(internal)
+}
+
+pub(super) async fn reactions(
+    State(app): State<App>,
+    headers: HeaderMap,
+) -> WebResult<Json<Vec<String>>> {
+    let actor = crate::access::identify_v4(&app.db, &headers).await?;
+    sqlx::query_scalar("SELECT DISTINCT name FROM issue_awards WHERE username=$1 ORDER BY name")
+        .bind(actor)
+        .fetch_all(&app.db)
+        .await
+        .map(Json)
+        .map_err(internal)
+}

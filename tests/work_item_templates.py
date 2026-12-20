@@ -10,6 +10,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 import smoke
+import work_item_session
 
 
 def contract(base, token):
@@ -51,22 +52,25 @@ def contract(base, token):
     return project, template
 
 
-def browser_check(base, project, token, env):
+def browser_check(base, project, env):
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=env["CHROMIUM"])
-        page = browser.new_page(http_credentials={"username":"alice","password":token},locale="en-US")
+        page = browser.new_page(locale="en-US")
+        work_item_session.sign_in(page,base,"alice",work_item_session.password(env,"alice"))
         scope = base + "/" + project["path_with_namespace"] + "/-/work_items"
         page.goto(scope + "/new")
-        form = page.locator("#issue-create")
-        expect(form.locator("[name=description]")).to_have_value("Default instructions")
+        form = page.locator("main")
+        expect(page.locator("body")).to_have_attribute("data-page","projects:work_items:new")
+        expect(form.get_by_test_id("markdown-editor-form-field")).to_have_value("Default instructions")
         form.get_by_test_id("work-item-title-input").fill("Custom template")
         form.get_by_test_id("template-dropdown").click()
         page.once("dialog", lambda dialog:dialog.accept())
         form.get_by_test_id("template-item").filter(has_text="Fix").click()
+        expect(form.get_by_test_id("markdown-editor-form-field")).to_have_value("# Reproduction\nDescribe the problem.")
         form.get_by_test_id("create-button").click()
         page.wait_for_url(scope + "/1")
-        expect(page.locator("#issue-description h1")).to_have_text("Reproduction")
-        expect(page.locator("#issue-description")).to_contain_text("Describe the problem.")
+        expect(page.locator("main h1").filter(has_text="Reproduction")).to_have_text("Reproduction")
+        expect(page.locator("main")).to_contain_text("Describe the problem.")
         browser.close()
 
 
@@ -85,7 +89,7 @@ def main():
                 token = smoke.run(smoke.BINARY,"create-user","alice",env=env).stdout.decode().strip()
                 with smoke.application(root,env) as base:
                     project, _ = contract(base,token)
-                    browser_check(base,project,token,env)
+                    browser_check(base,project,env)
     print("PASS: real repository templates, list pagination, separate issue and merge request sets, metadata, missing names and private ACL")
 
 

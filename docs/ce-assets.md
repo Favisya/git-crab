@@ -8,6 +8,10 @@ The sign-in page, project and group lists and creation forms, Explore and the su
 
 The creation forms in `web/dashboard` adapt the rendered GitLab CE `projects/new` and `groups/new` templates. The CE bundles handle field validation and namespace selection. The form endpoints use the same permission checks and persistence code as the v4 API.
 
+The project and dashboard work item lists, details and creation dialog use the original CE bundles. GitCrab provides the GraphQL data and uses the same visibility rules, template files and write transactions as its REST API. A project can provide Markdown templates in `.gitlab/issue_templates` on its default branch. The current backend rejects CRM contacts and start dates on creation. Group planning and some advanced filters still need work.
+
+Track individual pages in the [route inventory](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv). Only full CE pages qualify as upstream. A custom page that embeds a CE component still needs migration. The target is the original CE layout and behavior with GitCrab branding, served by Rust without Ruby or Rails.
+
 ## Verify or refresh the embedded distribution
 
 Run `python3 scripts/package-ce.py` to check every path, byte count and SHA-256 digest. The package uses the manifests in `scripts/ce-19.6.2-*-assets.json` and the [pinned catalog](../src/stock_ce_assets/ce-19.6.2.json). It includes English and Russian, the two locales selected by the server, plus original Rspack and Sprockets manifests and redistribution notices. The extraction step checks the image ID and does not execute the GitLab application.

@@ -32,6 +32,7 @@ mod environment_history;
 mod job_actions;
 mod mr_list;
 pub(super) use mr_list::item::TaskCompletionStatus;
+use mr_list::todos;
 mod package_settings;
 mod personal_access_tokens;
 mod pipeline_header;
@@ -205,6 +206,111 @@ struct Query;
 
 #[Object]
 impl Query {
+    async fn organization(&self, ctx: &Context<'_>) -> Result<Option<work_items::Organization>> {
+        let request = ctx.data::<ApiRequest>()?;
+        Ok(
+            (!request.actor.is_empty()).then(|| work_items::Organization {
+                id: ID("gid://gitlab/Organizations::Organization/1".into()),
+                work_item_types: work_items::WorkItemTypeConnection::project(false),
+            }),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[graphql(complexity = "20 + child_complexity")]
+    async fn issues(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        sort: Option<boards::label_lists::cards::IssueSort>,
+        state: Option<work_items::IssuableState>,
+        assignee_id: Option<String>,
+        assignee_usernames: Option<Vec<String>>,
+        assignee_wildcard_id: Option<boards::label_lists::cards::AssigneeWildcard>,
+        author_username: Option<String>,
+        closed_after: Option<Time>,
+        closed_before: Option<Time>,
+        confidential: Option<bool>,
+        created_after: Option<Time>,
+        created_before: Option<Time>,
+        label_name: Option<Vec<Option<String>>>,
+        milestone_title: Option<Vec<Option<String>>>,
+        milestone_wildcard_id: Option<boards::label_lists::cards::MilestoneWildcard>,
+        my_reaction_emoji: Option<String>,
+        subscribed: Option<mr_list::SubscriptionStatus>,
+        work_item_type_ids: Option<Vec<work_items::WorkItemsTypeId>>,
+        #[graphql(name = "in")] search_in: Option<Vec<mr_list::IssuableSearchableField>>,
+        not: Option<work_items::NegatedIssueFilterInput>,
+        or: Option<boards::label_lists::cards::Unioned>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<boards::label_lists::cards::IssueConnection> {
+        use boards::label_lists::cards::{self, IssuePage};
+        let mut filters = work_items::CountInput {
+            search,
+            state,
+            assignee_usernames,
+            assignee_wildcard_id,
+            author_username,
+            closed_after,
+            closed_before,
+            confidential,
+            created_after,
+            created_before,
+            label_name: label_name.map(|v| v.into_iter().flatten().collect()),
+            milestone_title: milestone_title.map(|v| v.into_iter().flatten().collect()),
+            milestone_wildcard_id,
+            my_reaction_emoji,
+            subscribed,
+            work_item_type_ids,
+            search_in,
+            not: not.map(Into::into),
+            or: or.map(Into::into),
+            ..Default::default()
+        }
+        .filters()?;
+        if let Some(id) = assignee_id {
+            let request = ctx.data::<ApiRequest>()?;
+            let id = id
+                .parse::<i64>()
+                .map_err(|_| Error::new("Invalid assignee ID"))?;
+            let name: Option<String> =
+                sqlx::query_scalar("SELECT username FROM accounts WHERE api_id=$1")
+                    .bind(id)
+                    .fetch_optional(&request.app.db)
+                    .await
+                    .map_err(internal)
+                    .map_err(graphql_error)?;
+            filters.assignees.push(name.unwrap_or_default());
+        }
+        if state == Some(work_items::IssuableState::Locked) {
+            return Ok(cards::empty_issues());
+        }
+        cards::issues(
+            ctx,
+            filters,
+            IssuePage {
+                project: None,
+                after,
+                before,
+                first,
+                last,
+                sort,
+            },
+        )
+        .await
+    }
+
+    async fn work_item_description_template_content(
+        &self,
+        ctx: &Context<'_>,
+        template_content_input: work_items::create::TemplateContentInput,
+    ) -> Result<Option<work_items::create::DescriptionTemplateContent>> {
+        work_items::create::template_content(ctx, template_content_input).await
+    }
+
     async fn metadata(
         &self,
         ctx: &Context<'_>,
@@ -474,6 +580,43 @@ struct ProjectPermissions {
 
 #[Object(name = "Project")]
 impl ProjectObject {
+    async fn labels(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(name = "searchIn")] _search_in: Option<work_items::create::LabelSearchIn>,
+        search_term: Option<String>,
+        include_ancestor_groups: Option<bool>,
+        #[graphql(name = "fuzzySearch")] _fuzzy_search: Option<bool>,
+    ) -> Result<mr_list::item::LabelConnection> {
+        work_items::create::labels(
+            ctx,
+            &self.0,
+            search_term,
+            include_ancestor_groups.unwrap_or_default(),
+        )
+        .await
+    }
+
+    async fn milestones(
+        &self,
+        ctx: &Context<'_>,
+        search_title: Option<String>,
+        state: Option<work_items::create::MilestoneStateEnum>,
+        #[graphql(name = "sort")] _sort: Option<work_items::create::MilestoneSort>,
+        first: Option<i32>,
+        include_ancestors: Option<bool>,
+    ) -> Result<work_items::create::MilestoneConnection> {
+        work_items::create::milestones(
+            ctx,
+            &self.0,
+            search_title,
+            state,
+            include_ancestors.unwrap_or_default(),
+            first,
+        )
+        .await
+    }
+
     async fn id(&self) -> ID {
         ID(format!("gid://gitlab/Project/{}", self.0.api_id))
     }
@@ -636,8 +779,26 @@ impl ProjectObject {
         ctx: &Context<'_>,
         after: Option<String>,
         first: Option<i32>,
+        search: Option<String>,
+        sort: Option<boards::label_lists::cards::IssueSort>,
     ) -> Result<boards::label_lists::cards::IssueConnection> {
-        boards::label_lists::cards::project_issues(ctx, self.0.id, None, after, first).await
+        use boards::label_lists::cards::{self, IssuePage};
+        let filters = super::work_items::Filters {
+            search,
+            ..Default::default()
+        };
+        cards::issues(
+            ctx,
+            filters,
+            IssuePage {
+                project: Some(self.0.id),
+                after,
+                first,
+                sort,
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     async fn work_items(
@@ -2187,6 +2348,22 @@ struct Mutation;
 
 #[Object]
 impl Mutation {
+    async fn todo_create(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoCreateInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::create(ctx, input).await
+    }
+
+    async fn todo_mark_done(
+        &self,
+        ctx: &Context<'_>,
+        input: todos::TodoMarkDoneInput,
+    ) -> Result<todos::TodoPayload> {
+        todos::mark_done(ctx, input).await
+    }
+
     async fn delete_pages_deployment(
         &self,
         ctx: &Context<'_>,
@@ -2229,6 +2406,14 @@ impl Mutation {
         )
         .await
     }
+    async fn work_item_create(
+        &self,
+        ctx: &Context<'_>,
+        input: work_items::create::WorkItemCreateInput,
+    ) -> Result<work_items::create::WorkItemCreatePayload> {
+        work_items::create::create(ctx, input).await
+    }
+
     async fn work_item_update(
         &self,
         ctx: &Context<'_>,

@@ -130,24 +130,32 @@ impl Filters {
         &'a self,
         select: impl Into<String>,
         actor: &'a str,
-        scope: Scope,
+        scope: impl Into<Option<Scope>>,
         descendants: bool,
         archived: bool,
     ) -> WebResult<QueryBuilder<'a, Postgres>> {
         let mut query = QueryBuilder::new(select);
         query.push(" FROM projects p CROSS JOIN LATERAL forge_readable_issues(");
         query.push_bind(actor).push(",p.id) i WHERE ");
-        match scope {
-            Scope::Project(id) => {
+        match scope.into() {
+            None => {
+                // Global work item searches use the same per-project access checks as
+                // the direct browser route, including the issue tracker visibility.
+                query
+                    .push("forge_issues_available(p.id,")
+                    .push_bind(actor)
+                    .push(")");
+            }
+            Some(Scope::Project(id)) => {
                 query.push("p.id=").push_bind(id);
             }
-            Scope::Group(id) if descendants => {
+            Some(Scope::Group(id)) if descendants => {
                 query
                     .push("forge_project_in_group(p.id,")
                     .push_bind(id)
                     .push(")");
             }
-            Scope::Group(_) => {
+            Some(Scope::Group(_)) => {
                 query.push("false");
             }
         }

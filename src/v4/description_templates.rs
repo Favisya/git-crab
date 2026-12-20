@@ -21,7 +21,7 @@ pub(super) fn routes() -> Router<App> {
 
 // CE stores project description templates directly under these directories in
 // the default branch. Resolve that branch once per request, including for lists.
-async fn entries(repo: &Repo, kind: &str) -> WebResult<Vec<Entry>> {
+pub(super) async fn entries(repo: &Repo, kind: &str) -> WebResult<Vec<Entry>> {
     let dir = match kind {
         "issues" => ".gitlab/issue_templates",
         "merge_requests" => ".gitlab/merge_request_templates",
@@ -68,15 +68,20 @@ async fn detail(
     Path((id, kind, name)): Path<(String, String, String)>,
 ) -> WebResult<Json<Value>> {
     let (_, repo) = readable_repository(&app, &headers, &id).await?;
-    let entry = entries(&repo, &kind)
+    let content = content(&repo, &kind, &name).await?.ok_or_else(missing)?;
+    Ok(Json(json!({"name": name, "content": content})))
+}
+
+pub(super) async fn content(repo: &Repo, kind: &str, name: &str) -> WebResult<Option<String>> {
+    let Some(entry) = entries(repo, kind)
         .await?
         .into_iter()
-        .find(|e| e.name.strip_suffix(".md") == Some(&name))
-        .ok_or_else(missing)?;
+        .find(|e| e.name.strip_suffix(".md") == Some(name))
+    else {
+        return Ok(None);
+    };
     let bytes = repo
         .read(&["cat-file", "blob", &entry.id], LIST_LIMIT)
         .await?;
-    Ok(Json(
-        json!({"name": name, "content": String::from_utf8_lossy(&bytes)}),
-    ))
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 }

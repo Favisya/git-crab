@@ -154,6 +154,13 @@ impl Namespace {
         None
     }
 
+    async fn work_item_description_templates(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<work_items::create::DescriptionTemplateConnection> {
+        work_items::create::templates(ctx, self.project_ref()?).await
+    }
+
     async fn work_item(
         &self,
         ctx: &Context<'_>,

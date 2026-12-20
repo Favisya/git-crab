@@ -263,9 +263,21 @@ pub(crate) async fn application(
     let active = section.map(|(key, _)| key).unwrap_or_else(|| match root {
         "projects/new" => "projects",
         "groups/new" => "groups",
-        "dashboard/issues" => "work_items",
         _ => root.strip_prefix("dashboard/").unwrap_or("home"),
     });
+    if path == "/"
+        && query
+            .clone()
+            .any(|(key, value)| key == "view" && value == "assigned-issues")
+    {
+        let mut destination = app.origin.join("dashboard/work_items").map_err(internal)?;
+        destination
+            .query_pairs_mut()
+            .append_pair("assignee_username[]", &actor);
+        return Ok(axum::response::IntoResponse::into_response(
+            axum::response::Redirect::temporary(destination.as_str()),
+        ));
+    }
     let mut menu = Vec::new();
     let base = if explore { "/explore" } else { "/dashboard" };
     for (key, id, title, icon, count) in [
@@ -410,7 +422,12 @@ pub(crate) async fn application(
     }
     let mut entries = vec!["super_sidebar", "main"];
     let mut id = String::from("dashboard");
-    if matches!(path, "/projects/new" | "/groups/new") {
+    if path == "/dashboard/work_items" {
+        entries.push("pages.dashboard.work_items");
+        id = "dashboard:work_items".into();
+        content.assets.clear();
+        content.body = include_str!("../../../../web/dashboard/work_items.html").to_owned();
+    } else if matches!(path, "/projects/new" | "/groups/new") {
         let project = path == "/projects/new";
         let parent_key = if project { "namespace_id" } else { "parent_id" };
         let parent = query
