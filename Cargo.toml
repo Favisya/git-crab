@@ -61,6 +61,6 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2
 yaml_serde = "0.10.7"
 crc32fast = "1"
 serde_qs = "1"
-webauthn-rs = { version = "=0.6.2", default-features = false, features = ["conditional-ui"] }
+webauthn-rs = { version = "=0.6.3", default-features = false, features = ["conditional-ui"] }
 x509-cert = { version = "0.3", default-features = false, features = ["pem"] }
 qrcodegen = "=1.8.0"
