@@ -245,6 +245,7 @@ fn document(
             "dashboard:home"
                 | "admin:hooks:index"
                 | "admin:hooks:edit"
+                | "projects:pipelines:index"
                 | "projects:packages:packages:index"
                 | "projects:registry:repositories:index"
         ) {
@@ -260,6 +261,10 @@ fn document(
                 [format!("Used to validate requests from {brand}. Sent in the %{{codeStart}}webhook-signature%{{codeEnd}} HTTP header. %{{linkStart}}How to use a signing token?%{{linkEnd}}")]
         }}});
         for key in [
+            "Pipelines|Get started with GitLab CI/CD",
+            "Pipelines|\"Hello world\" with GitLab CI",
+            "Pipelines|Use a template based on your project's language or framework to get started with GitLab CI/CD.",
+            "Pipelines|Learn how to set up and use GitLab CI/CD with guided tutorials, videos, and best practices.",
             "PackageRegistry|Learn how to %{noPackagesLinkStart}publish and share your packages%{noPackagesLinkEnd} with GitLab.",
             "PackageRegistry|For more information on Composer packages in GitLab, %{linkStart}see the documentation.%{linkEnd}",
             "ContainerRegistry|If you are not already logged in, you need to authenticate to the container registry by using your GitLab username and password. If you have %{twofaDocLinkStart}Two-Factor Authentication%{twofaDocLinkEnd} enabled, use a %{personalAccessTokensDocLinkStart}personal access token%{personalAccessTokensDocLinkEnd} instead of a password.",

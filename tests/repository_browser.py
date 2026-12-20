@@ -36,6 +36,22 @@ def assert_commit_downloads(url, env, clone, sha):
             assert response.content == content, (fmt, sha, len(content), len(response.content))
 
 
+def pipeline_template(page, project, base):
+    page.goto(project.web_url + "/-/pipelines")
+    expect(page.get_by_role("heading", name="Get started with GitCrab CI/CD")).to_be_visible()
+    with page.expect_popup() as popup:
+        page.get_by_role("link", name="Try test template").click()
+    editor = popup.value
+    expect(editor.get_by_test_id("file-name-field")).to_have_value(".gitlab-ci.yml")
+    template = requests.get(base + "/api/v4/templates/gitlab_ci_ymls/Getting-Started", timeout=5).json()["content"]
+    expect(editor.locator("#editor .monaco-editor").first).to_contain_text(template.splitlines()[0][:24])
+    editor.get_by_test_id("blob-edit-header-commit-button").click()
+    editor.get_by_test_id("commit-change-modal-commit-button").click()
+    expect(editor.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
+    assert project.files.raw(".gitlab-ci.yml", ref=project.default_branch).decode() == template
+    editor.close()
+
+
 def exercise(root):
     env = os.environ | {
         "GIT_AUTHOR_NAME": "File Owner", "GIT_AUTHOR_EMAIL": "owner@example.invalid",
@@ -234,6 +250,7 @@ def exercise(root):
             with browser.new_context(locale="en-US", extra_http_headers={"Authorization":git_auth}) as writer:
                 first = writer.new_page()
                 first.on("pageerror", lambda exc: errors.append(str(exc)))
+                pipeline_template(first, gl.projects.create({"name": "ci-starter", "initialize_with_readme": True}), base)
                 first.goto(url)
                 sidebar = first.get_by_test_id("project-page-sidebar")
                 expect(sidebar).to_contain_text("Project Storage")

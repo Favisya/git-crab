@@ -185,7 +185,7 @@ pub(crate) async fn legacy_blob(
     for (key, value) in params.filter(|(k, _)| {
         matches!(
             k.as_ref(),
-            "blame" | "ignore_revs" | "plain" | "line" | "file_name"
+            "blame" | "ignore_revs" | "plain" | "line" | "file_name" | "template"
         )
     }) {
         url.query_pairs_mut().append_pair(&key, &value);
@@ -706,21 +706,12 @@ pub(crate) async fn browse(
         }
     }
     if matches!(kind, "new" | "edit") && stock_shell::enabled(app) {
-        let new_name = (kind == "new").then(|| {
-            query
-                .find_map(|(key, value)| (key == "file_name").then_some(value))
-                .unwrap_or_default()
-        });
-        return stock_editor::page(
-            app,
-            headers,
-            &info,
-            &repo,
-            reference,
-            path,
-            new_name.as_deref(),
-        )
-        .await;
+        let new_file = (kind == "new")
+            .then(|| axum::extract::Query::try_from_uri(uri))
+            .transpose()
+            .map_err(|_| super::bad_request("Invalid new file parameters"))?
+            .map(|params| params.0);
+        return stock_editor::page(app, headers, &info, &repo, reference, path, new_file).await;
     }
     Err(missing())
 }

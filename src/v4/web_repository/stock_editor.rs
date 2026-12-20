@@ -21,6 +21,13 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+#[derive(Deserialize)]
+pub(super) struct NewFile {
+    #[serde(default)]
+    file_name: String,
+    template: Option<String>,
+}
+
 pub(super) async fn page(
     app: &App,
     headers: &HeaderMap,
@@ -28,9 +35,9 @@ pub(super) async fn page(
     repo: &Repo,
     reference: &str,
     path: &str,
-    new_name: Option<&str>,
+    new_file: Option<NewFile>,
 ) -> WebResult<Response> {
-    let edit = new_name.is_none();
+    let edit = new_file.is_none();
     let branch = reference.strip_prefix("refs/heads/").ok_or_else(missing)?;
     if repo.permission < Permission::Write
         || !crate::v4::lifecycle::is_writable(
@@ -67,7 +74,20 @@ pub(super) async fn page(
     } else {
         ("New file", "pages.projects.blob.new", "projects:blob:new")
     };
-    let (edit_attrs, filename, options) = if edit {
+    let (edit_attrs, filename, options, content) = if let Some(new_file) = new_file {
+        let content = match (new_file.file_name.as_str(), new_file.template.as_deref()) {
+            (".gitlab-ci.yml", Some(name)) => {
+                templates::built_in("gitlab_ci_ymls", name).ok_or_else(missing)?
+            }
+            _ => "",
+        };
+        (
+            String::new(),
+            String::new(),
+            json!({"label":"File name","id":"file_name","name":"file_name","value":new_file.file_name,"required":true,"placeholder":"Filename","testid":"file-name-field","class":"new-file-name js-file-path-name-input"}),
+            content,
+        )
+    } else {
         let last = repo
             .read(
                 &[
@@ -95,12 +115,7 @@ pub(super) async fn page(
             ),
             format!(r#" data-blob-filename="{}""#, escape(path)),
             json!({"label":"File path","id":"file_path","name":"file_path","value":path,"class":"new-file-path js-file-path-name-input"}),
-        )
-    } else {
-        (
-            String::new(),
-            String::new(),
-            json!({"label":"File name","id":"file_name","name":"file_name","value":new_name,"required":true,"placeholder":"Filename","testid":"file-name-field","class":"new-file-name js-file-path-name-input"}),
+            "",
         )
     };
     let suggested = format!(
@@ -117,6 +132,7 @@ pub(super) async fn page(
         empty = repo.commit(None).await?.is_none(),
         project = escape(&full),
         branch = escape(branch),
+        content = escape(content),
         id = project.api_id,
         suggested = escape(&suggested),
         update = route(action)?,
