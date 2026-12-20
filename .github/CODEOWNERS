@@ -1,0 +1,11 @@
+# Review requests for project policy, deployment, schema and access changes.
+/.github/        @Ruthercode
+/deploy/         @Ruthercode
+/migrations/     @Ruthercode
+/src/access*     @Ruthercode
+/src/access/     @Ruthercode
+/SECURITY.md     @Ruthercode
+/AGENTS.md       @Ruthercode
+/CLAUDE.md       @Ruthercode
+/.agents/        @Ruthercode
+/.claude/        @Ruthercode
