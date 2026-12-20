@@ -14,8 +14,18 @@ DOCUMENTS = (
     "SUPPORT.md",
     "ACCESSIBILITY.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".github/copilot-instructions.md",
 )
 FORMS = ("bug", "compatibility", "feature", "config")
+SKILLS = (
+    "gitcrab-contribute",
+    "gitcrab-rust-change",
+    "gitcrab-ce-ui",
+    "gitcrab-ce-compare",
+    "gitcrab-release-check",
+)
 LINK = re.compile(r"\]\(([^\s)]+)")
 
 
@@ -43,6 +53,30 @@ def check_document(name):
                     yield f"{name}:{line_no}: broken or out-of-tree link {url}"
 
 
+def check_skill(name):
+    directory = Path(".agents/skills") / name
+    alias = Path(".claude/skills") / name
+    source = directory / "SKILL.md"
+    if (ROOT / directory).resolve() != ROOT / directory:
+        yield f"{directory}:1: expected a project directory"
+        return
+    if not (ROOT / alias).is_symlink() or (ROOT / alias).resolve() != ROOT / directory:
+        yield f"{alias}:1: expected a link to {directory}"
+    yield from check_document(source)
+    if not (ROOT / source).is_file() or (ROOT / source).is_symlink():
+        return
+    # Project skills use plain, single-line name and description fields.
+    parts = (ROOT / source).read_text(encoding="utf-8").split("---\n", 2)
+    if len(parts) != 3 or parts[0] or not parts[2].strip():
+        yield f"{source}:1: expected front matter and instructions"
+        return
+    fields = parts[1].splitlines()
+    if [v for v in fields if v.startswith("name:")] != [f"name: {name}"]:
+        yield f"{source}:2: name must match {name}"
+    if not any(v.startswith("description: ") and v[13:].strip() for v in fields):
+        yield f"{source}:3: missing description"
+
+
 def problems():
     for name in DOCUMENTS:
         yield from check_document(name)
@@ -50,10 +84,12 @@ def problems():
         path = Path(f".github/ISSUE_TEMPLATE/{name}.yml")
         if (ROOT / path).is_symlink() or not (ROOT / path).is_file():
             yield f"{path}:1: missing issue template"
+    for name in SKILLS:
+        yield from check_skill(name)
 
 
 if __name__ == "__main__":
     errors = list(problems())
     if errors:
         sys.exit("\n".join(errors))
-    print("Verified contributor documents, local links and issue templates.")
+    print("Verified contributor documents, local links, issue templates and agent skills.")

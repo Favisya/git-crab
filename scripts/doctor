@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Probe local tools only. Never source project .env files or install packages.
+set -eu
+case "$#:${1:-}" in
+    1:docs|1:rust|1:server|1:ui) ;;
+    *) echo 'Usage: ./scripts/doctor {docs|rust|server|ui}' >&2; exit 2 ;;
+esac
+cd -- "${BASH_SOURCE[0]%/*}/.."
+status=0
+
+check_tool() {
+    local version
+    if version=$("${2:-$1}" --version 2>/dev/null); then
+        printf '%s\n' "${version%%$'\n'*}"
+        if [[ $1 == rustc && $version != "rustc $channel "* ]]; then
+            echo "Expected rustc $channel" >&2
+            status=1
+        fi
+    else
+        printf 'Missing or unusable: %s\n' "$1" >&2
+        status=1
+    fi
+}
+
+check_tool git
+check_tool python3
+if command -v python3 >/dev/null && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    echo 'Python 3.10 or later is required.' >&2
+    status=1
+fi
+
+case "$1" in
+    rust|server)
+        channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+        printf 'Required Rust: %s\n' "$channel"
+        # Calling a rustup proxy in this directory can trigger a download.
+        for tool in rustc cargo rustfmt cargo-clippy; do
+            binary=$tool
+            if command -v rustup >/dev/null; then
+                if ! binary=$(rustup which --toolchain "$channel" "$tool" 2>/dev/null); then
+                    echo "Missing: $tool for Rust $channel" >&2
+                    status=1
+                    continue
+                fi
+            fi
+            check_tool "$tool" "$binary"
+        done
+        ;;
+    ui)
+        check_tool node
+        if [[ ! -f web/ce.zip ]]; then
+            check_tool npm
+            if command -v node >/dev/null && ! node -e '
+                const [major, minor] = process.versions.node.split(".").map(Number)
+                process.exit(major > 22 || major === 22 && minor >= 12 ? 0 : 1)
+            '; then
+                echo 'The Vite build requires Node.js 22.12 or later.' >&2
+                status=1
+            fi
+        fi
+        ;;
+esac
+
+if [[ $1 == server ]]; then
+    for tool in curl flock initdb postgres pg_ctl pg_isready psql pg_dump pg_restore; do
+        check_tool "$tool"
+    done
+    if ! command -v ssh-keygen >/dev/null; then
+        echo 'Missing: ssh-keygen' >&2
+        status=1
+    fi
+fi
+exit "$status"

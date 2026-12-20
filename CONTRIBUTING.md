@@ -23,6 +23,23 @@ python3 -B tests/visual/test_controls.py
 
 Expect one test and `OK`. This checks the comparison logic. For a change to an actual page, follow the [browser guide](tests/visual/README.md).
 
+## Check your tools
+
+Run the command that fits your change from a Linux checkout with Bash. The script prints tool versions and missing prerequisites without installing packages. Exit codes are 0 for ready, 1 for missing or incompatible tools and 2 for incorrect usage.
+
+| Change | Command | What it checks |
+| --- | --- | --- |
+| Contributor guides | `./scripts/doctor docs` | Git and Python 3.10+ |
+| Rust | `./scripts/doctor rust` | Also the pinned toolchain, rustfmt and Clippy |
+| Server integration | `./scripts/doctor server` | Also PostgreSQL tools, curl, flock and ssh-keygen |
+| Browser assets | `./scripts/doctor ui` | Git, Python, Node.js and npm when required by this checkout |
+
+If PostgreSQL is installed but its tools are missing from `PATH`, add your installation's binary directory. Quality on Ubuntu uses `export PATH="/usr/lib/postgresql/16/bin:$PATH"`. The doctor checks command availability. The tests below exercise the server.
+
+## Working with an agent
+
+Start with [AGENTS.md](AGENTS.md). Codex and GitHub Copilot can discover the [project skills](.agents/skills/). Claude Code imports the same rules through [CLAUDE.md](CLAUDE.md) and uses directory links in `.claude/skills/`. Use a checkout with symbolic links enabled for the community check. You can also read any SKILL.md directly. No agent is required to contribute.
+
 ## Behavior and permissions
 
 For compatibility changes, run the same scenario on GitCrab and [GitLab FOSS CE 19.6.2](docs/upstream.md) with separate test data. Report the commit SHA you tested, the roles you used and the outcome on each server. Include a test result or a focused regression test for any change in behavior.
