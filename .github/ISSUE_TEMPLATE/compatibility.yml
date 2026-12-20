@@ -1,0 +1,43 @@
+name: GitLab CE compatibility
+description: Compare the same action on GitCrab and GitLab Community Edition.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Our [reference version](https://github.com/git-rust/git-crab/blob/main/docs/upstream.md) is GitLab FOSS CE 19.6.2.
+        Use separate disposable instances and synthetic data. Remove credentials and private URLs.
+        [Report possible security issues privately](https://github.com/git-rust/git-crab/security/advisories/new).
+  - type: input
+    id: gitcrab
+    attributes:
+      label: GitCrab commit or image digest
+    validations:
+      required: true
+  - type: input
+    id: gitlab
+    attributes:
+      label: GitLab CE version and revision
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Account role, project visibility and client
+      placeholder: Reporter, private project, Git over HTTP
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Action on both servers
+      description: Include the page, command or API route and the minimal setup.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: How do the results differ?
+      description: Give the result on each server, including relevant status codes or visible changes.
+    validations:
+      required: true

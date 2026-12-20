@@ -1,6 +1,27 @@
 # Contributing to GitCrab
 
-Choose an acceptance criterion from a [GitCrab issue](https://github.com/git-rust/git-crab/issues). Create a branch with the issue number in its name and open a pull request against `main`. Link the issue in GitHub’s **Development** section. Use `Refs #N` for partial work and `Closes #N` once you have verified all the criteria.
+## Your first pull request
+
+1. Pick one acceptance criterion from an [open issue](https://github.com/git-rust/git-crab/issues). Check the [open PRs](https://github.com/git-rust/git-crab/pulls) and leave a comment describing the part you want to take. For a small documentation fix, open a PR directly. For a new feature, [discuss the use case](https://github.com/git-rust/git-crab/issues/new?template=feature.yml) first.
+2. [Fork GitCrab](https://github.com/git-rust/git-crab/fork), clone your fork and create a branch from the latest `main`. Include the issue number when there is one, for example `git switch -c issue/48-visibility-check`.
+3. Keep the change focused. Run the relevant checks below and review `git diff --check`. Check the files you stage for credentials, local accounts, database dumps and screenshots containing private data.
+4. Push your branch to your fork with `git push -u origin HEAD`. Open a PR against `git-rust/git-crab:main`. Use `Refs #N` for partial work or `Closes #N` once you have verified all the criteria. A link in the PR description works without write access to this repository.
+
+Include the commands you ran, the results and any checks you skipped with the reason. If you use an AI assistant, review the entire diff, verify the behavior yourself and be ready to explain it. Never paste credentials or private project data into a prompt or report.
+
+Follow the [code of conduct](CODE_OF_CONDUCT.md). Use [private reporting](SECURITY.md) for security issues, including changes that could disclose a vulnerability in a public PR.
+
+## A first check with Python
+
+From the repository root, compare how the visual test helpers count repeated and disabled controls. This one test needs only Python 3.10 or later.
+
+```sh
+python3 -B tests/visual/test_controls.py
+```
+
+Expect one test and `OK`. This checks the comparison logic. For a change to an actual page, follow the [browser guide](tests/visual/README.md).
+
+## Behavior and permissions
 
 For compatibility changes, run the same scenario on GitCrab and [GitLab FOSS CE 19.6.2](docs/upstream.md) with separate test data. Report the commit SHA you tested, the roles you used and the outcome on each server. Include a test result or a focused regression test for any change in behavior.
 
