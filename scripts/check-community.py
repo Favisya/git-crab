@@ -84,6 +84,14 @@ def problems():
         path = Path(f".github/ISSUE_TEMPLATE/{name}.yml")
         if (ROOT / path).is_symlink() or not (ROOT / path).is_file():
             yield f"{path}:1: missing issue template"
+    for location in (".agents/skills", ".claude/skills"):
+        directory = ROOT / location
+        if directory.resolve() != directory:
+            yield f"{location}:1: expected a directory inside the checkout"
+            continue
+        for entry in sorted(directory.glob("*")):
+            if entry.name not in SKILLS and (entry.is_symlink() or entry.is_dir()):
+                yield f"{location}/{entry.name}:1: unexpected skill directory"
     for name in SKILLS:
         yield from check_skill(name)
 

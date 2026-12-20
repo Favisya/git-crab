@@ -70,6 +70,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check-community.py
+      - run: bash scripts/test-community.sh
       - name: Parse issue forms and dependency configuration
         shell: /usr/bin/python3 {0}
         run: |

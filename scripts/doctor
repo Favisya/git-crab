@@ -48,7 +48,12 @@ case "$1" in
         ;;
     ui)
         check_tool node
-        if [[ ! -f web/ce.zip ]]; then
+        if [[ -f scripts/package-ce.py ]]; then
+            if [[ ! -s web/ce.zip ]]; then
+                echo 'Missing or empty CE archive: web/ce.zip' >&2
+                status=1
+            fi
+        else
             check_tool npm
             if command -v node >/dev/null && ! node -e '
                 const [major, minor] = process.versions.node.split(".").map(Number)
