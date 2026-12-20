@@ -30,7 +30,7 @@ permissions:
 
 concurrency:
   group: dockerhub-${{ github.event_name == 'workflow_dispatch' && 'publish' || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   VERSION: ${{ inputs.version }}

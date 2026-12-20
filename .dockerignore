@@ -16,3 +16,4 @@
 !frontend/package-lock.json
 !frontend/vendor/gitlab/LICENSE
 !deploy/rust-notices.sh
+!deploy/Inflector-LICENSE

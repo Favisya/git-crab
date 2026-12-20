@@ -6,7 +6,7 @@ Choose a published version from [GitHub Releases](https://github.com/git-rust/gi
 
 Install Git, curl, trusted certificates, the PostgreSQL 17 client and util-linux (for `flock`) from trixie. Ask a database administrator for an empty PostgreSQL 17 database and a role that owns it. This example uses a local Unix socket with peer authentication for the current unprivileged user.
 
-```sh
+```bash
 sudo apt-get update
 sudo apt-get install git curl ca-certificates postgresql-client-17 util-linux
 base="gitcrab-v${version:?set the verified version}-linux-$(dpkg --print-architecture)"
@@ -19,7 +19,11 @@ umask 077
 export FORGE_REPOS="$HOME/gitcrab-test/repositories"
 mkdir -p "$FORGE_REPOS"
 bin/gitcrab create-user alice
+read -rs -p 'Browser password (at least 12 characters) ' password
+printf '\n'
+printf '%s\n' "$password" | bin/gitcrab set-password alice
+unset password
 bin/gitcrab serve --listen 127.0.0.1:3030
 ```
 
-Keep the printed token private. Check `curl --fail http://127.0.0.1:3030/health/ready` in another terminal. Keep `build.json` and `share/doc/gitcrab/` with the binaries for provenance, licenses and notices. Store repositories outside the installation directory. See the [backup and recovery guide](https://github.com/git-rust/git-crab/blob/main/docs/operations.md) before changing versions. Keep production data on the existing server.
+Keep the printed token private. Check `curl --fail http://127.0.0.1:3030/health/ready` in another terminal. Sign in at http://127.0.0.1:3030/users/sign_in with the browser password. Keep `build.json` and `share/doc/gitcrab/` with the binaries for provenance, licenses and notices. Store repositories outside the installation directory. See the [backup and recovery guide](https://github.com/git-rust/git-crab/blob/main/docs/operations.md) before changing versions. Keep production data on the existing server.

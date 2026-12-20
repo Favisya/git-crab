@@ -83,14 +83,29 @@ def publish():
     )
     for repo, image in data["images"].items():
         notes += f"- `{repo}@{image['index']}`\n"
+    finish(tag, sha, notes, files)
+
+
+def finish(tag, sha, notes, files):
     current = existing(tag)
     if current:
         require(
-            current["draft"]
-            and current["prerelease"]
+            current["prerelease"]
+            and current["name"] == f"GitCrab {tag}"
             and current["body"].strip() == notes.strip(),
-            "Already published or conflicting draft",
+            "Conflicting release",
         )
+        if not current["draft"]:
+            # The previous PATCH may have succeeded before the runner lost its response.
+            obj = api(f"git/ref/tags/{tag}")["object"]
+            require(
+                obj["type"] == "commit"
+                and obj["sha"] == sha
+                and not check_assets(current, files),
+                "Published release mismatch",
+            )
+            print(current["html_url"])
+            return
     refs = api(f"git/matching-refs/tags/{tag}")
     ref = f"refs/tags/{tag}"
     if not any(item["ref"] == ref for item in refs):

@@ -88,6 +88,44 @@ class GuardTests(unittest.TestCase):
 
 
 class DraftTests(unittest.TestCase):
+    def test_completed_release_retry_is_read_only(self):
+        tag = f"v{VERSION}"
+        state = dict(
+            tag_name=tag,
+            prerelease=True,
+            draft=False,
+            body="notes",
+            name=f"GitCrab {tag}",
+            html_url="https://example.invalid/release",
+        )
+        with (
+            patch.object(github_release, "existing", return_value=state),
+            patch.object(
+                github_release,
+                "api",
+                return_value={"object": {"type": "commit", "sha": SHA}},
+            ),
+            patch.object(github_release, "gh") as writes,
+            patch.object(github_release, "check_assets", return_value={}) as compare,
+        ):
+            github_release.finish(tag, SHA, "notes", {})
+            compare.assert_called_once()
+            compare.return_value = {"missing": Path("missing")}
+            with self.assertRaises(ValueError):
+                github_release.finish(tag, SHA, "notes", {})
+            with self.assertRaises(ValueError):
+                github_release.finish(tag, SHA, "foreign run", {})
+            writes.assert_not_called()
+
+    def test_non_axum_notice_is_required(self):
+        files = {"first/LICENSE": b"l", "second/NOTICE": b"n"}
+        checks = "".join(f"{registry.digest(v)[7:]}  {k}\n" for k, v in files.items())
+        files.update({"crates.txt": b"first\nsecond\n", "SHA256SUMS": checks.encode()})
+        archive.check_rust(files.__getitem__)
+        del files["second/NOTICE"]
+        with self.assertRaises(KeyError):
+            archive.check_rust(files.__getitem__)
+
     def test_partial_draft_and_conflicts(self):
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / "asset"

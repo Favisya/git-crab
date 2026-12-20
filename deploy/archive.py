@@ -1,5 +1,6 @@
 """Validate the Linux package before extraction or promotion (Python 3.12+)."""
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -21,12 +22,27 @@ def version():
     return tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
 
+def check_rust(read):
+    expected = set(read("crates.txt").decode().splitlines())
+    covered = set()
+    for line in read("SHA256SUMS").decode().splitlines():
+        digest, name = line.split("  ", 1)
+        require(
+            hashlib.sha256(read(name)).hexdigest() == digest, f"Bad Rust notice {name}"
+        )
+        crate, filename = name.split("/", 1)
+        if filename != "Cargo.toml":
+            covered.add(crate)
+    require(expected and covered == expected, "Incomplete Rust notices")
+
+
 def validate(path, expected, arch, sha, dest=None):
     require(
         expected == version() and arch in ARCHES, "Unexpected version or architecture"
     )
     prefix = f"gitcrab-v{expected}-linux-{arch}"
     names = set()
+    contents = {}
     with tarfile.open(path, "r:gz") as archive:
         for entry in archive:
             parts = entry.name.split("/")
@@ -45,20 +61,27 @@ def validate(path, expected, arch, sha, dest=None):
             else:
                 require(entry.isfile() or entry.isdir(), f"Unsafe type {entry.name}")
 
-        def read(name, length=None):
-            member = archive.getmember(f"{prefix}/{name}")
-            require(member.isfile() and member.size > 0, f"Missing file {name}")
-            return archive.extractfile(member).read(length)
+            # Read in tar order. Reopening gzip for each notice would inflate the
+            # entire server binary hundreds of times.
+            if entry.isfile():
+                name = entry.name.removeprefix(prefix + "/")
+                limit = 20 if name == "bin/gitcrab" else None
+                contents[name] = archive.extractfile(entry).read(limit)
+
+        def read(name):
+            data = contents[name]
+            require(data, f"Empty file {name}")
+            return data
 
         require(f"{prefix}/bin/forge-server" in names, "Missing alias")
-        binary = read("bin/gitcrab", 20)
+        binary = read("bin/gitcrab")
         require(
             binary.startswith(b"\x7fELF\x02\x01")
             and int.from_bytes(binary[18:20], "little") == ARCHES[arch]
             and archive.getmember(f"{prefix}/bin/gitcrab").mode & 0o111,
             "Invalid executable",
         )
-        read("README.md", 1)
+        read("README.md")
         doc = "share/doc/gitcrab/"
         for pattern in (
             "LICENSE",
@@ -78,14 +101,7 @@ def validate(path, expected, arch, sha, dest=None):
                     read(doc + str(source.relative_to(ROOT))) == source.read_bytes(),
                     f"Different notice or inventory {source.name}",
                 )
-        read(doc + "rust/crates.txt", 1)
-        require(
-            any(
-                name.startswith(f"{prefix}/{doc}rust/axum-") and "/LICENSE" in name
-                for name in names
-            ),
-            "Missing Rust notices",
-        )
+        check_rust(lambda name: read(doc + "rust/" + name))
         info = json.loads(read("build.json"))
         require(
             info["version"] == expected

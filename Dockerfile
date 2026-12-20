@@ -18,7 +18,8 @@ RUN cp --parents Cargo.lock frontend/vendor/gitlab/LICENSE /usr/share/doc/gitcra
 RUN install -d /usr/share/doc/gitcrab \
     && cp --parents LICENSE docs/GitLab-LICENSE web/gitlab-ui/THIRD_PARTY.txt \
         web/*/*LICENSE* web/*/*NOTICE* web/*/SOURCES.md \
-        src/v4/templates/*-LICENSE src/v4/templates/SOURCES.md /usr/share/doc/gitcrab/
+        src/v4/templates/*-LICENSE src/v4/templates/SOURCES.md /usr/share/doc/gitcrab/ \
+    && chmod -R a+rX /usr/share/doc/gitcrab/
 
 FROM rust-build AS ce-web-build
 COPY Cargo.toml Cargo.lock build.rs ./

@@ -6,6 +6,7 @@ version=${2:?version}
 arch=${3:?architecture}
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 tmp=$(mktemp -d)
+umask 022
 image="gitcrab-archive:$(openssl rand -hex 10)"
 trap 'rm -rf -- "$tmp"; docker image rm "$image" >/dev/null 2>&1 || true' EXIT
 python3 deploy/archive.py "$archive" "$version" "$arch" "$(git rev-parse HEAD)" "$tmp"

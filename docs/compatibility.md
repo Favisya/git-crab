@@ -61,9 +61,7 @@ This checklist covers the [published release `b38536dc`](https://github.com/git-
 ## Outside this release target
 
 - GitLab Enterprise Edition features and GitLab.com hosted services fall outside the pinned FOSS CE reference.
-- **[0.1.0-alpha.1 candidate](../CHANGELOG.md).** Track build and installation evidence by commit in the [release checklist](releasing.md). The historical results below belong to their linked revisions. Paired CE, browser, Runner and independent recovery evidence for this candidate is pending.
-
-This checklist covers a single node. Multi-node high availability and automatic failover need a separate design and acceptance criteria.
+- This checklist covers a single node. Multi-node high availability and automatic failover need a separate design and acceptance criteria.
 - A production cutover, automatic conversion of every CE credential and a full CE installation on the application host are outside the Docker Hub installation procedure.
 
 When updating a checkbox, link the exact release and test that exercised the action. Record the role and any remaining differences. Keep private datasets, logs, credentials and generated reports outside the repository.
