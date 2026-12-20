@@ -17,10 +17,11 @@ use crate::{
             boards::label_lists::{LabelObject, cards::CardMilestone},
             graphql_error,
             mr_list::{
-                item::{LabelConnection, TaskCompletionStatus},
+                item::TaskCompletionStatus,
                 todos::{TodoConnection, TodoState},
             },
             pipeline_header::PipelineUser,
+            planning::{LabelConnection, assigned_labels},
             sidebar::Namespace,
         },
         web_repository::markdown,
@@ -315,7 +316,7 @@ impl WorkItem {
                 }),
                 labels: WorkItemWidgetLabels {
                     allows_scoped_labels: false,
-                    labels: LabelConnection::new(labels),
+                    labels: assigned_labels(labels),
                 },
                 requester: None,
                 participants: WorkItemWidgetParticipants {
@@ -527,11 +528,8 @@ impl WorkItemWidgetParticipants {
             nodes: rows
                 .into_iter()
                 .map(|(id, username, name, _, has_avatar)| {
-                    let mut user = PipelineUser::account(&request.app, id, username, name);
-                    if !has_avatar {
-                        user.avatar_url = None;
-                    }
-                    user
+                    PipelineUser::account(&request.app, id, username, name)
+                        .with_uploaded_avatar(has_avatar)
                 })
                 .collect(),
         })

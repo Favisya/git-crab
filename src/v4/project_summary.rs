@@ -165,11 +165,21 @@ pub(super) async fn page(
         WHERE p.id=ANY($1)")
         .bind(&ids).bind(viewer).fetch_all(&app.db).await.map_err(internal)?;
     let mut by_id: HashMap<_, _> = metadata.into_iter().map(|m| (m.id, m)).collect();
+    let mut shares = if simple || ids.is_empty() {
+        HashMap::new()
+    } else {
+        super::project_shares::visible(app, viewer, &ids).await?
+    };
     let mut rows = Vec::with_capacity(projects.len());
     for p in projects {
         let mut row = p.json(app);
         let meta = by_id.remove(&p.id).ok_or_else(missing)?;
         if !simple {
+            if p.code_visible() {
+                let repo = Repo::authorized(app, viewer.to_owned(), p.id, Permission::Read)?;
+                row["empty_repo"] = json!(!repo.has_visible_refs().await?);
+            }
+            row["shared_with_groups"] = shares.remove(&p.id).unwrap_or_else(|| json!([]));
             row["lfs_enabled"] = json!(meta.lfs_enabled);
             row["archived"] = json!(meta.archived);
             row["marked_for_deletion_at"] = json!(meta.deletion_date);

@@ -59,6 +59,16 @@ pub(super) fn release_url_at(app: &App, project: &str, tag: Option<&str>) -> Web
     Ok(url)
 }
 
+pub(super) fn download_url(app: &App, project: &Project, tag: &str, file: &str) -> WebResult<Url> {
+    let mut target = release_url(app, project, Some(tag))?;
+    target
+        .path_segments_mut()
+        .map_err(|_| internal("invalid origin"))?
+        .push("downloads")
+        .extend(file.trim_start_matches('/').split('/'));
+    Ok(target)
+}
+
 fn redirect(target: &Url) -> Response {
     (
         StatusCode::FOUND,
@@ -440,14 +450,7 @@ async fn latest_download(
         return Err(missing());
     }
     let tag = latest_tag(&app.db, project.id).await?;
-    let mut target = app.origin.clone();
-    target
-        .path_segments_mut()
-        .map_err(|_| internal("invalid origin"))?
-        .clear()
-        .extend(project.owner.split('/'))
-        .extend([project.name.as_str(), "-", "releases", &tag, "downloads"])
-        .extend(file.split('/'));
+    let mut target = download_url(&app, &project, &tag, &file)?;
     append_latest_query(&mut target, &uri);
     Ok(redirect(&target))
 }

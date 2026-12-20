@@ -146,6 +146,13 @@ impl ScheduleOwner {
         }
     }
 
+    pub(super) fn with_uploaded_avatar(mut self, has_avatar: bool) -> Self {
+        if !has_avatar {
+            self.avatar_url = None;
+        }
+        self
+    }
+
     pub(super) fn with_status(mut self, status: Option<UserStatus>) -> Self {
         self.status_cache = status;
         self

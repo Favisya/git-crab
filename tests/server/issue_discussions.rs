@@ -165,7 +165,7 @@ fn issue_discussions_keep_reply_order_and_current_visibility() {
                     userPermissions { adminParentLink moveWorkItem setWorkItemMetadata updateWorkItem deleteWorkItem }
                     features { notes { discussions(first: 1, after: $after, sort: CREATED_ASC) {
                         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
-                        nodes { notes { nodes { body } } }
+                        nodes { notes { nodes { body author { username } lastEditedAt lastEditedBy { username } } } }
                     } } }
                 }
             }
@@ -194,6 +194,7 @@ fn issue_discussions_keep_reply_order_and_current_visibility() {
         first["nodes"][0]["notes"]["nodes"][0]["body"],
         "Ordinary root"
     );
+    assert!(first["nodes"][0]["notes"]["nodes"][0]["lastEditedBy"].is_null());
     assert!(first["pageInfo"]["startCursor"].is_null());
     assert_eq!(first["pageInfo"]["hasPreviousPage"], false);
     assert_eq!(first["pageInfo"]["hasNextPage"], true);
@@ -244,6 +245,42 @@ fn issue_discussions_keep_reply_order_and_current_visibility() {
     assert_eq!(threaded["notes"][0]["id"], ordinary["id"]);
     assert_eq!(threaded["notes"][0]["type"], "DiscussionNote");
     assert_eq!(threaded["notes"].as_array().unwrap().len(), 3);
+    // Editing someone else's reply preserves its author and attributes the
+    // change to the maintainer. Repeating the same body cannot steal credit.
+    let reply = &threaded["notes"][1];
+    let correction = "Maintainer correction";
+    let edited = api(
+        &owner,
+        "POST",
+        "/api/graphql",
+        Some(json!({
+            "query": "mutation updateWorkItemNote($input:UpdateNoteInput!){updateNote(input:$input){note {body author {username} lastEditedAt lastEditedBy {username}} errors}}",
+            "variables":{"input":{"id":format!("gid://gitlab/Note/{}",reply["id"]), "body":correction}}
+        })),
+        200,
+    );
+    assert_eq!(
+        edited["data"]["updateNote"]["errors"],
+        json!([]),
+        "{edited}"
+    );
+    let row = &edited["data"]["updateNote"]["note"];
+    assert_eq!(row["body"], correction);
+    assert_eq!(row["author"]["username"], "reporter");
+    assert_eq!(row["lastEditedBy"]["username"], "owner");
+    assert!(row["lastEditedAt"].is_string());
+    let unchanged = api(
+        &reporter,
+        "PUT",
+        &format!("{notes}/{}", reply["id"]),
+        Some(json!({"body":correction})),
+        200,
+    );
+    assert!(unchanged.get("editor").is_none());
+    let restored = api(&reporter, "GET", &public_thread, None, 200);
+    assert!(restored["notes"][1].get("editor").is_none());
+    assert_eq!(&page(&Value::Null)["nodes"][0]["notes"]["nodes"][1], row);
+
     let confidential_reply = api(
         &reporter,
         "POST",
@@ -330,6 +367,35 @@ fn issue_discussions_keep_reply_order_and_current_visibility() {
     let denied = add_note();
     assert_eq!(denied["data"], json!({"createNote":null}));
     assert_eq!(denied["errors"][0]["path"], json!(["createNote"]));
+    // CE returns a nullable awardEmojiToggle field after membership revocation.
+    let denied = {
+        let query = "mutation updateWorkItemAwardEmojiWidget($input: AwardEmojiToggleInput!) {
+            awardEmojiToggle(input: $input) { errors toggledOn }
+        }";
+        let input = json!({
+            "awardableId":format!("gid://gitlab/WorkItem/{}", other["id"]),
+            "name":"rocket"
+        });
+        api(
+            &reporter,
+            "POST",
+            "/api/graphql",
+            Some(json!({"query":query,"variables":{"input":input}})),
+            200,
+        )
+    };
+    assert_eq!(denied["data"], json!({"awardEmojiToggle":null}));
+    assert_eq!(denied["errors"][0]["path"], json!(["awardEmojiToggle"]));
+    assert_eq!(
+        api(
+            &owner,
+            "GET",
+            &format!("{other_issue}/award_emoji"),
+            None,
+            200
+        ),
+        json!([])
+    );
     assert_eq!(
         api(&owner, "GET", &other_issue, None, 200)["user_notes_count"],
         1
@@ -372,4 +438,116 @@ fn issue_discussions_keep_reply_order_and_current_visibility() {
     let remaining = api(&owner, "GET", &public_thread, None, 200);
     assert_eq!(remaining["id"], ordinary_discussion);
     assert_eq!(remaining["notes"].as_array().unwrap().len(), 2);
+
+    let edited = issue("Original <title>");
+    // The preceding thread checks made the project public. A non-author
+    // can see that issue but cannot rename it. Once private it must vanish.
+    api(
+        &outsider,
+        "PUT",
+        &edited,
+        Some(json!({"title":"Denied"})),
+        403,
+    );
+    api(
+        &owner,
+        "PUT",
+        &project,
+        Some(json!({"visibility":"private"})),
+        200,
+    );
+    let history = |auth: &str, after: &Value| {
+        let query = r#"query($iid: String!, $after: String) {
+            namespace(fullPath: "owner/discussion") { workItem(iid: $iid) {
+                features { notes { discussions(first: 1, after: $after, sort: CREATED_ASC) {
+                    pageInfo { endCursor hasNextPage }
+                    nodes { notes { nodes { id body bodyHtml system createdAt lastEditedAt
+                        author { username avatarUrl } authorIsContributor maxAccessLevelOfAuthor
+                        systemNoteIconName systemNoteMetadata { id } userPermissions { adminNote awardEmoji }
+                    } } }
+                } } }
+            } }
+        }"#;
+        let variables = json!({"iid":edited.rsplit('/').next().unwrap(),"after":after});
+        let response = api(
+            auth,
+            "POST",
+            "/api/graphql",
+            Some(json!({"query":query,"variables":variables})),
+            200,
+        );
+        assert!(response.get("errors").is_none(), "{response}");
+        response["data"]["namespace"].clone()
+    };
+    for _ in 0..2 {
+        api(
+            &owner,
+            "PUT",
+            &edited,
+            Some(json!({"title":"Reviewed & ready"})),
+            200,
+        );
+    }
+    api(
+        &outsider,
+        "PUT",
+        &edited,
+        Some(json!({"title":"Denied"})),
+        404,
+    );
+    assert_eq!(history(&outsider, &Value::Null), Value::Null);
+    api(&outsider, "GET", &format!("{edited}/activity"), None, 404);
+    let path = "/workItem/features/notes/discussions";
+    let before = history(&owner, &Value::Null);
+    let events = before.pointer(path).unwrap();
+    assert_eq!(
+        events["pageInfo"],
+        json!({"endCursor":null,"hasNextPage":false})
+    );
+    let note = &events["nodes"][0]["notes"]["nodes"][0];
+    let text = r#"changed title from <code class="idiff"><span class="idiff left right deletion">Original &lt;title&gt;</span></code> to <code class="idiff"><span class="idiff left right addition">Reviewed &amp; ready</span></code>"#;
+    assert_eq!(note["body"], format!("<p>{text}</p>"));
+    assert_eq!(note["bodyHtml"], format!(r#"<p dir="auto">{text}</p>"#));
+    assert_eq!(note["system"], true);
+    assert_eq!(note["systemNoteIconName"], "pencil");
+    assert!(note["systemNoteMetadata"]["id"].is_string());
+    assert_eq!(note["author"], json!({"username":"owner","avatarUrl":null}));
+    assert_eq!(note["authorIsContributor"], false);
+    assert_eq!(note["maxAccessLevelOfAuthor"], "Owner");
+    assert_eq!(note["createdAt"], note["lastEditedAt"]);
+    assert_eq!(
+        note["userPermissions"],
+        json!({"adminNote":false,"awardEmoji":true})
+    );
+    for _ in 0..2 {
+        api(
+            &owner,
+            "PUT",
+            &edited,
+            Some(json!({"description":"A description"})),
+            200,
+        );
+    }
+    let after = history(&owner, &Value::Null);
+    let first = after.pointer(path).unwrap();
+    assert_eq!(first["nodes"], events["nodes"]);
+    assert_eq!(first["pageInfo"]["hasNextPage"], true);
+    let next = history(&owner, &first["pageInfo"]["endCursor"]);
+    let last = next.pointer(path).unwrap();
+    assert_eq!(
+        last["nodes"][0]["notes"]["nodes"][0]["body"],
+        "changed the description"
+    );
+    assert_eq!(
+        last["pageInfo"],
+        json!({"endCursor":null,"hasNextPage":false})
+    );
+    assert_eq!(
+        api(&owner, "GET", &format!("{edited}/notes"), None, 200),
+        json!([])
+    );
+    assert_eq!(
+        api(&owner, "GET", &edited, None, 200)["user_notes_count"],
+        0
+    );
 }

@@ -1,8 +1,10 @@
 //! Page data for the CE release index, detail and editor.
 use super::{
     ApiRequest, Project, ProjectObject, ScheduleOwner, Time,
-    boards::label_lists::cards::CardMilestone, graphql_error, repository::last_commit::Commit,
-    work_items::create::MilestoneConnection,
+    boards::label_lists::cards::CardMilestone,
+    graphql_error,
+    planning::{MilestoneConnection, connection},
+    repository::last_commit::Commit,
 };
 use crate::{
     App,
@@ -187,7 +189,7 @@ impl Release {
             evidences: ReleaseEvidenceConnection { nodes: vec![] },
             author,
             commit,
-            milestones: MilestoneConnection { nodes: milestones },
+            milestones: connection(milestones, 0, false),
         })
     }
 }

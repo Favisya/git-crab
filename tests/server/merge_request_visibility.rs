@@ -326,6 +326,7 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
                 project(fullPath: $projectPath) {
                     mergeRequest(iid: $iid) {
                         id state commitCount preparedAt diffStatsSummary { fileCount }
+                        pipelineCreationRequests { status userInitiated error pipeline { id } }
                         approvedBy { nodes { ...User } }
                         userPermissions { canApprove canMerge updateMergeRequest }
                         currentUserTodos(state: pending) { nodes { id } }
@@ -348,6 +349,14 @@ fn project_merge_request_visibility_controls_direct_and_related_reads() {
     assert_eq!(owner_detail["userPermissions"]["canMerge"], true);
     assert_eq!(owner_detail["userPermissions"]["canApprove"], true);
     assert_eq!(owner_detail["userPermissions"]["updateMergeRequest"], true);
+    let attempts = super::wait_for(8, "automatic pipeline creation", || {
+        let attempts = detail(owner)["pipelineCreationRequests"].clone();
+        (attempts[0]["status"] == "FAILED").then_some(attempts)
+    });
+    assert_eq!(
+        attempts,
+        json!([{"status":"FAILED","error":"Missing CI config file","userInitiated":false,"pipeline":null}])
+    );
     let target = format!("{collection}/{}", mr["iid"]);
     let versions = format!("{target}/versions");
     let initial_versions = api(reporter, "GET", &versions, None, 200);

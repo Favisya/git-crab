@@ -1,22 +1,16 @@
 //! Input widgets and project-scoped choices for the CE new work item page.
 use super::{WorkItemsTypeId, data, detail};
-use crate::{
-    access::internal,
-    v4::{
-        self, Project, description_templates,
-        graphql::{
-            ApiRequest, DENIED,
-            boards::label_lists::{LabelObject, cards::CardMilestone},
-            graphql_error,
-            mr_list::item::LabelConnection,
-            personal_access_tokens::{Date, UserId},
-            repository::BigInt,
-        },
-        input::WriteError,
-        issues, members, open_repository,
+use crate::v4::{
+    self, Project, description_templates,
+    graphql::{
+        ApiRequest, DENIED, graphql_error,
+        personal_access_tokens::{Date, UserId},
+        repository::BigInt,
     },
+    input::WriteError,
+    issues, members, open_repository,
 };
-use async_graphql::{Context, Enum, Error, ID, InputObject, Result, SimpleObject};
+use async_graphql::{Context, Error, ID, InputObject, Result, SimpleObject};
 use axum::Json;
 
 #[derive(InputObject)]
@@ -234,130 +228,4 @@ pub(in crate::v4::graphql) async fn template_content(
         .await
         .map_err(graphql_error)?
         .map(|content| DescriptionTemplateContent { content }))
-}
-
-#[derive(Clone, Copy, Eq, PartialEq, Enum)]
-#[graphql(name = "LabelSearchFieldList")]
-pub(in crate::v4::graphql) enum LabelSearchIn {
-    Title,
-    Description,
-}
-
-impl LabelSearchIn {
-    pub(in crate::v4::graphql) fn fields(fields: Option<Vec<Self>>) -> (bool, bool) {
-        let fields = fields.as_deref().unwrap_or(&[Self::Title]);
-        (
-            fields.contains(&Self::Title),
-            fields.contains(&Self::Description),
-        )
-    }
-}
-
-#[derive(sqlx::FromRow)]
-pub(in crate::v4::graphql) struct Label {
-    id: i64,
-    group_id: Option<i64>,
-    name: String,
-    color: String,
-    description: String,
-    archived: bool,
-}
-
-impl Label {
-    pub(in crate::v4::graphql) fn connection(rows: Vec<Self>) -> LabelConnection {
-        LabelConnection::new(
-            rows.into_iter()
-                .map(|l| {
-                    LabelObject::new(l.id, l.group_id, l.name, l.color, l.description, l.archived)
-                })
-                .collect(),
-        )
-    }
-}
-
-pub(in crate::v4::graphql) async fn labels(
-    ctx: &Context<'_>,
-    project: &Project,
-    search: Option<String>,
-    ancestors: bool,
-    search_in: Option<Vec<LabelSearchIn>>,
-) -> Result<LabelConnection> {
-    let request = ctx.data::<ApiRequest>()?;
-    if !issues::available(&request.app.db, project.id, &request.actor)
-        .await
-        .map_err(graphql_error)?
-    {
-        return Err(Error::new(DENIED));
-    }
-    let (title, description) = LabelSearchIn::fields(search_in);
-    let rows = sqlx::query_as::<_, Label>(
-        "SELECT id,group_id,name,color,description,archived FROM project_labels
-        WHERE (project_id=$1 OR ($2 AND forge_project_in_group($1,group_id)))
-        AND NOT archived AND (($4 AND strpos(lower(name),lower($3))>0)
-         OR ($5 AND strpos(lower(description),lower($3))>0)) ORDER BY lower(name),id LIMIT 100",
-    )
-    .bind(project.id)
-    .bind(ancestors)
-    .bind(search.unwrap_or_default())
-    .bind(title)
-    .bind(description)
-    .fetch_all(&request.app.db)
-    .await
-    .map_err(internal)
-    .map_err(graphql_error)?;
-    Ok(Label::connection(rows))
-}
-
-#[derive(Clone, Copy, Eq, PartialEq, Enum)]
-pub(in crate::v4::graphql) enum MilestoneStateEnum {
-    #[graphql(name = "active")]
-    Active,
-    #[graphql(name = "closed")]
-    Closed,
-    #[graphql(name = "all")]
-    All,
-}
-
-#[derive(Clone, Copy, Eq, PartialEq, Enum)]
-pub(in crate::v4::graphql) enum MilestoneSort {
-    ExpiredLastDueDateAsc,
-}
-
-#[derive(SimpleObject)]
-pub(in crate::v4::graphql) struct MilestoneConnection {
-    pub(in crate::v4::graphql) nodes: Vec<CardMilestone>,
-}
-
-pub(in crate::v4::graphql) async fn milestones(
-    ctx: &Context<'_>,
-    project: &Project,
-    title: Option<String>,
-    state: Option<MilestoneStateEnum>,
-    ancestors: bool,
-    first: Option<i32>,
-) -> Result<MilestoneConnection> {
-    let request = ctx.data::<ApiRequest>()?;
-    if !issues::available(&request.app.db, project.id, &request.actor)
-        .await
-        .map_err(graphql_error)?
-    {
-        return Err(Error::new(DENIED));
-    }
-    let state = match state {
-        Some(MilestoneStateEnum::Active) => Some("active"),
-        Some(MilestoneStateEnum::Closed) => Some("closed"),
-        _ => None,
-    };
-    let rows: Vec<serde_json::Value>=sqlx::query_scalar("SELECT data FROM milestone_details WHERE (project_id=$1 OR ($2 AND forge_project_in_group($1,group_id)))
-        AND ($3::text IS NULL OR state=$3) AND strpos(lower(title),lower($4))>0
-        ORDER BY (data->>'expired')::boolean, data->>'due_date', id LIMIT $5")
-        .bind(project.id).bind(ancestors).bind(state).bind(title.unwrap_or_default()).bind(first.unwrap_or(20).clamp(0,100))
-        .fetch_all(&request.app.db).await.map_err(internal).map_err(graphql_error)?;
-    let path = format!("{}/{}", project.owner, project.name);
-    Ok(MilestoneConnection {
-        nodes: rows
-            .iter()
-            .filter_map(|row| CardMilestone::from_data(&path, row))
-            .collect(),
-    })
 }

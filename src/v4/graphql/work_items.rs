@@ -386,11 +386,7 @@ impl WorkItemTypeConnection {
 
 impl WorkItemType {
     pub(in crate::v4::graphql) fn board(kind: &str) -> Self {
-        let item = Self::for_kind(kind, false);
-        Self {
-            icon_name: item.icon_name.replacen("work-item-", "issue-type-", 1),
-            ..item
-        }
+        Self::for_kind(kind, false)
     }
 
     fn for_kind(kind: &str, can_create: bool) -> Self {

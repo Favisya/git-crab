@@ -7,6 +7,68 @@ use serde_json::json;
 use std::net::TcpListener;
 
 #[test]
+#[ignore = "requires PostgreSQL, Git and curl or two disposable CE accounts"]
+fn sidebar_issue_without_iid_uses_the_most_recent_visible_issue() {
+    super::paired::with_project(
+        json!({"visibility":"public","issues_access_level":"enabled"}),
+        |base, owner, peer, project| {
+            let query = |user, iid| {
+                let body = api(
+                    base,
+                    "/api/graphql",
+                    user,
+                    "POST",
+                    Some(json!({
+                        "query":r#"query sidebar($path: ID!, $iid: String) {
+                            project(fullPath: $path) {
+                                latest: issue { title }
+                                selected: issue(iid: $iid) { title }
+                            }
+                        }"#,
+                        "variables":{"path":project["path_with_namespace"],"iid":iid}
+                    })),
+                    200,
+                );
+                assert!(body.get("errors").is_none(), "{body}");
+                body["data"]["project"].clone()
+            };
+            assert_eq!(query(owner, None), json!({"latest":null,"selected":null}));
+            let issues = format!("/api/v4/projects/{}/issues", project["id"]);
+            for (title, confidential) in [("public", false), ("secret", true)] {
+                api(
+                    base,
+                    &issues,
+                    owner,
+                    "POST",
+                    Some(json!({"title":title,"confidential":confidential})),
+                    201,
+                );
+            }
+            let secret = json!({"title":"secret"});
+            let public = json!({"title":"public"});
+            assert_eq!(
+                query(owner, None),
+                json!({"latest":secret,"selected":secret})
+            );
+            assert_eq!(
+                query(owner, Some("1")),
+                json!({"latest":secret,"selected":public})
+            );
+            assert_eq!(
+                query(peer, None),
+                json!({"latest":public,"selected":public})
+            );
+            for iid in ["2", "999", "invalid"] {
+                assert_eq!(
+                    query(peer, Some(iid)),
+                    json!({"latest":public,"selected":null})
+                );
+            }
+        },
+    );
+}
+
+#[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
 fn issue_levels_restrict_existing_items_and_new_reports_after_revocation_and_restart() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,11 +1,17 @@
 use super::{LabelObject, ListObject, graphql_error, internal, window};
 use crate::{
     App,
-    v4::graphql::{ApiRequest, Time, pipeline_header::PipelineUser, work_items::WorkItemType},
+    v4::graphql::{
+        ApiRequest, Time, pipeline_header::PipelineUser, planning::MilestoneStateEnum,
+        work_items::WorkItemType,
+    },
 };
 use async_graphql::{
-    ComplexObject, Context, Enum, Error, ID, InputObject, Result, SimpleObject,
+    ComplexObject, Context, ContextSelectionSet, Enum, Error, ID, InputObject, OutputType,
+    Positioned, Result, ServerResult, SimpleObject,
     connection::{self, Connection, Edge, EmptyFields, OpaqueCursor},
+    parser::types::Field,
+    registry::Registry,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
@@ -292,6 +298,27 @@ fn reaction_filter(
     query.push(")");
 }
 
+// CE declares these fields as Time but calls Date#iso8601 on stored SQL dates.
+struct MilestoneDate(NaiveDate);
+
+impl OutputType for MilestoneDate {
+    fn type_name() -> std::borrow::Cow<'static, str> {
+        Time::type_name()
+    }
+
+    fn create_type_info(registry: &mut Registry) -> String {
+        Time::create_type_info(registry)
+    }
+
+    async fn resolve(
+        &self,
+        _: &ContextSelectionSet<'_>,
+        _: &Positioned<Field>,
+    ) -> ServerResult<async_graphql::Value> {
+        Ok(async_graphql::Value::String(self.0.to_string()))
+    }
+}
+
 #[derive(SimpleObject)]
 #[graphql(name = "Milestone", complex)]
 pub(in crate::v4::graphql) struct CardMilestone {
@@ -299,11 +326,12 @@ pub(in crate::v4::graphql) struct CardMilestone {
     number: i64,
     description: Option<String>,
     id: ID,
+    iid: ID,
     title: String,
-    state: String,
+    state: MilestoneStateEnum,
     expired: bool,
-    due_date: Option<Time>,
-    start_date: Option<Time>,
+    due_date: Option<MilestoneDate>,
+    start_date: Option<MilestoneDate>,
     web_path: String,
     project_milestone: bool,
 }
@@ -313,8 +341,7 @@ impl CardMilestone {
         let date = |key| {
             NaiveDate::parse_from_str(data[key].as_str()?, "%Y-%m-%d")
                 .ok()
-                .and_then(|date| date.and_hms_opt(0, 0, 0))
-                .map(|date| Time::millis(date.and_utc()))
+                .map(MilestoneDate)
         };
         let iid = data["iid"].as_i64()?;
         let web_path = match data["group_path"].as_str() {
@@ -325,8 +352,13 @@ impl CardMilestone {
             number: data["id"].as_i64()?,
             description: data["description"].as_str().map(str::to_owned),
             id: ID(format!("gid://gitlab/Milestone/{}", data["id"].as_i64()?)),
+            iid: ID(iid.to_string()),
             title: data["title"].as_str()?.to_owned(),
-            state: data["state"].as_str()?.to_ascii_uppercase(),
+            state: match data["state"].as_str()? {
+                "active" => MilestoneStateEnum::Active,
+                "closed" => MilestoneStateEnum::Closed,
+                _ => return None,
+            },
             expired: data["expired"].as_bool().unwrap_or_default(),
             due_date: date("due_date"),
             start_date: date("start_date"),
@@ -450,6 +482,8 @@ struct StoredCard {
     author_name: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    author_has_avatar: bool,
+    assignee_has_avatar: bool,
     closed_at: Option<DateTime<Utc>>,
     due_date: Option<NaiveDate>,
     is_closed: bool,
@@ -482,6 +516,7 @@ impl StoredCard {
                     .assignee_display_name
                     .unwrap_or_else(|| username.clone());
                 PipelineUser::account(app, id, username, name)
+                    .with_uploaded_avatar(self.assignee_has_avatar)
             });
         let path = format!("{}/-/issues/{}", self.project_path, self.iid);
         Card {
@@ -491,7 +526,8 @@ impl StoredCard {
             title: self.title,
             description: self.description,
             confidential: self.confidential,
-            author: PipelineUser::account(app, self.author_id, self.author, self.author_name),
+            author: PipelineUser::account(app, self.author_id, self.author, self.author_name)
+                .with_uploaded_avatar(self.author_has_avatar),
             closed_at: self.closed_at.map(|date| date.to_rfc3339()),
             due_date: self.due_date.map(|date| date.to_string()),
             created_at: self.created_at.to_rfc3339(),
@@ -540,6 +576,8 @@ impl StoredCard {
 }
 
 const FIELDS: &str = "i.id,i.iid,i.title,i.confidential,i.author_id,i.author,coalesce(author.display_name,author.username) AS author_name,
+    EXISTS(SELECT FROM account_avatars WHERE username=i.author) AS author_has_avatar,
+    EXISTS(SELECT FROM account_avatars WHERE username=i.assignee_name) AS assignee_has_avatar,
     CASE WHEN NOT i.description_is_null THEN i.description END AS description,
     i.created_at,i.updated_at,i.upvotes,i.downvotes,i.note_count,i.is_closed,
     (SELECT time_estimate FROM issues WHERE id=i.id) AS time_estimate,

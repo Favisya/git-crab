@@ -61,6 +61,7 @@ pub(crate) mod metadata;
 pub(crate) mod milestones;
 mod notes;
 pub(crate) mod planning_pages;
+mod project_shares;
 pub(crate) use notes::webhook::review_created as enqueue_review_note;
 pub(crate) mod notification_settings;
 pub(crate) mod notifications;
@@ -152,6 +153,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(group_planning::routes())
         .merge(graphql::time_tracking::rest::routes())
         .merge(invitations::routes())
+        .merge(project_shares::routes())
         .merge(packages::routes())
         .merge(portable::routes())
         .merge(ci_job_token_scope::routes())

@@ -60,6 +60,8 @@ enum Collection {
 }
 #[derive(Clone, Copy)]
 struct AllMembers(bool);
+#[derive(Clone, Copy)]
+struct SharedOnly(bool);
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(
@@ -110,7 +112,14 @@ pub(super) fn routes() -> Router<App> {
             "/groups/{group}/unarchive",
             axum::routing::post(archive::change).layer(Extension(false)),
         )
-        .route("/groups/{group}/projects", get(projects))
+        .route(
+            "/groups/{group}/projects",
+            get(projects).layer(Extension(SharedOnly(false))),
+        )
+        .route(
+            "/groups/{group}/projects/shared",
+            get(projects).layer(Extension(SharedOnly(true))),
+        )
         .route(
             "/groups/{group}/members",
             get(members)
@@ -374,6 +383,8 @@ struct Filter {
     owned: bool,
     #[serde(default, deserialize_with = "super::boolean")]
     include_subgroups: bool,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    with_shared: Option<bool>,
     #[serde(default, deserialize_with = "super::boolean")]
     simple: bool,
     #[serde(default, deserialize_with = "super::optional_boolean")]
@@ -725,6 +736,7 @@ async fn edit(
 }
 async fn projects(
     State(app): State<App>,
+    Extension(SharedOnly(only_shared)): Extension<SharedOnly>,
     headers: HeaderMap,
     Path(id): Path<String>,
     OriginalUri(uri): OriginalUri,
@@ -735,21 +747,31 @@ async fn projects(
     let mut tx = issues::snapshot(&app.db).await?;
     let ns = lookup_from(&mut tx, &actor, &id, true, VISIBLE_GROUPS).await?;
     let filter=format!("{VISIBLE_PROJECTS} WHERE p.actor=$1
-      AND (n.id=$2 OR ($3 AND $2=ANY(n.traversal_ids))) AND (strpos(lower(p.name),lower($4))>0 OR strpos(lower(p.display_name),lower($4))>0)");
+      AND (($3 AND (n.id=$2 OR ($4 AND $2=ANY(n.traversal_ids))))
+           OR ($5 AND EXISTS(SELECT 1 FROM project_group_links l JOIN namespaces g ON g.id=l.group_id
+               WHERE l.project_id=p.id AND (g.id=$2 OR ($4 AND $2=ANY(g.traversal_ids)))
+                 AND forge_membership_active(l.expires_at) AND NOT forge_group_pending_deletion(g.id))))
+      AND (strpos(lower(p.name),lower($6))>0 OR strpos(lower(p.display_name),lower($6))>0)");
+    let include_children = q.include_subgroups && !only_shared;
+    let shared = only_shared || q.with_shared.unwrap_or(true);
     let search = q.search.unwrap_or_default();
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {filter}"))
         .bind(&actor)
         .bind(ns.id)
-        .bind(q.include_subgroups)
+        .bind(!only_shared)
+        .bind(include_children)
+        .bind(shared)
         .bind(&search)
         .fetch_one(&mut *tx)
         .await
         .map_err(internal)?;
     let rows: Vec<Project> =
-        sqlx::query_as(&project_page_sql(&filter, "ASC", "LIMIT $5 OFFSET $6"))
+        sqlx::query_as(&project_page_sql(&filter, "ASC", "LIMIT $7 OFFSET $8"))
             .bind(&actor)
             .bind(ns.id)
-            .bind(q.include_subgroups)
+            .bind(!only_shared)
+            .bind(include_children)
+            .bind(shared)
             .bind(search)
             .bind(i64::from(page.size))
             .bind(page.offset() as i64)

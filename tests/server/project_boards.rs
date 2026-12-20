@@ -4,6 +4,57 @@ use std::fs;
 
 #[test]
 #[ignore = "requires local PostgreSQL executables and curl"]
+fn group_emoji_picker_resolves_visible_names_before_pagination() {
+    use super::deploy_keys::{api, auth_for};
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let owner = auth_for(&db, "emowner");
+    let stranger = auth_for(&db, "emstranger");
+    let (_app, base) = serve(db.forge(), root.path());
+    let create = |body| api(&base, "/api/v4/groups", &owner, "POST", Some(body), 201);
+    let parent = create(json!({"name":"icons","path":"icons","visibility":"private"}));
+    create(json!({"name":"team","path":"team","parent_id":parent["id"],"visibility":"private"}));
+    let picker = |actor, ancestors: bool, cursor: Value| {
+        let body = json!({"query":"query getCustomEmoji($after:String,$parents:Boolean!){
+            group(fullPath:\"icons/team\"){customEmoji(first:1 after:$after includeAncestorGroups:$parents){
+              nodes{id name url external createdAt} pageInfo{endCursor hasNextPage}}}}",
+            "variables":{"after":cursor,"parents":ancestors}});
+        let reply = api(&base, "/api/graphql", actor, "POST", Some(body), 200);
+        assert!(reply.get("errors").is_none(), "{reply}");
+        reply["data"]["group"].clone()
+    };
+    assert_eq!(
+        picker(&owner, true, Value::Null),
+        json!({"customEmoji":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}})
+    );
+    checked(std::process::Command::new("psql").args([
+        "-Xq","-v","ON_ERROR_STOP=1",db.dsn.as_str(),"-c",
+        "INSERT INTO custom_emoji(namespace_id,name,file,creator)
+         SELECT n.id,e.name,'https://cdn.example.org/'||e.icon,'emowner'
+         FROM (VALUES ('icons','a','parent'),('icons/team','a','child'),('icons','b','other')) AS e(path,name,icon)
+         JOIN namespaces n ON n.full_path=e.path",
+    ]));
+    assert_eq!(picker(&stranger, true, Value::Null), Value::Null);
+    let local = picker(&owner, false, Value::Null);
+    assert_eq!(
+        local["customEmoji"]["nodes"][0]["url"],
+        "https://cdn.example.org/child"
+    );
+    assert_eq!(local["customEmoji"]["pageInfo"]["hasNextPage"], false);
+    let first = picker(&owner, true, Value::Null);
+    assert_eq!(first["customEmoji"]["nodes"], local["customEmoji"]["nodes"]);
+    assert_eq!(first["customEmoji"]["pageInfo"]["hasNextPage"], true);
+    let last = picker(
+        &owner,
+        true,
+        first["customEmoji"]["pageInfo"]["endCursor"].clone(),
+    );
+    assert_eq!(last["customEmoji"]["nodes"][0]["name"], "b");
+    assert_eq!(last["customEmoji"]["pageInfo"]["hasNextPage"], false);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and curl"]
 fn project_boards_preserve_roles_pagination_and_saved_records() {
     let root = tempfile::tempdir().unwrap();
     let postgres = Postgres::start(root.path());
@@ -338,7 +389,7 @@ fn project_boards_preserve_roles_pagination_and_saved_records() {
         project(fullPath: $fullPath) { board(id: $boardId) {
             lists(id: $listId) { nodes { issues(first: 1, after: $after,
                 filters: {labelName: [\"Review\"], milestoneTitle: \"Sprint Alpha\"}) {
-                nodes { id iid title confidential } pageInfo { endCursor hasNextPage }
+                nodes { id iid title confidential workItemType { id name iconName } } pageInfo { endCursor hasNextPage }
             } } } } }
     }";
     let card_args = json!({
@@ -346,11 +397,13 @@ fn project_boards_preserve_roles_pagination_and_saved_records() {
         "listId":format!("gid://gitlab/List/{}",first_list["id"]),
     });
     let cards_at = |reply: &Value| reply["project"]["board"]["lists"]["nodes"][0]["issues"].clone();
+    let issue_type =
+        json!({"id":"gid://gitlab/WorkItems::Type/1","name":"Issue","iconName":"work-item-issue"});
     let first_page = cards_at(&graphql(&reporter, cards_query, card_args.clone()));
     assert_eq!(
         first_page["nodes"],
         json!([{"id":format!("gid://gitlab/Issue/{}",normal["id"]),
-            "iid":normal["iid"].to_string(),"title":"Visible card","confidential":false}]),
+            "iid":normal["iid"].to_string(),"title":"Visible card","confidential":false,"workItemType":issue_type}]),
     );
     assert_eq!(first_page["pageInfo"]["hasNextPage"], true);
     let mut next_args = card_args.clone();
@@ -359,7 +412,7 @@ fn project_boards_preserve_roles_pagination_and_saved_records() {
     assert_eq!(
         next_page["nodes"],
         json!([{"id":format!("gid://gitlab/Issue/{}",matching_private["id"]),
-            "iid":matching_private["iid"].to_string(),"title":"Confidential card","confidential":true}]),
+            "iid":matching_private["iid"].to_string(),"title":"Confidential card","confidential":true,"workItemType":issue_type}]),
     );
     assert_eq!(next_page["pageInfo"]["hasNextPage"], false);
     assert_eq!(
@@ -664,4 +717,151 @@ fn nested_group_boards_keep_card_scope_filters_and_membership() {
         Value::Null
     );
     assert_eq!(request(&base, &board_path, &["--header", &planner]).0, 404);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn planning_connections_filter_inherited_items_before_pagination() {
+    use super::deploy_keys::{api, auth_for};
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let owner = auth_for(&db, "planner");
+    let stranger = auth_for(&db, "observer");
+    let (_app, base) = serve(db.forge(), root.path());
+    let create = |path: &str, body| {
+        api(
+            &base,
+            &format!("/api/v4/{path}"),
+            &owner,
+            "POST",
+            Some(body),
+            201,
+        )
+    };
+    let parent = create(
+        "groups",
+        json!({"name":"sprints","path":"sprints","visibility":"public"}),
+    );
+    let child = create(
+        "groups",
+        json!({"name":"team","path":"team","visibility":"private","parent_id":parent["id"]}),
+    );
+    let project = create(
+        "projects",
+        json!({"name":"delivery","visibility":"private","namespace_id":child["id"]}),
+    );
+    let group = format!("groups/{}", parent["id"]);
+    let nested = format!("groups/{}", child["id"]);
+    let repo = format!("projects/{}", project["id"]);
+    for (scope, name) in [(&group, "Parent"), (&nested, "Child"), (&repo, "Local")] {
+        create(
+            &format!("{scope}/labels"),
+            json!({"name":name,"color":"#123456","description":"Common"}),
+        );
+    }
+    let first = create(&format!("{group}/milestones"), json!({"title":"No date"}));
+    create(
+        &format!("{nested}/milestones"),
+        json!({"title":"Expired","due_date":"2000-01-01"}),
+    );
+    let local = create(
+        &format!("{repo}/milestones"),
+        json!({"title":"Delivery","description":"Release cycle",
+        "start_date":"2099-03-01","due_date":"2099-03-31"}),
+    );
+    let graph = |actor, query: &str, variables| {
+        let body = json!({"query":query,"variables":variables});
+        let reply = api(&base, "/api/graphql", actor, "POST", Some(body), 200);
+        assert!(reply.get("errors").is_none(), "{reply}");
+        reply["data"].clone()
+    };
+    let query = r#"query($after:String,$state:MilestoneStateEnum) {
+        group(fullPath:"sprints") {
+            labels(includeDescendantGroups:true) { nodes { title } }
+            groupsOnly: labels(includeDescendantGroups:true,onlyGroupLabels:true) { nodes { title } }
+            milestones(includeDescendants:true,sort:EXPIRED_LAST_DUE_DATE_ASC,state:$state,first:1,after:$after) {
+                nodes { id title state projectMilestone }
+                pageInfo { hasPreviousPage hasNextPage endCursor }
+            }
+        }
+        private: group(fullPath:"sprints/team") { id }
+        project(fullPath:"sprints/team/delivery") {
+            labels(searchTerm:"common",searchIn:TITLE,includeAncestorGroups:true,fuzzySearch:true) { nodes { title } }
+            inherited:labels(searchTerm:"common",searchIn:DESCRIPTION,includeAncestorGroups:true) { nodes { title } }
+            milestones(searchTitle:"liv",includeAncestors:true,state:$state) {
+                edges { node { iid title description startDate dueDate webPath } }
+            }
+        }
+    }"#;
+    let active = json!({"state":"active"});
+    let hidden = graph(&stranger, query, active.clone());
+    assert_eq!(hidden["private"], Value::Null);
+    assert_eq!(hidden["project"], Value::Null);
+    assert_eq!(
+        hidden["group"]["labels"]["nodes"],
+        json!([{"title":"Parent"}])
+    );
+    assert_eq!(
+        hidden["group"]["milestones"]["nodes"],
+        json!([{
+            "id":format!("gid://gitlab/Milestone/{}",first["id"]),"title":"No date","state":"active","projectMilestone":false
+        }])
+    );
+    assert_eq!(
+        hidden["group"]["milestones"]["pageInfo"]["hasNextPage"],
+        false
+    );
+    let visible = graph(&owner, query, active);
+    let all = json!([{"title":"Child"},{"title":"Local"},{"title":"Parent"}]);
+    assert_eq!(visible["group"]["labels"]["nodes"], all);
+    assert_eq!(
+        visible["group"]["groupsOnly"]["nodes"],
+        json!([{"title":"Child"},{"title":"Parent"}])
+    );
+    assert_eq!(visible["project"]["labels"]["nodes"], json!([]));
+    assert_eq!(visible["project"]["inherited"]["nodes"], all);
+    assert_eq!(
+        visible["project"]["milestones"]["edges"],
+        json!([{"node":{
+            "iid":local["iid"].to_string(),"title":"Delivery","description":"Release cycle",
+            "startDate":"2099-03-01","dueDate":"2099-03-31",
+            "webPath":format!("/sprints/team/delivery/-/milestones/{}",local["iid"])
+        }}])
+    );
+    let page = &visible["group"]["milestones"];
+    assert_eq!(page["nodes"][0]["title"], "Delivery");
+    assert_eq!(page["pageInfo"]["hasNextPage"], true);
+    let next = graph(
+        &owner,
+        query,
+        json!({"after":page["pageInfo"]["endCursor"]}),
+    );
+    let page = &next["group"]["milestones"];
+    assert_eq!(page["nodes"][0]["title"], "No date");
+    assert_eq!(page["pageInfo"]["hasPreviousPage"], true);
+    let last = graph(
+        &owner,
+        query,
+        json!({"after":page["pageInfo"]["endCursor"]}),
+    );
+    assert_eq!(last["group"]["milestones"]["nodes"][0]["title"], "Expired");
+    assert_eq!(
+        last["group"]["milestones"]["pageInfo"]["hasNextPage"],
+        false
+    );
+    let path = format!("/api/v4/{repo}/milestones/{}", local["id"]);
+    api(
+        &base,
+        &path,
+        &owner,
+        "PUT",
+        Some(json!({"state_event":"close"})),
+        200,
+    );
+    let closed = graph(&owner, query, json!({"state":"closed"}));
+    assert_eq!(closed["group"]["milestones"]["nodes"][0]["state"], "closed");
+    assert_eq!(
+        closed["group"]["milestones"]["pageInfo"]["hasNextPage"],
+        false
+    );
 }

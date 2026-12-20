@@ -142,6 +142,7 @@ fn integrations_group_defaults_and_local_overrides() {
     let db = Postgres::start(root.path());
     let owner = auth_for(&db, "integration-owner");
     let maintainer = auth_for(&db, "integration-maintainer");
+    let outsider = auth_for(&db, "integration-outsider");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let mut command = db.forge();
@@ -278,6 +279,47 @@ fn integrations_group_defaults_and_local_overrides() {
     assert_eq!(
         api(&base, project_path, &maintainer, "GET", None, 200)["properties"]["username"],
         "updated"
+    );
+
+    let child = api(
+        &base,
+        "/api/v4/groups",
+        &owner,
+        "POST",
+        Some(json!({"name":"child","path":"child","parent_id":group["id"]})),
+        201,
+    );
+    // Scheduling deletion changes the path. Exercise both groups by stable ID.
+    let team = format!("/api/v4/groups/{}", group["id"]);
+    let list = format!("{team}/integrations");
+    let detail = format!("{list}/mattermost");
+    api(&base, &list, &owner, "GET", None, 200);
+    api(&base, &team, &owner, "DELETE", None, 202);
+    let auth = format!("@{}", owner.path().display());
+    for path in [list, format!("/api/v4/groups/{}/integrations", child["id"])] {
+        let (status, body) = request(&base, &path, &["-H", &auth]);
+        assert_eq!(status, 403);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"message":"403 Forbidden"})
+        );
+        api(&base, &path, &outsider, "GET", None, 404);
+    }
+    api(&base, &detail, &owner, "GET", None, 403);
+    api(
+        &base,
+        &detail,
+        &owner,
+        "PUT",
+        Some(json!({"webhook":endpoint})),
+        403,
+    );
+    api(&base, &detail, &maintainer, "DELETE", None, 403);
+    api(&base, &detail, &owner, "DELETE", None, 204);
+    api(&base, &format!("{team}/restore"), &owner, "POST", None, 201);
+    assert_eq!(
+        api(&base, &detail, &owner, "GET", None, 200)["active"],
+        false
     );
 }
 

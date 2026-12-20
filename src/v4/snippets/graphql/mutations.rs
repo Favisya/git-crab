@@ -33,6 +33,26 @@ struct SnippetBlobActionInputType {
     content: Option<String>,
 }
 
+impl SnippetBlobActionInputType {
+    fn initial_file(self) -> Result<InitialFile, WebError> {
+        // The CE editor repeats the new file name in previousPath on create.
+        if self.action != Action::Create
+            || self
+                .previous_path
+                .as_deref()
+                .is_some_and(|previous| previous != self.file_path)
+        {
+            return Err(bad_request("New snippets require create actions"));
+        }
+        Ok(InitialFile {
+            file_path: self.file_path,
+            content: self
+                .content
+                .ok_or_else(|| bad_request("Missing file content"))?,
+        })
+    }
+}
+
 #[derive(InputObject)]
 pub(in crate::v4) struct CreateSnippetInput {
     title: String,
@@ -125,24 +145,7 @@ pub(in crate::v4) async fn create(
         .blob_actions
         .unwrap_or_default()
         .into_iter()
-        .map(|action| {
-            // CE snippets/utils/blob.js repeats filePath as previousPath on creation.
-            if action.action != Action::Create
-                || action
-                    .previous_path
-                    .as_ref()
-                    .is_some_and(|path| path != &action.file_path)
-            {
-                return Err(bad_request("New snippets require create actions"));
-            }
-            let content = action
-                .content
-                .ok_or_else(|| bad_request("Missing file content"))?;
-            Ok(InitialFile {
-                file_path: action.file_path,
-                content,
-            })
-        })
+        .map(SnippetBlobActionInputType::initial_file)
         .collect::<Result<Vec<_>, _>>();
     let route = input
         .project_path
@@ -257,4 +260,29 @@ pub(in crate::v4) async fn destroy(
         },
         client_mutation_id: input.client_mutation_id,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ce_editor_can_repeat_the_new_path_but_cannot_move_a_file_on_create() {
+        let initial = |action, previous: Option<&str>| {
+            SnippetBlobActionInputType {
+                action,
+                file_path: "first.txt".into(),
+                previous_path: previous.map(str::to_owned),
+                content: Some("first".into()),
+            }
+            .initial_file()
+        };
+        for previous in [None, Some("first.txt")] {
+            let file = initial(Action::Create, previous).unwrap_or_else(|e| panic!("{}", e.1));
+            assert_eq!(file.file_path, "first.txt");
+            assert_eq!(file.content, "first");
+        }
+        assert!(initial(Action::Create, Some("other.txt")).is_err());
+        assert!(initial(Action::Move, Some("first.txt")).is_err());
+    }
 }
