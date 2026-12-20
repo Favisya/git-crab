@@ -46,6 +46,31 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.check_inputs(SHA, SHA, "999.0.0")
 
+    def test_ce_notices_and_inventory(self):
+        import zipfile
+
+        with zipfile.ZipFile(archive.ROOT / "web/ce.zip") as package:
+            files = {
+                name: package.read(name)
+                for name in package.namelist()
+                if name.startswith(("licenses/", "provenance/"))
+            }
+        archive.check_ce(files.__getitem__)
+        for name in (
+            "licenses/GITLAB-FOSS-LICENSE.txt",
+            "licenses/OMNIBUS-LICENSE.txt",
+            "provenance/package.json",
+            "provenance/yarn.lock",
+        ):
+            with self.subTest(name=name):
+                original = files.pop(name)
+                with self.assertRaises(KeyError):
+                    archive.check_ce(files.__getitem__)
+                files[name] = b"!" + original[1:]
+                with self.assertRaisesRegex(ValueError, "CE file mismatch"):
+                    archive.check_ce(files.__getitem__)
+                files[name] = original
+
     def test_invalid_archive(self):
         root = f"gitcrab-v{VERSION}-linux-amd64"
         with tempfile.TemporaryDirectory() as tmp:
