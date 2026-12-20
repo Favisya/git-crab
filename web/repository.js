@@ -1,7 +1,7 @@
 "use strict";
 
 function repoText(english, russian) {
-  return navigator.language.startsWith("ru") ? russian : english;
+  return document.documentElement.lang.startsWith("ru") ? russian : english;
 }
 
 function repoIcon(id) {
@@ -9,7 +9,7 @@ function repoIcon(id) {
   svg.setAttribute("class", "repo-icon");
   svg.setAttribute("aria-hidden", "true");
   const shape = document.createElementNS(svg.namespaceURI, "use");
-  shape.setAttribute("href", id.startsWith("file:") ? "/assets/repository/file-icons.svg#" + id.slice(5) : "/assets/shell/icons.svg#" + id);
+  shape.setAttribute("href", id.startsWith("file:") ? "/assets/repository/file-icons.svg#" + id.slice(5) : "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#" + id);
   svg.append(shape);
   return svg;
 }
@@ -25,7 +25,7 @@ function repoAgo(value) {
   const seconds = Math.max(0, (Date.now() - new Date(value).getTime()) / 1000);
   for (const [unit, size] of [["year",31536000],["month",2592000],["week",604800],["day",86400],["hour",3600],["minute",60],["second",1]]) {
     const count = Math.floor(seconds / size);
-    if (count || unit === "second") return new Intl.RelativeTimeFormat(navigator.language).format(-count, unit);
+    if (count || unit === "second") return new Intl.RelativeTimeFormat(document.documentElement.lang).format(-count, unit);
   }
 }
 
@@ -81,7 +81,7 @@ async function renderProjectMarkdown(container, source, baseURL) {
     import("/assets/repository/marked.js"), import("/assets/repository/purify.js"),
   ]);
   let html;
-  if ((await window.projectWikiLinks)?.tracker) {
+  if (projectWikiLinks?.tracker) {
     const project = encodeURIComponent(parts.map(decodeURIComponent).join("/"));
     const response = await requestApi("/api/project-navigation/markdown/"+project, {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:source}),
@@ -205,7 +205,7 @@ async function repoInfo(info, refs, tree) {
     li.append(repoIcon("document"));
     link(li, "README", "#readme-preview");
   }
-  const wiki = info.wikiLinks;
+  const wiki = projectWikiLinks;
   if (wiki?.confluence || (wiki?.builtin ?? info.wiki_enabled)) {
     const li = node("li", "", features);
     li.append(repoIcon("book"));
@@ -228,7 +228,7 @@ async function repoInfo(info, refs, tree) {
   if (info.created_at) {
     const footer = node("section", "", side);
     node("h2", repoText("Created on","Дата создания"), footer);
-    node("p", new Date(info.created_at).toLocaleDateString(navigator.language, {dateStyle:"long"}), footer);
+    node("p", new Date(info.created_at).toLocaleDateString(document.documentElement.lang, {dateStyle:"long"}), footer);
   }
 }
 

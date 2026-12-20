@@ -31,35 +31,16 @@ impl Language {
     }
 
     pub(super) fn preferred(headers: &HeaderMap) -> Self {
-        if let Some(lang) = headers
+        headers
             .get(header::COOKIE)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| {
                 s.split(';')
                     .find_map(|s| Self::parse(s.trim().strip_prefix("preferred_language=")?))
             })
-        {
-            return lang;
-        }
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|list| {
-                list.split(',')
-                    .filter_map(|item| {
-                        let mut fields = item.trim().split(';');
-                        let lang = Self::parse(fields.next()?.trim())?;
-                        let weight = fields
-                            .next()
-                            .map(|f| f.trim().strip_prefix("q=")?.parse::<f32>().ok())
-                            .unwrap_or(Some(1.0))?;
-                        (weight > 0.0 && weight <= 1.0).then_some(((weight * 1000.0) as u16, lang))
-                    })
-                    .reduce(|best, current| if current.0 > best.0 { current } else { best })
-                    .map(|(_, lang)| lang)
-            })
             .unwrap_or(Self::English)
     }
+
     pub(super) fn text<'a>(self, en: &'a str, ru: &'a str) -> &'a str {
         match self {
             Self::English => en,
@@ -79,7 +60,7 @@ pub(super) fn escape(value: &str) -> String {
 pub(super) fn response(status: StatusCode, html: String) -> Response {
     (status, [
         (header::CACHE_CONTROL, "no-store"),
-        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'sha256-iQi8HnDMYhR/rg/stOXBtxyJeqmkqxpSKKGnAlAKC1w='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
         (header::REFERRER_POLICY, "same-origin"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ], Html(html)).into_response()
@@ -96,7 +77,12 @@ pub(super) fn frame_with_head(
     notice: &str,
     head: &str,
 ) -> String {
+    let locale = lang.text("",r#"<script defer src="/assets/locale/ru/app-59547bbf38dfd8c2318105a2a2e8288e517bfcfb65f7ec1ba959a1ea71d79a0a.js"></script>"#);
+    let scripts =
+        crate::stock_ce_assets::scripts(&["main", "pages.sessions", "pages.sessions.new"]);
     let layout = FORM
+        .replace("{{styles}}", include_str!("../../web/ce_styles.html"))
+        .replace("{{scripts}}", &format!("{locale}{scripts}"))
         .replace("{{head}}", head)
         .replace("<title>{{sign-in}}", &format!("<title>{title}"))
         .replace("{{notice}}", notice);
@@ -220,7 +206,7 @@ pub async fn page(
         result.headers_mut().append(
             header::SET_COOKIE,
             format!(
-                "preferred_language={}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
+                "preferred_language={}; Path=/; Max-Age=31536000; SameSite=Lax",
                 lang.text("en", "ru")
             )
             .parse()
@@ -236,7 +222,6 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             "text/css; charset=utf-8",
             include_bytes!("../../web/login/settings.css"),
         ),
-        "bloom.png" => ("image/png", include_bytes!("../../web/login/bloom.png")),
         "style.css" => (
             "text/css; charset=utf-8",
             include_bytes!("../../web/login/style.css"),
@@ -244,10 +229,6 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "passkeys.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../web/login/passkeys.js"),
-        ),
-        "totp-stock.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../web/login/totp-stock.js"),
         ),
         "form.js" => (
             "text/javascript; charset=utf-8",

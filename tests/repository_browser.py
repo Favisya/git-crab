@@ -114,8 +114,9 @@ def exercise(root):
 
             git("checkout", "-b", "large-directory", old)
             (clone / "many").mkdir()
-            for index in range(101):
-                (clone / "many" / f"page-{index:03}.txt").write_text(f"file {index}\n")
+            # CE prefetches up to 1000 entries before showing the pagination button.
+            for index in range(1001):
+                (clone / "many" / f"page-{index:04}.txt").write_text(f"file {index}\n")
             git("add", "many")
             git("commit", "-m", "<docs> Add a larger directory")
             git("push", "origin", "large-directory")
@@ -185,23 +186,23 @@ def exercise(root):
             table.get_by_test_id("file-name-link").filter(has_text=name).click()
             expect(page).to_have_url(blob)
             expect(page.get_by_test_id("file-title-content")).to_have_text(name)
-            assert page.locator("#source").text_content() == "<example> & value\nsecond line\n"
-            page.locator("#show-blame").click()
-            expect(page.locator("#blame-view")).to_contain_text("File Owner")
-            page.locator("#find-file").click()
-            page.locator("#find-file-query").fill("README")
-            page.locator("#find-file-results").get_by_role("link", name="README.md").click()
+            expect(page.locator("#blob-content pre code")).to_have_text("<example> & value\nsecond line\n")
+            page.get_by_test_id("blame-button").click()
+            expect(page.locator("main")).to_contain_text("File Owner")
+            page.get_by_role("button", name="Find file", exact=True).click()
+            page.get_by_role("dialog").get_by_role("searchbox").fill("~README")
+            page.get_by_role("dialog").get_by_role("link", name="README.md").first.click()
             expect(page.get_by_test_id("blob-viewer-file-content")).to_contain_text("An example")
             page.get_by_test_id("simple-blob-viewer-button").click()
-            expect(page.locator("#source")).to_contain_text("**example**")
+            expect(page.locator("main")).to_contain_text("**example**")
 
             page.goto(url + "/-/tree/large-directory/many?ref_type=heads")
-            expect(table.get_by_role("link", name="page-000.txt")).to_be_visible()
+            expect(table.get_by_role("link", name="page-0000.txt")).to_be_visible()
             expect(table.get_by_role("link", name="<docs> Add a larger directory").first).to_be_visible()
-            last_page = table.get_by_role("link", name="page-100.txt")
+            last_page = table.get_by_role("link", name="page-1000.txt")
             expect(last_page).to_have_count(0)
-            table.get_by_role("button", name="Show more").click()
-            expect(last_page).to_have_attribute("href", re.compile(r"/many/page-100\.txt\?ref_type=heads$"))
+            table.get_by_role("button", name="Show more").click(timeout=30000)
+            expect(last_page).to_have_attribute("href", re.compile(r"/many/page-1000\.txt\?ref_type=heads$"))
             expect(table.get_by_role("button", name="Show more")).to_have_count(0)
 
             with browser.new_context(locale="en-US", viewport={"width": 390, "height": 844}) as handheld:
@@ -218,8 +219,8 @@ def exercise(root):
                 first.get_by_test_id("listbox-search-input").fill("unUsually")
                 first.get_by_role("group", name=re.compile("^Branches")).get_by_role("option", name=unusual, exact=True).click()
                 expect(first).to_have_url(url + "/-/tree/" + encoded_ref + "?ref_type=heads")
-                first.get_by_test_id("add-to-tree").locator("summary").click()
-                first.get_by_test_id("new-file-menu-item").click()
+                first.get_by_role("button", name="Add to tree", exact=True).click()
+                first.get_by_test_id("new-file-menu-item").filter(visible=True).click()
                 first.get_by_test_id("file-name-field").fill("build/.gitlab-ci.yml")
                 first.get_by_test_id("template-selector").click()
                 first.get_by_role("button", name="Julia", exact=True).click()
@@ -230,7 +231,7 @@ def exercise(root):
                 expect(first.get_by_test_id("file-title-content")).to_have_text(".gitlab-ci.yml")
                 assert project.files.raw("build/.gitlab-ci.yml", ref=unusual).decode() == template
                 first.get_by_test_id("action-dropdown").locator("summary").click()
-                first.get_by_test_id("edit-menu-item").click()
+                first.get_by_test_id("edit-menu-item").filter(visible=True).click()
                 second = writer.new_page()
                 second.goto(first.url)
                 expect(second.locator("#edit-contents")).to_have_value(template)
@@ -254,6 +255,10 @@ def exercise(root):
             assert requests.get(private_raw, timeout=5).status_code == 404
             assert requests.get(private.web_url, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
             assert requests.get(private_blob, auth=("owner", tokens["owner"]), timeout=5).status_code == 200
+            private_files = private.web_url + "/-/files/main.json"
+            assert requests.get(private_files, timeout=5).status_code == 404
+            assert requests.get(private_files, auth=("visitor", tokens["visitor"]), timeout=5).status_code == 404
+            assert "README.md" in requests.get(private_files, auth=("owner", tokens["owner"]), timeout=5).json()
             for suffix in ("", ".diff", ".patch"):
                 commit_url = private.web_url + "/-/commit/" + old + suffix
                 assert requests.get(commit_url, timeout=5).status_code == 404

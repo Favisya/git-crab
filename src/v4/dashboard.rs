@@ -1,6 +1,7 @@
 mod groups;
 mod home_reviews;
 mod recent;
+mod search;
 use crate::{
     App,
     access::{WebError, WebResult, identify_v4, internal},
@@ -50,6 +51,12 @@ pub fn is_page(path: &str) -> bool {
 
 pub fn routes() -> Router<App> {
     let mut app = Router::new()
+        .route("/search", get(search::results))
+        .route("/search/autocomplete", get(search::autocomplete))
+        .route(
+            "/{owner}/{project}/-/files/{*reference}",
+            get(search::files),
+        )
         .route("/assets/dashboard.css", get(css))
         .route(
             "/-/emojis/4/emojis.json",
@@ -63,7 +70,10 @@ pub fn routes() -> Router<App> {
         .route("/assets/dashboard.js", get(script))
         .route("/assets/dashboard/{asset}", get(illustration))
         .route("/api/dashboard/activity", get(activity))
+        .route("/dashboard/groups.json", get(groups::browser_list))
+        .route("/explore/groups.json", get(groups::browser_list))
         .route("/api/dashboard/groups", get(groups::list))
+        .route("/{group}", get(groups::namespace))
         .route("/groups/{*path}", get(groups::page))
         .route(
             "/api/dashboard/home-merge-requests",
@@ -85,10 +95,14 @@ pub fn routes() -> Router<App> {
 }
 
 async fn explore_page(
+    axum::extract::OriginalUri(path): axum::extract::OriginalUri,
     State(app): State<App>,
     headers: HeaderMap,
 ) -> WebResult<axum::response::Response> {
     super::viewer(&app, &headers).await?;
+    if path.path() == "/explore" {
+        return Ok(axum::response::Redirect::temporary("/explore/projects").into_response());
+    }
     Ok(web::page(&headers))
 }
 
@@ -115,8 +129,6 @@ async fn illustration(
     let body = match name.as_str() {
         "group-new.svg" => include_str!("../../web/dashboard/group-new.svg"),
         "group-import.svg" => include_str!("../../web/dashboard/group-import.svg"),
-        "empty-groups-md.svg" => include_str!("../../web/dashboard/empty-groups-md.svg"),
-        "empty-projects-md.svg" => include_str!("../../web/dashboard/empty-projects-md.svg"),
         "status-success-sm.svg" => include_str!("../../web/dashboard/status-success-sm.svg"),
         "search-sm.svg" => include_str!("../../web/dashboard/search-sm.svg"),
         "project-create-new-sm.svg" => {
@@ -209,10 +221,15 @@ async fn projects(
     if page == 0 {
         return Err(invalid("Invalid page"));
     }
-    let query = include_str!("dashboard/projects.sql").replace(
-        "/* ORDER */",
-        &format!("{field} {direction}, api_id {direction}"),
-    );
+    let query = include_str!("dashboard/projects.sql")
+        .replace(
+            "/* CONTRIBUTIONS */",
+            include_str!("dashboard/contributions.sql"),
+        )
+        .replace(
+            "/* ORDER */",
+            &format!("{field} {direction}, api_id {direction}"),
+        );
     let mut response: Value = sqlx::query_scalar(&query)
         .bind(&actor)
         .bind(tab)

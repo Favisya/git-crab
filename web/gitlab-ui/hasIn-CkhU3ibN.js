@@ -1,1 +1,0 @@
-import{c as u,t as e,h as l}from"./_hasPath-BGdeE2CF.js";function h(n,a){a=u(a,n);for(var s=0,r=a.length;n!=null&&s<r;)n=n[e(a[s++])];return s&&s==r?n:void 0}function i(n,a){return n!=null&&a in Object(n)}function f(n,a){return n!=null&&l(n,a,i)}export{h as b,f as h};

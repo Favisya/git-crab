@@ -825,37 +825,52 @@ impl View {
         let widget = self.widget_seed(app).await?;
         // The CE title component portals Code into the existing panel header.
         // Only offer checkout and downloads for a readable source project.
-        let code_actions = if let (Some(source), Some(clone)) = (
+        let checkout = if let (Some(source), Some(clone)) = (
             widget["source_project_full_path"].as_str(),
             widget["source_project_default_url"].as_str(),
         ) {
-            let dropdown = json!({
-                "patches_path": widget["email_patches_path"],
-                "plain_diff_path": widget["plain_diff_path"],
-            });
             format!(
                 r#"<div id="js-check-out-modal" data-is-fork="{}" data-source-branch="{}"
                     data-source-project-path="{}" data-source-project-default-url="{}"
-                    data-reviewing-docs-path="/help/user/project/merge_requests/merge_request_troubleshooting.md#check-out-merge-requests-locally-through-the-head-ref"></div>
-                <div class="js-mr-title-actions" data-project-path="{project_path}" data-iid="{iid}"
-                    data-id="{review_id}" data-code-dropdown="{}"></div>"#,
+                    data-reviewing-docs-path="/help/user/project/merge_requests/merge_request_troubleshooting.md#check-out-merge-requests-locally-through-the-head-ref"></div>"#,
                 source != self.project_path,
                 escape(&self.row.source_branch),
                 escape(source.rsplit('/').next().unwrap_or(source)),
                 escape(clone),
-                escape(&dropdown.to_string()),
             )
         } else {
             String::new()
         };
+        let dropdown = if checkout.is_empty() {
+            String::new()
+        } else {
+            escape(
+                &json!({
+                    "patches_path": widget["email_patches_path"],
+                    "plain_diff_path": widget["plain_diff_path"],
+                })
+                .to_string(),
+            )
+        };
         let signed_in = !self.repo.actor.is_empty();
+        let can_edit = editable && status == "opened";
+        let actions = escape(&json!({
+            "mr":{"iid":iid,"target_project_id":project_id,"draft":self.row.draft},
+            "url":path,"open":status=="opened","is_merged":status=="merged",
+            "source_project_missing":widget["source_project_full_path"].is_null(),
+            "can_update_merge_request":editable,"is_current_user":self.repo.actor==self.row.author,
+            "clipboard_text":format!("{}!{iid}",self.project_path),"show_lock":false,
+        }).to_string());
         let path = escape(path);
         let body = format!(
             r#"
 <div class="merge-request" data-mr-action="{action}" data-project-path="{project_path}" data-url="{path}.json">
   <div class="detail-page-header gl-flex gl-items-center gl-pt-3 gl-gap-3">
     <h1 class="title gl-heading-1 gl-self-center gl-mb-0 gl-flex-1" data-testid="title-content">{title}</h1>
-    {code_actions}
+    {checkout}
+    <div class="js-mr-title-actions" data-project-path="{project_path}" data-iid="{iid}" data-id="{review_id}"
+      data-can-update="{can_edit}" data-edit-path="{path}/edit" data-is-signed-in="{signed_in}"
+      data-code-dropdown="{dropdown}" data-more-dropdown="{actions}"></div>
   </div>
   <div id="js-review-drawer" data-new-comment-template-paths="[]" data-diffs-path="{path}/diffs"></div>
   <script class="js-sidebar-options" type="application/json">{sidebar_options}</script>

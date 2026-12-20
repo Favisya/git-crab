@@ -6,15 +6,17 @@ use crate::{
 use axum::{
     Json,
     extract::{OriginalUri, Path, Query, State},
-    http::HeaderMap,
-    response::Response,
+    http::{HeaderMap, header},
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 pub(super) struct List {
     tab: Option<String>,
+    cursor: Option<u32>,
+    active: Option<bool>,
     filter: Option<String>,
     sort: Option<String>,
     page: Option<u32>,
@@ -39,6 +41,8 @@ pub(super) async fn list(
         identify_v4(&app.db, &headers).await?
     };
     let order = match q.sort.as_deref().unwrap_or("created_desc") {
+        "id_desc" => "id DESC",
+        "id_asc" => "id ASC",
         "name_asc" => "lower(name) ASC,id",
         "name_desc" => "lower(name) DESC,id DESC",
         "updated_asc" => "updated_at ASC NULLS FIRST,id",
@@ -62,6 +66,98 @@ pub(super) async fn list(
         .await
         .map_err(internal)?;
     Ok(Json(rows))
+}
+
+// CE resolves the nested groups list locally in Apollo, using Rails JSON and
+// the Link header. Reuse the same visibility and membership query as the API.
+pub(super) async fn browser_list(
+    State(app): State<App>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    Query(mut q): Query<List>,
+) -> WebResult<Response> {
+    let explore = uri.path() == "/explore/groups.json";
+    let active = q.active.unwrap_or(true);
+    q.tab = Some(
+        match (explore, active) {
+            (true, true) => "explore-active",
+            (true, false) => "explore-inactive",
+            (false, true) => "member",
+            (false, false) => "inactive",
+        }
+        .to_owned(),
+    );
+    let page = q.cursor.unwrap_or(1);
+    q.page = Some(page);
+    let Json(result) = list(State(app), headers, Query(q)).await?;
+    let items = result["items"]
+        .as_array()
+        .ok_or_else(|| internal("Invalid group list"))?;
+    let rows=items.iter().map(|g|{
+        let path=g["full_path"].as_str().unwrap_or_default();
+        let url=format!("/groups/{path}");
+        let owner=g["access_level"]==50;
+        json!({
+            "id":g["id"], "name":g["name"],"path":path.rsplit('/').next(),
+            "full_name":g["full_name"],"full_path":path,"parent_id":g["parent_id"],
+            "web_url":url,"edit_path":format!("{url}/-/edit"),
+            "visibility":g["visibility"], "created_at":g["created_at"], "updated_at":g["updated_at"],
+            "archived":g["archived"], "is_self_archived":g["self_archived"],
+            "marked_for_deletion":g["pending_deletion"], "is_self_deletion_scheduled":g["marked"],
+            "can_edit":owner, "can_archive":owner, "permission_integer":g["access_level"],
+            "has_subgroups":g["children"],"subgroup_count":g["subgroup_count"],
+            "group_members_count":g["direct_members"], "project_count":g["project_count"],
+        })
+    }).collect::<Vec<_>>();
+    let mut links = Vec::new();
+    if page > 1 {
+        links.push(format!(
+            "<{}?cursor={}>; rel=\"prev\"",
+            uri.path(),
+            page - 1
+        ));
+    }
+    if u64::from(page) * 20 < result["total"].as_u64().unwrap_or_default() {
+        links.push(format!(
+            "<{}?cursor={}>; rel=\"next\"",
+            uri.path(),
+            page + 1
+        ));
+    }
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::LINK, &links.join(", ")),
+        ],
+        Json(rows),
+    )
+        .into_response())
+}
+
+// CE links to /:namespace from the sidebar and the directory.
+pub(super) async fn namespace(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+) -> WebResult<Response> {
+    let actor = super::super::viewer(&app, &headers).await?;
+    if !actor.is_empty()
+        && let Some(id) =
+            sqlx::query_scalar::<_, i64>("SELECT api_id FROM accounts WHERE username=$1")
+                .bind(&path)
+                .fetch_optional(&app.db)
+                .await
+                .map_err(internal)?
+    {
+        return Ok(axum::response::Redirect::temporary(&format!("/?profile={id}")).into_response());
+    }
+    super::super::groups::visible_access(&app.db, &actor, &path).await?;
+    let mut url = app.origin.clone();
+    url.path_segments_mut()
+        .map_err(|_| missing())?
+        .clear()
+        .extend(["groups", &path]);
+    Ok(axum::response::Redirect::temporary(url.path()).into_response())
 }
 
 pub(super) async fn page(

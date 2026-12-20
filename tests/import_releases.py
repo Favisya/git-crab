@@ -82,7 +82,7 @@ def exercise(root,fixture):
                 browser=pw.chromium.launch(executable_path=os.environ["CHROMIUM"])
                 page=browser.new_page(http_credentials={"username":"owner","password":tokens["owner"],"origin":base})
                 page.goto(a._links["self"])
-                page.locator("#release-meta",has_text="Автор не указан").wait_for()
+                page.locator("#release-meta",has_text="Unknown author").wait_for()
                 browser.close()
         smoke.run(smoke.BINARY,"backup","--repos",live/"repos","--destination",root/"backup",env=env)
     with smoke.cluster(restore,env) as dsn:

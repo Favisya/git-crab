@@ -11,11 +11,8 @@ function dashboardRoute() {
     params.set("view", personalViews[path]);
     return personal;
   }
-  if ((path === "/" && !params.has("view") && !params.has("profile") && !params.has("group") && !params.has("namespace")) || path === "/dashboard/home") return dashboard.home;
-  if (path === "/explore" || path === "/dashboard" || path === "/dashboard/projects" || path.startsWith("/dashboard/projects/") ||
-      path === "/explore/projects" || path.startsWith("/explore/projects/")) return dashboard.projects;
+  if (path === "/dashboard/home") return dashboard.home;
   if (path === "/projects/new") return dashboard.newProject;
-  if (path === "/dashboard/groups" || path.startsWith("/dashboard/groups/") || path === "/explore/groups" || path.startsWith("/explore/groups/")) return dashboard.groups;
   if (path === "/groups/new") return dashboard.newGroup;
   if (path.startsWith("/groups/")) {
     const route = path.match(/^\/groups\/(.+?)\/-\/(boards|issues|work_items|labels|milestones|merge_requests)(?:\/(\d+))?$/);
@@ -34,16 +31,6 @@ function dashboardRoute() {
 }
 
 const dashboard = (() => {
-  const navigationHistory = window.history;
-  const projectTabs = {
-    contributed: ["Contributed", "You haven't contributed to any projects yet.", "Projects where you contribute code, create issues or epics, or participate in discussions will appear here."],
-    starred: ["Starred", "You haven't starred any projects yet.", "Visit a project and select the star icon to save projects you want to find later."],
-    personal: ["Personal", "You don't have any personal projects yet."],
-    member: ["Member", "You aren't a member of any projects yet."],
-    inactive: ["Inactive", "You don't have any inactive projects.", "Projects that are archived or pending deletion will appear here."]
-  };
-  const roleNames = { 10: "Guest", 20: "Reporter", 30: "Developer", 40: "Maintainer", 50: "Owner" };
-  const sorts = { name: "Name", created: "Created date", latest_activity: "Updated date", stars: "Stars" };
   function element(tag, parent, text = "", className = "") {
     const e = document.createElement(tag);
     if (className) e.className = className;
@@ -68,7 +55,7 @@ const dashboard = (() => {
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("class", "dash-icon");
-    use.setAttribute("href", "/assets/shell/icons.svg#" + name);
+    use.setAttribute("href", "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#" + name);
     svg.append(use);
     parent.append(svg);
   }
@@ -93,48 +80,6 @@ const dashboard = (() => {
     }
     return url.pathname + url.search;
   }
-  function tabLink(bar, label, url, active, count) {
-    const a = testId(anchor(bar, label, url), "projects-dashboard-tab-title");
-    if (active) a.setAttribute("aria-current", "page");
-    if (count !== undefined) testId(element("span", a, String(count), "dash-count"), "tab-counter-badge");
-  }
-  function projectRow(parent, item) {
-    const row = testId(element("li", parent, "", "dash-project"), "projects-list-item-" + item.id);
-    const url = "/" + item.path.split("/").map(encodeURIComponent).join("/");
-    const avatar = element("span", row, Array.from(item.namespace)[0]?.toUpperCase() || "#", "dash-project-avatar");
-    avatar.setAttribute("aria-hidden", "true");
-    avatar.dataset.color = item.id % 6;
-    const details = testId(element("div", row, "", "dash-project-info"), "project-content");
-    const top = element("div", details, "", "dash-project-title");
-    anchor(top, item.namespace + " / " + item.name, url);
-    const vis = element("span", top);
-    vis.title = {public:"Public",internal:"Internal",private:"Private"}[item.visibility];
-    icon(vis, {public:"earth",internal:"shield",private:"lock"}[item.visibility]);
-    if (roleNames[item.access_level]) testId(element("span", top, roleNames[item.access_level], "dash-role"), "user-access-role");
-    if (item.description) testId(element("div", details, item.description, "dash-description"), "description-html");
-    const stats = element("div", row, "", "dash-stats");
-    for (const [id, symbol, title, value, path] of [
-      ["stars-btn", "star-o", "Stars", item.star_count, url],
-      ["forks-btn", "fork", "Forks", item.forks_count, url+"?view=forks"],
-      ["mrs-btn", "merge-request", "Merge requests", item.mr_count, url+"/-/merge_requests"],
-      ["issues-btn", "work-item-issue", "Issues", item.issue_count, url+"/-/work_items"]
-    ]) {
-      const a = testId(anchor(stats, "", path), id); a.title = title;
-      a.setAttribute("aria-label", title + ": " + value);
-      icon(a, symbol); a.append(" " + value);
-    }
-    const date = element("time", stats, "Created " + ago(item.created_at));
-    date.dateTime = item.created_at;
-    date.title = new Date(item.created_at).toLocaleString();
-    const menu = element("details", row, "", "dash-menu");
-    icon(element("summary", menu), "ellipsis_v");
-    menu.querySelector("summary").setAttribute("aria-label", "Actions");
-    const actions = element("div", menu, "", "dash-menu-list");
-    button(actions, item.starred ? "Unstar project" : "Star project", () => run(async () => {
-      await sendJson("/api/v4/projects/"+item.id+"/"+(item.starred ? "unstar" : "star"), undefined);
-      await projects();
-    }));
-  }
   function ago(value) {
     const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
     for (const [unit, threshold] of [["year",31536000],["month",2592000],["day",86400],["hour",3600],["minute",60]]) {
@@ -150,108 +95,6 @@ const dashboard = (() => {
     catch { return fallback; }
   }
   function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ } }
-  function pager(parent, page, total) {
-    if (total <= 20) return;
-    const pages = Math.ceil(total/20);
-    const nav = element("div", parent, "", "dash-pagination");
-    if (page > 1) anchor(nav, "Previous", replaceQuery({page:page-1}), "dash-button");
-    element("span", nav, page + " of " + pages);
-    if (page < pages) anchor(nav, "Next", replaceQuery({page:page+1}), "dash-button");
-  }
-  function searchBar(root, query, currentSort, userId, groups = false) {
-    const searchParam=groups?"filter":"name";
-    const fields=groups?{name:"Name",created:"Created date",updated:"Updated date"}:sorts;
-    const toolbar = element("form", root, "", "dash-searchbar");
-    const search = testId(element("div", toolbar, "", "dash-search"), "filtered-search-input");
-    const history = element("details", search, "", "dash-menu dash-history");
-    const summary = element("summary", history); summary.setAttribute("aria-label","Toggle search history");
-    icon(summary,"history"); icon(summary,"chevron-down");
-    const historyList = element("div", history, "", "dash-menu-list");
-    const key = "forge:dashboard:search:" + searchParam + ":" + userId;
-    const oldTerms = readStored(key, []);
-    if (!oldTerms.length) element("p", historyList, "No recent searches");
-    for (const term of oldTerms) button(historyList, term, () => { input.value=term; toolbar.requestSubmit(); });
-    const input = testId(element("input", search), "filtered-search-term-input");
-    input.type="search"; input.setAttribute("aria-label","Search"); input.placeholder=groups?"Search":"Search or filter results…"; input.value=query;
-    input.addEventListener("focus",()=>{input.dataset.testid="filtered-search-token-segment-input";});
-    input.addEventListener("blur",()=>{input.dataset.testid="filtered-search-term-input";});
-    if (query) {
-      const clear = testId(button(search,"",()=>{location.href=replaceQuery({[searchParam]:null,page:null});}),"filtered-search-clear-button");
-      clear.setAttribute("aria-label","Clear search");icon(clear,"close");
-    }
-    const submit = testId(element("button", search), "search-button"); submit.type="submit"; submit.setAttribute("aria-label","Search"); icon(submit,"search");
-    toolbar.onsubmit = event => {
-      event.preventDefault(); const term = input.value.trim();
-      if (term) save(key, [term, ...oldTerms.filter(x=>x!==term)].slice(0,10));
-      location.href = replaceQuery({[searchParam]:term,page:null});
-    };
-    const [field, direction] = currentSort.split(/_(?=asc$|desc$)/);
-    const sort = testId(element("details", toolbar, "", "dash-menu"), "groups-projects-sort");
-    const current = element("summary", sort, fields[field]);
-    current.title="Sort by"; icon(current,"chevron-down");
-    const options = element("div", sort, "", "dash-menu-list");
-    element("strong", options, "Sort by");
-    for (const [value,label] of Object.entries(fields)) {
-      anchor(options, label, replaceQuery({sort:value+"_"+(value==="name"?"asc":"desc"),page:null}));
-    }
-    const reverse = anchor(toolbar, "", replaceQuery({sort:field+"_"+(direction==="asc"?"desc":"asc"),page:null}), "dash-button dash-sort-dir");
-    reverse.setAttribute("aria-label", direction==="asc" ? "Sort descending" : "Sort ascending");
-    icon(reverse,direction==="asc"?"sort-lowest":"sort-highest");
-  }
-  async function projects() {
-    const explore = location.pathname === "/explore" || location.pathname.startsWith("/explore/");
-    const tab = location.pathname.split("/")[3] || (explore ? "active" : "contributed");
-    if (explore && !location.pathname.endsWith("/"+tab)) navigationHistory.replaceState(null, "", "/explore/projects/"+tab+location.search);
-    const p = new URLSearchParams(location.search);
-    const sort = p.get("sort") || (explore ? "created_desc" : "name_asc");
-    p.set("tab", explore?"explore-"+tab:tab); p.set("sort",sort);
-    const result = await json("/api/dashboard/projects?"+p);
-    const title = explore ? "Explore projects" : "Projects";
-    const root = start(title, "index");
-    if (!explore && tab==="contributed" && !result.has_membership) {
-      welcome(root,result.viewer);
-      return;
-    }
-    const actions = heading(root, title);
-    if (!explore) anchor(actions,"Explore projects","/explore/projects","dash-button");
-    if (result.viewer) testId(anchor(actions,"New project","/projects/new","dash-button dash-primary"),"new-project-button");
-    const bar = element("div",root,"","dash-tabs");
-    bar.setAttribute("aria-label", title);
-    for (const [name,[label]] of Object.entries(explore?{active:["Active"],inactive:["Inactive"]}:projectTabs)) {
-      tabLink(bar,label,(explore?"/explore/projects/":"/dashboard/projects/")+name+location.search, name===tab, explore?undefined:result.counts[name]);
-    }
-    const panel = element("div",root,"","dash-project-panel");
-    searchBar(panel, p.get("name") || "",sort,result.viewer || "anonymous");
-    if (result.items.length) {
-      const list = element("ul",panel,"","dash-list");
-      for (const item of result.items) projectRow(list,item);
-    } else {
-      const empty = element("div",panel,"","dash-empty");
-      const img=element("img",empty); img.src="/assets/dashboard/empty-projects-md.svg"; img.alt=""; img.width=144; img.height=144;
-      const filtered = ["name","min_access_level","namespace_path","visibility_level"].some(key => p.get(key));
-      const [,message,description] = projectTabs[tab] || [];
-      element("h2",empty,filtered ? "No results found" : message || "No projects found");
-      if (filtered || description) element("p",empty,filtered?"Try adjusting your search or filters.":description);
-    }
-    pager(panel,Number(p.get("page") || 1),result.total);
-  }
-  function welcome(root, username) {
-    const box=element("div",root,"","dash-welcome");
-    testId(element("h1",box,"Welcome to GitCrab, "+username+"!"),"welcome-title-content");
-    element("p",box,"Start with a project or group.");
-    const cards=element("div",box,"","dash-welcome-grid");
-    for (const [title,description,symbol,url] of [
-      ["Create a project","Keep code, issues, and a wiki together in a project.","project","/projects/new"],
-      ["Explore public projects","Public projects are an easy way to allow everyone to have read-only access.","earth","/explore/projects"],
-      ["Create a group","Groups are the best way to manage projects and members.","group","/groups/new"],
-      ["Learn more about GitCrab","Read the setup guide and check which features are available.","bulb","https://github.com/git-rust/git-crab"]
-    ]) {
-      const card=element("div",cards,"","dash-welcome-card");
-      const a=anchor(card,"",url);icon(a,symbol);a.append(title);icon(a,"arrow-right");
-      if (url==="/projects/new") testId(a,"new-project-button");
-      element("p",card,description);
-    }
-  }
   function widget(parent, title, id) {
     const w = testId(element("section",parent,"","dash-widget"),id);
     element("h2",w,title);
@@ -626,98 +469,6 @@ const dashboard = (() => {
     const list=element("ul",root,"","dash-list");
     for (const item of [...children,...projects]) anchor(element("li",list,"","dash-group-row"),item.name,item.web_url);
   }
-  async function groups() {
-    if (location.hash==="#group-create") {location.replace("/groups/new#create-group-pane");return;}
-    const explore=location.pathname.startsWith("/explore");
-    const tab=location.pathname.split("/")[3] || (explore?"active":"member");
-    if (explore && !location.pathname.endsWith("/"+tab)) navigationHistory.replaceState(null,"","/explore/groups/"+tab+location.search);
-    const q=new URLSearchParams(location.search);q.set("tab",(explore?"explore-":"")+tab);
-    const result=await json("/api/dashboard/groups?"+q);
-    const title=explore?"Explore groups":"Groups";
-    const root=start(title,"index");const actions=heading(root,title);
-    if (!explore) testId(anchor(actions,"Explore groups","/explore/groups","dash-button"),"explore-groups-button");
-    if (result.viewer) testId(anchor(actions,"New group","/groups/new","dash-button dash-primary"),"new-group-button");
-    if (explore) {
-      const sub=element("p",root,"Below you will find all the groups that are public or internal. Contribute by requesting to join a group. ");
-      anchor(sub,"Learn more","/help/user/group/_index.md#explore-groups");sub.append(".");
-    }
-    const tabs=element("div",root,"","dash-tabs");
-    for (const [key,label] of [[explore?"active":"member",explore?"Active":"Member"],["inactive","Inactive"]]) {
-      tabLink(tabs,label,(explore?"/explore/groups/":"/dashboard/groups/")+key+location.search,key===tab,explore?undefined:result[key==="member"?"active":"inactive"]);
-    }
-    const panel=element("div",root,"","dash-project-panel");
-    searchBar(panel,q.get("filter")||"",q.get("sort")||"created_desc",result.viewer||"anonymous",true);
-    async function renderList(parent,items) {
-      const list=testId(element("ul",parent,"","dash-list dash-group-tree"),"nested-groups-projects-list");
-      for (const item of items) {
-        const li=testId(element("li",list),"group-row");const row=element("div",li,"","dash-group-row");
-        const toggle=button(row,"",()=>run(async()=>{
-          const open=toggle.getAttribute("aria-expanded")!=="true";toggle.setAttribute("aria-expanded",String(open));
-          const existing=li.querySelector(":scope > .dash-group-children");
-          if (existing) {existing.hidden=!open;return;}
-          if (!open) return;
-          toggle.disabled=true;
-          try {
-            const children=new URLSearchParams(q);children.set("parent_id",item.id);children.delete("page");
-            const value=await json("/api/dashboard/groups?"+children);const branch=element("div",li,"","dash-group-children");const nested=await renderList(branch,value.items);
-            async function moreGroups(page) {
-              children.set("page",page);const next=await json("/api/dashboard/groups?"+children);
-              await renderList(branch,next.items);
-              if (page*20<next.total) button(branch,"Show more subgroups",event=>{event.currentTarget.remove();run(()=>moreGroups(page+1));});
-            }
-            if (value.total>value.items.length) button(nested,"Show more subgroups",event=>{event.currentTarget.remove();run(()=>moreGroups(2));});
-            async function moreProjects(page) {
-              const response=await requestApi(`/api/v4/groups/${item.id}/projects?per_page=20&page=${page}`);
-              if (!response.ok) throw new Error("Projects could not be loaded.");
-              for (const project of await response.json()) {
-                const row=element("li",nested,"","dash-group-row");icon(row,"project");anchor(row,project.name,project.web_url);
-              }
-              const next=Number(response.headers.get("X-Next-Page"));
-              if (next>page) button(nested,"Show more projects",event=>{event.currentTarget.remove();run(()=>moreProjects(next));});
-            }
-            await moreProjects(1);
-          }finally{toggle.disabled=false;}
-        }),"dash-group-toggle");toggle.setAttribute("aria-label","Expand "+item.name);toggle.setAttribute("aria-expanded","false");
-        toggle.hidden=!item.children && !item.project_count;icon(toggle,"chevron-right");
-        const avatar=element("div",row,item.name[0]||"","dash-avatar");avatar.setAttribute("aria-hidden","true");
-        const info=element("div",row,"","dash-group-name");const name=anchor(info,item.name,groupUrl(item.full_path));testId(name,"group-name");
-        if (item.access_level) element("span",info,roleNames[item.access_level],"dash-role");
-        if (item.inactive) element("span",info,item.pending_deletion?"Pending deletion":"Archived","dash-role");
-        const meta=element("div",row,"","dash-stats");
-        for (const [symbol,label,count] of [["project","Projects",item.project_count],["users","Members",item.direct_members]]) {
-          const stat=element("span",meta);stat.title=label;icon(stat,symbol);stat.append(" "+count);
-        }
-        if (item.access_level===50) {
-          const menu=element("details",row,"","dash-menu");const summary=element("summary",menu);summary.setAttribute("aria-label","Actions");icon(summary,"ellipsis_v");
-          const options=element("div",menu,"","dash-menu-list");
-          anchor(options,"General settings",groupUrl(item.full_path)+"/-/edit");
-          if (!item.inactive) anchor(options,"New subgroup","/groups/new?parent_id="+item.id+"#create-group-pane");
-          if (item.marked) button(options,"Restore group",()=>{
-            menu.open=false;
-            if (window.confirm("Restore group "+item.name+"?")) run(async()=>{
-              await sendJson("/api/v4/groups/"+item.id+"/restore");await groups();
-            });
-          });
-          if (!item.pending_deletion && (item.self_archived || !item.inactive)) button(options,item.inactive?"Unarchive group":"Archive group",()=>{
-            menu.open=false;
-            if (window.confirm(`${item.inactive?"Unarchive":"Archive"} group ${item.name}?`)) run(async()=>{
-              await sendJson(`/api/v4/groups/${item.id}/${item.inactive?"unarchive":"archive"}`,undefined);await groups();
-            });
-          });
-        }
-      }
-      return list;
-    }
-    if (result.items.length) await renderList(panel,result.items);
-    else {
-      const empty=testId(element("div",panel,"","dash-empty"),"groups-empty-state");
-      const img=element("img",empty);img.src="/assets/dashboard/empty-groups-md.svg";img.alt="";img.width=144;img.height=144;
-      const search=Boolean(q.get("filter"));
-      element("h2",empty,search?"No results found":tab==="inactive"?"You don't have any inactive groups.":explore?"No groups found":"You don't have any groups yet.");
-      element("p",empty,search?"Edit your search and try again.":tab==="inactive"?"Groups that are archived or pending deletion will appear here.":"A group is a collection of several projects. If you organize your projects under a group, it works like a folder.");
-    }
-    pager(panel,Number(q.get("page")||1),result.total);
-  }
   const groupModes=[
     ["create-group-pane","Create group","Assemble related projects together and grant members access to several projects at once.","group-new"],
     ["import-group-pane","Import group","Import a group and related data from a GitLab instance.","group-import"]
@@ -884,5 +635,5 @@ const dashboard = (() => {
   document.addEventListener("forge:set-status",()=>statusDialog().catch(error=>{
     document.dispatchEvent(new CustomEvent("forge:status-error",{detail:error.message}));
   }));
-  return {home,projects,groups,groupDetail,newGroup,activity,newProject,recordView,statusEmoji};
+  return {home,groupDetail,newGroup,activity,newProject,recordView,statusEmoji};
 })();

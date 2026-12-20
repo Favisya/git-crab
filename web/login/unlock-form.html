@@ -1,9 +1,9 @@
 <form action="/users/unlock" method="post">
     <input type="hidden" name="authenticity_token" value="{{csrf}}">
-    <div class="group">
+    <div class="form-group">
         <label for="user_email">{{email}}</label>
-        <input id="user_email" type="email" name="user[email]" maxlength="254" autocomplete="email" autofocus required>
+        <input class="form-control gl-form-input" id="user_email" type="email" name="user[email]" maxlength="254" autocomplete="email" autofocus required>
     </div>
-    <button class="primary" type="submit">{{title}}</button>
+    <button class="gl-button btn btn-confirm btn-block" type="submit">{{title}}</button>
 </form>
 <p class="register"><a href="/users/sign_in">{{sign_in}}</a></p>

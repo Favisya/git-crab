@@ -1,26 +1,18 @@
 use super::{GRANULAR_NEW, INDEX, NEW, feeds};
 use crate::{
     App,
-    access::{PERSONAL_TOKEN_SCOPES, WebResult, internal, missing},
-    web::{auxiliary_page, escape, stock_settings},
+    access::{PERSONAL_TOKEN_SCOPES, WebResult},
+    web::{escape, stock_settings},
 };
 use axum::{
-    http::{HeaderMap, HeaderValue, Uri, header},
+    http::{HeaderMap, Uri},
     response::{IntoResponse, Redirect, Response},
 };
 use chrono::{Days, Utc};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const ASSETS: &str = include_str!("../../../../web/settings/stock_pat_assets.html");
 const STOCK_DEPS: &str = include_str!("../../../../web/settings/stock_pat_entry_assets.html");
-
-const STOCK_STYLE_HASHES: &str = concat!(
-    "'sha256-iQi8HnDMYhR/rg/stOXBtxyJeqmkqxpSKKGnAlAKC1w=' ",
-    "'sha256-uwAo7+nYBlbhLMiKLQ7qeDacBcbZyIDxAuoqFe2BgAQ=' ",
-    "'sha256-zisRE3ufxWo5wCyGP6QFuJ7bRaalgv8sGEe8iTW9yRU=' ",
-    "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' ",
-);
 
 pub(super) async fn page(
     app: &App,
@@ -28,28 +20,10 @@ pub(super) async fn page(
     uri: Uri,
     owner: &str,
 ) -> WebResult<Response> {
-    let (title, mount, page, chunk, screen) = match uri.path() {
-        GRANULAR_NEW => (
-            "Generate fine-grained token",
-            "js-create-granular-token-app",
-            "granular_new",
-            "pages.user_settings.personal_access_tokens.granular_new.e7ff7702.chunk.js",
-            stock_settings::PAT_GRANULAR,
-        ),
-        NEW => (
-            "Generate legacy token",
-            "js-create-legacy-token-app",
-            "legacy_new",
-            "pages.user_settings.personal_access_tokens.legacy_new.f6ba306b.chunk.js",
-            stock_settings::PAT_LEGACY,
-        ),
-        _ => (
-            "Personal access tokens",
-            "js-personal-access-token-app",
-            "index",
-            "pages.user_settings.personal_access_tokens.3ecd1c0f.chunk.js",
-            stock_settings::PAT,
-        ),
+    let (mount, screen) = match uri.path() {
+        GRANULAR_NEW => ("js-create-granular-token-app", stock_settings::PAT_GRANULAR),
+        NEW => ("js-create-legacy-token-app", stock_settings::PAT_LEGACY),
+        _ => ("js-personal-access-token-app", stock_settings::PAT),
     };
     let params: BTreeMap<_, _> = uri.query().map_or_else(BTreeMap::new, |query| {
         url::form_urlencoded::parse(query.as_bytes()).collect()
@@ -108,56 +82,17 @@ pub(super) async fn page(
         max_date = today + Days::new(365),
         min_date = today + Days::new(1),
     );
-    if stock_settings::enabled(app, screen) {
-        return stock_settings::render(
-            app,
-            headers,
-            owner,
-            screen,
-            stock_settings::Body {
-                assets: STOCK_DEPS,
-                ..stock_settings::Body::html(&content)
-            },
-        )
-        .await;
-    }
-    let (id, name): (i64, String) = sqlx::query_as(
-        "SELECT api_id,coalesce(display_name,username) FROM accounts WHERE username=$1",
+    stock_settings::render(
+        app,
+        headers,
+        owner,
+        screen,
+        stock_settings::Body {
+            assets: STOCK_DEPS,
+            ..stock_settings::Body::html(&content)
+        },
     )
-    .bind(owner)
-    .fetch_optional(&app.db)
     .await
-    .map_err(internal)?
-    .ok_or_else(missing)?;
-    let bootstrap = json!({
-        "revision":"1d622aeef06", "version":"19.6.2",
-        "api_version":"v4", "relative_url_root":"", "asset_host":null,
-        "webpack_public_path":"/assets/webpack/",
-        "gitlab_url":app.origin.origin().ascii_serialization(),
-        "secure":app.origin.scheme()=="https",
-        "features":{}, "user_color_mode":"light", "user_color_scheme":"white",
-        "current_user_id":id,"current_username":owner,"current_user_fullname":name,
-        "current_user_avatar_url":format!("/api/v4/users/{id}/avatar"),
-        "sprite_icons":"/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg",
-        "pat_prefix":"glpat-", "first_day_of_week":1, "time_display_relative":true
-    }).to_string().replace('<',"\\u003c");
-    let nonce = uuid::Uuid::new_v4().simple();
-    let bundle = format!(
-        r#"<meta name="csrf-token" content="{nonce}"><script nonce="{nonce}">window.gon={bootstrap};window.gl={{onlySendDuoEvents:true,duoEvents:[]}};</script>
-        {ASSETS}{STOCK_DEPS}<script defer src="/assets/webpack/{chunk}"></script>"#
-    );
-    let content = format!(
-        r#"<script nonce="{nonce}">document.body.dataset.page='user_settings:personal_access_tokens:{page}';</script>{content}"#,
-    );
-    let mut response = auxiliary_page(headers, title, &content, false, &bundle);
-    let policy = format!(
-        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' {STOCK_STYLE_HASHES}; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-    );
-    response.headers_mut().insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_str(&policy).map_err(internal)?,
-    );
-    Ok(response)
 }
 
 fn scope_options() -> Value {

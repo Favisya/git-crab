@@ -2,7 +2,7 @@
 (() => {
   const label = document.currentScript.dataset.label;
   const applyLabel = () => {
-    const link = document.querySelector(".super-topbar .brand-logo, .shell-brand");
+    const link = document.querySelector(".super-topbar .brand-logo");
     if (link) link.setAttribute("aria-label", label);
     return link;
   };
@@ -13,7 +13,7 @@
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  // Both the CE router and the local shell can replace the server's title.
+  // The CE router can replace the server's title.
   const name = document.documentElement.dataset.brandName;
   if (!name) return;
   const element = document.querySelector("title");

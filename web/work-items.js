@@ -2,7 +2,7 @@
 
 // The surrounding application is loaded before page initialization.
 function wi(en, ru) {
-  return /^ru\b/i.test(navigator.language) ? ru : en;
+  return /^ru\b/i.test(document.documentElement.lang) ? ru : en;
 }
 
 function workPath(item = "") {
@@ -11,14 +11,14 @@ function workPath(item = "") {
 
 function workText(section) {
   for (const element of section.querySelectorAll("[data-work-en]")) {
-    if (!/^ru\b/i.test(navigator.language)) element.textContent = element.dataset.workEn;
+    if (!/^ru\b/i.test(document.documentElement.lang)) element.textContent = element.dataset.workEn;
   }
 }
 
 function workTime(value) {
   const then = Date.parse(value);
   const elapsed = (then - Date.now()) / 1000;
-  const format = new Intl.RelativeTimeFormat(navigator.language, {numeric:"auto"});
+  const format = new Intl.RelativeTimeFormat(document.documentElement.lang, {numeric:"auto"});
   for (const [unit, length] of [["year",31536000], ["month",2592000], ["day",86400], ["hour",3600], ["minute",60]]) {
     if (Math.abs(elapsed) >= length) return format.format(Math.trunc(elapsed / length), unit);
   }
@@ -56,7 +56,7 @@ function workAttachments(form, input, frame, tools) {
   const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
   icon.setAttribute("width","16"); icon.setAttribute("height","16"); icon.setAttribute("aria-hidden","true");
   const use = document.createElementNS(icon.namespaceURI,"use");
-  use.setAttribute("href","/assets/shell/icons.svg#paperclip"); icon.append(use); trigger.append(icon);
+  use.setAttribute("href","/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#paperclip"); icon.append(use); trigger.append(icon);
   trigger.type = "button";
   trigger.dataset.testid = "attachment";
   trigger.title = wi("Attach a file or image","Прикрепить файл или изображение");

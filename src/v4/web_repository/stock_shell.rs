@@ -1,3 +1,4 @@
+mod dashboard;
 use crate::{
     App,
     access::{WebResult, internal},
@@ -9,6 +10,7 @@ use axum::{
     http::{HeaderValue, header},
     response::{Html, IntoResponse, Response},
 };
+pub(crate) use dashboard::application;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -20,6 +22,7 @@ pub(super) const ILLUSTRATIONS: &str =
 // Inline styles emitted by the pinned webpack chunks for the stock pages.
 // The loader inserts an empty style element before applying the bundled CSS.
 const STOCK_STYLE_HASHES: &str = concat!(
+    "'sha256-PeaBxOfnGjdaloAHXkV1KeUDzm+IkySeood6ugLiFZA=' ",
     "'sha256-0m4RDH5XAiSphI+u4vFSHwQBIbu74TRmLDPrl2D8El0=' ",
     "'sha256-2nUuXX2BnQCRjv+IUNqLJLY1SPI9QujJPYPUbWcXuH8=' ",
     "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' ",
@@ -70,24 +73,29 @@ pub(in crate::v4) async fn render_with_actions(
     actions: &str,
 ) -> WebResult<Response> {
     let project_path = format!("{}/{}", project.owner, project.name);
-    let shell = if enabled(app) {
-        let root = with_path(&app.origin, project_path.split('/'))?;
-        let branch = with_path(&app.origin, project.default_branch.split('/'))?;
-        Some(
-            self::project(
-                app,
-                project,
-                actor,
-                &root,
-                branch.path().trim_start_matches('/'),
-                &page,
-                actions,
-            )
-            .await?,
-        )
-    } else {
-        None
-    };
+    let root = with_path(&app.origin, project_path.split('/'))?;
+    let branch = with_path(&app.origin, project.default_branch.split('/'))?;
+    let shell = self::project(
+        app,
+        project,
+        actor,
+        &root,
+        branch.path().trim_start_matches('/'),
+        &page,
+        actions,
+    )
+    .await?;
+    document(app, Some(project), actor, page, shell, ASSET_TAGS)
+}
+
+fn document(
+    app: &App,
+    project: Option<&Project>,
+    actor: &str,
+    page: Page<'_>,
+    shell: Shell,
+    base_assets: &str,
+) -> WebResult<Response> {
     let Page {
         lang,
         body,
@@ -134,11 +142,8 @@ pub(in crate::v4) async fn render_with_actions(
     ) {
         bootstrap["text_editor"] = json!("rich_text_editor");
     }
-    if let Some(viewer) = shell
-        .as_ref()
-        .map(|shell| &shell.viewer)
-        .filter(|v| !v.is_null())
-    {
+    let viewer = &shell.viewer;
+    if !viewer.is_null() {
         bootstrap["current_user_id"] = viewer["id"].clone();
         bootstrap["current_username"] = viewer["username"].clone();
         bootstrap["current_user_fullname"] = viewer["name"].clone();
@@ -161,39 +166,35 @@ pub(in crate::v4) async fn render_with_actions(
         .map_or_else(String::new, |source| {
             format!(r#"<script defer src="{}"></script>"#, escape(source))
         });
-    let (shell_start, shell_end) = shell.as_ref().map_or(("", ""), |shell| {
-        (shell.before_content.as_str(), shell.after_content)
-    });
-    let layout = match (shell.is_some(), actor.is_empty()) {
-        (true, false) => {
-            r#" class="gl-system ui-neutral with-top-bar with-header page-with-panels user-logged-in""#
-        }
-        (true, true) => {
-            r#" class="gl-system ui-neutral with-top-bar with-header page-with-panels user-logged-out""#
-        }
-        (false, _) => "",
-    };
-    let group_data = if project.namespace_kind == "group" {
-        format!(
-            r#" data-group="{}" data-group-full-path="{}""#,
-            escape(&project.namespace_path),
-            escape(&project.owner),
-        )
+    let shell_start = shell.before_content;
+    let shell_end = shell.after_content;
+    let login = if actor.is_empty() {
+        "user-logged-out"
     } else {
-        String::new()
+        "user-logged-in"
     };
+    let mut context = String::new();
+    if let Some(project) = project {
+        if project.namespace_kind == "group" {
+            context = format!(
+                r#" data-group="{}" data-group-full-path="{}""#,
+                escape(&project.namespace_path),
+                escape(&project.owner)
+            );
+        }
+        context.push_str(&format!(r#" data-namespace-id="{}" data-project="{}" data-project-full-path="{}/{}" data-project-id="{}""#,
+            project.namespace_id, escape(&project.name), escape(&project.owner), escape(&project.name), project.api_id));
+    }
     let html = format!(
         r#"<!doctype html>
-<html lang="{lang}"{layout}><head>
+<html lang="{lang}" class="gl-system ui-neutral with-top-bar with-header page-with-panels {login}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · GitCrab</title>
 <script nonce="{nonce}">window.gon={bootstrap};window.gl={globals};</script>
 {locale_tag}
-{ASSET_TAGS}
+{base_assets}
 {assets}
-</head><body data-page="{id}" data-page-type-id="{type_id}"
-{group_data} data-namespace-id="{namespace_id}"
- data-project="{project_name}" data-project-full-path="{project_path}" data-project-id="{project_id}">
+</head><body data-page="{id}" data-page-type-id="{type_id}"{context}>
 {shell_start}
 <div class="container-fluid repository-max-width">
 <main id="content-body" class="content gl-@container/panel" tabindex="-1">
@@ -205,10 +206,6 @@ pub(in crate::v4) async fn render_with_actions(
         title = escape(title),
         id = escape(id),
         type_id = escape(type_id),
-        namespace_id = project.namespace_id,
-        project_name = escape(&project.name),
-        project_path = escape(&project_path),
-        project_id = project.api_id,
     );
     Ok((
         [
@@ -426,6 +423,40 @@ async fn project(
         link["link_classes"] = json!("shortcuts-external_wiki");
         plan.push(link);
     }
+    if project.code_visible() {
+        plan.push(item(
+            "milestones",
+            text("Milestones", "Этапы"),
+            &format!("{path}?view=milestones"),
+            active,
+        ));
+        plan.push(item(
+            "labels",
+            text("Labels", "Метки"),
+            &format!("{path}?view=labels"),
+            active,
+        ));
+        code.push(item(
+            "snippets",
+            text("Snippets", "Сниппеты"),
+            &format!("{path}/-/snippets"),
+            active,
+        ));
+        code.push(item(
+            "forks",
+            text("Forks", "Форки"),
+            &format!("{path}/-/forks"),
+            active,
+        ));
+        if repository_visible {
+            code.push(item(
+                "compare",
+                text("Compare revisions", "Сравнение ревизий"),
+                &format!("{path}/-/compare"),
+                active,
+            ));
+        }
+    }
     let mut deploy = Vec::new();
     if project.code_visible() {
         if crate::v4::releases::check_read(app, project).await? {
@@ -638,10 +669,27 @@ async fn project(
         });
     }
     let command_palette = if repository_visible {
-        json!({"project_blob_url":format!("{path}/-/blob/{reference}")})
+        json!({"project_files_url":format!("{path}/-/files/{reference}.json"),
+            "project_blob_url":format!("{path}/-/blob/{reference}")})
     } else {
         json!({})
     };
+    Ok(navigation(
+        sidebar,
+        command_palette,
+        breadcrumbs,
+        actions,
+        viewer,
+    ))
+}
+
+fn navigation(
+    sidebar: Value,
+    command_palette: Value,
+    breadcrumbs: Vec<Value>,
+    actions: &str,
+    viewer: Value,
+) -> Shell {
     let sidebar = escape(&sidebar.to_string());
     let command_palette = escape(&command_palette.to_string());
     let breadcrumbs = escape(&json!(breadcrumbs).to_string());
@@ -659,17 +707,17 @@ async fn project(
 <div id="js-vue-page-breadcrumbs-wrapper" data-testid="breadcrumb-links">
 <div id="js-vue-page-breadcrumbs" data-breadcrumbs-json="{breadcrumbs}"></div>
 <div id="js-injected-page-breadcrumbs"></div></div>
-<div class="panel-header-inner-actions">{actions}<div class="panel-header-inner-actions-portal-target js-panel-actions-portal-target"></div></div>
+<div class="panel-header-inner-actions" id="shell-breadcrumb-actions">{actions}<div class="panel-header-inner-actions-portal-target js-panel-actions-portal-target"></div></div>
 </div></div>
 <div class="panel-content"><div class="panel-content-inner js-static-panel-inner">
 <div class="flash-container flash-container-page sticky" data-testid="flash-container">
 <div id="js-global-alerts"></div></div>"#
     );
-    Ok(Shell {
+    Shell {
         before_content,
         after_content: "</div></div></div><div id=\"contextual-panel-portal\" class=\"paneled-view-portal\"></div></div></div></div>",
         viewer,
-    })
+    }
 }
 
 async fn has_branches(app: &App, project: &Project, actor: &str) -> WebResult<bool> {
@@ -763,15 +811,31 @@ fn create_menu(
             ));
         }
     }
+    create_groups(
+        account.can_create_project,
+        account.can_create_group,
+        lang,
+        project,
+    )
+}
+
+fn create_groups(
+    can_create_project: bool,
+    can_create_group: bool,
+    lang: &str,
+    project: Vec<Value>,
+) -> Value {
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let snippet = text("New snippet", "Новый сниппет");
     let mut general = Vec::new();
-    if account.can_create_project {
+    if can_create_project {
         general.push(create_link(
             "general_new_project",
             text("New project/repository", "Новый проект или репозиторий"),
             "/projects/new",
         ));
     }
-    if account.can_create_group {
+    if can_create_group {
         general.push(create_link(
             "general_new_group",
             text("New group", "Новая группа"),

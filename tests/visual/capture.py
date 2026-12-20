@@ -54,7 +54,7 @@ VISIBLE_LOADERS = '''() => Array.from(document.querySelectorAll(
 
 def routes(fixture, suite="core", brand="GitLab"):
     if 'empty_profile' in fixture:
-        return [('home-empty', '/', ['Good job! All your to-do items are done.', 'No merge requests assigned to you.'], 'main'),
+        return [('home-empty', '/dashboard/home', ['Good job! All your to-do items are done.', 'No merge requests assigned to you.'], 'main'),
                 ('projects-empty', '/dashboard/projects', [f'Welcome to {brand}, ' + fixture['empty_profile'] + '!',
                                                           'Create a project', 'Create a group'], 'main')]
     project = '/' + fixture['path']
@@ -106,7 +106,7 @@ def routes(fixture, suite="core", brand="GitLab"):
         ]]
     return [
         ('sign-in', '/users/sign_in', [], '[name="user[password]"]'),
-        ('home', '/', [], 'main'),
+        ('home', '/dashboard/home', [], 'main'),
         ('projects', '/dashboard/projects', ['interface-parity'], 'main'),
         ('project', project, ['README.md', 'src'], 'main'),
         ('tree', project + '/-/tree/main/src', ['main.rs'], 'main'),
@@ -318,6 +318,8 @@ def main():
         report['chromium'] = browser.version
         for size in SIZES:
             ctx = context(browser, size, args.local_origin_only or trace_fixture is not None, args.locale)
+            if args.side == 'forge' and args.locale.startswith('ru'):
+                ctx.add_cookies([{'name':'preferred_language', 'value':'ru', 'url':cfg['base']}])
             if args.local_origin_only:
                 restrict_network(ctx, cfg['base'], blocked)
             elif trace_fixture:

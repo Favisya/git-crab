@@ -15,9 +15,6 @@ const railsImports = {
     if (source === '../constants' && importer?.endsWith('/components/file_icon.vue')) {
       return local('./src/file-mode.js');
     }
-    if (source === '../utils' && importer?.endsWith('/super_sidebar/components/nav_item.vue')) {
-      return local('./src/sidebar-utils.js');
-    }
     if (source === './common_utils' && importer?.endsWith('/lib/utils/dom_utils.js')) {
       return local('./src/ref-utilities.js');
     }
@@ -68,9 +65,8 @@ export default defineConfig({
       '~/tracking': local('./src/tracking.js'),
       '~/behaviors/shortcuts/keybindings': local('./src/keybindings.js'),
       '~/behaviors/shortcuts/shortcuts_disabled': local('./src/keybindings.js'),
-      '~/captcha/init_recaptcha_script': local('./src/sign-in-services.js'),
-      '~/sentry/sentry_browser_wrapper': local('./src/sign-in-services.js'),
-      '~/lib/utils/axios_utils': local('./src/sign-in-services.js'),
+      '~/sentry/sentry_browser_wrapper': local('./src/services.js'),
+      '~/lib/utils/axios_utils': local('./src/services.js'),
       '~/vue_shared/mixins/gl_feature_flags_mixin': local('./vendor/gitlab/vue_shared/mixins/gl_feature_flags_mixin.js'),
       '@gitlab/ui/src/utils': local('./node_modules/@gitlab/ui/dist/utils.js'),
       '~/vue_shared/plugins/global_toast': local('./src/toast.js'),
@@ -106,7 +102,6 @@ export default defineConfig({
       '~/alert': local('./src/ci-services.js'),
       '~/issues/constants': local('./src/issuable-constants.js'),
       '~/work_items/constants': local('./src/issuable-constants.js'),
-      '~/super_sidebar/constants': local('./vendor/gitlab/super_sidebar/constants.js'),
       '~/lib/utils/lazy_render_utils': local('./vendor/gitlab/lib/utils/lazy_render_utils.js'),
       '~/lib/utils/datetime_utility': local('./src/commit-datetime.js'),
       '~/lib/utils/datetime/locale_dateformat': local('./src/commit-datetime.js'),
@@ -116,13 +111,9 @@ export default defineConfig({
       '~/vue_shared/components/file_icon.vue': local('./vendor/gitlab/vue_shared/components/file_icon.vue'),
       '~/vue_shared/components/time_ago_tooltip.vue': local('./vendor/gitlab/vue_shared/components/time_ago_tooltip.vue'),
       '~/vue_shared/directives/safe_html': local('./src/plain-text.js'),
-      '~/lib/dompurify': local('./src/commit-history-services.js'),
-      'ee_component/commit/components/agent_session_badge.vue': local('./vendor/gitlab/vue_shared/components/empty_component.js'),
-      'ee_else_ce/commit/constants': local('./vendor/gitlab/commit/constants.js'),
       '~/access_tokens/index': local('./src/ssh-key-expiry.js'),
       'ee_component/vue_shared/components/access_tokens/max_expiration_date_message.vue': local('./vendor/gitlab/vue_shared/components/empty_component.js'),
       'shared_queries/repository': local('./vendor/gitlab/app/graphql/queries/repository'),
-      blooms: local('./vendor/gitlab/app/assets/images/blooms'),
       'images/no_avatar.png': local('./vendor/gitlab/app/assets/images/no_avatar.png'),
     },
   },
@@ -133,19 +124,15 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       input: {
-        refs: local('./src/refs.js'),
-        'sign-in': local('./src/sign-in.js'),
         repository: local('./src/repository.js'),
         wiki: local('./src/wiki.js'),
         ci: local('./src/ci.js'),
         issuable: local('./src/issuable.js'),
-        sidebar: local('./src/sidebar.js'),
         'pipeline-new': local('./src/pipeline-new.js'),
         'pipeline-list': local('./src/pipeline-list.js'),
         'pipeline-schedules': local('./src/pipeline-schedules.js'),
         'ssh-keys': local('./src/ssh-keys.js'),
         'profile-settings': local('./src/profile-settings.js'),
-        'commit-history': local('./src/commit-history.js'),
       },
       preserveEntrySignatures: 'strict',
       output: {

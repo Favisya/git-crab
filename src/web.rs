@@ -5,7 +5,7 @@ use crate::{
 use axum::{
     extract::{OriginalUri, Path, State},
     http::{HeaderMap, Method, StatusCode, Uri, header},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 
 pub(crate) mod brand;
@@ -18,14 +18,29 @@ pub(crate) fn page(headers: &HeaderMap) -> Response {
 }
 
 pub(crate) fn render_page(headers: &HeaderMap, repository_location: &str) -> Response {
-    let template = include_str!("../web/index.html").replace(
-        "<!-- repository-location -->",
-        &format!(
-            r#"<meta name="repository-location" content="{}">"#,
-            repository_location.replace('&', "&amp;")
-        ),
+    let assets = format!(
+        r#"<meta name="repository-location" content="{}">{}"#,
+        escape(repository_location),
+        include_str!("../web/page_assets.html"),
     );
-    respond(headers, template)
+    auxiliary_page(
+        headers,
+        "",
+        include_str!("../web/index.html"),
+        false,
+        &assets,
+    )
+}
+
+// Hand page content to the common CE layout after the route has authorized it.
+// Keep the original status, cookies and other response headers.
+#[derive(Clone)]
+pub(crate) struct Content {
+    pub title: String,
+    pub body: String,
+    pub assets: String,
+    pub guest: bool,
+    pub lang: &'static str,
 }
 
 pub(crate) fn auxiliary_page(
@@ -35,34 +50,35 @@ pub(crate) fn auxiliary_page(
     guest: bool,
     assets: &str,
 ) -> Response {
-    // These pages render their content on the server and use the same navigation as the project UI.
-    const TEMPLATE: &str = include_str!("../web/index.html");
-    let (_, body) = TEMPLATE.split_once("<header ").expect("application header");
-    let (shell, _) = body
-        .split_once("<main id=\"content-body\" tabindex=\"-1\">")
-        .expect("application main");
-    let guest = if guest { "true" } else { "false" };
-    let page = format!(
-        r##"<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{title} · GitCrab</title>
-<link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/shell/shell.css">{assets}
-<script defer src="/assets/shell/shell.js"></script></head>
-<body class="application-shell" data-repository-guest="{guest}"><header {shell}<main id="content-body" tabindex="-1">{content}</main></div></body></html>"##
-    );
-    respond(headers, page)
+    axum::Extension(Content {
+        title: title.into(),
+        body: content.into(),
+        guest,
+        assets: format!(r#"<link rel="stylesheet" href="/assets/style.css">{assets}"#),
+        lang: crate::sessions::page_locale(headers),
+    })
+    .into_response()
 }
 
-fn respond(headers: &HeaderMap, template: String) -> Response {
-    let html = if headers
-        .get(header::AUTHORIZATION)
-        .is_some_and(|v| v.as_bytes().starts_with(b"ForgeSession "))
-    {
-        template.replace("id=\"logout\" hidden", "id=\"logout\"")
-    } else {
-        template
+pub(crate) async fn layout(
+    State(app): State<App>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    mut response: Response,
+) -> Response {
+    let Some(content) = response.extensions_mut().remove::<Content>() else {
+        return response;
     };
-    let html = brand::current().shell(html);
-    ([(header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"), (header::X_CONTENT_TYPE_OPTIONS,"nosniff")], Html(html)).into_response()
+    match crate::v4::web_repository::stock_shell::application(&app, &headers, &uri, content).await {
+        Ok(mut page) => {
+            *page.status_mut() = response.status();
+            response.headers_mut().remove(header::CONTENT_LENGTH);
+            page.headers_mut()
+                .extend(std::mem::take(response.headers_mut()));
+            page
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 pub(crate) fn accepts_html(headers: &HeaderMap) -> bool {
@@ -172,7 +188,25 @@ pub async fn project(
     method: Method,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let plain_home = uri.query().is_none_or(str::is_empty);
+    let plain_home =
+        !url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).any(|(key, _)| {
+            matches!(
+                key.as_ref(),
+                "view"
+                    | "path"
+                    | "ref"
+                    | "file"
+                    | "issue"
+                    | "review"
+                    | "wiki"
+                    | "pipeline"
+                    | "job"
+                    | "package"
+                    | "milestone"
+                    | "release"
+                    | "sha"
+            )
+        });
     let (current, metadata, manage_webhooks) = match crate::v4::web_repository::home_owner(
         &app, &headers, &owner, &name, plain_home,
     )
@@ -949,21 +983,7 @@ pub async fn shell_asset(Path(asset): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_bytes!("../web/shell/brand.js"),
         ),
-        "shell.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../web/shell/shell.js"),
-        ),
-        "shell.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../web/shell/shell.css"),
-        ),
-        "GitLabSans.woff2" => (
-            "font/woff2",
-            include_bytes!("../web/shell/GitLabSans.woff2"),
-        ),
         "gitcrab.svg" => ("image/svg+xml", include_bytes!("../web/shell/gitcrab.svg")),
-        "logo.svg" => ("image/svg+xml", include_bytes!("../web/shell/logo.svg")),
-        "icons.svg" => ("image/svg+xml", include_bytes!("../web/shell/icons.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (

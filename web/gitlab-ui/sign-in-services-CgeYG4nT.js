@@ -1,1 +1,0 @@
-async function a(){throw new Error("reCAPTCHA is unavailable on this instance")}function e(n){console.error(n)}const i={async get(){throw new Error("Cell discovery is unavailable on a single instance")}};export{i as a,e as c,a as i};

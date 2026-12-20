@@ -20,9 +20,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
 
-const BRANCH_ENTRY: &str = "/assets/webpack/pages.projects.branches.index.65fee61d.chunk.js";
-const TAG_ENTRY: &str = "/assets/webpack/pages.projects.tags.index.bffbcc58.chunk.js";
-const TAG_SHOW_ENTRY: &str = "/assets/webpack/pages.projects.tags.show.d0575419.chunk.js";
 const BRANCH_ASSETS: &str = concat!(
     r#"<link rel="stylesheet" href="/assets/page_bundles/branches-77cc7428c782b96bd6c170e84785fd61b8c028bd9487875a83123d070d708b1a.css">"#,
     r#"<script defer src="/assets/webpack/63819.357202a3.chunk.js"></script>"#,
@@ -39,20 +36,6 @@ const EMPTY_TAGS: &str = "/assets/illustrations/empty-state/empty-labels-md-75a6
 mod new_ref;
 
 pub(super) use new_ref::create;
-
-pub(super) fn enabled(app: &App, kind: Kind, action: &str) -> bool {
-    let entries: &[&str] = match (kind, action) {
-        (kind, "new") => new_ref::entries(kind),
-        (Kind::Branches, _) => &[BRANCH_ENTRY],
-        (Kind::Tags, "") => &[TAG_ENTRY],
-        (Kind::Tags, _) => &[TAG_SHOW_ENTRY],
-    };
-    stock_shell::enabled(app)
-        && app
-            .stock_ce_assets
-            .as_ref()
-            .is_some_and(|assets| entries.iter().all(|entry| assets.contains(entry)))
-}
 
 pub(super) async fn page(
     app: &App,

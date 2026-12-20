@@ -15,7 +15,6 @@ use super::{
 const BLOB_ENTRY: &str = "pages.projects.blob.show.07b79c54.chunk.js";
 const TREE_ENTRY: &str = "pages.projects.tree.show.ba3dc02f.chunk.js";
 const PROJECT_TAGS: &str = r#"<link rel="stylesheet" href="/assets/page_bundles/project-151a9817a5025101a378cb819b101dbf41d71ef89fc7854f61a94839702fe9f5.css">
-<script defer src="/assets/webpack/tracker.663eadd4.chunk.js"></script>
 <script defer src="/assets/webpack/85753.9b87e2ed.chunk.js"></script>
 <script defer src="/assets/webpack/pages.projects.show.731976fc.chunk.js"></script>"#;
 #[derive(Clone, Copy)]
@@ -31,6 +30,27 @@ pub(super) async fn project(
     repo: &Repo,
     locale: &'static str,
 ) -> WebResult<Response> {
+    if repo.commit(None).await?.is_none() {
+        let overview = stock_overview::build(app, project, repo, locale, None).await?;
+        return render_with_actions(
+            app,
+            project,
+            &repo.actor,
+            Page {
+                lang: locale,
+                active: "project_overview",
+                body: &overview.body,
+                assets: PROJECT_TAGS,
+                id: "projects:show",
+                type_id: "",
+                title: &project.display_name,
+                reference: None,
+                globals: None,
+            },
+            &overview.actions,
+        )
+        .await;
+    }
     page(
         app,
         project,
@@ -321,7 +341,7 @@ pub(super) async fn page(
         globals: None,
     };
     if is_project {
-        let overview = stock_overview::build(app, project, repo, lang, &body).await?;
+        let overview = stock_overview::build(app, project, repo, lang, Some(&body)).await?;
         render_with_actions(
             app,
             project,

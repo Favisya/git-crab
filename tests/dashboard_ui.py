@@ -40,6 +40,10 @@ def application(root, env):
             api("/api/v4/projects/"+str(shared["id"])+"/star", "alice", "POST")
             api("/api/v4/projects/"+str(private["id"])+"/issues", "alice", "POST", {"title":"Show on home"})
             result = lambda tab, user: api("/api/dashboard/projects?tab="+tab, user)
+            suggestions = "/search/autocomplete?term=confidential&filter=search&scope=projects"
+            assert [item["id"] for item in api(suggestions, "alice")] == [private["id"]]
+            assert api(suggestions, "bob") == []
+            assert api(suggestions) == []
             assert result("personal", "alice")["counts"]["personal"] == 1
             assert [p["name"] for p in result("inactive", "alice")["items"]] == ["retired"]
             assert [p["name"] for p in result("starred", "alice")["items"]] == ["shared-example"]
@@ -62,6 +66,9 @@ def application(root, env):
                 page.get_by_test_id("password-field").fill(password)
                 page.get_by_test_id("sign-in-button").click()
                 expect(page).to_have_url(base+"/")
+                expect(page.locator("body")).to_have_attribute("data-page", "dashboard:projects:index")
+                expect(page.get_by_role("link", name="alice / confidential", exact=True)).to_be_visible()
+                page.goto(base+"/dashboard/home")
                 expect(page.get_by_test_id("greeting-name")).to_have_text("alice")
                 expect(page.get_by_text("All your to-do items are done.",exact=False)).to_be_visible()
                 expect(page.get_by_test_id("homepage-activity-widget").get_by_text("#1 Show on home")).to_be_visible()
@@ -74,8 +81,8 @@ def application(root, env):
                 page.get_by_test_id("projects-dashboard-tab-title").filter(has_text="Starred").click()
                 expect(page).to_have_url(base+"/dashboard/projects/starred")
                 expect(page.get_by_role("link",name="bob / shared-example",exact=True)).to_be_visible()
-                page.get_by_role("searchbox").fill("no-such-project")
-                page.locator("#dashboard").get_by_test_id("search-button").click()
+                page.get_by_test_id("filtered-search-term-input").fill("no-such-project")
+                page.locator("main").get_by_test_id("search-button").click()
                 expect(page.get_by_role("heading",name="No results found")).to_be_visible()
                 page.get_by_test_id("new-project-button").click()
                 page.get_by_test_id("panel-link").filter(has_text="Create blank project").click()

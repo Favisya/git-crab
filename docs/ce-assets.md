@@ -1,6 +1,26 @@
-# Install the GitLab CE browser package for GitCrab
+# GitLab CE browser assets
 
-Use this package for the original GitLab FOSS CE 19.6.2 project, repository and account pages. GitCrab serves the JavaScript, CSS, fonts, translations, icons and dynamic chunks from its own origin. You keep your GitCrab repositories and PostgreSQL database. Only the packaging machine needs the pinned CE image.
+The default binary and container serve GitLab FOSS CE 19.6.2 from [web/ce.zip](../web/ce.zip). Start GitCrab as described in the [quick start](../README.md). No GitLab service or asset directory is required. GitCrab supplies the data from PostgreSQL and local repositories, including access checks. The browser requests scripts, stylesheets, fonts, icons and translations from the GitCrab origin.
+
+English is the default even when the browser requests a different language. Users can select Russian in the sign-in footer. GitCrab saves that preference in the `preferred_language` cookie.
+
+The sign-in page, project and group lists, Explore and the supported project, repository and account pages load upstream JavaScript. GitCrab renders the CE layout around remaining local views, including some dashboard widgets, project creation, settings and editing forms. See [component builds](../frontend/README.md) for those views.
+
+## Verify or refresh the embedded distribution
+
+Run `python3 scripts/package-ce.py` to check every path, byte count and SHA-256 digest. The package uses the manifests in `scripts/ce-19.6.2-*-assets.json` and the [pinned catalog](../src/stock_ce_assets/ce-19.6.2.json). It includes English and Russian, the two locales selected by the server, plus original Rspack and Sprockets manifests and redistribution notices. The extraction step checks the image ID and does not execute the GitLab application.
+
+```sh
+docker run --name gitcrab-ce-assets -d --entrypoint sleep gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba infinity
+python3 scripts/package-ce.py --from-container gitcrab-ce-assets
+docker rm -f gitcrab-ce-assets
+```
+
+Recompile GitCrab after changing the archive. Keep the upstream license files with any redistribution.
+
+## Optional external package
+
+Existing installations can keep using a verified external package, for example to retain all upstream translation files. When an external package is configured, its files are verified at startup. The embedded distribution supplies missing entries. `FORGE_REQUIRE_CE_ASSETS=true` still requires a complete external package. The following installation instructions apply only to that configuration.
 
 ## Prepare once
 
@@ -57,13 +77,11 @@ For an upgrade, verify a new directory with the target binary or image before sw
 
 ## Coverage and integration
 
-The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries to selected chunks and records the FOSS commit, package, image and dependency files. The archive includes the same catalog as `provenance/provenance.json`, the size and SHA-256 of each of the 514 files in `provenance/asset-sha256.json`, both upstream asset maps, package.json, yarn.lock and both license notices. Preserve the archive contents. The combined asset manifest has SHA-256 `89f0c3cb8a7733e73b5867545fbd2f4a3a522c192c328d23b8b49a60db4597e4`.
+The [catalog](../src/stock_ce_assets/ce-19.6.2.json) maps 34 Rspack page entries to selected chunks and records the FOSS commit, package, image and dependency files. The optional external archive includes the same catalog as `provenance/provenance.json`, the size and SHA-256 of each of the 514 files in `provenance/asset-sha256.json`, both upstream asset maps, package.json, yarn.lock and both license notices. Preserve the archive contents. The combined asset manifest has SHA-256 `89f0c3cb8a7733e73b5867545fbd2f4a3a522c192c328d23b8b49a60db4597e4`.
 
-GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [embedded build](../frontend/README.md) uses verified source components for sign-in and local forms. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
+GitCrab supplies authorized data, URLs and initial HTML through the [project](../src/v4/web_repository/stock_shell.rs) and [account](../src/web/stock_settings.rs) adapters. The [component build](../frontend/README.md) uses verified source files for local forms. The adapters handle the rendering and startup work that Rails performs in GitLab CE.
 
-Project overview requires a commit. The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, empty repositories, public profiles and Releases. Check the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
-
-For development, plain `serve` and the base Compose file use the minimal embedded UI. Older partial packages still work with `FORGE_STOCK_ASSETS_DIR` alone. These modes can return HTTP 200 without a stock entry. Use the full configuration above for acceptance and migration.
+The text viewer covers UTF-8 blobs up to 512 KiB. GitCrab uses separate renderers for binary files, public profiles and Releases. Check the [browser route matrix](../tests/fixtures/ce-19.6.2/ce-web-routes.tsv) for the role, renderer and known gaps for each page state.
 
 ## Branding
 
@@ -86,4 +104,4 @@ Stop the reference instance. Use a disposable account with the private `interfac
 CHROMIUM=/usr/bin/chromium node tests/visual/ce_assets.cjs "$FORGE_TEST_ACCOUNT"
 ```
 
-Chromium opens a fresh context, allows only the configured origin, checks both entry chunks, switches README between source and rendered views, updates the bio through the account form, verifies persistence through the API and restores the original value. If you configured a custom logo, pass the same `FORGE_BRAND_LOGO` variable to check that the sign-in form keeps the chosen image after loading. The report contains the Chromium version, origins, chunks and action results. It excludes credentials.
+Chromium opens a fresh context, allows only the configured origin, checks the sign-in entry, reads Explore as a guest, fetches the project and group directories as a member, switches README between source and rendered views, updates the bio through the account form, verifies persistence through the API and restores the original value. If you configured a custom logo, pass the same `FORGE_BRAND_LOGO` variable to check that the sign-in form keeps the chosen image after loading. The report contains the Chromium version, origins, chunks and action results. It excludes credentials.

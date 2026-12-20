@@ -143,6 +143,29 @@ pub(super) async fn list(
         total as u64,
     )
 }
+// The upstream sidebar links by project-local IID. The milestone form and
+// the REST endpoint both use the database ID.
+pub(crate) async fn page(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((owner, project, iid)): Path<(String, String, i64)>,
+) -> WebResult<axum::response::Redirect> {
+    let actor = super::viewer(&app, &headers).await?;
+    let ctx = Context::issue_reader_for(&app, actor, &format!("{owner}/{project}")).await?;
+    let id: i64 =
+        sqlx::query_scalar("SELECT id FROM project_milestones WHERE project_id=$1 AND iid=$2")
+            .bind(ctx.project.id)
+            .bind(iid)
+            .fetch_optional(&app.db)
+            .await
+            .map_err(internal)?
+            .ok_or_else(missing)?;
+    Ok(axum::response::Redirect::temporary(&format!(
+        "/{}/{}?milestone={id}",
+        ctx.project.owner, ctx.project.name
+    )))
+}
+
 pub(super) async fn get(
     State(app): State<App>,
     headers: HeaderMap,

@@ -27,7 +27,7 @@ function wikiEditor(form, api, root) {
   const source = form.elements.content;
   source.dataset.testid = "markdown-editor-form-field";
   const submit = form.querySelector('[type="submit"]');
-  const en = navigator.language.toLowerCase().startsWith("en");
+  const en = document.documentElement.lang.toLowerCase().startsWith("en");
   let block;
   const serialize = () => {
     source.value = Array.from(editor.childNodes, el => {
@@ -71,7 +71,7 @@ function wikiEditor(form, api, root) {
     } else serialize();
     rich.hidden = !open;
     byId("wiki-source-label").hidden = open;
-    mode.textContent = open ? "Редактор Markdown" : "Форматированный редактор";
+    mode.textContent = open ? repoText("Markdown editor", "Редактор Markdown") : repoText("Rich text editor", "Форматированный редактор");
     (open ? editor : source).focus();
   };
   byId("wiki-upload").onchange = event => run(async () => {
@@ -93,7 +93,7 @@ function wikiEditor(form, api, root) {
   return () => {
     rich.hidden=true;
     byId("wiki-source-label").hidden=false;
-    mode.textContent="Форматированный редактор";
+    mode.textContent = repoText("Rich text editor", "Форматированный редактор");
   };
 }
 
@@ -137,7 +137,7 @@ async function wikiView(project, projectApi) {
   byId("wiki-all").href = projectPath + "/-/wikis/pages";
   const editable = effectiveLevel(project) >= 30 && !project.archived && !project.marked_for_deletion_on;
   let selected;
-  if (listing) heading.textContent = "Страницы вики";
+  if (listing) heading.textContent = repoText("Wiki pages", "Страницы вики");
   else if (current) {
     selected = await json(api + "/" + encodeURIComponent(current.slug));
     dashboard.recordView("wiki",project.id,selected.wiki_page_meta_id);
@@ -153,7 +153,7 @@ async function wikiView(project, projectApi) {
       if (line) renderWikiLine(body,line,projectPath + "/-/wikis",selected.format === "markdown");
     }
   } else {
-    heading.textContent = requested ? "Страница не найдена" : "Вики";
+    heading.textContent = requested ? repoText("Page not found", "Страница не найдена") : repoText("Wiki", "Вики");
     byId("wiki-empty").hidden = false;
   }
   const form = byId("wiki-form");

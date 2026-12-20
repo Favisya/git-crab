@@ -28,7 +28,7 @@ pub(crate) mod stock_lists;
 pub(crate) mod stock_merge_request;
 mod stock_overview;
 pub(crate) mod stock_pipeline;
-pub(super) mod stock_shell;
+pub(crate) mod stock_shell;
 
 pub(crate) fn guest(headers: &HeaderMap) -> &'static str {
     if headers.contains_key(header::AUTHORIZATION) || headers.contains_key("private-token") {
@@ -115,9 +115,6 @@ pub(crate) async fn stock_project_overview(
         return Ok(None);
     }
     let (project, repo) = readable_repository(app, headers, &format!("{owner}/{project}")).await?;
-    if repo.commit(None).await?.is_none() {
-        return Ok(None);
-    }
     stock_blob::project(app, &project, &repo, crate::sessions::page_locale(headers))
         .await
         .map(Some)
@@ -633,11 +630,10 @@ pub(crate) async fn browse(
             let revision = super::web_history::Revision {
                 reference,
                 path,
-                sha: &sha,
                 is_file: object_type == b"blob\n",
                 ambiguous,
             };
-            return super::web_history::page(app, headers, &info, &repo, revision, uri).await;
+            return super::web_history::page(app, headers, &info, &repo, revision).await;
         }
     }
     let mut location = url::form_urlencoded::Serializer::new(String::from(guest(headers)));

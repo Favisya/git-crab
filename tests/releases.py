@@ -86,11 +86,14 @@ def exercise(root):
             git("push","origin","HEAD")
             p.releases.create({"tag_name":"snapshot","ref":"temporary","tag_message":"Immutable"})
             git("push","origin",":refs/heads/temporary")
-            p.tags.delete("snapshot")
-            assert call("PUT","/snapshot",{"name":"Gone"})[0]==404
+            # Moving a tag preserves its release. Deleting a tag retires the release.
+            git("push","--force","origin","main:refs/tags/snapshot")
             assert call("POST",payload={"tag_name":"snapshot","ref":"main"})[0]==409
-            assert not git("ls-remote","--tags","origin","refs/tags/snapshot")
-            p.tags.create({"tag_name":"snapshot","ref":"main"})
+            p.releases.create({"tag_name":"retired","ref":"main"})
+            p.tags.delete("retired")
+            assert call("PUT","/retired",{"name":"Gone"})[0]==404
+            assert not git("ls-remote","--tags","origin","refs/tags/retired")
+            assert call("POST",payload={"tag_name":"retired","ref":"main"})[0]==201
             bare=next((live/"repos").glob("*.git"))
             smoke.git(env,"--git-dir",bare,"gc","--prune=now")
             assert p.tags.get("snapshot").commit["id"]==sha
@@ -101,24 +104,24 @@ def exercise(root):
                 page=browser.new_page()
                 sign_in(page,base,"owner",owner_password)
                 page.goto(p.web_url)
-                deploy=page.locator("#menu-section-button-deploy")
+                deploy=page.locator('[data-testid="menu-section-button"][data-qa-section-name="Deploy"]')
                 if deploy.get_attribute("aria-expanded")=="false":
                     deploy.click()
-                page.locator('#shell-section-deploy a[href$="/-/releases"]').click()
+                page.locator('[data-testid="menu-section"][data-qa-section-name="Deploy"] a[href$="/-/releases"]').click()
                 page.wait_for_url(p.web_url+"/-/releases")
                 page.locator("#release-new-link").click()
                 create_form=page.locator("#release-create-form")
-                create_form.get_by_label("Тег релиза").fill("web")
-                create_form.get_by_label("Ветка, тег или SHA для нового тега").fill("main")
-                create_form.get_by_label("Название релиза").fill("Browser release")
-                create_form.get_by_role("button",name="Создать релиз").click()
+                create_form.get_by_label("Release tag").fill("web")
+                create_form.get_by_label("Branch, tag or SHA for the new tag").fill("main")
+                create_form.get_by_label("Release title").fill("Browser release")
+                create_form.get_by_role("button",name="Create release").click()
                 page.get_by_role("heading",name="Browser release").wait_for()
                 page.locator("#release-edit-link").click()
                 page.locator("#release-edit-form textarea").fill("Release text")
-                page.get_by_role("button",name="Сохранить релиз").click()
+                page.get_by_role("button",name="Save release").click()
                 page.locator("#release-description",has_text="Release text").wait_for()
                 page.locator("#release-delete summary").click()
-                page.get_by_role("button",name="Подтвердить удаление релиза").click()
+                page.get_by_role("button",name="Confirm release deletion").click()
                 page.locator("#release-list a",has_text="Release candidate").wait_for()
                 browser.close()
             assert p.tags.get("web").name=="web" and call(suffix="/web")[0]==404

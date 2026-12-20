@@ -3,18 +3,15 @@ use crate::{
     App,
     access::{WebResult, internal},
     repository::{LIST_LIMIT, Repo},
-    web::{auxiliary_page, escape},
+    web::escape,
 };
 use axum::{
-    http::{HeaderMap, Uri, header},
+    http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 
-const ASSETS: &str = r#"<link rel="stylesheet" href="/assets/gitlab-ui/style.css"><script type="module" src="/assets/gitlab-ui/commit-history.js"></script>"#;
-const DEFAULT_SIZE: u32 = 20;
-const STOCK_ENTRY: &str = "/assets/webpack/pages.projects.commits.show.a36ea695.chunk.js";
 const STOCK_ASSETS: &str = concat!(
     r#"<link rel="stylesheet" href="/assets/page_bundles/merge_request-60be75ba6329411b74e4ee35e780114ea7bf56a0ed04d8194322aa1628644d5f.css">"#,
     r#"<script defer src="/assets/webpack/63819.357202a3.chunk.js"></script>"#,
@@ -27,28 +24,8 @@ const STOCK_ASSETS: &str = concat!(
 pub(super) struct Revision<'a> {
     pub(super) reference: &'a str,
     pub(super) path: &'a str,
-    pub(super) sha: &'a str,
     pub(super) is_file: bool,
     pub(super) ambiguous: bool,
-}
-
-fn paging(uri: &Uri) -> (u32, u32) {
-    let mut limit = DEFAULT_SIZE;
-    let mut offset = 0;
-    for (name, value) in url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()) {
-        match name.as_ref() {
-            "limit" => {
-                limit = value
-                    .parse()
-                    .ok()
-                    .filter(|size| matches!(size, 20 | 50 | 100))
-                    .unwrap_or(DEFAULT_SIZE)
-            }
-            "offset" => offset = value.parse::<u32>().unwrap_or_default().min(1_000_000),
-            _ => {}
-        }
-    }
-    (limit, offset)
 }
 
 pub(super) async fn authors(
@@ -104,62 +81,6 @@ pub(super) async fn tags(repo: &Repo) -> WebResult<HashMap<String, Vec<String>>>
 }
 
 pub(super) async fn page(
-    app: &App,
-    headers: &HeaderMap,
-    project: &Project,
-    repo: &Repo,
-    revision: Revision<'_>,
-    uri: &Uri,
-) -> WebResult<Response> {
-    if stock_shell::enabled(app)
-        && app
-            .stock_ce_assets
-            .as_ref()
-            .is_some_and(|assets| assets.contains(STOCK_ENTRY))
-    {
-        return stock(app, headers, project, repo, revision).await;
-    }
-    let Revision {
-        reference,
-        path,
-        sha,
-        ..
-    } = revision;
-    let (limit, offset) = paging(uri);
-    let (rows, next) = web_commits(repo, sha, path, limit, offset).await?;
-    let (authors, tags) = tokio::try_join!(authors(app, &rows), tags(repo))?;
-    let project_path = format!("/{}/{}", project.owner, project.name);
-    let commits = rows.iter().map(|row| {
-        let sha = row["id"].as_str().unwrap_or_default();
-        let author = row["author_email"].as_str()
-            .and_then(|address| authors.get(&address.to_lowercase()))
-            .map(|(id, username, name)| json!({
-                "id":format!("gid://gitlab/User/{id}"),"username":username,"name":name,
-                "avatarUrl":format!("/api/v4/users/{id}/avatar"),"webPath":format!("/?profile={id}"),
-            }));
-        let description = row["message"].as_str().and_then(|message| message.split_once("\n\n").map(|(_, desc)| desc.trim_end())).filter(|desc| !desc.is_empty());
-        json!({"id":sha,"sha":sha,"shortId":row["short_id"],"title":row["title"],"titleHtml":row["title"],
-            "webPath":format!("{project_path}/-/commit/{sha}"),"authorName":row["author_name"],"author":author,
-            "authoredDate":row["authored_date"],"committedDate":row["committed_date"],"description":description,
-            "tags":tags.get(sha)})
-    }).collect::<Vec<_>>();
-    let data = json!({"projectPath":project_path,"projectId":project.api_id,"projectName":project.display_name,
-        "reference":reference,"defaultBranch":project.default_branch,"path":path,"limit":limit,"offset":offset,
-        "hasNext":next,"hasPrevious":offset>0,"commits":commits});
-    let body = format!(
-        include_str!("../../web/repository_history/index.html"),
-        data = escape(&data.to_string()),
-    );
-    Ok(auxiliary_page(
-        headers,
-        "Commits",
-        &body,
-        !super::web_repository::guest(headers).is_empty(),
-        ASSETS,
-    ))
-}
-
-async fn stock(
     app: &App,
     headers: &HeaderMap,
     project: &Project,

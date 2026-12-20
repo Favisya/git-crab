@@ -63,9 +63,9 @@ def run(root, browser=False):
                     try:
                         page=client.new_page(locale="ru-RU",http_credentials={"username":"owner","password":tokens["owner"]})
                         page.goto(base+"/owner/manual?job="+str(pending["id"]))
-                        page.get_by_role("button",name="Запустить задание").click()
+                        page.get_by_role("button",name="Run job").click()
                         expect(page.locator("#ci-summary")).to_contain_text("pending")
-                        expect(page.get_by_role("button",name="Запустить задание")).to_have_count(0)
+                        expect(page.get_by_role("button",name="Run job")).to_have_count(0)
                         assert api(scope+"/jobs/"+str(pending["id"]))["status"]=="pending"
                     finally:
                         client.close()

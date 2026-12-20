@@ -1,7 +1,7 @@
 "use strict";
 
 function reviewText(english, russian) {
-  return navigator.language.startsWith("ru") ? russian : english;
+  return document.documentElement.lang.startsWith("ru") ? russian : english;
 }
 
 function reviewPath(iid = "") {
@@ -31,7 +31,7 @@ function mrRelativeTime(timestamp) {
   const seconds = Math.max(0, (Date.now() - new Date(timestamp).getTime()) / 1000);
   const ranges = [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1]];
   const [unit, divisor] = ranges.find(([, scale]) => seconds >= scale) || ranges.at(-1);
-  return new Intl.RelativeTimeFormat(navigator.language).format(-Math.floor(seconds / divisor), unit);
+  return new Intl.RelativeTimeFormat(document.documentElement.lang).format(-Math.floor(seconds / divisor), unit);
 }
 
 function mrActionArea(root) {
@@ -528,7 +528,7 @@ function mrIcon(name, size = 16) {
   icon.setAttribute("width",size); icon.setAttribute("height",size);
   icon.setAttribute("class","shell-icon mr-icon"); icon.setAttribute("aria-hidden","true");
   const use = document.createElementNS(ns,"use");
-  use.setAttribute("href","/assets/shell/icons.svg#"+name); icon.append(use);
+  use.setAttribute("href","/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#"+name); icon.append(use);
   return icon;
 }
 

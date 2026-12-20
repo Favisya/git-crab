@@ -84,8 +84,7 @@ pub(in crate::v4) async fn new_page(
         files = escape(&serde_json::to_string(&files).map_err(internal)?),
     );
     let assets = format!(
-        r#"<script defer src="/assets/webpack/tracker.663eadd4.chunk.js"></script>
-<script defer src="/assets/webpack/59152.420969e2.chunk.js"></script>
+        r#"<script defer src="/assets/webpack/59152.420969e2.chunk.js"></script>
 <script defer src="{NEW_ENTRY}"></script>"#,
     );
     stock_shell::render(

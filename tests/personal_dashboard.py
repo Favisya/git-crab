@@ -70,9 +70,9 @@ def exercise(root, env):
                 expect(page.locator("#review-todo")).to_be_disabled()
                 page.get_by_test_id("todos-shortcut-button").click()
                 row=page.locator("#personal-list li").filter(has_text="Review topic")
-                row.get_by_role("button",name="Завершить").click()
+                row.get_by_role("button",name="Mark as done").click()
                 expect(row).to_have_count(0)
-                page.get_by_role("link",name="Завершённые").click()
+                page.get_by_role("link",name="Done").click()
                 expect(page.locator("#personal-list")).to_contain_text("Review topic")
                 browser.close()
             item=call("reader",todos+"?state=done")[0]

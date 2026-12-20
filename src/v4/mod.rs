@@ -56,6 +56,7 @@ pub(crate) mod lifecycle;
 mod members;
 pub(crate) mod merge_request_access;
 mod merge_requests;
+pub(crate) use merge_requests::draft_event;
 pub(crate) mod metadata;
 pub(crate) mod milestones;
 mod notes;

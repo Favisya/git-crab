@@ -50,7 +50,7 @@ jobs:
               deny.toml) dependencies=true ;;
               tests/*.py) rust=true python=true ;;
               ruff.toml) python=true ;;
-              web/gitlab-ui/*) rust=true frontend=true ;;
+              web/gitlab-ui/*|web/ce.zip) rust=true frontend=true ;;
               frontend/*) frontend=true ;;
               build.rs|src/*|interop/*|migrations/*|tests/*|web/*) rust=true ;;
               *) rust=true dependencies=true python=true frontend=true ;;
@@ -190,6 +190,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - run: python3 scripts/package-ce.py
       - working-directory: frontend
         run: |
           node --version

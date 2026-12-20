@@ -1,0 +1,1 @@
+import{V as s}from"./_plugin-vue2_normalizer-B71b6KQs.js";function u(r){return s.version.startsWith("2")?r:{...r,render(...t){const e=r.render.call(this,...t);return Array.isArray(e)&&e.length===1?e[0]:e}}}function i(r,t="default"){return r.$scopedSlots?.[t]??r.$slots?.[t]}export{i as g,u as n};

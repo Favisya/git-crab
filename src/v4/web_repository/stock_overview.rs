@@ -1,7 +1,7 @@
 use super::{markdown, stock_shell::with_path};
 use crate::{
     App,
-    access::{WebResult, internal},
+    access::{Permission, WebResult, internal},
     repository::{LIST_LIMIT, Repo},
     v4::{Project, project_summary},
     web::escape,
@@ -22,14 +22,30 @@ pub(super) async fn build(
     project: &Project,
     repo: &Repo,
     lang: &str,
-    repository: &str,
+    repository: Option<&str>,
 ) -> WebResult<Overview> {
     let full_path = format!("{}/{}", project.owner, project.name);
     let root = with_path(&app.origin, full_path.split('/'))?;
-    let (meta, stats) = tokio::try_join!(
-        project_summary::full(app, &repo.actor, project),
-        statistics(repo, project),
-    )?;
+    let empty = repository.is_none();
+    let instructions;
+    let repository = if let Some(content) = repository {
+        content
+    } else {
+        let writable = repo.permission >= Permission::Write && {
+            let mut connection = app.db.acquire().await.map_err(internal)?;
+            crate::v4::lifecycle::is_writable(&mut connection, project.id).await?
+        };
+        instructions = empty_repository(app, project, lang, writable)?;
+        &instructions
+    };
+    let (meta, stats) =
+        tokio::try_join!(project_summary::full(app, &repo.actor, project), async {
+            if empty {
+                Ok([0; 3])
+            } else {
+                statistics(repo, project).await
+            }
+        },)?;
     let starred: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM project_stars WHERE project_id=$1 AND username=$2)",
     )
@@ -182,7 +198,7 @@ pub(super) async fn build(
     );
     let actions = format!(
         r#"<div class="js-show-on-project-root"><div id="js-home-panel"
- data-can-read-project="true" data-can-read-code="true" data-is-project-empty="false"
+ data-can-read-project="true" data-can-read-code="true" data-is-project-empty="{empty}"
  data-project-id="{project_id}" data-project-full-path="{full_path}"
  data-can-request-access="false" data-can-withdraw-access-request="false"
  data-request-access-path="" data-withdraw-access-request-path="" data-dashboard-path="/dashboard/projects"
@@ -197,6 +213,69 @@ pub(super) async fn build(
         forks = meta["forks_count"].as_u64().unwrap_or_default(),
     );
     Ok(Overview { body, actions })
+}
+
+// projects/empty.html.haml and _empty_git_instructions.html.haml, GitLab CE.
+fn empty_repository(app: &App, project: &Project, lang: &str, writable: bool) -> WebResult<String> {
+    let text = |en, ru| if lang == "ru" { ru } else { en };
+    let path = format!("{}/{}", project.owner, project.name);
+    let clone_url = with_path(&app.origin, format!("{path}.git").split('/'))?;
+    let heading = text(
+        "The repository for this project is empty",
+        "Репозиторий этого проекта пуст",
+    );
+    let mut body = format!(
+        r#"<div id="js-project-show-empty-page" class="gl-card gl-mb-5"><div class="gl-card-body gl-p-5">
+<h2 class="gl-text-lg gl-my-0">{heading}</h2>"#
+    );
+    if writable {
+        let new_file = with_path(
+            &app.origin,
+            path.split('/')
+                .chain(["-", "new"])
+                .chain(project.default_branch.split('/')),
+        )?;
+        write!(
+            body,
+            r#"<p class="gl-m-0 gl-mt-2 gl-text-subtle">{}</p>
+<a class="gl-button btn btn-confirm gl-mt-4" href="{}">{}</a>"#,
+            text(
+                "To get started, clone the repository or upload some files.",
+                "Для начала клонируйте репозиторий или загрузите файлы."
+            ),
+            escape(new_file.path()),
+            text("New file", "Новый файл")
+        )
+        .unwrap();
+    }
+    body.push_str("</div></div>");
+    let quote = |value: &str| escape(&format!("'{}'", value.replace('\'', "'\\''")));
+    let clone = quote(clone_url.as_str());
+    let name = quote(&project.name);
+    let branch = quote(&project.default_branch);
+    write!(body,r#"<h2>{}</h2><pre class="code js-syntax-highlight">git clone <span class="js-clone">{clone}</span></pre>"#,
+        text("Command line instructions","Инструкции для командной строки")).unwrap();
+    if writable {
+        write!(
+            body,
+            r#"<h4>{}</h4><pre class="code js-syntax-highlight">cd {name}
+git switch --create {branch}
+touch README.md
+git add README.md
+git commit -m "add README"
+git push --set-upstream origin {branch}</pre>
+<h4>{}</h4><pre class="code js-syntax-highlight">cd existing_folder
+git init --initial-branch={branch}
+git remote add origin {clone}
+git add .
+git commit -m "Initial commit"
+git push --set-upstream origin {branch}</pre>"#,
+            text("Create a new repository", "Создать новый репозиторий"),
+            text("Push an existing folder", "Отправить существующую папку")
+        )
+        .unwrap();
+    }
+    Ok(body)
 }
 
 async fn statistics(repo: &Repo, project: &Project) -> WebResult<[usize; 3]> {
@@ -230,7 +309,7 @@ async fn statistics(repo: &Repo, project: &Project) -> WebResult<[usize; 3]> {
     Ok([commits, branches, tags])
 }
 
-fn sprite(icon: &str, classes: &str) -> String {
+pub(super) fn sprite(icon: &str, classes: &str) -> String {
     format!(
         r#"<svg class="gl-icon s16 {classes}" aria-hidden="true"><use href="{ICONS}#{icon}"></use></svg>"#
     )

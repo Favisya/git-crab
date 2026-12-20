@@ -62,6 +62,7 @@ function effectiveLevel(project) {
   return Math.max(permissions.project_access?.access_level || 0, permissions.group_access?.access_level || 0);
 }
 const endpoint = nativeProject + "/repository";
+let projectWikiLinks;
 let currentRef = params.get("ref") || "HEAD";
 const currentPath = params.get("path") || "";
 
@@ -120,15 +121,15 @@ async function index() {
     const ns = await json("/api/v4/namespaces/"+encodeURIComponent(scope));
     if (ns.kind==="group") {location.replace(ns.web_url);return;}
     list = list.filter(p=>p.owner===ns.full_path);
-    byId("projects").querySelector("h1").textContent = "Проекты · "+ns.name;
+    byId("projects").querySelector("h1").textContent = "Projects · "+ns.name;
   } else {
     byId("group-index").hidden=false;
     groupForm(byId("new-group"),byId("group-create"));
     const groups=byId("groups-list");
     await issuePages("/api/v4/groups",groups,byId("more-groups"),(g,row)=>link(row,g.full_name,g.web_url));
-    if (!groups.children.length) node("li","Доступных групп пока нет.",groups);
+    if (!groups.children.length) node("li","No groups available.",groups);
   }
-  if (!list.length) node("li", "Пока нет доступных проектов.", byId("list"));
+  if (!list.length) node("li", "No projects available.", byId("list"));
   for (const p of list) link(node("li", "", byId("list")), p.owner + " / " + p.name, "/" + p.owner + "/" + p.name);
 }
 function toggleForm(button, form) {
@@ -192,37 +193,37 @@ async function groupPage(existing) {
     const list=byId(id);await issuePages(url+path,list,byId(more),render);
     if (!list.children.length) node("li",empty,list);
   }
-  const roles={20:"Чтение",30:"Запись",40:"Сопровождение",50:"Владелец"};
+  const roles={20:"Reader",30:"Writer",40:"Maintainer",50:"Owner"};
   async function roster(){
     // Allow changes only to direct grants. Read-only members can see the effective roster.
-    await section("/members/all","group-members","more-group-members","Участников пока нет.",(m,row)=>{
+    await section("/members/all","group-members","more-group-members","No members yet.",(m,row)=>{
       node("span",m.username+" · "+roles[m.access_level],row);
-      if (m.expires_at) node("small","До "+m.expires_at+" (UTC)",row);
+      if (m.expires_at) node("small","Until "+m.expires_at+" (UTC)",row);
       if (canManage) {
-        action(row,"Изменить доступ",async()=>{
+        action(row,"Edit access",async()=>{
           const response=await requestApi(url+"/members/"+m.id);
-          if (response.status===404) {notice("Право унаследовано от родительской группы.");return;}
+          if (response.status===404) {notice("Access is inherited from the parent group.");return;}
           if (!response.ok) throw new Error("HTTP "+response.status);
           if (row.querySelector("form")) return;
           const direct=await response.json();
           const edit=node("form","",row);
-          const select=node("select","",node("label","Прямая роль",edit));
+          const select=node("select","",node("label","Direct role",edit));
           for (const [value,name] of Object.entries(roles)) node("option",name,select).value=value;
           select.value=direct.access_level;
-          const expiry=node("input","",node("label","Доступ до (UTC)",edit));
+          const expiry=node("input","",node("label","Access expiration (UTC)",edit));
           expiry.type="date";expiry.value=direct.expires_at || "";
-          node("button","Сохранить роль",edit);
+          node("button","Save role",edit);
           edit.onsubmit=e=>{e.preventDefault();run(async()=>{
             await sendJson(url+"/members/"+m.id,{access_level:Number(select.value),expires_at:expiry.value || null},"PUT");await roster();
           });};
-          action(edit,"Удалить из группы",async()=>{await sendJson(url+"/members/"+m.id,undefined,"DELETE");await roster();});
+          action(edit,"Remove from group",async()=>{await sendJson(url+"/members/"+m.id,undefined,"DELETE");await roster();});
         });
       }
     });
   }
   await Promise.all([
-    section("/subgroups","subgroup-list","more-subgroups","Подгрупп пока нет.",(g,row)=>link(row,g.name,g.web_url)),
-    section("/projects","group-projects","more-group-projects","Проектов пока нет.",(p,row)=>link(row,p.name,p.web_url)),
+    section("/subgroups","subgroup-list","more-subgroups","No subgroups yet.",(g,row)=>link(row,g.name,g.web_url)),
+    section("/projects","group-projects","more-group-projects","No projects yet.",(p,row)=>link(row,p.name,p.web_url)),
     roster()
   ]);
   if (canManage) {
@@ -247,7 +248,7 @@ function lineAuthors(fileApi,sha,source) {
         const first=next;
         next+=group.lines.length;
         const row=node("li","",byId("blame-groups"));
-        node("strong",first===next-1?"Строка "+first:"Строки "+first+"–"+(next-1),row);
+        node("strong",first===next-1?"Line "+first:"Lines "+first+"–"+(next-1),row);
         node("small",group.commit.author_name+" · "+group.commit.authored_date.slice(0,10),row);
         link(row,group.commit.id.slice(0,8),viewUrl(currentPath,true,group.commit.id));
         node("pre",group.lines.join("\n"),row);
@@ -270,12 +271,12 @@ function lineAuthors(fileApi,sha,source) {
 }
 async function repositoryHistory() {
   const commits = await json(apiUrl("commits", currentPath));
-  if (!commits.length) node("li", "История пуста.", byId("history"));
+  if (!commits.length) node("li", "No history yet.", byId("history"));
   for (const commit of commits) {
     const row = node("li", "", byId("history"));
-    link(row, commit.title || "Без названия", projectPath + "/-/commit/" + commit.id);
+    link(row, commit.title || "Untitled", projectPath + "/-/commit/" + commit.id);
     node("small", commit.id.slice(0, 8) + " · " + commit.author + " · " + commit.date.slice(0,10), row);
-    const verify=node("button","Проверить подпись",row);
+    const verify=node("button","Verify signature",row);
     verify.type="button";
     const status=node("small","",row);
     status.setAttribute("aria-live","polite");
@@ -283,13 +284,13 @@ async function repositoryHistory() {
       verify.disabled=true;
       try {
         const response=await requestApi(projectApi+"/repository/commits/"+encodeURIComponent(commit.id)+"/signature");
-        if (response.status===404) status.textContent="Подпись не найдена.";
-        else if (response.status===501) status.textContent="Проверка этого типа подписи пока недоступна.";
+        if (response.status===404) status.textContent="Signature not found.";
+        else if (response.status===501) status.textContent="This signature type cannot be verified yet.";
         else {
           if (!response.ok) throw new Error("HTTP "+response.status);
           const result=await response.json();
-          const messages={verified:"SSH-подпись подтверждена",unverified:"SSH-подпись недействительна",
-            unknown_key:"Ключ для подписи не зарегистрирован",other_user:"Email коммитера не совпадает с владельцем ключа"};
+          const messages={verified:"Verified SSH signature",unverified:"Invalid SSH signature",
+            unknown_key:"Signing key is not registered",other_user:"Committer email does not match the key owner"};
           status.textContent=messages[result.verification_status]+(result.key?" · "+result.key.title:"");
         }
         verify.hidden=true;
@@ -318,7 +319,7 @@ function projectTitle(project, page) {
   return [page, project.name_with_namespace, document.documentElement.dataset.brandName || "GitCrab"].filter(Boolean).join(" · ");
 }
 async function projectOverview() {
-  const info = await window.projectMetadata || await json(projectApi);
+  const info = await json(projectApi);
   document.title = projectTitle(info);
   byId("project-name").textContent = info.name;
   byId("project-name").parentElement.hidden = false;
@@ -347,24 +348,19 @@ async function project() {
     return;
   }
   byId("project").hidden = false;
-  const info = await window.projectMetadata || await json(projectApi + (projectPath && !params.size ? "?statistics=true" : ""));
+  const info = await json(projectApi + (projectPath && !params.size ? "?statistics=true" : ""));
   document.title = projectTitle(info, forkPath ? (forkNew ? "Fork project" : "Forks") : "");
-  document.addEventListener("shell:new-work-item", event => {
-    if (info.archived || info.marked_for_deletion_on) return;
-    event.preventDefault();
-    run(() => createWorkItemPage(info,true));
-  });
   if (info.marked_for_deletion_on || info.archived) {
     const state = byId("project-state");
     state.textContent = info.marked_for_deletion_on
-      ? "Проект помечен на удаление. Доступно только чтение."
-      : "Проект в архиве. Доступно только чтение.";
+      ? "This project is pending deletion and is read-only."
+      : "This project is archived and is read-only.";
     state.hidden = false;
   }
   if (info.forked_from_project) {
     const parent = byId("fork-parent");
     parent.hidden = Boolean(separator >= 0 || params.size);
-    parent.textContent = "Форк проекта ";
+    parent.textContent = "Forked from ";
     link(parent, info.forked_from_project.path_with_namespace, info.forked_from_project.web_url);
     const compare = byId("compare-parent");
     compare.hidden = false;
@@ -403,7 +399,7 @@ async function project() {
   const showForks = params.get("view") === "forks";
   const reviewId = params.get("review");
   const showCI=params.get("view")==="pipelines" || params.has("pipeline") || params.has("job");
-  info.wikiLinks = await window.projectWikiLinks;
+  projectWikiLinks = await json("/api/project-navigation/wiki/"+encodeURIComponent(info.path_with_namespace));
   if (params.has("wiki") || ["wiki", "wiki-pages"].includes(params.get("view"))) {
     await wikiView(info, projectApi);
     return;
@@ -422,9 +418,9 @@ async function project() {
       await issuePages(path+"/package_files",list,more,(file,row)=>{
         const download=link(row,decodeURIComponent(file.file_name),path+"/package_files/"+file.id+"/download");
         download.setAttribute("download","");
-        node("span",file.size+" байт · SHA-256 "+file.file_sha256,row);
+        node("span",file.size+" bytes · SHA-256 "+file.file_sha256,row);
       });
-      if (!list.children.length) node("li","Файлов пока нет.",list);
+      if (!list.children.length) node("li","No files yet.",list);
     } else {
       await issuePages(packages+"?order_by=created_at&sort=desc",list,more,(pkg,row)=>{
         if (pkg._links.web_path) {
@@ -435,7 +431,7 @@ async function project() {
         }
         node("span",pkg.version+" · "+pkg.package_type,row);
       });
-      if (!list.children.length) node("li","В проекте пока нет пакетов.",list);
+      if (!list.children.length) node("li","No packages in this project.",list);
     }
     return;
   }
@@ -526,20 +522,20 @@ async function project() {
       node("span"," · "+job.stage+" · ",summary);
       mountStatus(node("span","",summary),job.status);
       if (job.status === "manual" && effectiveLevel(info) >= 30) {
-        action(summary,"Запустить задание",async () => {
+        action(summary,"Run job",async () => {
           await sendJson(path + "/play", {});
           location.reload();
         });
       }
       if (job.artifacts_file) {
-        const download=link(summary,"Скачать "+job.artifacts_file.filename,path+"/artifacts");
+        const download=link(summary,"Download "+job.artifacts_file.filename,path+"/artifacts");
         download.setAttribute("download",job.artifacts_file.filename);
       }
       const response=await requestApi(path+"/trace",{cache:"no-store"});
       if (!response.ok) throw new Error("HTTP "+response.status);
       const log=byId("ci-log");
       const content=await response.text();
-      log.textContent=content.replace(/\x1b\[[0-9;]*[A-Za-z]/g,"") || "Журнал пока пуст.";
+      log.textContent=content.replace(/\x1b\[[0-9;]*[A-Za-z]/g,"") || "No log output yet.";
       log.hidden=false;
       if (["created","pending","running","preparing","waiting_for_resource"].includes(job.status)) {
         const refresh=async()=>{
@@ -549,7 +545,7 @@ async function project() {
               if(next.status!==job.status){location.reload();return;}
               if(next.status==="running"){
                 const trace=await requestApi(path+"/trace",{cache:"no-store"});
-                if(trace.ok) log.textContent=(await trace.text()).replace(/\x1b\[[0-9;]*[A-Za-z]/g,"") || "Журнал пока пуст.";
+                if(trace.ok) log.textContent=(await trace.text()).replace(/\x1b\[[0-9;]*[A-Za-z]/g,"") || "No log output yet.";
               }
             } catch { return; }
           }
@@ -604,7 +600,7 @@ async function project() {
   else await repositoryView(info);
 }
 function releaseDate(release) {
-  return new Date(release.released_at).toLocaleString("ru-RU") + (release.upcoming_release ? " · Предстоящий релиз" : "");
+  return new Date(release.released_at).toLocaleString("ru-RU") + (release.upcoming_release ? " · Upcoming release" : "");
 }
 async function releaseMilestones(form,existing) {
   const select=form.elements.milestone_ids,more=form.elements.more_milestones;
@@ -656,7 +652,7 @@ function releaseAssets(release,url,writable) {
       for (const key of ["name","url","link_type","direct_asset_path"]) form.elements[key].value=asset[key] || "";
       editor.open=true;
     }
-    form.elements.submit_asset.textContent=asset?"Сохранить ссылку":"Добавить ссылку";
+    form.elements.submit_asset.textContent=asset?"Save link":"Add link";
     form.elements.cancel_asset.hidden=!asset;
   }
   for (const asset of release.assets.links) {
@@ -664,11 +660,11 @@ function releaseAssets(release,url,writable) {
     const a=link(row,asset.name,asset.direct_asset_url);
     a.rel="noreferrer";
     if (!writable) continue;
-    const change=node("button","Изменить",row);
+    const change=node("button","Edit",row);
     change.onclick=()=>edit(asset);
     const drop=node("details","",row);
-    node("summary","Удалить ссылку",drop);
-    node("button","Подтвердить удаление",drop).onclick=()=>run(async()=>{
+    node("summary","Delete link",drop);
+    node("button","Confirm deletion",drop).onclick=()=>run(async()=>{
       await sendJson(url+"/assets/links/"+asset.id,undefined,"DELETE");location.reload();
     });
   }
@@ -703,11 +699,10 @@ async function releaseList(project) {
     return;
   }
   const panel = byId("release-create");
-  panel.hidden = false;
   const form = byId("release-create-form");
   if (releaseNew) {
     panel.open = true;
-    byId("release-list-heading").textContent = "Создать релиз";
+    byId("release-list-heading").textContent = "Create release";
     form.elements.tag_name.value = new URLSearchParams(location.search).get("tag_name") || "";
     const cancel = byId("release-create-cancel");
     cancel.href = releaseCancelUrl(path);
@@ -724,6 +719,7 @@ async function releaseList(project) {
       location.href = release._links.self;
     });
   };
+  panel.hidden = false;
 }
 async function releaseDetail(project,tag) {
   const url = projectApi + "/releases/" + encodeURIComponent(tag);
@@ -734,11 +730,11 @@ async function releaseDetail(project,tag) {
   const meta = byId("release-meta");
   meta.textContent = release.tag_name+" · ";
   if (release.author) link(meta, release.author.username, release.author.web_url);
-  else meta.append("Автор не указан");
+  else meta.append("Unknown author");
   meta.append(" · "+releaseDate(release));
-  link(byId("release-commit"), "Коммит " + release.commit.short_id, viewUrl("",false,release.commit.id));
+  link(byId("release-commit"), "Commit " + release.commit.short_id, viewUrl("",false,release.commit.id));
   byId("release-description").textContent = release.description;
-  for (const source of release.assets.sources) link(byId("release-downloads"),"Скачать " + source.format,source.url);
+  for (const source of release.assets.sources) link(byId("release-downloads"),"Download " + source.format,source.url);
   const milestones=release.milestones||[];
   byId("release-milestones").hidden=!milestones.length;
   for (const m of milestones) link(node("li","",byId("release-milestones")),m.title,m.web_url);
@@ -757,7 +753,6 @@ async function releaseDetail(project,tag) {
     return;
   }
   const panel = byId("release-edit");
-  panel.hidden = false;
   if (releaseEdit) {
     panel.open = true;
     const cancel = byId("release-edit-cancel");
@@ -776,6 +771,7 @@ async function releaseDetail(project,tag) {
       else location.reload();
     });
   };
+  panel.hidden = false;
 }
 async function forkList(project) {
   byId("forks-view").hidden = false;
@@ -817,8 +813,8 @@ async function compareView() {
   const query=new URLSearchParams({from:base,to:head,straight:String(form.elements.straight.checked),unidiff:"true"});
   if (fromProject) query.set("from_project_id",fromProject);
   const result=await json(projectApi+"/repository/compare?"+query);
-  byId("compare-summary").textContent=result.compare_same_ref?"Обе версии указывают на один коммит.":
-    "Коммитов: "+result.commits.length+" · Файлов в сравнении: "+result.diffs.length+(result.compare_timeout?" · Достигнут предел размера, показана часть сравнения.":"");
+  byId("compare-summary").textContent=result.compare_same_ref?"Both revisions point to the same commit.":
+    "Commits · "+result.commits.length+" · Files compared · "+result.diffs.length+(result.compare_timeout?" · The diff exceeds the size limit. Only part of it is shown.":"");
   byId("compare-history").hidden=!result.commits.length;
   for (const commit of result.commits) node("li",commit.short_id+" · "+commit.title,byId("compare-commits"));
   for (const file of result.diffs) {
@@ -848,7 +844,7 @@ async function reviewList(project) {
   await choices(filter.elements.assignee_id,projectApi+"/members/all","username",null);
   async function search() {
     const list = byId("review-list");
-    const status = {opened:"Открыт",closed:"Закрыт",merged:"Слит"};
+    const status = {opened:"Open",closed:"Closed",merged:"Merged"};
     const query=new URLSearchParams(new FormData(filter));
     if (!query.get("draft")) query.delete("draft");
     await issuePages(projectApi+"/merge_requests?"+query,list,byId("more-reviews"),(mr,row)=>{
@@ -856,7 +852,7 @@ async function reviewList(project) {
       node("small",status[mr.state]+" · "+mr.source_branch+" → "+mr.target_branch,row);
       itemMetadata(mr,row,"reviews");
     });
-    if (!list.children.length) node("li","Запросов пока нет.",list);
+    if (!list.children.length) node("li","No merge requests yet.",list);
   }
   filter.onsubmit = e=>{e.preventDefault();run(search);};
   await search();
@@ -934,7 +930,7 @@ async function renderReview(id) {
   if (detail.can_change_state && detail.state==="open") {
     const draft=byId("toggle-review-draft");
     draft.hidden=false;
-    draft.textContent=mr.draft?"Готов к слиянию":"Пометить черновиком";
+    draft.textContent=mr.draft?"Mark as ready":"Mark as draft";
     draft.onclick=()=>run(async()=>{await sendJson(numbered,{draft:!mr.draft},"PUT");location.reload();});
     const edit=byId("edit-review-text"), form=byId("review-text-form");
     edit.hidden=false;
@@ -958,8 +954,8 @@ async function renderReview(id) {
   }
   byId("review-title").textContent = "!" + detail.review.iid + " " + detail.review.title;
   byId("review-description").textContent = detail.review.description;
-  byId("review-status").textContent = ({merged:"Слит",open:"Открыт",closed:"Закрыт"}[detail.state]) + " · " + (mr.source_project_id!==mr.target_project_id ? "Проект #"+mr.source_project_id+" / " : "") + detail.review.source_branch + " → " + detail.review.target_branch;
-  byId("patch").textContent = detail.patch === null ? "Предпросмотр изменений недоступен." : detail.patch || "Изменений в файлах нет.";
+  byId("review-status").textContent = ({merged:"Merged",open:"Open",closed:"Closed"}[detail.state]) + " · " + (mr.source_project_id!==mr.target_project_id ? "Project #"+mr.source_project_id+" / " : "") + detail.review.source_branch + " → " + detail.review.target_branch;
+  byId("patch").textContent = detail.patch === null ? "Diff preview unavailable." : detail.patch || "No file changes.";
   if (detail.revisions && !detail.imported_history) {
     const sha=detail.revisions.head;
     const result=await requestApi(numbered+"/approvals?sha="+encodeURIComponent(sha));
@@ -982,14 +978,14 @@ async function renderReview(id) {
       display(await result.json());
       box.hidden=false;
     } else if (result.status===409) {
-      label.textContent="Исходная ветка изменилась. Обнови страницу для просмотра новой версии.";
+      label.textContent="The source branch has changed. Refresh the page to review the latest changes.";
       box.hidden=false;
     }
   }
   if (mr.has_imported_approvals) {
     const list=await json(numbered+"/imported_approvals");
     const history=node("details","",byId("review-approvals"));
-    node("summary","Одобрения из выгрузки GitLab",history);
+    node("summary","Approvals imported from GitLab",history);
     for (const vote of list) node("p",vote.user.username+" · "+new Date(vote.approved_at).toLocaleString(),history);
     byId("review-approvals").hidden=false;
   }
@@ -1000,18 +996,18 @@ async function renderReview(id) {
     try {
       const answer = await json(url + "/mergeability");
       const messages = {
-        draft:"Запрос пока в черновиках.",
-        discussions_not_resolved:"Перед слиянием заверши открытые обсуждения.",
-        fast_forward:"Возможно слияние fast-forward.",
-        merge_commit:"Ветки разошлись. Можно создать коммит слияния.",
-        conflicts:"Перед слиянием разреши конфликты в исходной ветке.",
-        rebase_required:"Обнови исходную ветку относительно целевой, затем повтори слияние.",
-        merge_commit_required:"Настройки проекта требуют создать коммит слияния.",
-        already_integrated:"Изменения уже входят в целевую ветку.",
-        unrelated:"У веток нет общего предка.",
-        missing_branch:"Одна из веток удалена.",
-        source_unavailable:"Исходная ветка или права автора изменились. Слияние сейчас недоступно.",
-        merged:"Запрос уже слит.", closed:"Запрос закрыт."
+        draft:"This merge request is a draft.",
+        discussions_not_resolved:"Resolve all open discussions before merging.",
+        fast_forward:"A fast-forward merge is possible.",
+        merge_commit:"The branches have diverged. You can create a merge commit.",
+        conflicts:"Resolve conflicts in the source branch before merging.",
+        rebase_required:"Update the source branch from the target branch and try again.",
+        merge_commit_required:"The project requires a merge commit.",
+        already_integrated:"These changes are already in the target branch.",
+        unrelated:"The branches have no common ancestor.",
+        missing_branch:"One of the branches was deleted.",
+        source_unavailable:"The source branch or author permissions changed. Merging is unavailable.",
+        merged:"This merge request has already been merged.", closed:"This merge request is closed."
       };
       const list = byId("merge-conflicts");
       list.replaceChildren();
@@ -1020,7 +1016,7 @@ async function renderReview(id) {
       const stale = answer.revisions && detail.revisions &&
         (answer.revisions.base !== detail.revisions.base || answer.revisions.head !== detail.revisions.head);
       byId("merge-check-status").textContent = messages[answer.status] +
-        (stale ? " Ветки изменились. Обнови страницу, чтобы увидеть новый diff." : "");
+        (stale ? " The branches have changed. Refresh the page to see the latest diff." : "");
       if (stale) button.disabled = true;
     } finally { check.disabled = false; }
   });
@@ -1033,7 +1029,7 @@ async function renderReview(id) {
   for (const option of strategy.options) {
     option.disabled=(option.value==="squash" && project.squash_option==="never") ||
       (option.value!=="squash" && (project.squash_option==="always" || (project.merge_method && option.value!==plain)));
-    if (option.value==="squash" && projectMergeCommit) option.textContent="Squash с отдельным коммитом слияния";
+    if (option.value==="squash" && projectMergeCommit) option.textContent="Squash with a separate merge commit";
   }
   strategy.value=mr.squash_on_merge ? "squash" : plain;
   strategy.disabled=Array.from(strategy.options).filter(option=>!option.disabled).length===1;
@@ -1054,19 +1050,19 @@ async function renderReview(id) {
     await sendJson(url+"/merge",request);
     location.reload();
   });
-  if (detail.imported_history) byId("review-status").append(" · История из GitLab");
+  if (detail.imported_history) byId("review-status").append(" · Imported from GitLab");
   if (detail.merge_sha) byId("review-status").append(" · " + detail.merge_sha.slice(0,8));
-  if (detail.source_removed === true) byId("review-status").append(" · Исходная ветка удалена при слиянии.");
-  if (detail.source_removed === false) byId("review-status").append(" · Правила проекта сохранили исходную ветку.");
+  if (detail.source_removed === true) byId("review-status").append(" · Source branch deleted on merge.");
+  if (detail.source_removed === false) byId("review-status").append(" · Project rules kept the source branch.");
   const edit = byId("edit-review");
   edit.hidden = !detail.can_change_state;
-  edit.textContent = detail.state === "closed" ? "Открыть повторно" : "Закрыть запрос";
+  edit.textContent = detail.state === "closed" ? "Reopen" : "Close merge request";
   edit.onclick = () => run(async () => {
     await sendJson(url,{state_event:detail.state === "closed" ? "reopen" : "close"},"PUT");
     location.reload();
   });
   const canResolve = canWrite || (await json("/api/v4/user")).id === mr.author.id;
-  const ruleMessage = "Перед слиянием заверши открытые обсуждения.";
+  const ruleMessage = "Resolve all open discussions before merging.";
   if (detail.state === "open" && !mr.blocking_discussions_resolved) byId("merge-check-status").textContent=ruleMessage;
   async function refreshMerge() {
     if (!project.only_allow_merge_if_all_discussions_are_resolved || detail.state !== "open") return;
@@ -1110,9 +1106,9 @@ async function renderDiscussions(url, canResolve, refreshMerge) {
     const reply = node("button", reviewText("Reply","Ответить"), actions);
     const first = thread.notes[0];
     if (first.resolvable) {
-      if (first.resolved) node("small", "Обсуждение завершено" + (first.resolved_by ? " · " + first.resolved_by.username : ""), actions);
+      if (first.resolved) node("small", "Discussion resolved" + (first.resolved_by ? " · " + first.resolved_by.username : ""), actions);
       if (canResolve) {
-        const toggle = node("button", first.resolved ? "Открыть обсуждение снова" : "Завершить обсуждение", actions);
+        const toggle = node("button", first.resolved ? "Reopen discussion" : "Resolve discussion", actions);
         toggle.onclick = () => run(async () => {
           toggle.disabled = true;
           try {
@@ -1153,7 +1149,7 @@ async function renderDiscussions(url, canResolve, refreshMerge) {
     shown.set(thread.id,row);
     draw(thread,row);
   });
-  const empty = shown.size ? null : node("li", "Комментариев пока нет.", list);
+  const empty = shown.size ? null : node("li", "No comments yet.", list);
   async function add(group) {
     if (empty) empty.remove();
     const row = node("li","");
@@ -1216,7 +1212,7 @@ function lineComments(url, refs, add) {
     for (let i = offset; i < Math.min(lines.length, offset + size); i++) {
       node("option",lines[i].label,select).value = i;
     }
-    if (!lines.length) node("option","В этом файле нет строк текстового патча",select);
+    if (!lines.length) node("option","No text diff is available for this file",select);
     select.disabled = submit.disabled = !lines.length;
     back.hidden = offset === 0;
     more.hidden = lines.length <= offset + size;
@@ -1232,7 +1228,7 @@ function lineComments(url, refs, add) {
       file = files[0];
       page = number;
       byId("diff-filename").textContent = file
-        ? (file.renamed_file ? file.old_path + " → " : "") + file.new_path : "Изменённых файлов нет";
+        ? (file.renamed_file ? file.old_path + " → " : "") + file.new_path : "No changed files";
       iterator = hunkLines(file ? file.diff : "");
       lines = []; offset = 0; done = false;
       showLines();
@@ -1267,7 +1263,7 @@ function lineComments(url, refs, add) {
   };
 }
 
-const protectionLevels={0:"Никто",30:"Участники с правом записи",40:"Сопровождающие и владельцы"};
+const protectionLevels={0:"No one",30:"Members with write access",40:"Maintainers and Owners"};
 async function protectionRules(url) {
   const items=[];
   for (let page=1; ; page++) {
@@ -1284,12 +1280,12 @@ async function tagRules(canManage) {
     const row=node("li","",list);
     node("code",rule.name,row);
     node("small",protectionLevels[rule.create_access_levels[0].access_level],row);
-    if (canManage) action(row,"Снять защиту тега",async()=>{
+    if (canManage) action(row,"Unprotect tag",async()=>{
       await sendJson(url+"/"+encodeURIComponent(rule.name),undefined,"DELETE");
       await tagRules(true);
     });
   }
-  if (!list.children.length) node("li","Защищённых тегов пока нет.",list);
+  if (!list.children.length) node("li","No protected tags yet.",list);
   const form=byId("tag-rule-form");
   form.hidden=!canManage;
   form.onsubmit=event=>{
@@ -1321,20 +1317,20 @@ async function settings(project) {
       location.href = updated.web_url + "?view=settings";
     };
     if (project.marked_for_deletion_on) {
-      action(actions, "Восстановить проект", () => change("/restore"));
-      action(actions, "Удалить проект навсегда", async () => {
+      action(actions, "Restore project", () => change("/restore"));
+      action(actions, "Permanently delete project", async () => {
         const path = project.path_with_namespace;
-        const confirmPath = window.prompt("После удаления проект нельзя восстановить. Введите полный путь проекта для подтверждения.\n" + path);
+        const confirmPath = window.prompt("This action cannot be undone. Enter the full project path to confirm.\n" + path);
         if (confirmPath === null) return;
-        if (confirmPath !== path) throw new Error("Путь проекта не совпадает.");
+        if (confirmPath !== path) throw new Error("The project path does not match.");
         await sendJson(target + "?" + new URLSearchParams({permanently_remove:"true", full_path:path}), undefined, "DELETE");
         location.href = "/dashboard/projects";
       });
     } else {
-      action(actions, project.archived ? "Вернуть из архива" : "Архивировать проект",
+      action(actions, project.archived ? "Unarchive project" : "Archive project",
         () => change(project.archived ? "/unarchive" : "/archive"));
-      action(actions, "Пометить на удаление", async () => {
-        if (window.confirm("Пометить проект на удаление и закрыть запись?")) await change("", "DELETE");
+      action(actions, "Mark for deletion", async () => {
+        if (window.confirm("Mark this project for deletion and disable writes?")) await change("", "DELETE");
       });
     }
   }
@@ -1394,7 +1390,7 @@ async function settings(project) {
     const settings={only_allow_merge_if_all_discussions_are_resolved:policy.elements.required.checked,squash_option:policy.elements.squash_option.value};
     if (policy.elements.merge_method.value) settings.merge_method=policy.elements.merge_method.value;
     await sendJson(projectApi,settings,"PUT");
-    notice("Правило слияния сохранено.");
+    notice("Merge rules saved.");
   });};
   byId("settings-view").hidden = false;
   const list = byId("rule-list");
@@ -1403,14 +1399,14 @@ async function settings(project) {
   for (const rule of rules) {
     const row = node("li", "", list);
     node("code",rule.name,row);
-    node("small","Запись · "+protectionLevels[rule.push_access_levels[0].access_level]+
-      " · Слияние · "+protectionLevels[rule.merge_access_levels[0].access_level]+(rule.allow_force_push?" · Разрешён force push":""),row);
-    if (canManage) action(row, "Снять защиту", async () => {
+    node("small","Push · "+protectionLevels[rule.push_access_levels[0].access_level]+
+      " · Merge · "+protectionLevels[rule.merge_access_levels[0].access_level]+(rule.allow_force_push?" · Force push allowed":""),row);
+    if (canManage) action(row, "Unprotect", async () => {
       await sendJson(rulesUrl+"/"+encodeURIComponent(rule.name),undefined,"DELETE");
       await settings();
     });
   }
-  if (!rules.length) node("li", "Правил защиты пока нет.", list);
+  if (!rules.length) node("li", "No protection rules yet.", list);
   const form = byId("rule-form");
   form.hidden = !canManage;
   await tagRules(canManage);
@@ -1433,18 +1429,18 @@ async function settings(project) {
   let editingUser;
   for (const member of members) {
     const row = node("li","",roster);
-    const roles = {owner:"Владелец",maintainer:"Сопровождение",reader:"Чтение",writer:"Запись"};
+    const roles = {owner:"Owner",maintainer:"Maintainer",reader:"Reader",writer:"Writer"};
     node("span",member.username + " · " + roles[member.role],row);
-    if (member.expires_at) node("small","До "+member.expires_at+" (UTC)",row);
-    if (member.direct_role) action(row,"Изменить доступ",()=>{
+    if (member.expires_at) node("small","Until "+member.expires_at+" (UTC)",row);
+    if (member.direct_role) action(row,"Edit access",()=>{
       editingUser=member.username;
       memberForm.elements.username.value=member.username;
       memberForm.elements.role.value=member.direct_role;
       memberForm.elements.expires_at.value=member.direct_expires_at || "";
       memberForm.elements.role.focus();
     });
-    if (member.inherited) node("small","Доступ через группу",row);
-    if (member.removable) action(row, "Удалить", async () => {
+    if (member.inherited) node("small","Access through group",row);
+    if (member.removable) action(row, "Remove", async () => {
       await sendJson(membersUrl+"/"+encodeURIComponent(member.username),undefined,"DELETE");
       await settings();
     });
@@ -1479,7 +1475,7 @@ function configureExport(id, allowed) {
   async function refresh() {
     const data=await json(endpoint);
     const state=data.export_status;
-    status.textContent=({queued:"Экспорт в очереди.",started:"Готовим архив.",failed:"Не удалось подготовить архив.",finished:"Архив готов."})[state]||"";
+    status.textContent=({queued:"Export queued.",started:"Preparing archive.",failed:"Failed to prepare archive.",finished:"Archive ready."})[state]||"";
     link.hidden=state!=="finished";
     if (!link.hidden) link.href=endpoint+"/download";
     button.disabled=state==="started" || state==="queued";
@@ -1498,7 +1494,7 @@ function action(row, title, callback) {
   button.onclick = () => run(callback);
 }
 async function keys() {
-  document.title = "SSH-ключи · GitCrab";
+  document.title = "SSH keys · GitCrab";
   const [account, items] = await Promise.all([json("/api/account"),json("/api/ssh-keys")]);
   const list = byId("key-list");
   list.replaceChildren();
@@ -1507,17 +1503,17 @@ async function keys() {
     const row = node("li","",list);
     node("strong",key.title,row);
     node("small",key.fingerprint,row);
-    const usage={auth:"Только для входа",signing:"Только для подписи",auth_and_signing:"Для входа и подписи"};
+    const usage={auth:"Authentication only",signing:"Signing only",auth_and_signing:"Authentication and signing"};
     const info=[usage[key.usage_type]];
-    if (key.expires_at) info.push((new Date(key.expires_at)<=new Date()?"Истёк ":"Действует до ")+new Date(key.expires_at).toLocaleString());
-    if (key.last_used_at) info.push("Последний вход "+new Date(key.last_used_at).toLocaleString());
+    if (key.expires_at) info.push((new Date(key.expires_at)<=new Date()?"Expired ":"Expires ")+new Date(key.expires_at).toLocaleString());
+    if (key.last_used_at) info.push("Last used "+new Date(key.last_used_at).toLocaleString());
     node("small",info.join(" · "),row);
-    action(row,"Отозвать",async () => {
+    action(row,"Revoke",async () => {
       await sendJson("/api/ssh-keys/"+key.id,undefined,"DELETE");
       await keys();
     });
   }
-  if (!items.length) node("li","Ключей пока нет.",list);
+  if (!items.length) node("li","No keys yet.",list);
   const form = byId("key-form");
   form.onsubmit = event => {
     event.preventDefault();
@@ -1529,7 +1525,7 @@ async function keys() {
       await keys();
     });
   };
-  byId("host-fingerprint").textContent = account.ssh ? "Отпечаток ключа сервера · " + account.ssh.fingerprint : "";
+  byId("host-fingerprint").textContent = account.ssh ? "Server key fingerprint · " + account.ssh.fingerprint : "";
 }
 const projectApi = "/api/v4/projects/" + encodeURIComponent(parts.map(decodeURIComponent).join("/"));
 const issuesApi = projectApi + "/issues";
@@ -1581,7 +1577,7 @@ async function choices(select, url, field, selected) {
       if (!listed.has(String(member.id))) choice(member[field],member.id);
     }
     page = response.headers.get("X-Next-Page");
-    if (page) choice("Ещё варианты…","more");
+    if (page) choice("More options…","more");
   }
   let last = select.value;
   select.onchange = () => {
@@ -1636,7 +1632,7 @@ function itemPayload(form, previous) {
 
 function itemMetadata(issue,container,view="issues") {
   if (issue.milestone) link(container,issue.milestone.title,projectPath+"?milestone="+issue.milestone.id);
-  if (issue.assignee) node("small","Исполнитель · "+issue.assignee.username,container);
+  if (issue.assignee) node("small","Assignee · "+issue.assignee.username,container);
   if (!issue.labels.length) return;
   const group=node("div","",container);
   group.className="label-links";
@@ -1647,7 +1643,7 @@ function itemMetadata(issue,container,view="issues") {
 
 function milestoneStatus(item) {
   const dates=[item.start_date,item.due_date].filter(Boolean).join(" → ");
-  return [item.state==="closed" ? "Закрыт" : "Активен",dates].filter(Boolean).join(" · ");
+  return [item.state==="closed" ? "Closed" : "Active",dates].filter(Boolean).join(" · ");
 }
 async function milestones(id) {
   const catalog=projectApi+"/milestones";
@@ -1677,7 +1673,7 @@ async function milestones(id) {
       await issuePages(catalog+"?"+q,list,byId("more-milestones"),(m,row)=>{
         link(row,m.title,projectPath+"?milestone="+m.id); node("small",milestoneStatus(m),row);
       });
-      if (!list.children.length) node("li","Этапы не найдены.",list);
+      if (!list.children.length) node("li","No milestones found.",list);
     }
     filter.onsubmit=e=>{e.preventDefault();run(search);};
     await search(); return;
@@ -1689,12 +1685,12 @@ async function milestones(id) {
   const endpoint=catalog+"/"+item.id;
   const actions=byId("milestone-actions");
   if (canEdit) {
-    action(actions,"Изменить этап",open);
-    action(actions,item.state==="active"?"Закрыть этап":"Открыть этап",async()=>{
+    action(actions,"Edit milestone",open);
+    action(actions,item.state==="active"?"Close milestone":"Reopen milestone",async()=>{
       await sendJson(endpoint,{state_event:item.state==="active"?"close":"activate"},"PUT"); location.reload();
     });
-    action(actions,"Удалить этап",async()=>{
-      if (!window.confirm("Удалить этап «"+item.title+"» из проекта?")) return;
+    action(actions,"Delete milestone",async()=>{
+      if (!window.confirm("Delete milestone “"+item.title+"” from this project?")) return;
       const response=await requestApi(endpoint,{method:"DELETE"});
       if (!response.ok) throw new Error("HTTP "+response.status);
       location.href=projectPath+"?view=milestones";
@@ -1705,7 +1701,7 @@ async function milestones(id) {
     await issuePages(endpoint+"/"+path,list,byId("more-milestone-"+key),(record,row)=>{
       link(row,marker+record.iid+" "+record.title,record.web_url);
     });
-    if (!list.children.length) node("li",key==="issues"?"Задач пока нет.":"Запросов пока нет.",list);
+    if (!list.children.length) node("li",key==="issues"?"No issues yet.":"No merge requests yet.",list);
   }
   await Promise.all([children("issues","issues","#"),children("reviews","merge_requests","!")]);
 }
@@ -1735,14 +1731,14 @@ async function labelList() {
       badge.className="issue-label";
       badge.style.backgroundColor=item.color;
       badge.style.color=item.text_color;
-      if (item.archived) node("small","В архиве",row);
+      if (item.archived) node("small","Archived",row);
       if (item.description) node("span",item.description,row);
-      node("small","Открытые задачи · "+item.open_issues_count,row);
-      link(row,"Открытые запросы · "+item.open_merge_requests_count,projectPath+"?"+new URLSearchParams({view:"reviews",labels:item.name,state:"opened"}));
+      node("small","Open issues · "+item.open_issues_count,row);
+      link(row,"Open merge requests · "+item.open_merge_requests_count,projectPath+"?"+new URLSearchParams({view:"reviews",labels:item.name,state:"opened"}));
       if (canEdit && item.is_project_label) {
-        action(row,"Изменить",()=>open(item));
-        action(row,"Удалить",async()=>{
-          if (!window.confirm("Удалить метку «"+item.name+"» из проекта, его задач и запросов?")) return;
+        action(row,"Edit",()=>open(item));
+        action(row,"Remove",async()=>{
+          if (!window.confirm("Delete label “"+item.name+"” from this project, its issues and merge requests?")) return;
           const response=await requestApi(projectApi+"/labels/"+item.id,{method:"DELETE"});
           if (!response.ok) throw new Error("HTTP "+response.status);
           if (editing && editing.id===item.id) form.hidden=true;
@@ -1750,7 +1746,7 @@ async function labelList() {
         });
       }
     });
-    if (!list.children.length) node("li","Метки не найдены.",list);
+    if (!list.children.length) node("li","No labels found.",list);
   }
   form.onsubmit=event=>{event.preventDefault();run(async()=>{
     const data=Object.fromEntries(new FormData(form));
@@ -1785,14 +1781,14 @@ function todoButton(button, target) {
   button.onclick = () => run(async () => {
     const response = await requestApi(target+"/todo", {method:"POST"});
     if (response.status !== 201 && response.status !== 304) throw new Error("HTTP "+response.status);
-    button.textContent = "В списке дел";
+    button.textContent = "Added to your to-do list";
     button.disabled = true;
   });
 }
 const personalTitles = new Map([
-  ["assigned-issues", "Назначенные мне задачи"],
-  ["assigned-merge-requests", "Назначенные мне запросы на слияние"],
-  ["todos", "Мой список дел"]
+  ["assigned-issues", "Issues assigned to me"],
+  ["assigned-merge-requests", "Merge requests assigned to me"],
+  ["todos", "My to-do list"]
 ]);
 async function personal() {
   const view = params.get("view");
@@ -1811,11 +1807,11 @@ async function personal() {
     const issue = todos ? item.target_type === "Issue" : view === "assigned-issues";
     link(row, path+(issue?" #":" !")+target.iid+" · "+target.title, item.target_url || target.web_url);
     if (todos && ["mentioned","directly_addressed"].includes(item.action_name)) {
-      node("small","@"+item.author.username+" упоминает вас",row);
+      node("small","@"+item.author.username+" mentioned you",row);
       if (item.body !== target.title) node("p",item.body,row);
     }
     if (todos && !complete) {
-      const done = node("button", "Завершить", row);
+      const done = node("button", "Mark as done", row);
       done.onclick = () => run(async () => {
         const response = await requestApi("/api/v4/todos/"+item.id+"/mark_as_done", {method:"POST"});
         if (!response.ok) throw new Error("HTTP "+response.status);
@@ -1830,7 +1826,7 @@ async function personal() {
     if (!response.ok) throw new Error("HTTP "+response.status);
     await personal();
   });
-  if (!list.children.length) node("li", todos?"Дел пока нет.":"Назначений пока нет.", list);
+  if (!list.children.length) node("li", todos?"No to-do items yet.":"No assignments yet.", list);
 }
 async function profile() {
   const id = params.get("profile");
@@ -1857,4 +1853,4 @@ async function profile() {
   mountProfileStatus(byId("profile-status"),status,emoji);
 }
 const repositorySettings = separator >= 2 && pathParts.slice(separator+1,separator+3).join("/") === "settings/repository";
-run(snippetRoute() || dashboardRoute() || (separator>=2 && pathParts[separator+1]==="boards" ? () => issueBoards(false) : repositorySettings ? repositorySettingsPage : separator>=2 && ["branches","tags"].includes(pathParts[separator+1]) ? referencePage : projectPath ? project : params.has("profile") ? profile : params.has("group") ? groupPage : personalTitles.has(params.get("view")) ? personal : params.get("view")==="keys" ? keys : index));
+run(snippetRoute() || dashboardRoute() || (separator>=2 && pathParts[separator+1]==="boards" ? () => issueBoards(false) : repositorySettings ? repositorySettingsPage : projectPath ? project : params.has("profile") ? profile : params.has("group") ? groupPage : personalTitles.has(params.get("view")) ? personal : params.get("view")==="keys" ? keys : index));

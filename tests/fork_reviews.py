@@ -125,7 +125,7 @@ def exercise(root):
                 assert form.locator('[name=target]').input_value()=="main"
                 assert not form.locator('[name=remove_source_branch]').is_visible()
                 form.locator('[name=title]').fill("Created in Chromium")
-                form.get_by_role("button",name="Открыть запрос").click()
+                form.get_by_role("button",name="Open merge request").click()
                 page.wait_for_url(target.web_url+"/-/merge_requests/*")
                 page.locator(".mr-detail-summary").wait_for()
                 assert page.locator(".mr-detail-summary .mr-branch-chip").first.get_attribute("href") == "/author/copy/-/tree/main"

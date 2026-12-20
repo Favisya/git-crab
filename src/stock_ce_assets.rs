@@ -135,7 +135,74 @@ fn verify_package(
     Ok(())
 }
 
+const ARCHIVE: &[u8] = include_bytes!("../web/ce.zip");
+
+// Keep the original Rspack dependency order, including shared chunks. Only emit
+// each script once when Rails would have included multiple entry points.
+pub(crate) fn scripts(entries: &[&str]) -> String {
+    #[derive(Deserialize)]
+    struct Entry {
+        assets: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct Manifest {
+        entrypoints: BTreeMap<String, Entry>,
+    }
+    static MANIFEST: std::sync::LazyLock<Manifest> = std::sync::LazyLock::new(|| {
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(ARCHIVE)).expect("CE distribution");
+        serde_json::from_reader(
+            archive
+                .by_name("provenance/rspack.json")
+                .expect("Rspack manifest"),
+        )
+        .expect("CE entry points")
+    });
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .iter()
+        .flat_map(|name| &MANIFEST.entrypoints[*name].assets)
+        .filter(|file| seen.insert(file.as_str()))
+        .map(|file| format!(r#"<script defer src="/assets/webpack/{file}"></script>"#))
+        .collect()
+}
+
 impl Assets {
+    pub(crate) fn bundled(external: Option<Self>) -> Result<Self> {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(ARCHIVE))?;
+        let mut assets = external.map(|loaded| loaded.assets).unwrap_or_default();
+        let existing = assets.len();
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index)?;
+            if !file.name()?.starts_with("assets/") {
+                continue;
+            }
+            let path = format!("/{}", file.name()?);
+            if assets[..existing]
+                .binary_search_by_key(&path.as_str(), |asset| asset.path.as_str())
+                .is_ok()
+            {
+                continue;
+            }
+            let mime =
+                asset_type(&path).with_context(|| format!("Unsupported CE asset path {path}"))?;
+            let mut body = Vec::with_capacity(file.size() as usize);
+            file.read_to_end(&mut body)?;
+            assets.push(Asset {
+                path,
+                mime,
+                etag: format!("\"{:x}\"", Sha256::digest(&body)),
+                body: body.into(),
+            });
+        }
+        assets.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(Self {
+            assets,
+            repository_pages: true,
+            project_overview: true,
+        })
+    }
+
     pub(crate) fn contains(&self, path: &str) -> bool {
         self.assets
             .binary_search_by(|asset| asset.path.as_str().cmp(path))
@@ -215,12 +282,6 @@ impl Assets {
         load().with_context(|| format!("Load stock CE assets from {}", directory.display()))
     }
 
-    pub(crate) fn has_profile(&self) -> bool {
-        self.contains(
-            "/assets/webpack/pages.user_settings.personal_access_tokens.3ecd1c0f.chunk.js",
-        )
-    }
-
     pub(crate) fn locale(&self, name: &str) -> Option<&str> {
         let directory = format!("/assets/locale/{name}/");
         self.assets
@@ -279,6 +340,7 @@ fn asset_type(path: &str) -> Option<&'static str> {
                 | "webpack"
                 | "lazy_bundles"
                 | "illustrations"
+                | "blooms"
         ) {
             return None;
         }
@@ -329,6 +391,31 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     use super::*;
+
+    #[test]
+    fn embedded_assets_include_dashboard_and_login_dependencies() -> Result<()> {
+        let assets = Assets::bundled(None)?;
+        let tags = scripts(&[
+            "main",
+            "super_sidebar",
+            "pages.sessions",
+            "pages.sessions.new",
+            "pages.dashboard.projects",
+            "pages.dashboard.groups.index",
+            "pages.explore.projects",
+            "pages.explore.groups",
+        ]);
+        let mut seen = std::collections::HashSet::new();
+        for tag in tags.split("src=\"").skip(1) {
+            let path = tag.split('"').next().unwrap();
+            assert!(assets.contains(path), "missing {path}");
+            assert!(seen.insert(path), "duplicate {path}");
+        }
+        assert!(seen.len() >= 9);
+        assert!(assets.contains("/assets/webpack/47513.d0d1e11d.chunk.js"));
+        assert!(assets.locale("ru").is_some());
+        Ok(())
+    }
 
     #[test]
     fn full_package_requires_catalog_notices_and_each_page_chunk() -> Result<()> {

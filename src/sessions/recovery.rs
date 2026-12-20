@@ -50,9 +50,9 @@ fn request_form(lang: Language, notice: &str, status: StatusCode) -> Response {
         "Укажите основной или подтверждённый дополнительный адрес электронной почты GitCrab.",
     );
     let body = format!(
-        r#"<form action="/users/password" method="post"><div class="group">
-        <label for="user_email">Email</label><input id="user_email" type="email" name="user[email]" autocomplete="off" maxlength="254" autofocus required>
-        <small>{description}</small></div><button class="primary" type="submit">{title}</button></form>{}"#,
+        r#"<form action="/users/password" method="post"><div class="form-group">
+        <label for="user_email">Email</label><input class="form-control gl-form-input" id="user_email" type="email" name="user[email]" autocomplete="off" maxlength="254" autofocus required>
+        <small>{description}</small></div><button class="gl-button btn btn-confirm btn-block" type="submit">{title}</button></form>{}"#,
         sign_in_link(lang)
     );
     view::response(status, view::frame(lang, &body, title, notice))
@@ -82,9 +82,9 @@ fn edit_form(lang: Language, token: &str, message: &str, status: StatusCode) -> 
     let body = format!(
         r#"<form action="/users/password" method="post">
         <input type="hidden" name="_method" value="put"><input type="hidden" name="user[reset_password_token]" value="{}">
-        <div class="group"><label for="user_password">{password}</label><input id="user_password" type="password" name="user[password]" data-testid="password-field" autocomplete="new-password" required autofocus></div>
-        <div class="group"><label for="user_password_confirmation">{confirm}</label><input id="user_password_confirmation" type="password" name="user[password_confirmation]" data-testid="password-confirmation-field" autocomplete="new-password" required></div>
-        <button class="primary" type="submit" data-testid="change-password-button">{title}</button></form>{}"#,
+        <div class="form-group"><label for="user_password">{password}</label><input class="form-control gl-form-input" id="user_password" type="password" name="user[password]" data-testid="password-field" autocomplete="new-password" required autofocus></div>
+        <div class="form-group"><label for="user_password_confirmation">{confirm}</label><input class="form-control gl-form-input" id="user_password_confirmation" type="password" name="user[password_confirmation]" data-testid="password-confirmation-field" autocomplete="new-password" required></div>
+        <button class="gl-button btn btn-confirm btn-block" type="submit" data-testid="change-password-button">{title}</button></form>{}"#,
         view::escape(token),
         sign_in_link(lang)
     );

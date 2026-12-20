@@ -1,34 +1,7 @@
-@font-face{font-family:"GitLab Sans";src:url("/assets/shell/GitLabSans.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
-:root{color-scheme:light;--bg:#ecebea;--text:#3a383d;--strong:#18171d;--link:#27599f;--border:#89888d;--input:#fff;--button:#3a383d;--button-text:#fff;--focus:#1f75cb}
-*{box-sizing:border-box}
-html{font-size:16px}
-body{margin:0;min-height:100vh;font:14px/1.5 "GitLab Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text);background:var(--bg)}
-.container{width:100%;max-width:960px;margin-inline:auto;padding-inline:15px}
-.login-page main.content{display:flow-root}
-.login-page [data-testid="flash-container"]:empty{min-height:1px}
-@container panel (width < 576px){.login-page main.content{margin-top:20px}}
-.brand{width:auto;display:block;margin:auto}
-h1{margin:20px 0 10px;color:var(--strong);text-align:center;font-size:19px;line-height:1.2;font-weight:650}
-.bar{width:100%;margin:auto}
-@media(min-width:576px){.bar{width:50%}}
-body:not(:has(#js-sign-in-form-app)) label{display:block;color:var(--strong);font-weight:600;line-height:20px;padding-bottom:4px}
-.group{margin-bottom:16px}
-body:not(:has(#js-sign-in-form-app)) input:not([type=checkbox]){width:100%;height:32px;padding:5px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--text);font:inherit}
-:focus-visible,input:not([type=checkbox]):focus{outline:2px solid var(--focus);outline-offset:1px}
-.secret{position:relative}
-.secret input{padding-inline-end:36px}
-.secret button{position:absolute;right:4px;top:4px;width:24px;height:24px;padding:4px;background:transparent;border:0;display:grid;place-content:center;color:var(--text)}
-button,summary{cursor:pointer;font:inherit;border-radius:6px}
-.secret button:hover,summary:hover{background:rgba(128,128,128,.15)}
-.slash{display:none}
-button[aria-pressed=true] .slash{display:inline}
-.primary,.secondary{display:block;width:100%;text-align:center;line-height:20px;border-radius:8px;padding:5px 12px;font-weight:600;border:1px solid var(--button)}
-.primary{background:var(--button);color:var(--button-text)}
-.secondary{background:var(--input);color:var(--text);border-color:var(--border);margin-top:8px}
-a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
-.register{text-align:center;margin:8px 0 0}
-[role=alert]{padding:12px 16px;border-radius:8px;background:#fdd4cd;color:#6e2119}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#252329;--text:#ecebed;--strong:#fff;--link:#9ac7ff;--border:#75737a;--input:#28272d;--button:#ecebed;--button-text:#252329;--focus:#63a6f5}}
-.signup{padding:12px}
-.names{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.bar small{display:block;font-size:14px;margin-top:4px;color:var(--text)}
+.login-page .brand { width: auto; }
+.login-page .register { text-align: center; margin-top: .5rem; }
+.login-page [role=alert] { padding: .75rem 1rem; border-radius: .5rem; background: var(--gl-background-color-danger-subtle); }
+.login-page .names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.login-page .secret { position: relative; }
+.login-page .secret input { padding-inline-end: 2.5rem; }
+.login-page .secret button { position: absolute; inset-block-start: 0; inset-inline-end: 0; }

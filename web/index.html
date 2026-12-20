@@ -1,67 +1,4 @@
-<!doctype html>
-<html lang="ru">
-<head>
-  <!-- repository-location -->
-  <link rel="stylesheet" href="/assets/dashboard.css">
-  <script src="/assets/dashboard.js" defer></script>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Проекты · GitCrab</title><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/shell/shell.css"><script src="/assets/shell/shell.js" defer></script>
-  <link rel="stylesheet" href="/assets/settings/repository.css"><script src="/assets/settings/repository.js" defer></script>
-  <link rel="stylesheet" href="/assets/refs/refs.css"><script src="/assets/refs/refs.js" defer></script>
-  <script src="/assets/wiki.js" defer></script>
-  <link rel="stylesheet" href="/assets/work-items.css"><script src="/assets/work-items.js" defer></script>
-  <link rel="stylesheet" href="/assets/reviews.css"><script src="/assets/reviews.js" defer></script>
-  <script src="/assets/app.js" defer></script>
-</head>
-<body class="application-shell">
-<header class="shell-topbar" aria-label="Global navigation">
-  <a class="shell-skip" data-testid="super-topbar-skip-to" href="#content-body">Skip to main content</a>
-  <div class="shell-topbar-start">
-    <a class="shell-brand" href="/" aria-label="Homepage"><img src="/assets/shell/gitcrab.svg" alt="" width="25" height="24" data-testid="brand-header-default-logo"></a>
-    <button type="button" class="shell-action shell-mobile-toggle" aria-controls="super-sidebar" aria-expanded="false" data-testid="super-sidebar-toggle-button" aria-label="Open sidebar" data-icon="hamburger"></button>
-  </div>
-  <button type="button" class="shell-search" data-testid="super-topbar-search-button" aria-haspopup="dialog"><span data-icon="search"></span><span data-text="Search or go to…">Search or go to…</span><kbd>/</kbd></button>
-  <div class="shell-topbar-actions">
-    <button type="button" class="shell-action shell-small-search" aria-label="Search or go to…" data-testid="super-topbar-search-button-xs" data-icon="search"></button>
-    <details class="shell-popup" id="shell-create" data-testid="new-menu-toggle">
-      <summary class="shell-action outlined" title="Create new…" aria-label="Create new…" data-icon="plus"></summary>
-      <div class="shell-popover" id="shell-create-items"></div>
-    </details>
-    <span class="shell-divider" aria-hidden="true"></span>
-    <div class="shell-shortcuts"></div>
-    <details id="logout" hidden class="shell-popup" data-testid="user-dropdown">
-      <summary class="shell-action shell-avatar" data-testid="user-menu-toggle" aria-label="User menu"><span data-testid="user-avatar-content"></span></summary>
-      <div class="shell-popover">
-        <a data-testid="user-profile-link" href="/?profile=me"><strong id="shell-user-name"></strong><small id="shell-user-handle"></small></a>
-        <div data-testid="edit-profile-item"><a data-testid="edit-profile-link" href="/-/user_settings/profile" data-text="Edit profile">Edit profile</a></div>
-        <a href="/-/user_settings/ssh_keys" data-text="SSH keys">SSH keys</a>
-        <form action="/users/sign_out" method="post"><button type="submit" data-testid="sign-out-link" data-text="Sign out">Sign out</button></form>
-      </div>
-    </details>
-  </div>
-</header>
-<button type="button" class="shell-backdrop" aria-label="Close sidebar" hidden></button>
-<nav id="super-sidebar" aria-label="Primary navigation" data-testid="super-sidebar">
-  <div class="shell-side-title" id="shell-context"></div>
-  <div class="shell-scroll" id="shell-menu" data-testid="nav-container"></div>
-  <span class="shell-sr-only" role="status" id="shell-pin-status"></span>
-  <div class="shell-side-footer">
-    <details class="shell-popup shell-help"><summary class="shell-row" data-testid="sidebar-help-button"><span data-icon="question-o"></span><span data-text="Help">Help</span></summary><div class="shell-popover"><a href="/help" data-text="Help">Help</a><a href="https://docs.gitlab.com/user/shortcuts/" rel="noreferrer" data-text="Keyboard shortcuts">Keyboard shortcuts</a></div></details>
-    <button type="button" id="shell-collapse" class="shell-row" data-testid="super-sidebar-collapse-button"></button>
-  </div>
-</nav>
-<dialog class="shell-dialog" id="shell-search-dialog" aria-label="Search or go to…">
-  <div class="shell-dialog-field"><span data-icon="search"></span><input data-testid="global-search-input" type="search" aria-label="Search" placeholder="Search or go to…" autocomplete="off"><button type="button" data-close data-icon="close" aria-label="Close"></button></div>
-  <div class="shell-dialog-list" id="shell-results"></div>
-</dialog>
-<dialog class="shell-dialog" id="shell-features-dialog" aria-label="Browse all features">
-  <div class="shell-dialog-heading"><strong data-text="Browse all features">Browse all features</strong><button type="button" data-close data-icon="close" aria-label="Close"></button></div>
-  <div class="shell-dialog-list" id="shell-features"></div>
-</dialog>
-<div class="shell-panel js-paneled-view"><div class="shell-breadcrumb-bar"><nav data-testid="breadcrumb-links" class="shell-breadcrumbs" aria-label="Breadcrumb"><ol></ol></nav><div id="shell-breadcrumb-actions" class="js-panel-actions-portal-target"></div></div>
-<main id="content-body" tabindex="-1">
-
-  <div data-testid="flash-container"><p id="notice" role="status" hidden></p></div>
+  <p id="notice" role="status" hidden></p>
   <section id="global-work" class="work-items" hidden>
     <div class="work-heading"><h2 data-work-en="Work items">Задачи</h2><details class="global-projects"><summary data-work-en="Select project to create issue">Выбрать проект для создания задачи</summary><div><label><span data-work-en="Select a project">Выберите проект</span><input type="search" id="global-project-search"></label><ul id="global-project-list"></ul></div></details></div>
     <div id="global-work-states" class="work-views" aria-label="State"></div>
@@ -141,138 +78,138 @@
     <div class="heading"><img id="profile-avatar" width="56" height="56" alt=""><h1 id="profile-name"></h1><span id="profile-pronouns" hidden></span></div>
     <div id="profile-status"></div>
     <p id="profile-bio" hidden></p>
-    <dl><dt>Имя пользователя</dt><dd id="profile-username"></dd><dt>ID</dt><dd id="profile-id"></dd><dt id="profile-email-label" hidden>Публичная почта</dt><dd id="profile-email" hidden></dd></dl>
+    <dl><dt>Username</dt><dd id="profile-username"></dd><dt>ID</dt><dd id="profile-id"></dd><dt id="profile-email-label" hidden>Public email</dt><dd id="profile-email" hidden></dd></dl>
   </section>
   <section id="personal" hidden>
     <div class="heading"><h1 id="personal-title"></h1></div>
-    <div id="todo-tabs" class="toolbar" hidden><a href="/dashboard/todos">Предстоящие</a><a href="/dashboard/todos?state=done">Завершённые</a><button type="button" id="todo-done-all" hidden>Завершить все</button></div>
-    <ul class="panel" id="personal-list"></ul><button id="personal-more" hidden>Показать ещё</button>
+    <div id="todo-tabs" class="toolbar" hidden><a href="/dashboard/todos">Pending</a><a href="/dashboard/todos?state=done">Done</a><button type="button" id="todo-done-all" hidden>Mark all as done</button></div>
+    <ul class="panel" id="personal-list"></ul><button id="personal-more" hidden>Show more</button>
   </section>
   <section id="keys" hidden>
-    <div class="heading"><h1>SSH-ключи</h1></div>
+    <div class="heading"><h1>SSH keys</h1></div>
     <ul id="key-list" class="panel"></ul>
     <form id="key-form">
-      <label>Название ключа <input name="title" maxlength="128" required></label>
-      <label>Открытый ключ Ed25519, ECDSA или RSA <textarea name="public_key" maxlength="8192" required></textarea></label>
-      <label>Назначение ключа <select name="usage_type">
-        <option value="auth_and_signing">Для входа и подписи</option><option value="auth">Только для входа</option><option value="signing">Только для подписи</option>
+      <label>Key title <input name="title" maxlength="128" required></label>
+      <label>Ed25519, ECDSA or RSA public key <textarea name="public_key" maxlength="8192" required></textarea></label>
+      <label>Usage type <select name="usage_type">
+        <option value="auth_and_signing">Authentication and signing</option><option value="auth">Authentication only</option><option value="signing">Signing only</option>
       </select></label>
-      <label>Срок действия по местному времени <input name="expires_at" type="datetime-local"></label>
-      <button>Добавить ключ</button>
+      <label>Expiration date in local time <input name="expires_at" type="datetime-local"></label>
+      <button>Add key</button>
     </form>
     <p id="host-fingerprint" class="meta"></p>
   </section>
   <section id="dashboard" aria-live="polite" hidden></section>
   <section id="projects" hidden>
-    <div class="heading"><h1>Проекты</h1><button id="new" type="button">Создать проект</button></div>
-    <form id="create" hidden><label>Название проекта <input name="name" pattern="[a-z][a-z0-9_\-]{0,63}" maxlength="64" required></label><button>Создать</button></form>
+    <div class="heading"><h1>Projects</h1><button id="new" type="button">Create project</button></div>
+    <form id="create" hidden><label>Project name <input name="name" pattern="[a-z][a-z0-9_\-]{0,63}" maxlength="64" required></label><button>Create</button></form>
     <ul class="panel" id="list"></ul>
   </section>
   <section id="group-index" hidden>
-    <div class="heading"><h2>Группы</h2><button id="new-group">Создать группу</button></div>
+    <div class="heading"><h2>Groups</h2><button id="new-group">Create group</button></div>
     <form id="group-create" class="issue-form" hidden>
-      <label>Название группы <input name="name" required maxlength="255"></label>
-      <label>Адрес группы <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="engineering"></label>
-      <button>Сохранить группу</button>
+      <label>Group name <input name="name" required maxlength="255"></label>
+      <label>Group URL <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="engineering"></label>
+      <button>Save group</button>
     </form>
-    <ul id="groups-list" class="panel"></ul><button id="more-groups" hidden>Ещё группы</button>
+    <ul id="groups-list" class="panel"></ul><button id="more-groups" hidden>More groups</button>
   </section>
   <section id="group-view" hidden>
-    <p class="crumb"><a href="/">Проекты и группы</a> / <span id="group-parent"></span></p>
+    <p class="crumb"><a href="/">Projects and groups</a> / <span id="group-parent"></span></p>
     <h1 id="group-name"></h1>
-    <details id="group-creation-policy" hidden><summary>Права на создание</summary>
+    <details id="group-creation-policy" hidden><summary>Creation permissions</summary>
       <form id="group-creation-levels" class="issue-form">
-        <label>Кто создаёт проекты <select name="projects"><option value="noone">Никто</option><option value="owner">Владельцы</option><option value="maintainer">Сопровождающие и владельцы</option><option value="developer">Разработчики и выше</option></select></label>
-        <label>Кто создаёт подгруппы <select name="subgroups"><option value="owner">Владельцы</option><option value="maintainer">Сопровождающие и владельцы</option></select></label>
-        <button>Сохранить права на создание</button>
+        <label>Who can create projects <select name="projects"><option value="noone">No one</option><option value="owner">Owners</option><option value="maintainer">Maintainers and Owners</option><option value="developer">Developers and above</option></select></label>
+        <label>Who can create subgroups <select name="subgroups"><option value="owner">Owners</option><option value="maintainer">Maintainers and Owners</option></select></label>
+        <button>Save creation permissions</button>
       </form>
     </details>
-    <section><div class="heading"><h2>Подгруппы</h2><button id="new-subgroup" hidden>Создать подгруппу</button></div>
+    <section><div class="heading"><h2>Subgroups</h2><button id="new-subgroup" hidden>Create subgroup</button></div>
       <form id="subgroup-create" class="issue-form" hidden>
-        <label>Название подгруппы <input name="name" required maxlength="255"></label>
-        <label>Адрес подгруппы <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="tools"></label>
-        <button>Сохранить подгруппу</button>
+        <label>Subgroup name <input name="name" required maxlength="255"></label>
+        <label>Subgroup URL <input name="path" required maxlength="64" pattern="[a-z0-9_][a-z0-9_.\-]*" placeholder="tools"></label>
+        <button>Save subgroup</button>
       </form>
-      <ul id="subgroup-list" class="panel"></ul><button id="more-subgroups" hidden>Ещё подгруппы</button>
+      <ul id="subgroup-list" class="panel"></ul><button id="more-subgroups" hidden>More subgroups</button>
     </section>
-    <section><div class="heading"><h2>Проекты группы</h2><button id="new-group-project" hidden>Создать проект в группе</button></div>
+    <section><div class="heading"><h2>Group projects</h2><button id="new-group-project" hidden>Create project in group</button></div>
       <form id="group-project-create" class="issue-form" hidden>
-        <label>Название проекта в группе <input name="name" required maxlength="255"></label>
-        <label>Адрес проекта <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
-        <label><input type="checkbox" name="readme" checked> Добавить README</label><button>Сохранить проект</button>
+        <label>Group project name <input name="name" required maxlength="255"></label>
+        <label>Project URL <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
+        <label><input type="checkbox" name="readme" checked> Add a README</label><button>Save project</button>
       </form>
-      <ul id="group-projects" class="panel"></ul><button id="more-group-projects" hidden>Ещё проекты</button>
+      <ul id="group-projects" class="panel"></ul><button id="more-group-projects" hidden>More projects</button>
     </section>
-    <section><h2>Участники группы</h2><ul id="group-members" class="panel"></ul><button id="more-group-members" hidden>Ещё участники</button>
+    <section><h2>Group members</h2><ul id="group-members" class="panel"></ul><button id="more-group-members" hidden>More members</button>
       <form id="add-group-member" class="issue-form" hidden>
-        <label>Имя пользователя <input name="username" required maxlength="64"></label>
-        <label>Роль в группе <select name="level"><option value="20">Чтение</option><option value="30">Запись</option><option value="40">Сопровождение</option><option value="50">Владелец</option></select></label>
-        <label>Доступ до (UTC) <input type="date" name="expires_at"></label>
-        <button>Добавить в группу</button>
+        <label>Username <input name="username" required maxlength="64"></label>
+        <label>Group role <select name="level"><option value="20">Reader</option><option value="30">Writer</option><option value="40">Maintainer</option><option value="50">Owner</option></select></label>
+        <label>Access expiration (UTC) <input type="date" name="expires_at"></label>
+        <button>Add to group</button>
       </form>
     </section>
   </section>
   <section id="project" hidden>
     <div class="heading" hidden><h1 id="project-name"></h1></div>
     <section id="project-overview" hidden>
-      <h2>Информация о проекте</h2>
+      <h2>Project information</h2>
       <p id="project-overview-description" hidden></p>
-      <p>Нет доступа к коду</p>
-      <h2><a id="project-overview-work-items">Задачи</a></h2>
+      <p>You do not have access to the code</p>
+      <h2><a id="project-overview-work-items">Issues</a></h2>
       <ul class="panel" id="project-overview-issues"></ul>
-      <p id="project-overview-empty" hidden>Нет доступных задач.</p>
-      <button id="project-overview-more" type="button" hidden>Показать ещё</button>
+      <p id="project-overview-empty" hidden>No issues available.</p>
+      <button id="project-overview-more" type="button" hidden>Show more</button>
     </section>
     <p id="project-state" role="status" hidden></p>
     <form id="fork-form" hidden>
-      <label>Пространство имён <input name="namespace" placeholder="Моё пространство" autocomplete="off"></label>
-      <label>Путь нового проекта <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
-      <label>Ветка <input name="branch" placeholder="Все ветки и теги" autocomplete="off"></label>
-      <button type="submit">Создать приватный форк</button>
+      <label>Namespace <input name="namespace" placeholder="My namespace" autocomplete="off"></label>
+      <label>New project path <input name="path" required maxlength="64" pattern="[a-z][a-z0-9_\-]*"></label>
+      <label>Branch <input name="branch" placeholder="All branches and tags" autocomplete="off"></label>
+      <button type="submit">Create private fork</button>
     </form>
     <p id="fork-parent" hidden></p>
     <section id="forks-view" hidden>
-      <h2>Форки проекта</h2>
+      <h2>Project forks</h2>
       <ul id="forks-list"></ul>
-      <p id="forks-empty" hidden>Доступных форков пока нет.</p>
-      <button type="button" id="more-forks" hidden>Показать ещё</button>
+      <p id="forks-empty" hidden>No forks available.</p>
+      <button type="button" id="more-forks" hidden>Show more</button>
       <details id="unlink-fork" hidden>
-        <summary>Отсоединить проект</summary>
-        <p>Связи с родителем и прямыми форками будут удалены. Репозитории и их история сохранятся.</p>
-        <button type="button" id="unlink-confirm">Отсоединить проект</button>
+        <summary>Unlink fork</summary>
+        <p>This removes links to the parent project and direct forks. All repositories and their history are preserved.</p>
+        <button type="button" id="unlink-confirm">Unlink fork</button>
       </details>
     </section>
     <section id="wiki-view" data-testid="wiki-app" hidden>
-      <h2 id="wiki-heading" data-testid="page-heading">Вики</h2>
+      <h2 id="wiki-heading" data-testid="page-heading">Wiki</h2>
       <div id="wiki-actions">
-        <button id="wiki-edit" type="button" data-testid="wiki-edit-button" hidden>Редактировать</button>
+        <button id="wiki-edit" type="button" data-testid="wiki-edit-button" hidden>Edit</button>
         <div id="wiki-stock-actions"></div>
       </div>
-      <div id="wiki-empty" data-testid="wiki-empty-state" hidden>Страница отсутствует.
-        <a id="wiki-first" href="?view=wiki-new" title="Create your first page">Создать первую страницу</a></div>
+      <div id="wiki-empty" data-testid="wiki-empty-state" hidden>Page not found.
+        <a id="wiki-first" href="?view=wiki-new" title="Create your first page">Create the first page</a></div>
       <article id="wiki-content" data-testid="wiki-page-content"></article>
-      <form id="wiki-form" hidden><label>Название <input name="title" data-testid="wiki-title-textbox" maxlength="1024" required></label>
-        <details><summary id="wiki-page-options">Путь страницы</summary><label>Путь от корня вики <input name="path" data-testid="wiki-path-textbox" maxlength="1024" placeholder="Путь определяется по названию"></label></details>
-        <button type="button" id="wiki-mode" data-testid="editing-mode-switcher">Форматированный редактор</button>
-        <label id="wiki-source-label">Содержимое <textarea name="content" rows="12"></textarea></label>
+      <form id="wiki-form" hidden><label>Title <input name="title" data-testid="wiki-title-textbox" maxlength="1024" required></label>
+        <details><summary id="wiki-page-options">Page path</summary><label>Path from the wiki root <input name="path" data-testid="wiki-path-textbox" maxlength="1024" placeholder="The title determines the path"></label></details>
+        <button type="button" id="wiki-mode" data-testid="editing-mode-switcher">Rich text editor</button>
+        <label id="wiki-source-label">Content <textarea name="content" rows="12"></textarea></label>
         <div id="wiki-rich" data-testid="content-editor" hidden>
-          <div class="toolbar" data-testid="formatting-toolbar"><details><summary data-testid="text-styles">Стиль текста</summary>
+          <div class="toolbar" data-testid="formatting-toolbar"><details><summary data-testid="text-styles">Text style</summary>
             <ul class="gl-new-dropdown-contents" id="wiki-styles"></ul></details>
-            <label>Прикрепить файл <input type="file" data-testid="file-upload-field" id="wiki-upload"></label></div>
-          <div id="wiki-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Содержимое страницы"></div>
+            <label>Attach a file <input type="file" data-testid="file-upload-field" id="wiki-upload"></label></div>
+          <div id="wiki-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Page content"></div>
         </div>
-        <button type="submit" data-testid="wiki-submit-button">Сохранить</button></form>
-      <nav aria-label="Страницы вики" class="wiki-page-details"><a id="wiki-all" data-testid="view-all-pages-button">Все страницы</a><ul id="wiki-pages" class="panel"></ul></nav>
-      <dialog id="wiki-commit-dialog" data-testid="commit-message-modal"><form id="wiki-confirm-form"><label>Сообщение коммита <input name="message" data-testid="wiki-message-textbox" maxlength="65536"></label><button data-testid="wiki-confirm-message">Записать коммит</button><button type="button" id="wiki-cancel-commit">Отмена</button></form></dialog>
+        <button type="submit" data-testid="wiki-submit-button">Save</button></form>
+      <nav aria-label="Wiki pages" class="wiki-page-details"><a id="wiki-all" data-testid="view-all-pages-button">All pages</a><ul id="wiki-pages" class="panel"></ul></nav>
+      <dialog id="wiki-commit-dialog" data-testid="commit-message-modal"><form id="wiki-confirm-form"><label>Commit message <input name="message" data-testid="wiki-message-textbox" maxlength="65536"></label><button data-testid="wiki-confirm-message">Commit changes</button><button type="button" id="wiki-cancel-commit">Cancel</button></form></dialog>
     </section>
     <section id="packages-view" hidden>
-      <h2 id="packages-heading">Реестр пакетов</h2><p id="packages-summary"></p>
-      <ul id="packages-list" class="panel"></ul><button id="packages-more" type="button" hidden>Показать ещё</button>
+      <h2 id="packages-heading">Package registry</h2><p id="packages-summary"></p>
+      <ul id="packages-list" class="panel"></ul><button id="packages-more" type="button" hidden>Show more</button>
     </section>
     <section id="ci-view" hidden>
       <h2 id="ci-heading">Pipelines</h2><p id="ci-summary"></p><ul class="panel" id="ci-list"></ul>
       <div id="pipelines-list-vue" class="gl-@container/panel" hidden></div>
-      <button type="button" id="ci-more" hidden>Показать ещё</button>
+      <button type="button" id="ci-more" hidden>Show more</button>
       <pre class="panel" id="ci-log" data-testid="job-log-content" hidden></pre>
       <div id="ci-pipeline-form" class="gl-@container/panel" hidden>
         <header class="gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-y-3 gl-mt-2 gl-mb-5 gl-bg-transparent">
@@ -320,7 +257,7 @@
           <button type="button" data-testid="blame-button" id="show-blame" hidden>Blame</button>
           <button type="button" id="copy-file" aria-label="Copy file contents" data-testid="copy-contents-button">Copy</button><a id="download-file">Download</a></div></div>
           <div id="rich-source" class="repo-markup" data-testid="blob-viewer-file-content" hidden></div><div class="repo-source"><div id="line-numbers" aria-hidden="true"></div><pre id="source"></pre></div>
-          <div id="blame-view" hidden><ol id="blame-groups"></ol><button type="button" id="blame-more" hidden>Следующие строки</button></div></article>
+          <div id="blame-view" hidden><ol id="blame-groups"></ol><button type="button" id="blame-more" hidden>Next lines</button></div></article>
         <details id="repository-history"><summary>History</summary><ol class="panel" id="history"></ol></details>
       </div>
       <aside id="repository-information" data-testid="project-page-sidebar" hidden></aside>
@@ -342,35 +279,35 @@
           <p id="commit-note-error" role="alert" hidden></p><button id="commit-note-submit" type="submit" data-testid="reply-comment-button">Comment</button></form></section>
     </section>
     <section id="compare-view" hidden>
-      <h2>Сравнение версий</h2>
+      <h2>Compare revisions</h2>
       <form class="toolbar" id="compare-form" method="get">
         <input type="hidden" name="view" value="compare">
-        <label>Проект исходной версии <input name="from_project_id" type="number" min="1" placeholder="Этот проект"></label>
-        <label>Исходная версия <input name="from" list="compare-refs" maxlength="1024" required></label>
-        <label>Конечная версия <input name="to" list="compare-refs" maxlength="1024" required></label>
+        <label>Source project <input name="from_project_id" type="number" min="1" placeholder="This project"></label>
+        <label>Source revision <input name="from" list="compare-refs" maxlength="1024" required></label>
+        <label>Target revision <input name="to" list="compare-refs" maxlength="1024" required></label>
         <datalist id="compare-refs"></datalist>
-        <label><input type="checkbox" name="straight" value="true"> Сравнить напрямую</label>
-        <button>Сравнить</button>
+        <label><input type="checkbox" name="straight" value="true"> Compare directly</label>
+        <button>Compare</button>
       </form>
-      <p id="compare-refs-note" hidden>Подсказки недоступны. Можно ввести ветку, тег или SHA коммита.</p>
+      <p id="compare-refs-note" hidden>Suggestions are unavailable. Enter a branch, tag or commit SHA.</p>
       <p id="compare-summary" aria-live="polite"></p>
-      <details id="compare-history" hidden><summary>Коммиты сравнения</summary><ol class="panel" id="compare-commits"></ol></details>
+      <details id="compare-history" hidden><summary>Commits</summary><ol class="panel" id="compare-commits"></ol></details>
       <div id="compare-files"></div>
     </section>
     <section id="releases-view" hidden>
-      <h2 id="release-list-heading">Релизы</h2>
-      <a id="release-new-link" hidden>Создать релиз</a>
-      <ul id="release-list" class="panel"></ul><p id="releases-empty" hidden>Релизов пока нет.</p>
-      <button type="button" id="more-releases" hidden>Ещё релизы</button>
-      <details id="release-create" hidden><summary>Создать релиз</summary>
+      <h2 id="release-list-heading">Releases</h2>
+      <a id="release-new-link" hidden>Create release</a>
+      <ul id="release-list" class="panel"></ul><p id="releases-empty" hidden>No releases yet.</p>
+      <button type="button" id="more-releases" hidden>More releases</button>
+      <details id="release-create" hidden><summary>Create release</summary>
         <form id="release-create-form" class="issue-form">
-          <label>Тег релиза <input name="tag_name" required maxlength="1024"></label>
-          <label>Ветка, тег или SHA для нового тега <input name="ref" maxlength="1024"></label>
-          <label>Название релиза <input name="name" maxlength="255"></label>
-          <label>Описание релиза <textarea name="description" maxlength="65536"></textarea></label>
-          <label>Этапы релиза <select multiple name="milestone_ids"></select></label>
-          <button type="button" name="more_milestones" hidden>Ещё этапы</button>
-          <button>Создать релиз</button><a id="release-create-cancel" hidden>Отмена</a>
+          <label>Release tag <input name="tag_name" required maxlength="1024"></label>
+          <label>Branch, tag or SHA for the new tag <input name="ref" maxlength="1024"></label>
+          <label>Release title <input name="name" maxlength="255"></label>
+          <label>Release notes <textarea name="description" maxlength="65536"></textarea></label>
+          <label>Release milestones <select multiple name="milestone_ids"></select></label>
+          <button type="button" name="more_milestones" hidden>More milestones</button>
+          <button>Create release</button><a id="release-create-cancel" hidden>Cancel</a>
         </form>
       </details>
     </section>
@@ -379,27 +316,27 @@
       <div id="release-downloads" class="toolbar"></div><div id="release-description" class="issue-text"></div>
       <ul class="panel" id="release-milestones" hidden></ul>
       <ul class="panel" id="release-assets" hidden></ul>
-      <details id="release-asset-editor" hidden><summary>Ссылки на файлы</summary>
+      <details id="release-asset-editor" hidden><summary>Asset links</summary>
         <form class="issue-form" id="asset-form">
-          <label>Название ссылки <input name="name" required maxlength="255"></label>
-          <label>Адрес файла <input name="url" type="url" required maxlength="2048"></label>
-          <label>Прямой путь <input name="direct_asset_path" placeholder="/bin/app" maxlength="128"></label>
-          <label>Тип ссылки <select name="link_type"><option value="other">Прочее</option><option value="package">Пакет</option><option value="image">Образ</option><option value="runbook">Инструкция</option></select></label>
-          <button name="submit_asset">Добавить ссылку</button><button name="cancel_asset" type="button" hidden>Отмена</button>
+          <label>Link name <input name="name" required maxlength="255"></label>
+          <label>File URL <input name="url" type="url" required maxlength="2048"></label>
+          <label>Direct asset path <input name="direct_asset_path" placeholder="/bin/app" maxlength="128"></label>
+          <label>Link type <select name="link_type"><option value="other">Other</option><option value="package">Package</option><option value="image">Image</option><option value="runbook">Runbook</option></select></label>
+          <button name="submit_asset">Add link</button><button name="cancel_asset" type="button" hidden>Cancel</button>
         </form>
       </details>
-      <a id="release-edit-link" hidden>Изменить релиз</a>
-      <details id="release-edit" hidden><summary>Изменить релиз</summary>
+      <a id="release-edit-link" hidden>Edit release</a>
+      <details id="release-edit" hidden><summary>Edit release</summary>
         <form id="release-edit-form" class="issue-form">
-          <label>Название релиза <input name="name" maxlength="255" required></label>
-          <label>Описание релиза <textarea name="description" maxlength="65536"></textarea></label>
-          <label>Этапы релиза <select multiple name="milestone_ids"></select></label>
-          <button type="button" name="more_milestones" hidden>Ещё этапы</button>
-          <button>Сохранить релиз</button><a id="release-edit-cancel" hidden>Отмена</a>
+          <label>Release title <input name="name" maxlength="255" required></label>
+          <label>Release notes <textarea name="description" maxlength="65536"></textarea></label>
+          <label>Release milestones <select multiple name="milestone_ids"></select></label>
+          <button type="button" name="more_milestones" hidden>More milestones</button>
+          <button>Save release</button><a id="release-edit-cancel" hidden>Cancel</a>
         </form>
       </details>
-      <details id="release-delete" hidden><summary>Удалить релиз</summary>
-        <p>Тег сохранится в репозитории.</p><button id="delete-release-confirm" type="button">Подтвердить удаление релиза</button>
+      <details id="release-delete" hidden><summary>Delete release</summary>
+        <p>The tag will remain in the repository.</p><button id="delete-release-confirm" type="button">Confirm release deletion</button>
       </details>
     </section>
     <section id="issues-view" class="work-items" data-testid="work-item-router-view" hidden>
@@ -409,7 +346,7 @@
         <div class="work-search"><input type="hidden" name="state" value="opened">
         <button type="button" id="issue-state-chip" class="work-state-select" aria-expanded="false"><span>State</span><span>is</span><span id="issue-state-name">Open</span></button>
         <div id="issue-state-menu" class="gl-filtered-search-suggestion-list" hidden></div>
-        <input type="search" name="search" data-testid="filtered-search-term-input" aria-label="Поиск задач">
+        <input type="search" name="search" data-testid="filtered-search-term-input" aria-label="Search issues">
         <button type="button" id="issue-clear" data-testid="filtered-search-clear-button" aria-label="Clear"><span data-testid="clear-icon">×</span></button><button type="submit" data-testid="search-button" aria-label="Search">⌕</button></div>
         <details id="work-filters"><summary><span data-work-en="Display">Фильтры</span></summary><div>
         <label><span data-work-en="Label">Фильтр по меткам</span><input name="labels"></label>
@@ -427,46 +364,46 @@
  <div class="work-fields"><label class="work-type"><span data-work-en="Type">Тип</span><select name="issue_type" data-testid="work-item-types-select"><option value="issue" data-work-en="Issue">Задача</option><option value="task" data-work-en="Task">Подзадача</option><option value="incident" data-work-en="Incident">Инцидент</option></select></label>
  <label><span data-work-en="Title (required)">Название задачи</span><input name="title" data-testid="work-item-title-input" required maxlength="255"></label>
  <label class="work-description-label" for="issue-create-description"><span data-work-en="Description">Описание задачи</span></label>
- <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-create-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Описание задачи"></textarea>
+ <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-create-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Issue description"></textarea>
  <button class="work-editor-preview" type="button"><span data-work-en="Preview">Предпросмотр</span></button><div class="work-preview" hidden></div></div>
  <label class="work-checkbox"><input type="checkbox" name="confidential" data-testid="confidential-checkbox"><span data-work-en="Turn on confidentiality: Limit visibility to project members with at least the Planner role.">Конфиденциальная задача</span></label>
  </div><aside class="work-attributes">
- <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Исполнитель" disabled><option value="0">Не назначен</option></select></label>
+ <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Assignee" disabled><option value="0">Unassigned</option></select></label>
  <label><span data-work-en="Labels">Метки через запятую</span><input name="labels" disabled></label>
- <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Этап" disabled><option value="0">Без этапа</option></select></label>
+ <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Milestone" disabled><option value="0">No milestone</option></select></label>
  <label><span data-work-en="Due date">Срок</span><input name="due_date" type="date"></label>
  </aside>
  <div class="work-form-actions"><button type="submit" class="work-primary" data-testid="create-button"><span data-work-en="Create issue">Создать задачу</span></button><button class="work-cancel" type="button" data-testid="cancel-button"><span data-work-en="Cancel">Отмена</span></button></div>
  </form></div></section>
     <dialog id="work-dialog" class="work-items" aria-labelledby="work-dialog-title"></dialog>
     <section id="milestones-view" hidden>
-      <div class="heading"><h2>Этапы проекта</h2><button id="milestone-new" hidden>Новый этап</button></div>
-      <form id="milestone-search" class="toolbar"><label>Состояние этапа <select name="state" aria-label="Состояние этапа"><option value="">Все</option><option value="active">Активные</option><option value="closed">Закрытые</option></select></label><label>Поиск этапов <input name="search" type="search"></label><button>Найти этапы</button></form>
-      <ul class="panel" id="milestone-list"></ul><button id="more-milestones" hidden>Ещё этапы</button>
+      <div class="heading"><h2>Project milestones</h2><button id="milestone-new" hidden>New milestone</button></div>
+      <form id="milestone-search" class="toolbar"><label>Milestone state <select name="state" aria-label="Milestone state"><option value="">All</option><option value="active">Active</option><option value="closed">Closed</option></select></label><label>Search milestones <input name="search" type="search"></label><button>Find milestones</button></form>
+      <ul class="panel" id="milestone-list"></ul><button id="more-milestones" hidden>More milestones</button>
     </section>
     <section id="milestone-view" hidden>
-      <p><a href="?view=milestones">Все этапы</a></p>
+      <p><a href="?view=milestones">All milestones</a></p>
       <div class="heading"><h2 id="milestone-title"></h2><div class="toolbar" id="milestone-actions"></div></div>
       <p id="milestone-status"></p><p class="issue-text" id="milestone-description"></p>
-      <h3>Задачи этапа</h3><ul class="panel" id="milestone-issues"></ul><button id="more-milestone-issues" hidden>Ещё задачи этапа</button>
-      <h3>Запросы на слияние этапа</h3><ul class="panel" id="milestone-reviews"></ul><button id="more-milestone-reviews" hidden>Ещё запросы этапа</button>
+      <h3>Milestone issues</h3><ul class="panel" id="milestone-issues"></ul><button id="more-milestone-issues" hidden>More issues in this milestone</button>
+      <h3>Milestone merge requests</h3><ul class="panel" id="milestone-reviews"></ul><button id="more-milestone-reviews" hidden>More merge requests in this milestone</button>
     </section>
     <form id="milestone-edit" class="issue-form" hidden>
-      <label>Название этапа <input name="title" required maxlength="255"></label>
-      <label>Описание этапа <textarea name="description" maxlength="65536"></textarea></label>
-      <label>Дата начала <input name="start_date" type="date"></label><label>Срок этапа <input name="due_date" type="date"></label>
-      <button>Сохранить этап</button><button id="milestone-cancel" type="button">Отмена</button>
+      <label>Milestone title <input name="title" required maxlength="255"></label>
+      <label>Milestone description <textarea name="description" maxlength="65536"></textarea></label>
+      <label>Start date <input name="start_date" type="date"></label><label>Due date <input name="due_date" type="date"></label>
+      <button>Save milestone</button><button id="milestone-cancel" type="button">Cancel</button>
     </form>
     <section id="labels-view" hidden>
-      <div class="heading"><h2>Метки проекта</h2><button id="label-new" hidden>Новая метка</button></div>
+      <div class="heading"><h2>Project labels</h2><button id="label-new" hidden>New label</button></div>
       <form id="label-edit" class="issue-form" hidden>
-        <label>Название метки <input name="name" required maxlength="255"></label>
-        <label>Цвет метки <input name="color" type="color" value="#6699cc" required></label>
-        <label>Описание метки <textarea name="description" maxlength="4096"></textarea></label>
-        <button>Сохранить метку</button><button id="label-cancel" type="button">Отмена</button>
+        <label>Label name <input name="name" required maxlength="255"></label>
+        <label>Label color <input name="color" type="color" value="#6699cc" required></label>
+        <label>Label description <textarea name="description" maxlength="4096"></textarea></label>
+        <button>Save label</button><button id="label-cancel" type="button">Cancel</button>
       </form>
-      <form id="label-search" class="toolbar"><label>Поиск меток <input name="search" type="search"></label><button>Найти метки</button></form>
-      <ul id="labels-list" class="panel"></ul><button id="more-labels" hidden>Ещё метки</button>
+      <form id="label-search" class="toolbar"><label>Search labels <input name="search" type="search"></label><button>Find labels</button></form>
+      <ul id="labels-list" class="panel"></ul><button id="more-labels" hidden>More labels</button>
     </section>
     <section id="issue-view" class="work-items" hidden>
       <dialog id="issue-delete-dialog" data-testid="work-item-confirm-delete" aria-labelledby="issue-delete-title"><h2 id="issue-delete-title" data-work-en="Delete issue">Удалить задачу</h2><p data-work-en="Are you sure you want to delete the issue? This action cannot be reversed.">Удалить задачу? Это действие нельзя отменить.</p><div><button type="button" id="issue-delete-cancel" data-work-en="Cancel">Отмена</button><button type="button" class="work-danger" id="issue-delete-confirm" data-work-en="Delete issue">Удалить задачу</button></div></dialog>
@@ -478,13 +415,13 @@
  <label><span data-work-en="Title (required)">Название задачи</span><input name="title" data-testid="work-item-title-input" required maxlength="255"></label>
  <label class="work-type"><span data-work-en="Type">Тип</span><select name="issue_type"><option value="issue" data-work-en="Issue">Задача</option><option value="incident" data-work-en="Incident">Инцидент</option></select></label>
  <label class="work-description-label" for="issue-update-description"><span data-work-en="Description">Описание задачи</span></label>
- <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-update-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Описание задачи"></textarea>
+ <div class="work-editor"><div class="work-editor-tools" role="toolbar" aria-label="Markdown"></div><textarea id="issue-update-description" name="description" data-work-markdown-field maxlength="65536" aria-label="Issue description"></textarea>
  <button class="work-editor-preview" type="button"><span data-work-en="Preview">Предпросмотр</span></button><div class="work-preview" hidden></div></div>
  <label class="work-checkbox"><input type="checkbox" name="confidential" data-testid="confidential-checkbox"><span data-work-en="Turn on confidentiality: Limit visibility to project members with at least the Planner role.">Конфиденциальная задача</span></label>
  </div><aside class="work-attributes">
- <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Исполнитель" disabled><option value="0">Не назначен</option></select></label>
+ <label><span data-work-en="Assignee">Исполнитель</span><select name="assignee_id" aria-label="Assignee" disabled><option value="0">Unassigned</option></select></label>
  <label><span data-work-en="Labels">Метки через запятую</span><input name="labels" disabled></label>
- <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Этап" disabled><option value="0">Без этапа</option></select></label>
+ <label><span data-work-en="Milestone">Этап</span><select name="milestone_id" aria-label="Milestone" disabled><option value="0">No milestone</option></select></label>
  <label><span data-work-en="Due date">Срок</span><input name="due_date" type="date"></label>
  </aside>
  <div class="work-form-actions"><button type="submit" class="work-primary" data-testid="save-description"><span data-work-en="Save changes">Сохранить задачу</span></button><button class="work-cancel" type="button" data-testid="cancel-button"><span data-work-en="Cancel">Отмена</span></button></div>
@@ -514,133 +451,131 @@
     <section id="settings-view" hidden>
       <div id="project-state-actions" class="toolbar" hidden></div>
       <form id="project-identity" hidden>
-        <label>Название проекта <input name="title" maxlength="255" required></label>
-        <label>Путь проекта <input name="path" maxlength="64" required></label>
-        <label>Видимость проекта
+        <label>Project name <input name="title" maxlength="255" required></label>
+        <label>Project path <input name="path" maxlength="64" required></label>
+        <label>Project visibility
           <select name="visibility">
-            <option value="private">Приватный</option>
-            <option value="internal">Внутренний</option>
-            <option value="public">Публичный</option>
+            <option value="private">Private</option>
+            <option value="internal">Internal</option>
+            <option value="public">Public</option>
           </select>
         </label>
-        <label>Доступ к задачам
+        <label>Issue access
           <select name="issues_access_level">
-            <option value="disabled">Отключены</option>
-            <option value="private">Только участники проекта</option>
-            <option value="enabled">Все, у кого есть доступ к проекту</option>
+            <option value="disabled">Disabled</option>
+            <option value="private">Only project members</option>
+            <option value="enabled">Everyone with access to the project</option>
           </select>
         </label>
-        <button type="submit">Сохранить настройки проекта</button>
+        <button type="submit">Save project settings</button>
       </form>
-      <form id="transfer-project" hidden><label>Группа или личное пространство назначения <input name="namespace" list="transfer-groups" maxlength="1299" required></label><datalist id="transfer-groups"></datalist><button>Перенести проект</button></form>
+      <form id="transfer-project" hidden><label>Destination group or personal namespace <input name="namespace" list="transfer-groups" maxlength="1299" required></label><datalist id="transfer-groups"></datalist><button>Transfer project</button></form>
       <section id="export-project" hidden>
-        <h2>Экспорт проекта</h2>
-        <p>Архив содержит данные проекта, включая конфиденциальные задачи. Ссылка действует 24 часа.</p>
+        <h2>Project export</h2>
+        <p>The archive contains project data, including confidential issues. The link expires after 24 hours.</p>
         <p role="status"></p>
-        <button type="button">Экспортировать проект</button>
-        <a hidden download>Скачать архив</a>
+        <button type="button">Export project</button>
+        <a hidden download>Download archive</a>
       </section>
       <form id="discussion-policy" hidden>
-        <label>Метод слияния проекта <select name="merge_method">
-          <option value="" disabled>Выбор в запросе на слияние</option>
-          <option value="ff">Только fast-forward</option>
-          <option value="merge">Создавать коммит слияния</option>
-          <option value="rebase_merge">Коммит слияния после обновления исходной ветки</option>
+        <label>Merge method <select name="merge_method">
+          <option value="" disabled>Choose in the merge request</option>
+          <option value="ff">Fast-forward only</option>
+          <option value="merge">Merge commit</option>
+          <option value="rebase_merge">Merge commit with semi-linear history</option>
         </select></label>
-        <label>Squash в этом проекте <select name="squash_option">
-          <option value="default_off">По выбору, по умолчанию выключен</option>
-          <option value="default_on">По выбору, по умолчанию включён</option>
-          <option value="always">Обязателен</option><option value="never">Запрещён</option>
-        </select></label><label><input type="checkbox" name="required"> Завершать обсуждения перед слиянием</label><button>Сохранить правило слияния</button></form>
-      <h2>Защищённые ветки</h2>
+        <label>Squash commits when merging <select name="squash_option">
+          <option value="default_off">Optional, off by default</option>
+          <option value="default_on">Optional, on by default</option>
+          <option value="always">Required</option><option value="never">Do not allow</option>
+        </select></label><label><input type="checkbox" name="required"> Require all discussions to be resolved before merging</label><button>Save merge rules</button></form>
+      <h2>Protected branches</h2>
       <ul id="rule-list" class="panel"></ul>
       <form id="rule-form" hidden>
-        <label>Ветка или шаблон <input name="pattern" maxlength="255" placeholder="release/*" required></label>
-        <label>Прямая запись <select name="push"><option value="0">Никто</option><option value="30">Участники с правом записи</option><option value="40">Сопровождающие и владельцы</option></select></label>
-        <label>Слияние запросов <select name="merge"><option value="40">Сопровождающие и владельцы</option><option value="30">Участники с правом записи</option><option value="0">Никто</option></select></label>
-        <label><input type="checkbox" name="force"> Разрешить force push</label>
-        <button>Защитить</button>
+        <label>Branch or pattern <input name="pattern" maxlength="255" placeholder="release/*" required></label>
+        <label>Allowed to push <select name="push"><option value="0">No one</option><option value="30">Members with write access</option><option value="40">Maintainers and Owners</option></select></label>
+        <label>Allowed to merge <select name="merge"><option value="40">Maintainers and Owners</option><option value="30">Members with write access</option><option value="0">No one</option></select></label>
+        <label><input type="checkbox" name="force"> Allow force push</label>
+        <button>Protect</button>
       </form>
-      <h2>Защищённые теги</h2>
+      <h2>Protected tags</h2>
       <ul id="tag-rule-list" class="panel"></ul>
       <form id="tag-rule-form" hidden>
-        <label>Тег или шаблон <input name="pattern" maxlength="255" placeholder="v*" required></label>
-        <label>Кто может создать тег <select name="level"><option value="40">Сопровождающие и владельцы</option><option value="30">Участники с правом записи</option><option value="0">Никто</option></select></label>
-        <button>Защитить тег</button>
+        <label>Tag or pattern <input name="pattern" maxlength="255" placeholder="v*" required></label>
+        <label>Allowed to create <select name="level"><option value="40">Maintainers and Owners</option><option value="30">Members with write access</option><option value="0">No one</option></select></label>
+        <button>Protect tag</button>
       </form>
       <section id="members-view" hidden>
-        <h2>Участники проекта</h2><ul id="member-list" class="panel"></ul>
+        <h2>Project members</h2><ul id="member-list" class="panel"></ul>
         <form id="member-form">
-          <label>Пользователь <input name="username" maxlength="64" required></label>
-          <label for="member-role">Права</label><select id="member-role" name="role"><option value="reader">Чтение</option><option value="writer">Запись</option><option value="maintainer">Сопровождение</option></select>
-          <label>Доступ до (UTC) <input type="date" name="expires_at"></label>
-          <button>Сохранить права</button>
+          <label>User <input name="username" maxlength="64" required></label>
+          <label for="member-role">Permissions</label><select id="member-role" name="role"><option value="reader">Reader</option><option value="writer">Writer</option><option value="maintainer">Maintainer</option></select>
+          <label>Access expiration (UTC) <input type="date" name="expires_at"></label>
+          <button>Save permissions</button>
         </form>
       </section>
     </section>
     <section id="ce-merge-requests" class="mr-page" hidden></section>
     <section id="reviews-view" hidden>
-      <h2>Запросы на слияние</h2>
+      <h2>Merge requests</h2>
       <form id="review-filter" class="toolbar">
-        <label>Состояние запроса <select name="state" aria-label="Состояние запроса"><option value="all">Все</option><option value="opened">Открытые</option><option value="closed">Закрытые</option><option value="merged">Слитые</option></select></label>
-        <label>Готовность <select name="draft"><option value="">Все</option><option value="true">Черновики</option><option value="false">Готовые</option></select></label>
-        <label>Метки для поиска <input name="labels"></label>
-        <label>Исполнитель запроса <select name="assignee_id" aria-label="Фильтр по исполнителю запроса"><option value="">Все</option><option value="Any">Назначен</option><option value="None">Не назначен</option></select></label>
-        <button>Найти запросы</button>
-      </form><ul id="review-list" class="panel"></ul><button id="more-reviews" hidden>Ещё запросы</button>
+        <label>Merge request state <select name="state" aria-label="Merge request state"><option value="all">All</option><option value="opened">Open</option><option value="closed">Closed</option><option value="merged">Merged</option></select></label>
+        <label>Readiness <select name="draft"><option value="">All</option><option value="true">Drafts</option><option value="false">Ready</option></select></label>
+        <label>Filter by labels <input name="labels"></label>
+        <label>Merge request assignee <select name="assignee_id" aria-label="Filter by assignee"><option value="">All</option><option value="Any">Assigned</option><option value="None">Unassigned</option></select></label>
+        <button>Find merge requests</button>
+      </form><ul id="review-list" class="panel"></ul><button id="more-reviews" hidden>More merge requests</button>
       <form id="draft-review" hidden>
-        <label>Метки запроса через запятую <input name="labels"></label>
-        <label>Исполнитель запроса <select name="assignee_id" aria-label="Исполнитель запроса"><option value="0">Без исполнителя</option></select></label>
-        <label>Этап запроса <select name="milestone_id" aria-label="Этап запроса"><option value="0">Без этапа</option></select></label>
-        <label><input type="checkbox" name="draft"> Черновик запроса</label>
-        <label><input type="checkbox" name="squash"> Объединить изменения в один коммит</label>
-        <label><input type="checkbox" name="remove_source_branch"> Удалить исходную ветку при слиянии</label>
-        <label>Название запроса <input name="title" maxlength="256" required></label>
-        <label>Описание запроса <textarea name="description" maxlength="65536"></textarea></label>
-        <label hidden>Целевой проект <select name="target_project_id"></select></label>
-        <label>Из ветки <select name="source" required></select></label>
-        <label>В ветку <select name="target" required></select></label>
-        <button>Открыть запрос</button>
+        <label>Merge request labels, separated by commas <input name="labels"></label>
+        <label>Merge request assignee <select name="assignee_id" aria-label="Merge request assignee"><option value="0">No assignee</option></select></label>
+        <label>Merge request milestone <select name="milestone_id" aria-label="Merge request milestone"><option value="0">No milestone</option></select></label>
+        <label><input type="checkbox" name="draft"> Draft merge request</label>
+        <label><input type="checkbox" name="squash"> Squash commits</label>
+        <label><input type="checkbox" name="remove_source_branch"> Delete source branch when merging</label>
+        <label>Merge request title <input name="title" maxlength="256" required></label>
+        <label>Merge request description <textarea name="description" maxlength="65536"></textarea></label>
+        <label hidden>Target project <select name="target_project_id"></select></label>
+        <label>Source branch <select name="source" required></select></label>
+        <label>Target branch <select name="target" required></select></label>
+        <button>Open merge request</button>
       </form>
     </section>
     <section id="review-view" hidden>
-      <h2 id="review-title"></h2><button type="button" id="review-todo">Добавить в список дел</button><p id="review-status"></p><div id="review-milestone"></div>
+      <h2 id="review-title"></h2><button type="button" id="review-todo">Add a to-do item</button><p id="review-status"></p><div id="review-milestone"></div>
       <div id="review-approvals" hidden><p id="approval-status" aria-live="polite"></p><button type="button" id="vote-approval" hidden></button></div>
-      <form id="review-milestone-edit" class="issue-form" hidden><label>Метки запроса через запятую <input name="labels"></label>
-        <label>Исполнитель запроса <select name="assignee_id" aria-label="Исполнитель запроса"><option value="0">Без исполнителя</option></select></label>
-        <label>Этап запроса <select name="milestone_id" aria-label="Этап запроса"><option value="0">Без этапа</option></select></label><button>Сохранить атрибуты запроса</button></form><div id="review-description" class="issue-text"></div>
+      <form id="review-milestone-edit" class="issue-form" hidden><label>Merge request labels, separated by commas <input name="labels"></label>
+        <label>Merge request assignee <select name="assignee_id" aria-label="Merge request assignee"><option value="0">No assignee</option></select></label>
+        <label>Merge request milestone <select name="milestone_id" aria-label="Merge request milestone"><option value="0">No milestone</option></select></label><button>Save merge request attributes</button></form><div id="review-description" class="issue-text"></div>
       <button id="toggle-review-draft" hidden></button>
-      <button id="edit-review-text" hidden>Изменить текст запроса</button>
+      <button id="edit-review-text" hidden>Edit merge request</button>
       <form id="review-text-form" class="issue-form" hidden>
-        <label><input type="checkbox" name="squash"> Объединить изменения в один коммит</label>
-        <label>Новый заголовок <input name="title" maxlength="256" required></label>
-        <label>Текст описания <textarea name="description" maxlength="65536"></textarea></label>
-        <div class="toolbar"><button>Сохранить текст запроса</button><button id="cancel-review-text" type="button">Отмена</button></div>
+        <label><input type="checkbox" name="squash"> Squash commits</label>
+        <label>New title <input name="title" maxlength="256" required></label>
+        <label>Description <textarea name="description" maxlength="65536"></textarea></label>
+        <div class="toolbar"><button>Save merge request</button><button id="cancel-review-text" type="button">Cancel</button></div>
       </form>
       <pre id="patch" class="patch"></pre>
-      <button id="start-line-note" hidden>Комментарий к строке</button>
+      <button id="start-line-note" hidden>Line comment</button>
       <form id="line-note-form" class="issue-form" hidden>
-        <div class="toolbar"><button type="button" id="diff-prev">Предыдущий файл</button>
-          <strong id="diff-filename"></strong><button type="button" id="diff-next">Следующий файл</button></div>
-        <label>Строка патча <select id="diff-line"></select></label>
-        <div class="toolbar"><button type="button" id="lines-prev">Предыдущие строки</button>
-          <button type="button" id="lines-next">Следующие строки</button></div>
-        <label>Комментарий к выбранной строке <textarea name="body" maxlength="4096" required></textarea></label>
-        <button id="send-line-note">Добавить к строке</button>
+        <div class="toolbar"><button type="button" id="diff-prev">Previous file</button>
+          <strong id="diff-filename"></strong><button type="button" id="diff-next">Next file</button></div>
+        <label>Diff line <select id="diff-line"></select></label>
+        <div class="toolbar"><button type="button" id="lines-prev">Previous lines</button>
+          <button type="button" id="lines-next">Next lines</button></div>
+        <label>Comment on the selected line <textarea name="body" maxlength="4096" required></textarea></label>
+        <button id="send-line-note">Add line comment</button>
       </form>
-      <button id="check-merge" hidden>Проверить возможность слияния</button>
+      <button id="check-merge" hidden>Check mergeability</button>
       <div aria-live="polite"><p id="merge-check-status"></p><ul id="merge-conflicts" hidden></ul></div>
-      <div id="strategy-box" class="toolbar" hidden><label for="merge-strategy">Способ слияния</label>
-        <select id="merge-strategy"><option value="fast_forward">Fast-forward</option><option value="merge_commit">Коммит слияния</option><option value="squash">Объединить в один коммит (squash)</option></select>
-        <label id="merge-commit-message-label" hidden>Сообщение коммита слияния <textarea id="merge-commit-message" maxlength="4096" placeholder="Заголовок запроса"></textarea></label>
-        <label id="merge-message-label" hidden>Сообщение squash-коммита <textarea id="merge-squash-message" maxlength="4096" placeholder="Заголовок запроса"></textarea></label>
-        <label><input type="checkbox" id="remove-merge-source"> Удалить исходную ветку после слияния</label></div>
-      <button id="merge-review" hidden>Слить изменения</button>
+      <div id="strategy-box" class="toolbar" hidden><label for="merge-strategy">Merge method</label>
+        <select id="merge-strategy"><option value="fast_forward">Fast-forward</option><option value="merge_commit">Merge commit</option><option value="squash">Squash commits</option></select>
+        <label id="merge-commit-message-label" hidden>Merge commit message <textarea id="merge-commit-message" maxlength="4096" placeholder="Merge request title"></textarea></label>
+        <label id="merge-message-label" hidden>Squash commit message <textarea id="merge-squash-message" maxlength="4096" placeholder="Merge request title"></textarea></label>
+        <label><input type="checkbox" id="remove-merge-source"> Delete source branch after merging</label></div>
+      <button id="merge-review" hidden>Merge</button>
       <button id="edit-review" hidden></button>
-      <h2>Комментарии</h2><button id="older-comments" hidden>Ещё обсуждения</button><ul class="panel" id="comments"></ul>
-      <form id="comment-form"><label>Комментарий <textarea name="body" maxlength="4096" required></textarea></label><button>Отправить</button></form>
+      <h2>Comments</h2><button id="older-comments" hidden>More discussions</button><ul class="panel" id="comments"></ul>
+      <form id="comment-form"><label>Comment <textarea name="body" maxlength="4096" required></textarea></label><button>Send</button></form>
     </section>
   </section>
-  <noscript>Для просмотра проектов в браузере включи JavaScript.</noscript>
-</main></div>
-</body></html>
+  <noscript>Enable JavaScript to view projects in your browser.</noscript>

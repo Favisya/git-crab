@@ -37,7 +37,31 @@ pub(super) enum ProjectArchived {
     Exclude,
 }
 
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+pub(super) enum ProjectSort {
+    NameAsc,
+    NameDesc,
+    CreatedAsc,
+    CreatedDesc,
+    UpdatedAsc,
+    UpdatedDesc,
+    LatestActivityAsc,
+    LatestActivityDesc,
+    StarsAsc,
+    StarsDesc,
+    IdAsc,
+    IdDesc,
+    Similarity,
+}
+
+pub(super) enum UserScope {
+    Starred,
+    Contributed { include_personal: bool },
+}
+
+#[derive(Default)]
 pub(super) struct Query {
+    pub(super) scope: Option<UserScope>,
     pub(super) membership: Option<bool>,
     pub(super) search: Option<String>,
     pub(super) search_namespaces: Option<bool>,
@@ -326,9 +350,27 @@ impl Query {
             "numeric" => "trim_scale(p.ordering)::text",
             _ => "p.ordering::text",
         };
+        // Filter before counting, cursor pagination and the optional language scan.
+        let mut filters = include_str!("project_filters.sql").to_owned();
+        match self.scope {
+            Some(UserScope::Starred) => filters.push_str(
+                " AND EXISTS(SELECT FROM project_stars WHERE project_id=p.id AND username=$1)",
+            ),
+            Some(UserScope::Contributed { include_personal }) => {
+                filters.push_str(concat!(
+                    " AND p.id IN (",
+                    include_str!("../dashboard/contributions.sql"),
+                    ")"
+                ));
+                if !include_personal {
+                    filters.push_str(" AND NOT (n.kind='user' AND p.owner=$1)");
+                }
+            }
+            None => (),
+        }
         let sql = format!(
             include_str!("projects.sql"),
-            filters = include_str!("project_filters.sql"),
+            filters = filters,
             sort = order.expression,
             kind = order.kind,
             project_fields = PROJECT_FIELDS,
@@ -383,6 +425,7 @@ impl Query {
             .namespace_path
             .map(|path| path.0)
             .filter(|path| !path.is_empty());
+        let language_sql;
         let filtered = |sql| {
             sqlx::query::<sqlx::Postgres>(sql)
                 .bind(&request.actor)
@@ -409,15 +452,14 @@ impl Query {
             .map(str::trim)
             .filter(|language| !language.is_empty())
         {
-            let ids = filtered(concat!(
-                "SELECT p.id ",
-                include_str!("project_filters.sql"),
-                " AND forge_repository_code_readable(p.id,$1) LIMIT 257"
-            ))
-            .try_map(|row| row.try_get("id"))
-            .fetch_all(&request.app.db)
-            .await
-            .map_err(db_error)?;
+            language_sql = format!(
+                "SELECT p.id {filters} AND forge_repository_code_readable(p.id,$1) LIMIT 257"
+            );
+            let ids = filtered(&language_sql)
+                .try_map(|row| row.try_get("id"))
+                .fetch_all(&request.app.db)
+                .await
+                .map_err(db_error)?;
             Some(language_matches(request, ids, language).await?)
         } else {
             None

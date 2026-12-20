@@ -165,6 +165,9 @@ async function verifyFixture(ctx, config, fixture, state) {
 async function scenario(browser, options, report, size) {
   const { config, fixture, side, locale, state, output, inject } = options;
   const ctx = await openContext(browser, config, locale, size);
+  if (side === 'forge' && locale === 'ru-RU') {
+    await ctx.addCookies([{ name: 'preferred_language', value: 'ru', url: config.base }]);
+  }
   const page = await ctx.newPage();
   const project = '/' + fixture.path;
   const path = project + '/-/releases';

@@ -7,7 +7,7 @@ async function repositorySettingsPage() {
   const detailUrl = settingsUrl + "/branch_rules";
   const details = location.pathname.endsWith("/branch_rules");
   const selected = new URLSearchParams(location.search).get("branch");
-  const project = await window.projectMetadata || await json(projectApi);
+  const project = await json(projectApi);
   document.title = projectTitle(project, details ? "Branch rule details" : repoText("Repository · Settings", "Репозиторий · Настройки"));
   page.hidden = false;
 
@@ -39,7 +39,7 @@ async function repositorySettingsPage() {
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(ns, "use");
-    use.setAttribute("href", "/assets/shell/icons.svg#" + name);
+    use.setAttribute("href", "/assets/icons-c33971e20f30a791de3ca935bad7098d65eac64b537ff98fed28c2589f917fd9.svg#" + name);
     svg.append(use);
     parent.append(svg);
   }

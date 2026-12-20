@@ -196,6 +196,11 @@ pub(super) fn graphql_error(error: WebError) -> Error {
     }
 }
 
+#[derive(SimpleObject)]
+struct GroupConnection {
+    count: i64,
+}
+
 struct Query;
 
 #[Object]
@@ -249,6 +254,7 @@ impl Query {
         last: Option<i32>,
     ) -> Result<Option<projects::ProjectConnection>> {
         projects::Query {
+            scope: None,
             membership,
             search,
             search_namespaces,
@@ -313,6 +319,26 @@ impl Query {
         personal_access_tokens::user(ctx, id, username).await
     }
 
+    async fn groups(
+        &self,
+        ctx: &Context<'_>,
+        all_available: Option<bool>,
+        active: Option<bool>,
+        search: Option<String>,
+    ) -> Result<GroupConnection> {
+        let request = ctx.data::<ApiRequest>()?;
+        let count = sqlx::query_scalar(
+            "SELECT count(*) FROM namespaces n
+             WHERE n.kind='group' AND (
+                EXISTS(SELECT FROM namespace_membership m WHERE m.namespace_id=n.id AND m.actor=$1)
+                OR ($2 AND (n.visibility='public' OR (n.visibility='internal' AND forge_can_read_internal($1)))))
+             AND ($3::boolean IS NULL OR (NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id))=$3)
+             AND ($4='' OR strpos(lower(n.name),lower($4))>0 OR strpos(lower(n.full_path),lower($4))>0)"
+        ).bind(&request.actor).bind(all_available.unwrap_or(false)).bind(active).bind(search.unwrap_or_default())
+        .fetch_one(&request.app.db).await.map_err(|error|graphql_error(internal(error)))?;
+        Ok(GroupConnection { count })
+    }
+
     async fn group(&self, ctx: &Context<'_>, full_path: ID) -> Result<Option<boards::GroupObject>> {
         boards::group(ctx, full_path).await
     }
@@ -343,6 +369,17 @@ impl Query {
         id: mr_list::MergeRequestId,
     ) -> Result<Option<mr_list::MergeRequestObject>> {
         mr_list::by_id(ctx, id).await
+    }
+
+    async fn frecent_groups(&self, ctx: &Context<'_>) -> Result<Vec<boards::GroupObject>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() {
+            return Ok(Vec::new());
+        }
+        let groups = super::groups::frecent_groups(&request.app.db, &request.actor)
+            .await
+            .map_err(graphql_error)?;
+        Ok(groups.into_iter().map(boards::GroupObject).collect())
     }
 
     async fn frecent_projects(&self, ctx: &Context<'_>) -> Result<Vec<ProjectObject>> {

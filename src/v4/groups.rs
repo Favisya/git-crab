@@ -230,6 +230,33 @@ pub(super) async fn lookup(
     lookup_from(conn, actor, id, groups, FROM).await
 }
 
+pub(super) async fn web_group(db: &sqlx::PgPool, actor: &str, path: &str) -> WebResult<Namespace> {
+    sqlx::query_as(&format!(
+        "{SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND n.full_path=$2"
+    ))
+    .bind(actor)
+    .bind(path)
+    .fetch_optional(db)
+    .await
+    .map_err(internal)?
+    .ok_or_else(missing)
+}
+
+pub(super) async fn frecent_groups(db: &sqlx::PgPool, actor: &str) -> WebResult<Vec<Namespace>> {
+    // Rank groups by visits to their visible projects. Exclude both revoked
+    // memberships and visits outside the window used for frecentProjects.
+    sqlx::query_as(&format!(
+        "WITH activity AS (
+            SELECT p.namespace_id, count(*) AS visits, max(v.visited_at) AS latest
+            FROM navigation_project_visits v JOIN forge_visible_projects($1) p ON p.id=v.project_id
+            WHERE v.username=$1 AND v.visited_at > now() - interval '3 months'
+            GROUP BY p.namespace_id
+        ) {SELECT} {VISIBLE_GROUPS} AND n.kind='group' AND n.id IN (SELECT namespace_id FROM activity)
+        ORDER BY (SELECT visits FROM activity WHERE namespace_id=n.id) DESC,
+                 (SELECT latest FROM activity WHERE namespace_id=n.id) DESC,n.id LIMIT 5"
+    )).bind(actor).fetch_all(db).await.map_err(internal)
+}
+
 pub(super) async fn profile_group_nodes(
     db: &sqlx::PgPool,
     actor: &str,

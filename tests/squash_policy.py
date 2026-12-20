@@ -85,16 +85,16 @@ exec {q(shutil.which("git"))} "$@"
                 sign_in(page,base,"owner",password(env,"owner"))
                 page.goto(project.web_url+"?view=settings")
                 settings=page.locator("#discussion-policy")
-                settings.get_by_label("Squash в этом проекте").select_option("always")
-                settings.get_by_role("button",name="Сохранить правило слияния").click()
-                page.get_by_text("Правило слияния сохранено.").wait_for()
+                settings.get_by_label("Squash commits when merging").select_option("always")
+                settings.get_by_role("button",name="Save merge rules").click()
+                page.get_by_text("Merge rules saved.").wait_for()
                 assert project.mergerequests.get(automatic.iid).squash_on_merge and admin.projects.get(project.id).squash_option=="always"
                 page.goto(explicit.web_url)
                 page.locator("#strategy-box").wait_for()
-                assert page.get_by_label("Способ слияния").input_value()=="squash"
-                assert page.get_by_label("Способ слияния").is_disabled()
-                page.get_by_label("Сообщение squash-коммита").fill("Browser result")
-                page.get_by_role("button",name="Слить изменения").click()
+                assert page.get_by_label("Merge method").input_value()=="squash"
+                assert page.get_by_label("Merge method").is_disabled()
+                page.get_by_label("Squash commit message").fill("Browser result")
+                page.get_by_role("button",name="Merge").click()
                 page.locator(".mr-detail-summary .mr-state-merged").wait_for()
                 chromium.close()
             merged=retained(explicit)

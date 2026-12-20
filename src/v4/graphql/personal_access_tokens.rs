@@ -2,7 +2,7 @@ pub(super) mod granular;
 
 use super::{
     ApiRequest, DENIED, ScheduleOwner, Time, UserCallout, UserCalloutConnection,
-    UserCalloutFeatureNameEnum, graphql_error, pipeline_header, work_items,
+    UserCalloutFeatureNameEnum, graphql_error, pipeline_header, projects, work_items,
 };
 use crate::{
     access::internal,
@@ -259,6 +259,82 @@ struct ProfileGroupNodes {
 
 #[ComplexObject]
 impl ScheduleOwner {
+    #[allow(clippy::too_many_arguments)]
+    async fn contributed_projects(
+        &self,
+        ctx: &Context<'_>,
+        active: Option<bool>,
+        search: Option<String>,
+        sort: Option<projects::ProjectSort>,
+        min_access_level: Option<projects::AccessLevelEnum>,
+        programming_language_name: Option<String>,
+        include_personal: Option<bool>,
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<projects::ProjectConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        projects::Query {
+            active,
+            search,
+            min_access_level,
+            programming_language_name,
+            sort: sort.map(|s| {
+                async_graphql::InputType::to_value(&s)
+                    .to_string()
+                    .to_ascii_lowercase()
+            }),
+            scope: Some(projects::UserScope::Contributed {
+                include_personal: include_personal.unwrap_or(true),
+            }),
+            ..Default::default()
+        }
+        .load(ctx, after, before, first, last)
+        .await
+        .map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn starred_projects(
+        &self,
+        ctx: &Context<'_>,
+        active: Option<bool>,
+        search: Option<String>,
+        sort: Option<projects::ProjectSort>,
+        min_access_level: Option<projects::AccessLevelEnum>,
+        programming_language_name: Option<String>,
+
+        after: Option<String>,
+        before: Option<String>,
+        first: Option<i32>,
+        last: Option<i32>,
+    ) -> Result<Option<projects::ProjectConnection>> {
+        let request = ctx.data::<ApiRequest>()?;
+        if request.actor.is_empty() || request.actor != self.username {
+            return Ok(None);
+        }
+        projects::Query {
+            active,
+            search,
+            min_access_level,
+            programming_language_name,
+            sort: sort.map(|s| {
+                async_graphql::InputType::to_value(&s)
+                    .to_string()
+                    .to_ascii_lowercase()
+            }),
+            scope: Some(projects::UserScope::Starred),
+            ..Default::default()
+        }
+        .load(ctx, after, before, first, last)
+        .await
+        .map(Some)
+    }
+
     async fn user_preferences(
         &self,
         ctx: &Context<'_>,

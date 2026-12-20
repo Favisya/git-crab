@@ -14,6 +14,10 @@ start() {
     curl -fsS "$base/users/sign_in" > "$tmp/login"
     grep -q 'data-testid="login-page"' "$tmp/login"
     grep -q 'GitCrab</title>' "$tmp/login"
+    grep -q '/assets/webpack/pages.sessions.new.' "$tmp/login"
+    curl -fsS "$base/explore/projects" > "$tmp/explore"
+    grep -q 'id="js-explore-projects"' "$tmp/explore"
+    grep -q '/assets/webpack/pages.explore.projects.' "$tmp/explore"
 }
 base="http://127.0.0.1:$GITCRAB_HTTP_PORT"
 tmp=$(mktemp -d)

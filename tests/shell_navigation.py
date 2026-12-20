@@ -41,7 +41,10 @@ def exercise(browser, account, project):
     page.wait_for_url(lambda url: "/-/wikis" in url)
     create = page.get_by_test_id("new-menu-toggle")
     create.click()
-    expect(page.get_by_role("button", name="New work item", exact=True)).to_be_visible()
+    new_work_item = page.get_by_role("button", name="New work item", exact=True).or_(
+        page.get_by_role("link", name="New work item", exact=True)
+    )
+    expect(new_work_item).to_be_visible()
     page.keyboard.press("Escape")
     page.get_by_test_id("super-topbar-search-button").click()
     search = page.get_by_test_id("global-search-input")

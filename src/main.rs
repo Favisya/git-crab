@@ -345,10 +345,10 @@ async fn run() -> Result<()> {
             stock_assets_dir: Some(directory),
             require_ce_assets,
             ..
-        } => Some(Arc::new(stock_ce_assets::Assets::load(
+        } => Some(stock_ce_assets::Assets::load(
             directory,
             *require_ce_assets,
-        )?)),
+        )?),
         Command::Serve {
             require_ce_assets: true,
             ..
@@ -557,7 +557,7 @@ async fn run() -> Result<()> {
                 registry_signer,
                 registry_public_url: registry_public_url.map(|url| *url),
                 registry_api_url: registry_api_url.map(|url| *url),
-                stock_ce_assets,
+                stock_ce_assets: Some(Arc::new(stock_ce_assets::Assets::bundled(stock_ce_assets)?)),
                 gravatar_enabled,
                 origin,
                 ssh_info: endpoint.as_ref().map(|e| e.info.clone()),
@@ -736,9 +736,10 @@ async fn run() -> Result<()> {
                 .route("/{owner}/{project}/-/issues", get(web::issue_index))
                 .route("/{owner}/{project}/-/incidents", get(web::issue_index))
                 .route("/{owner}/{project}/-/boards", get(web::board_index))
+                .route("/{owner}/{project}/-/milestones/{iid}", get(v4::milestones::page))
                 .route(
                     "/{owner}/{project}/-/{kind}/{*reference}",
-                    get(web::revision),
+                    get(web::revision).put(v4::draft_event),
                 )
                 .merge(navigation::routes())
                 .merge(v4::reference_pages(stock_compare))
@@ -824,6 +825,7 @@ async fn run() -> Result<()> {
                     post(git_http::receive_snippet),
                 )
                 .route("/{owner}/{repo}/git-receive-pack", post(git_http::receive))
+                .layer(axum::middleware::map_response_with_state(state.clone(), web::layout))
                 .layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     v4::redirect_browser_alias,

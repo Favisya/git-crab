@@ -97,8 +97,8 @@ def exercise(root, browser):
                         sign_in(page,base,"reader",password(env,"reader"))
                         page.goto(base+"/owner/registry")
                         sidebar=page.get_by_test_id("super-sidebar")
-                        sidebar.get_by_role("button",name="Развёртывание").click()
-                        sidebar.get_by_role("link",name="Реестр пакетов").click()
+                        sidebar.get_by_role("button",name="Deploy").click()
+                        sidebar.get_by_role("link",name="Package registry").click()
                         page.get_by_test_id("details-link").filter(has_text="tool").click()
                         expect(page.get_by_role("heading",name="tool · 1")).to_be_visible()
                         with page.expect_download() as pending:
