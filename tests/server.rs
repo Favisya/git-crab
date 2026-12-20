@@ -14,70 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "server/backup.rs"]
-mod backup;
-#[path = "server/fork_checkpoint.rs"]
-mod fork_checkpoint;
-#[path = "server/fork_recovery.rs"]
-mod fork_recovery;
-#[path = "server/fork_review_recovery.rs"]
-mod fork_review_recovery;
-#[path = "server/import_accounts.rs"]
-mod import_accounts;
-#[path = "server/import_bundle.rs"]
-mod import_bundle;
-#[path = "server/import_fork_recovery.rs"]
-mod import_fork_recovery;
-#[path = "server/import_forks.rs"]
-mod import_forks;
-#[path = "server/import_groups.rs"]
-mod import_groups;
-#[path = "server/import_history.rs"]
-mod import_history;
-#[path = "server/import_issues.rs"]
-mod import_issues;
-#[path = "server/import_labels.rs"]
-mod import_labels;
-#[path = "server/import_milestones.rs"]
-mod import_milestones;
-#[path = "server/import_ref_policy.rs"]
-mod import_ref_policy;
-#[path = "server/import_release_recovery.rs"]
-mod import_release_recovery;
-#[path = "server/import_repository.rs"]
-mod import_repository;
-#[path = "server/import_reviews.rs"]
-mod import_reviews;
-#[path = "server/import_ssh_keys.rs"]
-mod import_ssh_keys;
-#[path = "server/issue_recovery.rs"]
-mod issue_recovery;
-#[path = "server/lfs.rs"]
-mod lfs;
-#[path = "server/lfs_import.rs"]
-mod lfs_import;
-#[path = "server/lfs_locks.rs"]
-mod lfs_locks;
-#[path = "server/membership_expiry_acl.rs"]
-mod membership_expiry_acl;
-#[path = "server/package_recovery.rs"]
-mod package_recovery;
-#[path = "server/release_recovery.rs"]
-mod release_recovery;
-#[path = "server/repository_api.rs"]
-mod repository_api;
-#[path = "server/restore_interruption.rs"]
-mod restore_interruption;
-#[path = "server/transfer_recovery.rs"]
-mod transfer_recovery;
-#[path = "server/transport/mod.rs"]
-mod transport;
-#[path = "server/verify_backup.rs"]
-mod verify_backup;
-#[path = "server/wiki_recovery.rs"]
-mod wiki_recovery;
 #[path = "server/autocomplete.rs"]
 mod autocomplete;
+#[path = "server/backup.rs"]
+mod backup;
 #[path = "server/ci_dotenv_artifacts.rs"]
 mod ci_dotenv_artifacts;
 #[path = "server/ci_environment_stop.rs"]
@@ -104,6 +44,12 @@ mod compare_export;
 mod deploy_keys;
 #[path = "server/external_accounts.rs"]
 mod external_accounts;
+#[path = "server/fork_checkpoint.rs"]
+mod fork_checkpoint;
+#[path = "server/fork_recovery.rs"]
+mod fork_recovery;
+#[path = "server/fork_review_recovery.rs"]
+mod fork_review_recovery;
 #[path = "server/graphql_blobs.rs"]
 mod graphql_blobs;
 #[path = "server/graphql_browser.rs"]
@@ -116,14 +62,42 @@ mod group_lifecycle;
 mod group_membership;
 #[path = "server/guest_membership.rs"]
 mod guest_membership;
+#[path = "server/import_accounts.rs"]
+mod import_accounts;
+#[path = "server/import_bundle.rs"]
+mod import_bundle;
 #[path = "server/import_file_discussions.rs"]
 mod import_file_discussions;
+#[path = "server/import_fork_recovery.rs"]
+mod import_fork_recovery;
+#[path = "server/import_forks.rs"]
+mod import_forks;
+#[path = "server/import_groups.rs"]
+mod import_groups;
+#[path = "server/import_history.rs"]
+mod import_history;
+#[path = "server/import_issues.rs"]
+mod import_issues;
+#[path = "server/import_labels.rs"]
+mod import_labels;
 #[path = "server/import_merge_settings.rs"]
 mod import_merge_settings;
+#[path = "server/import_milestones.rs"]
+mod import_milestones;
 #[path = "server/import_npm_packages.rs"]
 mod import_npm_packages;
 #[path = "server/import_project_webhooks.rs"]
 mod import_project_webhooks;
+#[path = "server/import_ref_policy.rs"]
+mod import_ref_policy;
+#[path = "server/import_release_recovery.rs"]
+mod import_release_recovery;
+#[path = "server/import_repository.rs"]
+mod import_repository;
+#[path = "server/import_reviews.rs"]
+mod import_reviews;
+#[path = "server/import_ssh_keys.rs"]
+mod import_ssh_keys;
 #[path = "server/integration_commands.rs"]
 mod integration_commands;
 #[path = "server/integration_datadog.rs"]
@@ -150,12 +124,38 @@ mod integration_tasks;
 mod integration_trackers;
 #[path = "server/integrations.rs"]
 mod integrations;
+#[path = "server/issue_recovery.rs"]
+mod issue_recovery;
+#[path = "server/lfs.rs"]
+mod lfs;
+#[path = "server/lfs_import.rs"]
+mod lfs_import;
+#[path = "server/lfs_locks.rs"]
+mod lfs_locks;
+#[path = "server/membership_expiry_acl.rs"]
+mod membership_expiry_acl;
+#[path = "server/package_recovery.rs"]
+mod package_recovery;
 #[path = "server/pages.rs"]
 mod pages;
 #[path = "server/portable_export.rs"]
 mod portable_export;
 #[path = "server/portable_resources.rs"]
 mod portable_resources;
+#[path = "server/release_recovery.rs"]
+mod release_recovery;
+#[path = "server/repository_api.rs"]
+mod repository_api;
+#[path = "server/restore_interruption.rs"]
+mod restore_interruption;
+#[path = "server/transfer_recovery.rs"]
+mod transfer_recovery;
+#[path = "server/transport/mod.rs"]
+mod transport;
+#[path = "server/verify_backup.rs"]
+mod verify_backup;
+#[path = "server/wiki_recovery.rs"]
+mod wiki_recovery;
 
 #[path = "server/registry_repositories.rs"]
 mod registry_repositories;
