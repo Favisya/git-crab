@@ -6,6 +6,7 @@ use super::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io::Write;
+use std::process::Command;
 
 #[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
@@ -22,7 +23,7 @@ fn private_python_distributions_negotiate_simple_api_and_verify_hashes() {
         "/api/v4/projects",
         &owner,
         "POST",
-        Some(json!({"name":"releases","visibility":"private"})),
+        Some(json!({"name":"Python releases","path":"releases","visibility":"private"})),
         201,
     );
     let packages = format!("/api/v4/projects/{}/packages", project["id"]);
@@ -32,6 +33,23 @@ fn private_python_distributions_negotiate_simple_api_and_verify_hashes() {
     let versions = format!("{simple}sample-check/");
     let get = |url: &str| request(&base, url, &["-H", &auth]);
     assert_eq!(request(&base, &simple, &[]).0, 401);
+    let (status, html) = get(&simple);
+    assert_eq!(status, 200);
+    assert!(html.contains("<h1>Links for Python releases</h1>"));
+    // Imported projects can have only the path and no separate display name.
+    checked(Command::new("psql").args([
+        "-d",
+        db.dsn.as_str(),
+        "-Atq",
+        "-c",
+        &format!(
+            "UPDATE projects SET display_name=NULL WHERE api_id={}",
+            project["id"]
+        ),
+    ]));
+    let (status, html) = get(&simple);
+    assert_eq!(status, 200);
+    assert!(html.contains("<h1>Links for releases</h1>"));
     api(&base, &simple, &outsider, "GET", None, 404);
     assert_eq!(get(&versions).0, 404);
     let mut file = tempfile::NamedTempFile::new().unwrap();

@@ -1,4 +1,4 @@
-use super::{Postgres, TestProcess, checked, request, wait_for};
+use super::{Postgres, TestProcess, checked, request, serve, wait_for};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
@@ -56,6 +56,44 @@ fn keypair(root: &Path, name: &str) -> (PathBuf, String) {
     );
     let public = fs::read_to_string(private.with_extension("pub")).unwrap();
     (private, public.trim().to_owned())
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, ssh-keygen and curl"]
+fn qa_user_key_form_and_json_share_the_same_registration() {
+    let root = tempfile::tempdir().unwrap();
+    let postgres = Postgres::start(root.path());
+    let owner = auth_for(&postgres, "alice");
+    let (_app, base) = serve(postgres.forge(), root.path());
+    let (_, public) = keypair(root.path(), "personal");
+    let route = "/api/v4/user/keys";
+    let (status, body) = request(
+        &base,
+        route,
+        &[
+            "-H",
+            &format!("@{}", owner.path().display()),
+            "--data-urlencode",
+            "title=QA: key + 1",
+            "--data-urlencode",
+            &format!("key={public}"),
+            "--data-urlencode",
+            "expires_at=2099-12-31",
+        ],
+    );
+    assert_eq!(status, 201);
+    let key: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(key["title"], "QA: key + 1");
+    assert_eq!(key["expires_at"], "2099-12-31T00:00:00Z");
+    api(
+        &base,
+        route,
+        &owner,
+        "POST",
+        Some(json!({"title":"duplicate","key":public})),
+        422,
+    );
+    assert_eq!(api(&base, route, &owner, "GET", None, 200), json!([key]));
 }
 
 fn git_ssh(root: &Path, ssh_config: &Path) -> Command {

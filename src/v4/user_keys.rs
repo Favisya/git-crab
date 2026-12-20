@@ -1,4 +1,4 @@
-use super::{Pagination, issues};
+use super::{Pagination, input::Input, issues};
 use crate::{
     App,
     access::{WebError, WebResult, authenticated_v4, identify_v4, internal, missing},
@@ -70,7 +70,7 @@ async fn one(
 async fn create(
     State(app): State<App>,
     headers: HeaderMap,
-    Json(input): Json<NewKey>,
+    Input(input): Input<NewKey>,
 ) -> WebResult<(StatusCode, Json<Value>)> {
     let (user, digest) = authenticated_v4(&app.db, &headers).await?;
     let key = ssh_keys::register(&app.db, &user, &digest, input)

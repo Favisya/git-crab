@@ -39,7 +39,22 @@ pub(crate) enum Resource {
 pub(crate) struct Grant {
     pub access: Access,
     pub resource: Option<Resource>,
+    #[serde(deserialize_with = "stored_permissions")]
     pub permissions: Vec<String>,
+}
+
+// Older Forge tokens stored this spelling in JSONB. New requests pass
+// through GranularScopeInput and must use the CE permission name.
+fn stored_permissions<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let mut permissions = Vec::<String>::deserialize(deserializer)?;
+    for name in &mut permissions {
+        if name == "read_tag" {
+            *name = "read_repository_tag".into();
+        }
+    }
+    Ok(permissions)
 }
 
 pub(crate) struct Permission {
@@ -97,15 +112,15 @@ pub(crate) const PERMISSIONS: &[Permission] = &[
         action: "read",
         category: "repository",
         resource: "branch",
-        description: "Grants the ability to read branches",
+        description: "Grants the ability to read a branch",
         boundaries: &[Boundary::Project],
     },
     Permission {
-        name: "read_tag",
+        name: "read_repository_tag",
         action: "read",
         category: "repository",
-        resource: "tag",
-        description: "Grants the ability to read tags",
+        resource: "repository_tag",
+        description: "Grants the ability to read repository tags",
         boundaries: &[Boundary::Project],
     },
     Permission {
@@ -248,7 +263,7 @@ fn operation(method: &Method, uri: &axum::http::Uri) -> Option<Operation> {
                 ("read_branch", Target::Project(key()?))
             }
             ("projects", ["repository", "tags"] | ["repository", "tags", _]) => {
-                ("read_tag", Target::Project(key()?))
+                ("read_repository_tag", Target::Project(key()?))
             }
             (
                 "projects",

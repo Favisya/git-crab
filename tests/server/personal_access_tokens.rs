@@ -4,6 +4,166 @@ use chrono::{Days, Utc};
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn granular_repository_tags_preserve_the_selected_project_on_rotation() {
+    use super::{
+        deploy_keys::{api, auth_for},
+        integration_commands::login,
+    };
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let owner = auth_for(&db, "owner");
+    let (_app, base) = serve(db.forge(), root.path());
+    let post = |path: &str, value| api(&base, path, &owner, "POST", Some(value), 201);
+    let project = |name: &str| {
+        post(
+            "/api/v4/projects",
+            json!({"name":name,"visibility":"private","initialize_with_readme":true}),
+        )["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let selected = project("selected");
+    let other = project("other");
+    let repo = format!("/api/v4/projects/{selected}/repository");
+    let tags = format!("{repo}/tags");
+    post(&tags, json!({"tag_name":"v1","ref":"main"}));
+    let jar = root.path().join("cookies");
+    let jar = jar.to_str().unwrap();
+    login(&db, &base, "owner", jar);
+    let graphql = |query: &str, variables: Value| {
+        let (status, body) = request(
+            &base,
+            "/api/graphql",
+            &[
+                "--cookie",
+                jar,
+                "-H",
+                &format!("Origin: {base}"),
+                "--json",
+                &json!({"query":query,"variables":variables}).to_string(),
+            ],
+        );
+        assert_eq!(status, 200);
+        let mut reply: Value = serde_json::from_str(&body).unwrap();
+        assert!(reply["errors"].is_null(), "{}", reply["errors"]);
+        reply["data"].take()
+    };
+    let mut catalog = graphql(
+        "query getAccessTokenPermissions { accessTokenPermissions { name action description category
+            categoryName resource resourceName resourceDescription boundaries } }", json!({}));
+    // CE 19.6.2, 1d622aeef06. Compare all fields of these nine permissions using
+    // the E8 canonical JSON order. E8 separately checks the complete catalog.
+    let rows = catalog["accessTokenPermissions"].as_array_mut().unwrap();
+    assert!(rows.iter().all(|row| row["name"] != "read_tag"));
+    rows.retain(|row| {
+        matches!(
+            row["name"].as_str().unwrap(),
+            "download_code"
+                | "push_code"
+                | "read_branch"
+                | "read_group"
+                | "read_metadata"
+                | "read_project"
+                | "read_repository"
+                | "read_repository_tag"
+                | "read_user"
+        )
+    });
+    rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    for row in rows.iter_mut() {
+        row.sort_all_objects();
+    }
+    assert_eq!(
+        format!("{:x}", Sha256::digest(serde_json::to_vec(rows).unwrap())),
+        "f1c241c20d86991340dc3912e4484bdb5a1ab4e2715f693316e5534a2c3d62bf"
+    );
+    let issue = |permission: &str| {
+        graphql(
+            "mutation create($input: PersonalAccessTokenCreateInput!) {
+                personalAccessTokenCreate(input:$input) { token errors }
+            }",
+            json!({"input":{"name":"tags","granularScopes":[{
+                "access":"SELECTED_MEMBERSHIPS","resourceIds":[format!("gid://gitlab/Project/{selected}")],
+                "permissions":[permission]
+            }]}}),
+        )["personalAccessTokenCreate"].take()
+    };
+    let invalid = issue("read_tag");
+    assert!(invalid["token"].is_null());
+    assert_eq!(
+        invalid["errors"],
+        json!(["Invalid granular token permissions for this boundary"])
+    );
+    let credential = |result: Value| {
+        assert_eq!(result["errors"], json!([]));
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            file.path(),
+            format!("PRIVATE-TOKEN: {}\n", result["token"].as_str().unwrap()),
+        )
+        .unwrap();
+        file
+    };
+    let check = |auth: &tempfile::NamedTempFile| {
+        let get = |path: &str, status| api(&base, path, auth, "GET", None, status);
+        assert_eq!(get(&tags, 200)[0]["name"], "v1");
+        get(&format!("/api/v4/projects/{other}/repository/tags"), 403);
+        get(&format!("{repo}/branches"), 403);
+        api(&base, &format!("{tags}/v1"), auth, "DELETE", None, 403);
+        assert_eq!(get(&format!("{tags}/v1"), 200)["name"], "v1");
+    };
+    let token = credential(issue("read_repository_tag"));
+    check(&token);
+    // Simulate a grant persisted before the permission was renamed.
+    let sql = |statement: &str| {
+        checked(Command::new("psql").args([
+            "-XqAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            db.dsn.as_str(),
+            "-c",
+            statement,
+        ]))
+    };
+    assert_eq!(
+        sql("UPDATE personal_access_tokens SET granular_scopes =
+                jsonb_set(granular_scopes,'{0,permissions,0}',to_jsonb('read_tag'::text))
+             WHERE username='owner' AND name='tags'
+             RETURNING granular_scopes #>> '{0,permissions,0}'"),
+        b"read_tag\n"
+    );
+    check(&token);
+    let user = api(&base, "/api/v4/user", &owner, "GET", None, 200);
+    let profile = graphql(
+        include_str!("../profile_personal_access_tokens.graphql"),
+        json!({"id":format!("gid://gitlab/User/{}",user["id"]),"first":10}),
+    );
+    let legacy = &profile["user"]["personalAccessTokens"]["nodes"][0];
+    assert_eq!(
+        legacy["scopes"][0]["permissions"][0]["name"],
+        "read_repository_tag"
+    );
+    let mut rotated = graphql(
+        "mutation rotate($id: PersonalAccessTokenID!) {
+            personalAccessTokenRotate(input:{id:$id}) { token errors }
+        }",
+        json!({"id":legacy["id"]}),
+    );
+    api(&base, &tags, &token, "GET", None, 401);
+    check(&credential(rotated["personalAccessTokenRotate"].take()));
+    assert_eq!(
+        sql(
+            "SELECT granular_scopes #>> '{0,permissions,0}' FROM personal_access_tokens
+             WHERE username='owner' AND name='tags' AND revoked_at IS NULL"
+        ),
+        b"read_repository_tag\n"
+    );
+}
+
 // The original GitLab FOSS 1d622ae personal access token statistics request.
 const STATISTICS: &str = r#"
 query getUserPersonalAccessTokenStatistics($id: UserID, $expiresBefore: Date) {
