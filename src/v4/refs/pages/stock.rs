@@ -420,9 +420,12 @@ fn tag_row(root: &Url, repo: &Repo, project_id: i64, tag: Tag) -> WebResult<Stri
     let delete = delete_tag_button(repo, &tag, &target);
     Ok(format!(
         r#"<li class="gl-justify-between @md/panel:!gl-flex !gl-items-start !gl-px-5" data-testid="tag-row">
-<div class="gl-flex-auto"><h2 class="gl-inline gl-m-0 gl-font-bold gl-text-size-h2"><a href="{target}">{name}</a>
+<div class="gl-flex-auto"><h2 class="gl-inline gl-m-0 gl-font-bold gl-text-size-h2">
+<svg class="gl-icon s16 gl-fill-icon-subtle" aria-hidden="true"><use href="{icons}#tag"></use></svg>
+<a href="{target}">{name}</a>
 {copy}</h2>{protected}<div class="gl-truncate">{commit}</div>{release}{message}</div>
 <div class="gl-flex gl-items-center gl-mt-2 gl-gap-3">{download}{delete}</div></li>"#,
+        icons = stock_shell::SPRITE_ICONS,
         copy = clipboard(&name, "Copy tag name"),
         protected = badge(tag.protected, "protected"),
         download = download(root, project_id, &tag.name, "tags"),
@@ -441,10 +444,17 @@ fn delete_tag_button(repo: &Repo, tag: &Tag, target: &str) -> String {
         && (!tag.protected || repo.permission >= Permission::Maintain)
     {
         format!(
-            r#"<button type="button" class="btn gl-button js-delete-tag-button" aria-label="Delete tag"
- data-path="{target}" data-tag-name="{}" data-is-protected="{}">Delete tag</button>"#,
+            r#"<button type="button" class="btn btn-default btn-md gl-button btn-icon js-delete-tag-button" aria-label="Delete tag"
+ title="{title}" data-toggle="tooltip" data-container="body" data-path="{target}" data-tag-name="{}" data-is-protected="{}">
+<svg class="gl-button-icon gl-icon s16" aria-hidden="true"><use href="{icons}#remove"></use></svg></button>"#,
             escape(&tag.name),
-            tag.protected
+            tag.protected,
+            title = if tag.protected {
+                "Delete protected tag"
+            } else {
+                "Delete tag"
+            },
+            icons = stock_shell::SPRITE_ICONS,
         )
     } else {
         String::new()

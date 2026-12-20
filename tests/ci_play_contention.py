@@ -66,11 +66,10 @@ def run(root, browser=False):
                         work_item_session.sign_in(page,base,"owner",work_item_session.password(env,"owner"))
                         page.goto(base+"/owner/manual?job="+str(pending["id"]))
                         expect(page).to_have_url(base+"/owner/manual/-/jobs/"+str(pending["id"]))
-                        with page.expect_response(lambda r: r.request.method=="POST" and "jobPlay" in (r.request.post_data or "")) as played:
+                        # CE follows jobPlay.webPath, even when it points back to this job.
+                        with page.expect_event("framenavigated", predicate=lambda frame: frame == page.main_frame):
                             page.get_by_test_id("run-manual-job-btn").click()
-                        result = played.value.json()
-                        assert not result.get("errors") and not result["data"]["jobPlay"]["errors"]
-                        page.reload()
+                        expect(page).to_have_url(base+"/owner/manual/-/jobs/"+str(pending["id"]))
                         expect(page.get_by_test_id("job-name")).to_contain_text("gate")
                         expect(page.get_by_test_id("run-manual-job-btn")).to_have_count(0)
                         assert api(scope+"/jobs/"+str(pending["id"]))["status"]=="pending"

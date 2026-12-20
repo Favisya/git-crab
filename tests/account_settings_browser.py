@@ -159,7 +159,15 @@ def exercise(root, env):
                                             form={"_method": "put", "user[public_email]": ADDRESS})
                 assert denied.json()["status"] == "error"
 
+                previous = received_address(outbox)
+                outbox.unlink()
+                # Advance the resend cooldown in the disposable database.
+                smoke.run("psql", "-Xq", dsn, "-v", "ON_ERROR_STOP=1", "-c",
+                          "UPDATE account_secondary_emails SET confirmation_sent_at=now()-interval '2 minutes' "
+                          "WHERE username='alice'", env=env)
+                email_row.get_by_role("link", name="Resend confirmation email").click()
                 link = received_address(outbox)
+                assert alice.request.get(previous, max_redirects=0).status == 404
                 assert urlsplit(link).netloc == urlsplit(base).netloc
                 assert page.goto(link).status == 200 and urlsplit(page.url).path == EMAILS
                 expect(email_row).to_contain_text("Verified")
@@ -170,7 +178,7 @@ def exercise(root, env):
                 assert peer.request.get(owner_path).json()["public_email"] == ADDRESS
                 page.goto(base + EMAILS)
                 email_row.get_by_test_id("delete-email-link").click()
-                page.get_by_role("dialog").get_by_role("button", name="OK").click()
+                page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
                 expect(email_row).to_have_count(0)
                 assert peer.request.get(owner_path).json()["public_email"] in (None, "")
 

@@ -20,6 +20,32 @@ def urlsplit_review(url):
     return f"/api/projects/{project}/reviews/{iid}"
 
 
+def branch_merge_request(base, token, project):
+    query = """
+    query getBranchMergeRequest($projectPath: ID!, $sourceBranch: String!, $targetBranch: String!) {
+      project(fullPath: $projectPath) {
+        id
+        userPermissions { createMergeRequestFrom createMergeRequestIn }
+        defaultMergeRequestTarget @gl_introduced(version: "19.5.0") {
+          id
+          userPermissions { createMergeRequestIn }
+        }
+        mergeRequests(state: opened, sourceBranches: [$sourceBranch], targetBranches: [$targetBranch], first: 1) {
+          nodes { id webPath }
+        }
+        sourcedMergeRequests(state: opened, sourceBranches: [$sourceBranch], first: 1)
+          @gl_introduced(version: "19.5.0") { nodes { id webPath } }
+        forkedFrom { id }
+      }
+    }
+    """
+    variables = {"projectPath": project.path_with_namespace, "sourceBranch": "main", "targetBranch": "main"}
+    status, data = smoke.api(base, "/api/graphql", "Bearer " + token, "POST", {"query": query, "variables": variables})
+    payload = json.loads(data)
+    assert status == 200 and not payload.get("errors"), payload.get("errors")
+    return payload["data"]["project"]
+
+
 def exercise(root):
     live,restored=root/"live",root/"restored"
     live.mkdir()
@@ -70,6 +96,20 @@ def exercise(root):
             assert mr.assignee is None and mr.milestone is None and mr.labels==[]
             assert src.mergerequests.list()==[] and len(target.mergerequests.list())==1
             assert target.mergerequests.get(mr.iid).web_url.startswith(target.web_url+"/-/merge_requests/")
+            # CE's commit list must find an outgoing review on its actual
+            # target without exposing that target to a fork-only reporter.
+            source = branch_merge_request(base, tokens["author"], src)
+            assert source["userPermissions"]["createMergeRequestFrom"]
+            assert source["forkedFrom"]["id"] == source["defaultMergeRequestTarget"]["id"] == f"gid://gitlab/Project/{target.id}"
+            assert source["defaultMergeRequestTarget"]["userPermissions"]["createMergeRequestIn"]
+            assert source["mergeRequests"]["nodes"] == []
+            assert [node["webPath"] for node in source["sourcedMergeRequests"]["nodes"]] == [mr.web_url.removeprefix(base)]
+            src.members.create({"user_id": clients["outside"].user.id, "access_level": 20})
+            restricted = branch_merge_request(base, tokens["outside"], src)
+            assert not restricted["userPermissions"]["createMergeRequestFrom"]
+            assert restricted["forkedFrom"] is None and restricted["defaultMergeRequestTarget"] is None
+            assert restricted["sourcedMergeRequests"]["nodes"] == []
+            src.members.delete(clients["outside"].user.id)
             route=f"/api/v4/projects/{target.id}/merge_requests/{mr.iid}"
             def api(suffix="", user="owner", method="GET", payload=None):
                 return smoke.api(base,route+suffix,auth[user],method,payload)

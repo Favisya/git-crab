@@ -712,6 +712,44 @@ impl ProjectObject {
         Self(project, Some(repo), Default::default())
     }
 
+    // CE Project#mr_can_target_upstream? requires an enabled parent with
+    // visibility no broader than this fork. Never return an inaccessible parent.
+    async fn fork_project(&self, ctx: &Context<'_>, default_target: bool) -> Result<Option<Self>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        let request = ctx.data::<ApiRequest>()?;
+        let upstream: Option<i64> = sqlx::query_scalar(
+            "SELECT p.api_id FROM project_forks f JOIN projects p ON p.id=f.parent_id
+             WHERE f.project_id=$1 AND (NOT $2 OR
+               (p.merge_requests_access_level<>'disabled' AND
+                array_position(ARRAY['private','internal','public'],p.visibility)
+                <=array_position(ARRAY['private','internal','public'],$3)))",
+        )
+        .bind(self.0.id)
+        .bind(default_target)
+        .bind(&self.0.visibility)
+        .fetch_optional(&request.app.db)
+        .await
+        .map_err(internal)
+        .map_err(graphql_error)?;
+        let Some(id) = upstream else {
+            return Ok(default_target.then(|| Self::new(self.0.clone())));
+        };
+        match super::find_from(
+            &request.app,
+            &request.actor,
+            &id.to_string(),
+            READABLE_PROJECTS,
+        )
+        .await
+        {
+            Ok(project) => Ok(Some(Self::new(project))),
+            Err(error) if error.0 == StatusCode::NOT_FOUND => Ok(None),
+            Err(error) => Err(graphql_error(error)),
+        }
+    }
+
     async fn overview(&self, request: &ApiRequest) -> Result<&project_overview::Metadata> {
         self.2
             .get_or_try_init(|| project_overview::Metadata::load(request, &self.0))
@@ -726,6 +764,7 @@ struct ProjectPermissions {
     push_code: bool,
     download_code: bool,
     create_merge_request_in: bool,
+    create_merge_request_from: bool,
     fork_project: bool,
     archive_project: bool,
     remove_project: bool,
@@ -921,6 +960,51 @@ impl ProjectObject {
 
     async fn name(&self) -> &str {
         &self.0.display_name
+    }
+
+    async fn forked_from(&self, ctx: &Context<'_>) -> Result<Option<ProjectObject>> {
+        self.fork_project(ctx, false).await
+    }
+
+    async fn default_merge_request_target(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<ProjectObject>> {
+        self.fork_project(ctx, true).await
+    }
+
+    #[graphql(complexity = "50 + child_complexity")]
+    async fn sourced_merge_requests(
+        &self,
+        ctx: &Context<'_>,
+        state: Option<blob_merge_requests::State>,
+        #[graphql(validator(max_items = 100))] source_branches: Vec<String>,
+        first: Option<i32>,
+    ) -> Result<Option<mr_list::MergeRequestConnection>> {
+        if !self.0.code_visible() {
+            return Ok(None);
+        }
+        if source_branches.is_empty() {
+            return Ok(Some(mr_list::MergeRequestConnection::from_nodes(vec![])));
+        }
+        dashboard_merge_requests::Filters {
+            source_branches: Some(source_branches),
+            state: Some(state.unwrap_or(blob_merge_requests::State::All)),
+            ..Default::default()
+        }
+        .list(
+            ctx,
+            None,
+            dashboard_merge_requests::Scope::Source(self.0.id),
+            mr_list::Pagination {
+                first,
+                last: None,
+                after: None,
+                before: None,
+            },
+        )
+        .await
+        .map(Some)
     }
 
     async fn is_forked(&self, ctx: &Context<'_>) -> Result<bool> {
@@ -1403,6 +1487,8 @@ impl ProjectObject {
                 && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
             download_code,
             create_merge_request_in,
+            create_merge_request_from: create_merge_request_in
+                && level.is_some_and(|level| level >= i32::from(Permission::Write.level())),
             fork_project: contributes,
             archive_project: owner,
             remove_project: owner,

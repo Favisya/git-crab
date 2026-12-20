@@ -89,6 +89,9 @@ def exercise(root, env):
             page.get_by_test_id("crud-action-toggle").click()
             page.get_by_test_id("webhook-name").fill("Project <hook>")
             page.get_by_test_id("webhook-url").fill(origin + "/test")
+            push = page.get_by_role("checkbox", name="Push events A commit or branch is pushed.", exact=True)
+            push.press("Space")
+            expect(push).to_be_checked()
             page.get_by_test_id("generate-signing-token-button").click()
             secret = secrets.token_urlsafe(24)
             page.get_by_test_id("webhook-secret-token").fill(secret)
@@ -102,7 +105,8 @@ def exercise(root, env):
             page.get_by_role("button", name="Save changes").click()
             expect(page.get_by_role("status").filter(has_text="Webhook updated")).to_be_visible()
             row, = json.loads(smoke.api(base, api + "/hooks", auth)[1])
-            assert row["name"] == "Revised" and row["token_present"] and row["signing_token_present"]
+            assert row["name"] == "Revised" and row["push_events"]
+            assert row["token_present"] and row["signing_token_present"]
             deliveries(page, outsider, sink, base, api, auth, row, secret)
             page.get_by_role("button", name="Delete webhook").click()
             page.get_by_role("dialog").get_by_role("button", name="Delete webhook").click()
