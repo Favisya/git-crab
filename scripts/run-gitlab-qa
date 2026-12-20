@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+if [[ $# -lt 5 || $# -gt 6 || ( $# -eq 6 && $6 != --preload-user ) ]]; then
+    printf '%s\n' 'Usage: run-gitlab-qa CE_CHECKOUT BASE ce|forge SUITE NEW_OUTPUT [--preload-user]' >&2
+    exit 2
+fi
+checkout=$(git -C "$1" rev-parse --show-toplevel)
+base=${2%/}
+target=$3
+suite=$4
+output=$(realpath -m -- "$5")
+compat=$(realpath -- "$(dirname -- "$0")/../tests/compat")
+pin=1d622aeef067af01274e9569ac3760c8c15c7e1d
+
+if ! head=$(git -C "$checkout" rev-parse HEAD) || [[ $head != "$pin" ]] ||
+    ! changes=$(git -C "$checkout" status --porcelain --untracked-files=no -- qa gems/gitlab-utils config/bundler_setup.rb lib/gitlab_edition.rb) ||
+    [[ -n $changes ]]; then
+    printf '%s\n' 'Expected unmodified QA sources at GitLab FOSS CE 19.6.2' >&2
+    exit 2
+fi
+if [[ $target != ce && $target != forge ]]; then
+    printf '%s\n' 'Expected the target label ce or forge' >&2
+    exit 2
+fi
+selection=$(awk -v suite="$suite" '$1 == suite { print }' "$compat/qa-suites.tsv")
+read -r _ expected paths <<< "$selection"
+if [[ ! $expected =~ ^[0-9]+$ || -z $paths || $selection == *$'\n'* ]]; then
+    printf 'Unknown QA suite %s\n' "$suite" >&2
+    exit 2
+fi
+read -ra specs <<< "$paths"
+specs_json=$(jq -cn --args '$ARGS.positional' "${specs[@]}")
+
+: "${GITLAB_USERNAME:?}" "${GITLAB_PASSWORD:?}" "${GITLAB_QA_ACCESS_TOKEN:?}" "${GITLAB_SANDBOX_NAME:?}"
+ruby=${NATIVE_QA_RUBY:-$(command -v ruby)}
+bundle=${NATIVE_QA_BUNDLE:-$(command -v bundle)}
+visibility=${QA_GROUP_VISIBILITY:-public}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/forge-upstream-qa.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+printf 'PRIVATE-TOKEN: %s\n' "$GITLAB_QA_ACCESS_TOKEN" > "$scratch/header"
+group=$(jq -rn 'env.GITLAB_SANDBOX_NAME | @uri')
+curl -q --silent --show-error --fail --max-time 10 --header "@$scratch/header" "$base/api/v4/groups/$group" |
+    jq -e --arg visibility "$visibility" '.visibility == $visibility' > /dev/null
+mkdir -- "$output"
+
+setup=()
+mode=upstream_qa
+if [[ $# -eq 6 ]]; then
+    setup=(--require "$compat/qa_preload_user.rb")
+    mode=upstream_qa_with_preload
+fi
+mkdir -p -- "$checkout/qa/tmp"
+exec 9>"$checkout/qa/tmp/.forge-qa.lock"
+flock 9
+runner_exit=0
+(
+    cd -- "$checkout/qa"
+    export BUNDLE_GEMFILE="$checkout/qa/Gemfile" BUNDLE_FROZEN=true
+    export GIT_CONFIG_GLOBAL="$scratch/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+    export QA_CREATE_UNIQUE_TEST_USERS=${QA_CREATE_UNIQUE_TEST_USERS:-false} WEBDRIVER_HEADLESS=true
+    # The pinned runner adds JUnit by default. Keep its unused output out of the shared checkout.
+    timeout 600 "$ruby" "$bundle" exec ruby bin/qa Test::Instance::All "$base" -- "${setup[@]}" \
+        --format QA::Support::JsonFormatter --out "$scratch/qa.json" \
+        --format RspecJunitFormatter --out /dev/null "${specs[@]}"
+) > "$scratch/rspec.log" 2>&1 || runner_exit=$?
+
+redact='def redact:
+  reduce ([env.GITLAB_PASSWORD, env.GITLAB_QA_ACCESS_TOKEN, env.GITLAB_QA_ADMIN_ACCESS_TOKEN]
+          | map(select(. != null and . != "")))[] as $secret (. ; split($secret) | join("[redacted]"))
+  | gsub("(glpat-|glrt-|glcbt-|fg_)[A-Za-z0-9_-]+"; "[redacted]");'
+jq -Rrs "$redact"' redact | gsub("\u001b\\[[0-9;]*m"; "")' "$scratch/rspec.log" > "$output/rspec.log"
+if ! jq -e 'type == "object"' "$scratch/qa.json" > /dev/null 2>&1; then
+    printf '{}\n' > "$scratch/qa.json"
+fi
+
+jq --arg upstream "$pin" --arg target "$target" --arg mode "$mode" --arg visibility "$visibility" --arg suite "$suite" \
+   --argjson specs "$specs_json" --argjson expected "$expected" --argjson runner_exit "$runner_exit" \
+   "$redact"'
+    (.examples // [] | map({id, full_description, status, file_path, line_number, pending_message})) as $results
+    | ($results | map(.full_description)) as $names
+    | {
+        "issue-create": ["Plan Issue creation creates an issue"],
+        "issue-edit-close": ["Plan Issue creation closes an issue",
+                             "Plan Issue creation creates an issue and updates the description"]
+      }[$suite] as $expected_names
+    | (.summary // {}) as $summary
+    | {
+        upstream: $upstream, target: $target, runner: "bin/qa Test::Instance::All", mode: $mode,
+        group_visibility: $visibility, specs: $specs, expected_examples: $expected, runner_exit: $runner_exit,
+        examples: $names, results: $results, summary: $summary,
+        rspec: [$summary | select(has("example_count")) |
+            "\(.example_count) examples, \(.failure_count) failures" +
+            (if .pending_count > 0 then ", \(.pending_count) pending" else "" end)],
+        exit: (if $runner_exit != 0 then $runner_exit
+               elif ($results | length) != $expected or $summary.example_count != $expected
+                    or $summary.failure_count != 0 or $summary.pending_count != 0
+                    or ($summary.errors_outside_of_examples_count // 0) != 0
+                    or ([$results[].id] | unique | length) != $expected
+                    or any($results[]; (.id | type) != "string" or (.id | length) == 0)
+                    or ($expected_names != null and ($names | sort) != ($expected_names | sort))
+                    or any($results[]; .status != "passed") then 1 else 0 end)
+      }
+    | if $mode == "upstream_qa_with_preload" then
+        .setup = "preload the predefined QA user API client before examples" else . end
+    | walk(if type == "string" then redact else . end)
+   ' "$scratch/qa.json" > "$output/report.json"
+cat -- "$output/report.json"
+exit "$(jq -er .exit "$output/report.json")"

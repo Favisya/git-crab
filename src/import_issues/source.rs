@@ -84,8 +84,24 @@ struct Assignee {
 struct Meeting {
     project_id: i64,
     issue_id: Option<i64>,
+    #[serde(deserialize_with = "meeting_status")]
     issue_status: String,
     url: String,
+}
+
+fn meeting_status<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Status {
+        Name(String),
+        Id(u8),
+    }
+    match Status::deserialize(deserializer)? {
+        Status::Name(name) => Ok(name),
+        Status::Id(1) => Ok("added".into()),
+        Status::Id(2) => Ok("removed".into()),
+        Status::Id(_) => Err(serde::de::Error::custom("unknown Zoom meeting status")),
+    }
 }
 
 fn import_source(value: Option<&Value>, imported: Option<bool>) -> Result<Option<&'static str>> {
@@ -138,6 +154,29 @@ fn ce_issue_import_source() {
     for source in [json!(-1), json!(14), json!("unknown"), json!(true)] {
         assert!(import_source(Some(&source), None).is_err());
     }
+}
+
+#[test]
+fn ce_zoom_meeting_status() {
+    use serde_json::json;
+    for (status, expected) in [
+        (json!(1), "added"),
+        (json!(2), "removed"),
+        (json!("added"), "added"),
+        (json!("removed"), "removed"),
+    ] {
+        let meeting: Meeting = serde_json::from_value(json!({
+            "project_id": 5, "issue_id": 40, "issue_status": status,
+            "url": "https://zoom.us/j/123456789"
+        }))
+        .unwrap();
+        assert_eq!(meeting.issue_status, expected);
+    }
+    let unknown = json!({
+        "project_id": 5, "issue_id": 40, "issue_status": 3,
+        "url": "https://zoom.us/j/123456789"
+    });
+    assert!(serde_json::from_value::<Meeting>(unknown).is_err());
 }
 
 fn active_meeting(project: i64, issue: i64, meetings: Vec<Meeting>) -> Result<Option<String>> {
