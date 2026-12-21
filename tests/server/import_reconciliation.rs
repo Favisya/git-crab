@@ -565,6 +565,83 @@ fn strict_audit_notices_every_edited_or_added_detail() {
 
 #[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_notices_records_imported_with_another_user_mapping() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    checked(export.db.forge().args(["create-user", "carol"]));
+    let requests = export.tree.join("merge_requests.ndjson");
+    let mut request: Value = serde_json::from_str(&fs::read_to_string(&requests).unwrap()).unwrap();
+    request["state"] = json!("closed");
+    export.write("merge_requests", &[request]);
+    let members = export.tree.join("project_members.ndjson");
+    let mut text = fs::read_to_string(&members).unwrap();
+    let unmapped = json!({
+        "id": 3, "source_id": 42, "source_type": "Project", "user_id": 99, "access_level": 40,
+    });
+    text.push_str(&format!("{unmapped}\n"));
+    fs::write(&members, text).unwrap();
+    let mut manifest = export.manifest();
+    let mut expected = expected(&["1", "2", "3"]);
+    expected["accepted"] =
+        json!([{"action": "unsupported", "reason": "unmapped_user", "count": 1}]);
+    manifest["projects"][0]["relations"]["project_members"] = expected;
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    let audit = || export.audit(Some(&manifest), &[]);
+    let output = audit();
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{report}");
+
+    let users = export.root.join("users.tsv");
+    let original = fs::read_to_string(&users).unwrap();
+    let replay = |relation: &str| {
+        fs::write(&users, format!("{original}99\tcarol\n")).unwrap();
+        export.import(relation);
+        fs::write(&users, &original).unwrap();
+        let output = audit();
+        assert!(!output.status.success(), "{relation}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["reconciliation"].clone()
+    };
+    for (relation, table, object, records) in [
+        (
+            "merge_requests",
+            "gitlab_review_approvals",
+            "merge_request_approvals",
+            2,
+        ),
+        (
+            "project_members",
+            "gitlab_member_imports",
+            "project_members",
+            3,
+        ),
+    ] {
+        let report = replay(relation);
+        let outcomes = &report["relations"][object];
+        assert_eq!(outcomes["records"], json!(records));
+        assert_eq!(
+            outcomes["outcomes"]["changed"],
+            json!({"unexpected_import_receipt": 1})
+        );
+        assert!(outcomes["outcomes"]["unsupported"].is_null());
+        let problems = report["problems"].as_array().unwrap();
+        assert!(
+            problems
+                .iter()
+                .all(|problem| problem["relation"] == json!(object))
+        );
+        sql(
+            &export.db,
+            &format!("DELETE FROM {table} WHERE source_user=99"),
+        );
+        assert!(audit().status.success(), "{relation}");
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
 fn strict_audit_checks_the_source_project_of_a_fork_merge_request() {
     let root = tempfile::tempdir().unwrap();
     let export = Export::create(root.path());
