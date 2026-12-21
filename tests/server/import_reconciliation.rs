@@ -341,7 +341,8 @@ fn strict_audit_rejects_wrong_targets_and_damaged_sources() {
     fs::remove_file(&labels).unwrap();
     assert_eq!(export.problems(), ["labels/source_absent"]);
     fs::write(&labels, "").unwrap();
-    assert_eq!(export.problems(), ["labels/record_count_differs"]);
+    let unexpected = "labels/unexplained_outcome/changed/unexpected_import_receipt";
+    assert_eq!(export.problems(), [unexpected]);
     let first = original.lines().next().unwrap();
     fs::write(&labels, format!("{first}\n{first}\n")).unwrap();
     assert_eq!(export.problems(), ["labels/source_unreadable"]);
@@ -350,7 +351,8 @@ fn strict_audit_rejects_wrong_targets_and_damaged_sources() {
     assert_eq!(
         export.problems(),
         [
-            "labels/identities_differ",
+            "labels/record_count_differs",
+            unexpected,
             "labels/unexplained_outcome/absent/no_import_receipt",
         ]
     );
@@ -638,6 +640,144 @@ fn strict_audit_notices_records_imported_with_another_user_mapping() {
         );
         assert!(audit().status.success(), "{relation}");
     }
+}
+
+/// Records of every type from a second export, which the reviewed source does not mention.
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_notices_records_from_a_separate_import() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    export.passes();
+    let read = |relation: &str| {
+        let path = export.tree.join(format!("{relation}.ndjson"));
+        let text = fs::read_to_string(&path).unwrap();
+        let first = text.lines().next().unwrap().to_owned();
+        (path, text, serde_json::from_str::<Value>(&first).unwrap())
+    };
+    let added = |relation: &str, change: &dyn Fn(&mut Value)| {
+        let (path, original, mut record) = read(relation);
+        change(&mut record);
+        export.write(relation, &[record]);
+        export.import(relation);
+        fs::write(path, original).unwrap();
+    };
+    let expect = |relation: &str, objects: &[&str]| {
+        let found = export.problems();
+        for object in objects {
+            let problem = format!("{object}/unexplained_outcome/changed/unexpected_import_receipt");
+            assert!(found.contains(&problem), "{relation}: {found:?}");
+        }
+        let known = |problem: &String| {
+            objects
+                .iter()
+                .any(|object| problem.split('/').next() == Some(*object))
+        };
+        assert!(found.iter().all(known), "{relation}: {found:?}");
+    };
+
+    added("labels", &|label| {
+        label["id"] = json!(70);
+        label["title"] = json!("extra");
+    });
+    expect("labels", &["labels"]);
+    sql(&export.db, "DELETE FROM project_labels WHERE name='extra'");
+    // The receipt of a record that is gone does not matter.
+    export.passes();
+
+    added("milestones", &|milestone| {
+        milestone["id"] = json!(330);
+        milestone["iid"] = json!(30);
+        milestone["title"] = json!("Extra");
+    });
+    expect("milestones", &["milestones"]);
+    sql(&export.db, "DELETE FROM project_milestones WHERE iid=30");
+    export.passes();
+
+    added("issues", &|issue| {
+        issue["id"] = json!(41);
+        issue["iid"] = json!(41);
+        issue["label_links"] = json!([]);
+        issue["milestone_id"] = Value::Null;
+        for (note, id) in [(0, 410), (1, 411)] {
+            issue["notes"][note]["id"] = json!(id);
+            issue["notes"][note]["noteable_id"] = json!(41);
+        }
+        issue["resource_state_events"][0]["id"] = json!(501);
+        issue["resource_state_events"][0]["issue_id"] = json!(41);
+    });
+    expect("issues", &["issues", "issue_notes", "issue_state_events"]);
+    sql(&export.db, "DELETE FROM issues WHERE iid=41");
+    export.passes();
+
+    added("merge_requests", &|request| {
+        request["id"] = json!(88);
+        request["iid"] = json!(6);
+        request["state"] = json!("closed");
+        request["label_links"] = json!([]);
+        request["notes"][0]["id"] = json!(880);
+        request["notes"][0]["noteable_id"] = json!(88);
+    });
+    expect(
+        "merge_requests",
+        &[
+            "merge_requests",
+            "merge_request_notes",
+            "merge_request_approvals",
+        ],
+    );
+    sql(&export.db, "DELETE FROM reviews WHERE iid=6");
+    export.passes();
+
+    added("releases", &|release| {
+        release["tag"] = json!("v2");
+        release["links"] = json!([]);
+        release["milestone_releases"] = json!([]);
+    });
+    expect("releases", &["releases"]);
+    sql(
+        &export.db,
+        "DELETE FROM project_releases WHERE tag_name='v2'",
+    );
+    export.passes();
+
+    // The same source ID in another project is another record.
+    let (_, _, mut label) = read("labels");
+    label["project_id"] = json!(99);
+    label["title"] = json!("foreign");
+    let foreign = export.root.join("foreign.ndjson");
+    fs::write(&foreign, format!("{label}\n")).unwrap();
+    let mut import = export.db.forge();
+    import.args(["import-labels", "--owner", "alice", "--name", "demo"]);
+    import
+        .args(["--source-project", "99", "--source"])
+        .arg(&foreign);
+    checked(&mut import);
+    expect("foreign", &["labels"]);
+    sql(
+        &export.db,
+        "DELETE FROM project_labels WHERE name='foreign'",
+    );
+    export.passes();
+
+    // An absent file does not hide the records that an import left behind.
+    let (path, _, _) = read("labels");
+    fs::remove_file(path).unwrap();
+    let mut manifest = export.manifest();
+    let relations = manifest["projects"][0]["relations"]
+        .as_object_mut()
+        .unwrap();
+    relations.remove("labels");
+    let output = export.audit(Some(&manifest), &[]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!output.status.success());
+    assert_eq!(
+        report["reconciliation"]["relations"]["labels"]["outcomes"],
+        json!({"changed": {"unexpected_import_receipt": 2}})
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Opt-in check that every source record is accounted for in the live target.
 
-use super::manifest::Manifest;
+use super::{manifest::Manifest, receipts};
 use crate::{
     import_forks::ProjectMap,
     import_issues, import_labels, import_members, import_milestones,
@@ -72,6 +72,8 @@ impl Source<'_> {
         if let Some(path) = self.file("project_members", &[Object::ProjectMembers], log)? {
             import_members::reconcile(db, target, self.project, &path, self.users, log).await?;
         }
+        // An import from another file, project or user mapping may have added more records.
+        ledger.expose(receipts::live(db, target, self.project).await?);
         Ok(ledger)
     }
 }
