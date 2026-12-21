@@ -69,6 +69,10 @@ impl ProjectMap {
         self.0.contains_key(&source)
     }
 
+    pub(crate) fn path(&self, source: i64) -> Option<&str> {
+        self.0.get(&source).map(String::as_str)
+    }
+
     pub(crate) async fn resolve(&self, conn: &mut PgConnection) -> Result<BTreeMap<i64, Uuid>> {
         let paths: Vec<_> = self.0.values().cloned().collect();
         let rows:Vec<(String,Uuid)>=sqlx::query_as("SELECT p.owner||'/'||p.name,p.id FROM projects p WHERE p.ready AND (p.owner||'/'||p.name)=ANY($1)")

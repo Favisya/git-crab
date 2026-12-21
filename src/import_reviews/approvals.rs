@@ -1,3 +1,4 @@
+use crate::import_outcomes::{Object, Skips, UNMAPPED_USER};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -13,16 +14,21 @@ pub(super) struct Exported {
 }
 
 pub(super) struct Vote {
-    source_user: i64,
-    username: String,
-    date: DateTime<Utc>,
+    pub(super) source_user: i64,
+    pub(super) username: String,
+    pub(super) date: DateTime<Utc>,
+}
+
+/// GitLab approvals have no exported ID. The review and the voter identify them.
+pub(super) fn source_id(review: i64, user: i64) -> String {
+    format!("{review}:user:{user}")
 }
 
 pub(super) fn mapped(
     votes: Vec<Exported>,
     review: i64,
     users: &BTreeMap<i64, String>,
-    skipped: &mut usize,
+    skips: &mut Skips,
 ) -> Result<Vec<Vote>> {
     let mut ids = BTreeSet::new();
     let mut names = BTreeSet::new();
@@ -35,7 +41,12 @@ pub(super) fn mapped(
             "invalid or duplicate GitLab approval identity"
         );
         let Some(username) = users.get(&vote.user_id) else {
-            *skipped += 1;
+            let source_id = source_id(review, vote.user_id);
+            skips.unsupported(
+                Object::MergeRequestApprovals,
+                Some(source_id),
+                UNMAPPED_USER,
+            );
             continue;
         };
         ensure!(

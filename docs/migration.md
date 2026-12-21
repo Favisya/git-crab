@@ -133,7 +133,7 @@ Maintain one mapping per `(source_instance, source_type, source_id)`. Record the
 
 1. Export accounts with [export-accounts.sql](../scripts/export-accounts.sql). Use `import-accounts --source-instance ce-lab` with the resulting NDJSON. Map known accounts with `--existing`. Prepare `users.tsv` with one numeric source user ID and one existing GitCrab username per row, separated by a tab.
 2. Choose a local owner. Use `import-groups` with the extracted `tree/groups` directory, `--source-root` and `--users`. Import the repositories, then apply direct project roles with `import-project-members`. Check [membership behavior](../tests/import_members.py) after an interrupted import, a replay and a local revocation.
-3. Use [export-project-identities.sql](../scripts/export-project-identities.sql) and `prepare-export-relation` to recover IDs missing from portable exports of labels, milestones, issues and merge requests. Require an unambiguous match from the same snapshot. Import dependencies before references. Use `audit-project-export` to compare counts with surviving import records. List missing and unsupported objects separately.
+3. Use [export-project-identities.sql](../scripts/export-project-identities.sql) and `prepare-export-relation` to recover IDs missing from portable exports of labels, milestones, issues and merge requests. Require an unambiguous match from the same snapshot. Import dependencies before references. Use `audit-project-export` to compare counts with surviving import records. List missing and unsupported objects separately. Before switching, run the [strict check](#check-that-nothing-was-lost).
 4. Verify old and new URLs and Git refs after any transfer through `PUT /api/v4/projects/:id/transfer`. Check group redirects separately. Numeric IDs can already belong to unrelated target projects. Update clients to use the map unless you preserve the source IDs.
 
 ### Accounts and credentials
@@ -355,6 +355,63 @@ gitcrab import-merge-requests \
 ```
 
 Changed content or a conflicting version ID stops the import. Repeat with the same manifest and verify zero new versions. Compare commits, diffs and permissions at `/api/v4/projects/:id/merge_requests/:iid/versions/:version_id` using the mapped project ID.
+
+### Check that nothing was lost
+
+Importers skip records outside the project and records that GitCrab cannot represent, then exit successfully. `audit-project-export` without further options reports counts and also succeeds. Add `--manifest` to require an exact match between the reviewed source, the import receipts and the live rows. The command then exits nonzero on any difference that the manifest does not explain.
+
+Write the manifest from the source, separately from the export you import. List every record type with its count and the SHA-256 of its sorted identities, one per line.
+
+```sh
+jq -r .id tree/project/issues.ndjson | LC_ALL=C sort | sha256sum
+```
+
+```json
+{
+  "format_version": 1,
+  "projects": [{
+    "source_project": 42,
+    "relations": {
+      "issues": {"records": 12, "identities_sha256": "..."},
+      "issue_notes": {
+        "records": 40, "identities_sha256": "...",
+        "accepted": [{"action": "unsupported", "reason": "system_note", "count": 9}]
+      }
+    },
+    "untracked": {"boards": 1}
+  }]
+}
+```
+
+| Record type | Identity |
+| --- | --- |
+| `labels`, `milestones`, `issues`, `merge_requests`, `project_members` | Source ID |
+| `issue_notes`, `merge_request_notes`, `issue_state_events` | Source ID, or `null` if the export omits it |
+| `issue_links`, `merge_request_links` | `ISSUE:label:LABEL` or `ISSUE:milestone:MILESTONE` with source IDs |
+| `merge_request_approvals` | `MERGE_REQUEST:user:USER` with source IDs |
+| `releases` | Tag |
+| `release_links` | `TAG:asset:NAME` or `TAG:milestone:MILESTONE` |
+| `project_policies` | Field name in the project API |
+
+An unknown record type is an error. `accepted` can explain only `skipped` and `unsupported` records and needs the exact count. `untracked` acknowledges export files that no importer reads.
+
+```sh
+gitcrab audit-project-export \
+  --owner alice --name demo --source-project 42 --source ./tree/project \
+  --users users.tsv --manifest source-manifest.json --details outcomes.ndjson
+```
+
+Add `--projects` with the mapping you used for fork merge requests. Read `reconciliation.problems` in the output.
+
+| Action | Meaning |
+| --- | --- |
+| `verified` | The live row matches the source record |
+| `changed` | The source changed after the import, or the live content differs |
+| `locally_deleted` | The record was imported and its target is gone |
+| `absent` | No import receipt. Run or resume the import |
+| `skipped`, `unsupported` | The importer left the record out for the stated reason |
+
+The report holds counts, reasons and digests without titles or user names. `--details` creates a new file readable only by you with source and target IDs, target IIDs and a content digest for each record. Keep it in the private migration directory. The check compares content, authors, dates, who closed an issue, draft and squash flags, the source project of fork merge requests, note visibility, release assets and links to labels and milestones. A record that was imported from another file, source project or user mapping and is missing from this source counts as `changed` with the reason `unexpected_import_receipt`. A record with an extra link counts as `changed`, a missing link as `locally_deleted`. Compare assignees, thread resolution and diff positions by hand. Also check whether an open merge request was merged or closed on the target, because Git stores that state.
 
 ## Import CI history
 
