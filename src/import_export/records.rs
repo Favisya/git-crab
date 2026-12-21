@@ -1,5 +1,10 @@
 use crate::diff_position::{ExportedDiff, Position};
-use crate::{access, import_export::read_rows, v4::metadata::Kind};
+use crate::{
+    access,
+    import_export::read_rows,
+    import_outcomes::{OTHER_PARENT, OUTSIDE_PROJECT, Object, Skips},
+    v4::metadata::Kind,
+};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -119,11 +124,34 @@ pub(crate) fn actor(users: &BTreeMap<i64, String>, id: i64) -> Result<Actor> {
     })
 }
 
+/// Names a link from an issue or merge request to a label or milestone.
+#[derive(Clone, Copy)]
+pub(crate) struct Link {
+    pub parent: Kind,
+    pub parent_id: i64,
+    pub relation: &'static str,
+}
+
+impl Link {
+    pub fn object(self) -> Object {
+        match self.parent {
+            Kind::Issue => Object::IssueLinks,
+            Kind::Review => Object::MergeRequestLinks,
+        }
+    }
+
+    pub fn source_id(self, target: Option<i64>) -> String {
+        let target = target.map_or_else(|| "unknown".to_owned(), |id| id.to_string());
+        format!("{}:{}:{target}", self.parent_id, self.relation)
+    }
+}
+
 pub(crate) fn relation(
     project: i64,
     flat: Option<i64>,
     nested: Option<Related>,
-    skipped: &mut usize,
+    link: Link,
+    skips: &mut Skips,
 ) -> Result<Option<i64>> {
     let Some(nested) = nested else {
         ensure!(flat.is_none_or(|id| id > 0), "invalid relation ID");
@@ -133,7 +161,8 @@ pub(crate) fn relation(
         || nested.project_id.is_some_and(|id| id != project)
         || nested.kind.as_deref() == Some("GroupLabel")
     {
-        *skipped += 1;
+        let source_id = link.source_id(nested.id.or(flat));
+        skips.skip(link.object(), Some(source_id), OUTSIDE_PROJECT);
         return Ok(None);
     }
     ensure!(
@@ -161,8 +190,13 @@ pub(crate) fn labels(
     project: i64,
     parent: i64,
     kind: Kind,
-    skipped: &mut usize,
+    skips: &mut Skips,
 ) -> Result<BTreeSet<i64>> {
+    let name = Link {
+        parent: kind,
+        parent_id: parent,
+        relation: "label",
+    };
     let mut labels = BTreeSet::new();
     for link in links {
         if link.target_id.is_some_and(|v| v != parent)
@@ -171,10 +205,11 @@ pub(crate) fn labels(
                 .as_deref()
                 .is_some_and(|v| v != kind.name())
         {
-            *skipped += 1;
+            let source_id = name.source_id(link.label_id);
+            skips.skip(name.object(), Some(source_id), OTHER_PARENT);
             continue;
         }
-        if let Some(id) = relation(project, link.label_id, link.label, skipped)? {
+        if let Some(id) = relation(project, link.label_id, link.label, name, skips)? {
             labels.insert(id);
         }
     }
@@ -214,23 +249,38 @@ pub(crate) fn notes(
     parent: i64,
     kind: Kind,
     note_ids: &mut BTreeSet<i64>,
-    skipped: &mut usize,
+    skips: &mut Skips,
 ) -> Result<BTreeMap<i64, Note>> {
     let mut notes = BTreeMap::new();
     for raw in input {
         let scope: NoteScope = serde_json::from_value(raw.clone())?;
         let internal = scope.confidential == Some(true) || scope.internal == Some(true);
-        if scope.system
-            || (internal && !matches!(kind, Kind::Issue))
-            || scope.kind.as_deref().is_some_and(|kind| {
-                !matches!(kind, "Note" | "DiscussionNote")
-                    && !(kind == "DiffNote" && scope.noteable_type == "MergeRequest")
-            })
-            || scope.project_id.is_some_and(|id| id != project)
-            || scope.noteable_type != kind.name()
-            || scope.noteable_id.is_some_and(|id| id != parent)
-        {
-            *skipped += 1;
+        let object = match kind {
+            Kind::Issue => Object::IssueNotes,
+            Kind::Review => Object::MergeRequestNotes,
+        };
+        let source_id = raw["id"].as_i64().map(|id| id.to_string());
+        if scope.project_id.is_some_and(|id| id != project) {
+            skips.skip(object, source_id, OUTSIDE_PROJECT);
+            continue;
+        }
+        if scope.noteable_type != kind.name() || scope.noteable_id.is_some_and(|id| id != parent) {
+            skips.skip(object, source_id, OTHER_PARENT);
+            continue;
+        }
+        if scope.system {
+            skips.unsupported(object, source_id, "system_note");
+            continue;
+        }
+        if internal && !matches!(kind, Kind::Issue) {
+            skips.unsupported(object, source_id, "internal_merge_request_note");
+            continue;
+        }
+        if scope.kind.as_deref().is_some_and(|note| {
+            !matches!(note, "Note" | "DiscussionNote")
+                && !(note == "DiffNote" && matches!(kind, Kind::Review))
+        }) {
+            skips.unsupported(object, source_id, "unsupported_note_type");
             continue;
         }
         let diff = if scope.kind.as_deref() == Some("DiffNote") {
@@ -238,7 +288,7 @@ pub(crate) fn notes(
                 matches!(v["position_type"].as_str(), Some("text" | "file"))
                     && v["line_range"].is_null()
             }) else {
-                *skipped += 1;
+                skips.unsupported(object, source_id, "unsupported_diff_position");
                 continue;
             };
             let position: Position = serde_json::from_value(value.clone())?;

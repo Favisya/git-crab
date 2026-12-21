@@ -1,3 +1,6 @@
+mod manifest;
+mod strict;
+
 use crate::import_export::read_rows;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -26,6 +29,15 @@ pub struct Options {
     /// Optional TSV mapping of source user IDs to local usernames for personal owner verification.
     #[arg(long)]
     users: Option<PathBuf>,
+    /// Require every source record to match this reviewed manifest and the live target.
+    #[arg(long, requires = "users")]
+    manifest: Option<PathBuf>,
+    /// TSV mapping source project IDs to local paths, as used to import fork merge requests.
+    #[arg(long, requires = "manifest")]
+    projects: Option<PathBuf>,
+    /// New private NDJSON file for the identity map and the outcome of each record.
+    #[arg(long, requires = "manifest")]
+    details: Option<PathBuf>,
 }
 
 #[derive(Default, Serialize)]
@@ -314,14 +326,39 @@ fn load(dir: &Path, project: i64, verify_owner: bool) -> Result<BTreeMap<String,
     Ok(relations)
 }
 
+/// Record counts of export files that no importer accounts for.
+fn untracked(relations: &BTreeMap<String, Source>) -> BTreeMap<String, usize> {
+    relations
+        .iter()
+        .filter(|(name, _)| {
+            *name != "project_members"
+                && !strict::is_policy_file(name)
+                && !TRACKED.iter().any(|relation| relation.name == *name)
+        })
+        .map(|(name, source)| (name.clone(), source.counts.records))
+        .filter(|(_, records)| *records != 0)
+        .collect()
+}
+
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
+    // Reject a bad manifest or mapping before reading the export or the target.
+    let manifest = options
+        .manifest
+        .as_deref()
+        .map(|path| manifest::Manifest::read(path, options.source_project))
+        .transpose()?;
+    let projects = options
+        .projects
+        .as_deref()
+        .map(crate::import_forks::ProjectMap::read)
+        .transpose()?;
     let users = options
         .users
         .as_deref()
         .map(crate::import_members::mapping)
         .transpose()?;
     let verify_owner = users.is_some();
-    let dir = options.source;
+    let dir = options.source.clone();
     let policies = crate::import_project_policies::load(
         &dir,
         options.project_api.as_deref(),
@@ -394,6 +431,21 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
         }
         Err(err) => serde_json::json!({"status":"invalid_source","reason":err.to_string()}),
     };
+    let reconciled = match (&manifest, options.users.as_deref()) {
+        (Some(manifest), Some(users)) => {
+            let source = strict::Source {
+                directory: &options.source,
+                project: options.source_project,
+                users,
+                projects: projects.as_ref(),
+            };
+            let mut ledger = source.reconcile(&mut tx, project).await?;
+            strict::policies(&policy_report, &mut ledger);
+            let verdict = strict::judge(manifest, &ledger, &untracked(&input))?;
+            Some((ledger, verdict))
+        }
+        _ => None,
+    };
     tx.commit().await?;
     let relations: BTreeMap<_, _> = input
         .into_iter()
@@ -405,8 +457,20 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
         .chain(["project_members"])
         .filter(|name| !relations.contains_key(*name))
         .collect();
-    let report = serde_json::json!({"format_version":1,"scope":"top-level project NDJSON records","source_project":options.source_project,
+    let mut report = serde_json::json!({"format_version":1,"scope":"top-level project NDJSON records","source_project":options.source_project,
        "target":format!("{}/{}",options.owner,options.name),"relations":relations,"project_policies":policy_report,"tracked_relations_absent_from_export":absent});
+    let mut problems = 0;
+    if let Some((mut ledger, verdict)) = reconciled {
+        if let Some(path) = &options.details {
+            strict::write_details(path, &mut ledger)?;
+        }
+        report["reconciliation"] = verdict.report;
+        problems = verdict.problems;
+    }
     println!("{}", serde_json::to_string_pretty(&report)?);
+    ensure!(
+        problems == 0,
+        "the target is not an explained copy of the source: {problems} problems in the reconciliation report"
+    );
     Ok(())
 }

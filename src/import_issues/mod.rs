@@ -1,7 +1,9 @@
 mod designs;
+pub(crate) mod reconcile;
 mod source;
 
 use crate::import_export::{self, fingerprint};
+use crate::import_outcomes::{OUTSIDE_PROJECT, Object};
 use crate::{import_export::records, v4::metadata::Kind};
 use anyhow::{Context, Result, ensure};
 use sqlx::{PgConnection, PgPool};
@@ -308,11 +310,11 @@ pub async fn run(db: &PgPool, options: IssueOptions) -> Result<()> {
     tx.commit().await?;
     println!(
         "{created} issues imported, {existing} previously imported, {notes} notes imported; {} foreign issues, {} restricted or unsupported issues, {} notes and {} external relations skipped; {events} state events imported, {} unverified or unsupported state events skipped",
-        batch.outside,
+        batch.skips.count_reason(Object::Issues, OUTSIDE_PROJECT),
         batch.restricted_iids.len(),
-        batch.skipped_notes,
-        batch.skipped_links,
-        batch.skipped_state_events,
+        batch.skips.count(Object::IssueNotes),
+        batch.skips.count(Object::IssueLinks),
+        batch.skips.count(Object::IssueStateEvents),
     );
     Ok(())
 }

@@ -2,6 +2,7 @@ use super::{assets, refs, reviews};
 use crate::{
     access::WebError,
     import_export::{self, fingerprint, read_rows, records},
+    import_outcomes::{Ledger, OUTSIDE_PROJECT, Object, Receipt, Skips, Target},
     repository::Repo,
 };
 use anyhow::{Context, Result, ensure};
@@ -12,7 +13,7 @@ use sqlx::{PgConnection, PgPool};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
@@ -77,27 +78,32 @@ struct Record {
 }
 struct Batch {
     records: BTreeMap<String, Record>,
-    outside: usize,
-    external_milestones: usize,
+    skips: Skips,
 }
 fn api(e: WebError) -> anyhow::Error {
     anyhow::anyhow!("{}", e.1)
 }
-fn read(options: &ReleaseImportOptions) -> Result<Batch> {
+fn milestone_link(tag: &str, milestone: i64) -> String {
+    format!("{tag}:milestone:{milestone}")
+}
+
+fn read(path: &Path, users: &Path, source: i64) -> Result<Batch> {
     #[derive(Deserialize)]
     struct Scope {
+        tag: Option<String>,
         project_id: Option<i64>,
     }
-    let users = records::users(&options.users)?;
-    let source = options.project.source_project;
+    let users = records::users(users)?;
     let mut batch = Batch {
         records: BTreeMap::new(),
-        outside: 0,
-        external_milestones: 0,
+        skips: Skips::default(),
     };
-    read_rows(&options.project.source, |line, _| {
-        if serde_json::from_slice::<Scope>(line)?.project_id != Some(source) {
-            batch.outside += 1;
+    read_rows(path, |line, _| {
+        let scope: Scope = serde_json::from_slice(line)?;
+        if scope.project_id != Some(source) {
+            batch
+                .skips
+                .skip(Object::Releases, scope.tag, OUTSIDE_PROJECT);
             return Ok(());
         }
         let r: Row = serde_json::from_slice(line)?;
@@ -148,7 +154,10 @@ fn read(options: &ReleaseImportOptions) -> Result<Batch> {
         for rel in r.milestone_releases {
             let id = if let Some(m) = rel.milestone {
                 if m.group_id.is_some() || m.project_id != Some(source) {
-                    batch.external_milestones += 1;
+                    let source_id = milestone_link(&r.tag, m.id);
+                    batch
+                        .skips
+                        .skip(Object::ReleaseLinks, Some(source_id), OUTSIDE_PROJECT);
                     continue;
                 }
                 ensure!(
@@ -289,7 +298,11 @@ async fn prepare<'a>(
     }))
 }
 pub(crate) async fn run(pool: &PgPool, options: ReleaseImportOptions) -> Result<()> {
-    let batch = read(&options)?;
+    let batch = read(
+        &options.project.source,
+        &options.users,
+        options.project.source_project,
+    )?;
     let root = options
         .repos
         .canonicalize()
@@ -383,8 +396,121 @@ pub(crate) async fn run(pool: &PgPool, options: ReleaseImportOptions) -> Result<
     println!(
         "{n} releases {}, {existing} previously imported, {} outside the selected project, {} external milestone relations skipped",
         if options.dry_run { "ready" } else { "imported" },
-        batch.outside,
-        batch.external_milestones
+        batch.skips.count(Object::Releases),
+        batch.skips.count(Object::ReleaseLinks)
     );
+    Ok(())
+}
+
+/// Record types stored in `releases.ndjson`.
+pub(crate) const OBJECTS: &[Object] = &[Object::Releases, Object::ReleaseLinks];
+
+/// Compare exported releases, their asset links and milestones with the live target.
+pub(crate) async fn reconcile(
+    db: &mut PgConnection,
+    target: Uuid,
+    project: i64,
+    source: &Path,
+    users: &Path,
+    ledger: &mut Ledger,
+) -> Result<()> {
+    #[derive(sqlx::FromRow)]
+    struct Live {
+        source_tag: String,
+        fingerprint: Vec<u8>,
+        id: Option<Uuid>,
+        tag_name: Option<String>,
+        name: Option<String>,
+        description: Option<String>,
+        author: Option<String>,
+        commit_sha: Option<String>,
+        released_at: Option<DateTime<Utc>>,
+        assets: sqlx::types::Json<Vec<assets::StoredLink>>,
+        /// `None` stands for a milestone that did not come from the source project.
+        milestones: Vec<Option<i64>>,
+    }
+    impl Live {
+        fn asset(&self, name: &str) -> Option<&assets::StoredLink> {
+            self.assets.iter().find(|asset| asset.name == name)
+        }
+
+        /// Whether every live link comes from the source release.
+        fn has_only_links_of(&self, record: &Record) -> bool {
+            self.assets
+                .iter()
+                .all(|asset| record.assets.named().any(|(name, _)| name == asset.name))
+                && self
+                    .milestones
+                    .iter()
+                    .all(|id| id.is_some_and(|id| record.milestones.contains(&id)))
+        }
+    }
+    let Some(batch) = ledger.accept(OBJECTS, read(source, users, project)) else {
+        return Ok(());
+    };
+    ledger.add_skips(batch.skips);
+    let rows: Vec<Live> = sqlx::query_as(
+        "SELECT i.source_tag,i.fingerprint,r.id,r.tag_name,r.name,r.description,r.author,r.commit_sha,
+                r.released_at,
+                (SELECT coalesce(json_agg(json_build_object('name',l.name,'url',l.url,
+                        'link_type',l.link_type,'filepath',l.filepath)),'[]')
+                 FROM release_links l WHERE l.release_id=r.id) AS assets,
+                ARRAY(SELECT x.source_milestone FROM release_milestones m
+                      LEFT JOIN gitlab_milestone_imports x ON x.milestone_id=m.milestone_id
+                       AND x.target_project=i.target_project AND x.source_project=i.source_project
+                      WHERE m.release_id=r.id) AS milestones
+         FROM gitlab_release_imports i
+         LEFT JOIN project_releases r ON r.id=i.release_id AND r.project_id=i.target_project
+         WHERE i.target_project=$1 AND i.source_project=$2",
+    )
+    .bind(target)
+    .bind(project)
+    .fetch_all(db)
+    .await?;
+    let rows: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|row| (row.source_tag.clone(), row))
+        .collect();
+    for (tag, record) in &batch.records {
+        let digest = fingerprint(record)?;
+        let row = rows.get(tag);
+        let live_target = row.and_then(|row| row.id).map(|id| Target::new(id, None));
+        let receipt = row.map(|row| Receipt {
+            source_matches: row.fingerprint == digest,
+            live: live_target.clone().map(|target| {
+                let matches = row.tag_name.as_ref() == Some(tag)
+                    && row.name.as_ref() == Some(&record.name)
+                    && row.description.as_ref() == Some(&record.description)
+                    && row.author == record.author
+                    && record
+                        .sha
+                        .as_ref()
+                        .is_none_or(|sha| row.commit_sha.as_ref() == Some(sha))
+                    && row.released_at == Some(record.released_at)
+                    && row.has_only_links_of(record);
+                (target, matches)
+            }),
+        });
+        ledger.record(Object::Releases, tag, Some(&digest), receipt);
+        // Links are written with the release, so a missing one was removed later.
+        let mut link = |source_id: String, matches: Option<bool>| {
+            let receipt = row.map(|_| Receipt {
+                source_matches: true,
+                live: live_target.clone().zip(matches),
+            });
+            ledger.record(Object::ReleaseLinks, source_id, None, receipt);
+        };
+        for (name, asset) in record.assets.named() {
+            let live = row.and_then(|row| row.asset(name));
+            link(
+                format!("{tag}:asset:{name}"),
+                live.map(|live| asset.matches(live)),
+            );
+        }
+        for milestone in &record.milestones {
+            let live = row.is_some_and(|row| row.milestones.contains(&Some(*milestone)));
+            link(milestone_link(tag, *milestone), live.then_some(true));
+        }
+    }
     Ok(())
 }
