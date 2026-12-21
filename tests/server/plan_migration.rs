@@ -431,12 +431,45 @@ fn blocks_targets_outside_the_resolved_namespace() {
 
     snapshot.inventory[2]["target_path"] = json!("team/core");
     assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+    // The importer renames only the top group.
     snapshot.inventory[2]["target_path"] = json!("crew/base");
+    assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+    snapshot.inventory[2]["target_path"] = json!("crew/core");
     snapshot.accepted("subgroup.json");
     snapshot.inventory[1]["target_path"] = json!("company/crew");
-    snapshot.inventory[2]["target_path"] = json!("company/crew/base");
+    snapshot.inventory[2]["target_path"] = json!("company/crew/core");
     snapshot.inventory[4]["target_path"] = json!("company/crew/tool");
-    assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+    let mut codes = snapshot.blocked();
+    codes.sort_unstable();
+    assert_eq!(codes, ["invalid_path", "target_outside_namespace"]);
+}
+
+#[test]
+fn blocks_groups_that_the_importer_would_reject() {
+    let mut snapshot = Snapshot::with_projects(5);
+    for reserved in ["api", "assets", "health", "123"] {
+        snapshot.inventory[1]["target_path"] = json!(reserved);
+        assert_eq!(snapshot.blocked(), ["invalid_path"], "{reserved}");
+    }
+    // The names are reserved only at the top level.
+    snapshot.inventory[1]["target_path"] = json!("crew");
+    snapshot.inventory[2]["path"] = json!("team/api");
+    for project in &mut snapshot.inventory[3..] {
+        let path = project["path"].as_str().unwrap();
+        project["path"] = json!(path.replace("team/core/", "team/api/"));
+    }
+    snapshot.accepted("nested.json");
+
+    let mut snapshot = Snapshot::with_projects(5);
+    for group in [1, 2] {
+        snapshot.inventory[group]["owner_id"] = json!(9);
+        assert_eq!(snapshot.blocked(), ["ambiguous_namespace"]);
+        snapshot.inventory[group]
+            .as_object_mut()
+            .unwrap()
+            .remove("owner_id");
+    }
+    snapshot.accepted("groups.json");
 }
 
 #[test]
