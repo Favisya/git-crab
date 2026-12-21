@@ -252,7 +252,8 @@ impl Inventory {
             let target = row.target_path.as_deref().unwrap_or(&row.path);
             let valid = match (row.kind, row.parent_id) {
                 (NamespaceType::Group, None) => group_slug(target, true),
-                _ => valid_path(target),
+                (NamespaceType::Group, Some(_)) => valid_path(target),
+                (NamespaceType::User, _) => valid_name(target),
             };
             (&row.path, target, valid)
         });

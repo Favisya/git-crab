@@ -445,6 +445,19 @@ fn blocks_targets_outside_the_resolved_namespace() {
 }
 
 #[test]
+fn personal_targets_must_be_valid_local_usernames() {
+    let mut snapshot = Snapshot::with_projects(1);
+    snapshot.inventory[0]["path"] = json!("alice.dev");
+    snapshot.inventory[3]["path"] = json!("alice.dev/demo");
+    assert_eq!(snapshot.blocked(), ["invalid_path"]);
+
+    snapshot.inventory[0]["target_path"] = json!("alice");
+    let (_, bytes) = snapshot.accepted("mapped.json");
+    let manifest: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(manifest["projects"][0]["target_path"], "alice/demo");
+}
+
+#[test]
 fn blocks_groups_that_the_importer_would_reject() {
     let mut snapshot = Snapshot::with_projects(5);
     for reserved in ["api", "assets", "health", "123"] {
