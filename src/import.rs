@@ -484,16 +484,7 @@ pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
         "storage must be outside the source repository"
     );
     let preview = if dry_run {
-        let temporary = std::env::temp_dir().canonicalize()?;
-        ensure!(
-            !temporary.starts_with(&original_source) && !temporary.starts_with(&storage),
-            "TMPDIR must be outside the source and repository storage"
-        );
-        Some(
-            tempfile::Builder::new()
-                .prefix("forge-import-")
-                .tempdir_in(temporary)?,
-        )
+        Some(crate::preview::workspace(&[&original_source, &storage])?)
     } else {
         None
     };

@@ -95,13 +95,9 @@ pub(in crate::v4) async fn object_view(
     repo: &Repo,
     base: Option<&Repo>,
 ) -> WebResult<(tempfile::TempDir, std::path::PathBuf)> {
-    let root = repo
-        .path
-        .parent()
-        .ok_or_else(|| internal("missing repository root"))?;
     let stage = tempfile::Builder::new()
         .prefix("compare-")
-        .tempdir_in(root.join(super::forks::STAGING))
+        .tempdir_in(repo.staging()?)
         .map_err(internal)?;
     let view = stage.path().join("view.git");
     let initialized = crate::projects::git()

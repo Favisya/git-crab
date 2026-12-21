@@ -144,6 +144,20 @@ Maintain one mapping per `(source_instance, source_type, source_id)`. Record the
 - Register a new OAuth client, update the integration's client ID and secret and repeat consent. Check callback `state`, PKCE S256, single-use codes, restricted scopes, refresh and revocation.
 - Drain active CI jobs or let the job tokens expire. Create a new runner with `POST /api/v4/user/runners` and register it in a separate configuration. Match tags, project scope and `run_untagged`. Test `POST /api/v4/runners/verify` with old, new and revoked credentials. Confirm the official Runner checks out the expected commit and produces the expected trace.
 
+## Preview without changing the target
+
+Commands with `--dry-run` or `--verify-target`, `audit-project-export` and `check-lfs` never create or upgrade the target schema. They require a database at exactly the schema version of the GitCrab build you run and stop with an explanation otherwise.
+
+| Target | What to do before a preview |
+| --- | --- |
+| Empty database | Create the target owner with `gitcrab create-user` or restore a backup |
+| Older schema | Back up the target, then start the current GitCrab version once. Use a restored copy to leave the original untouched |
+| Newer schema or a different migration checksum | Run the GitCrab version that applied it |
+
+A preview leaves rows, ID sequences, Git refs and the repository storage unchanged when it succeeds, fails or gets killed. It copies repositories into `TMPDIR`, which needs enough free space and must be outside the source and target storage. A killed preview can leave a `forge-preview-*` directory there. Remove it by hand.
+
+A merge request preview locks the review and comment tables until it finishes, so comments on a running server wait for it. Preview large imports with GitCrab offline. For `import-repository --dry-run`, a database role with `SELECT` on `namespaces`, `projects` and `_sqlx_migrations` is enough.
+
 ## Import a repository
 
 Use a trusted `project.bundle` or a self-contained local bare copy. Create the owner with `gitcrab create-user alice` if needed. Store the returned credential securely. Keep GitCrab offline during writes to the target and leave PostgreSQL running.

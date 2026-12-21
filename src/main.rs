@@ -36,6 +36,7 @@ mod namespaces;
 mod navigation;
 mod oauth;
 mod package_policy;
+mod preview;
 mod profile_settings;
 mod project_contribution;
 mod projects;
@@ -45,6 +46,7 @@ mod push_events;
 mod repository;
 mod review_sources;
 mod reviews;
+mod schema;
 mod sessions;
 mod squash;
 mod ssh;
@@ -276,6 +278,64 @@ enum Command {
     },
 }
 
+impl Command {
+    /// Every command states here whether it may change the target schema.
+    /// Keep the match exhaustive so that a new command cannot skip the decision.
+    fn schema_access(&self) -> schema::Access {
+        use schema::Access::{Migrate, RequireCurrent, Unmanaged};
+
+        let unless = |read_only: bool| if read_only { RequireCurrent } else { Migrate };
+        match self {
+            Self::ImportRepository(options) => unless(options.read_only()),
+            Self::ImportProtectedBranches(options) => unless(options.read_only()),
+            Self::ImportForks(options) => unless(options.read_only()),
+            Self::ImportMergeSettings(options) => unless(options.read_only()),
+            Self::ImportProjectPolicies(options) => unless(options.read_only()),
+            Self::ImportReleases(options) => unless(options.read_only()),
+            Self::ImportMergeRequests(options) => unless(options.read_only()),
+            Self::AuditProjectExport(_) | Self::CheckLfs { .. } => RequireCurrent,
+            Self::Backup { .. }
+            | Self::Restore { .. }
+            | Self::VerifyBackup { .. }
+            | Self::VerifyCeAssets { .. }
+            | Self::PlanMigration(_)
+            | Self::PrepareExportRelation(_) => Unmanaged,
+            Self::CreateUser { .. }
+            | Self::GrantInstanceAdmin { .. }
+            | Self::RevokeInstanceAdmin { .. }
+            | Self::SetPassword { .. }
+            | Self::ListRegistrations
+            | Self::ApproveRegistration { .. }
+            | Self::RejectRegistration { .. }
+            | Self::SetPrimaryEmail { .. }
+            | Self::SetCommitEmail { .. }
+            | Self::ExpireMembers
+            | Self::RotateToken { .. }
+            | Self::RotateCiVariableKey { .. }
+            | Self::ImportAccounts(_)
+            | Self::ImportSshKeys(_)
+            | Self::ImportDeployKeys(_)
+            | Self::ImportProjectWebhooks(_)
+            | Self::ImportWiki(_)
+            | Self::ImportSnippet(_)
+            | Self::ImportUploads(_)
+            | Self::ImportLfs(_)
+            | Self::ImportGroups(_)
+            | Self::ImportProjectMembers(_)
+            | Self::ImportCiVariables(_)
+            | Self::ImportSecureFiles(_)
+            | Self::ImportCiHistory(_)
+            | Self::ImportCiSchedules(_)
+            | Self::ImportGenericPackages(_)
+            | Self::ImportNpmPackages(_)
+            | Self::ImportLabels(_)
+            | Self::ImportMilestones(_)
+            | Self::ImportIssues(_)
+            | Self::Serve { .. } => Migrate,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct App {
     db: PgPool,
@@ -375,7 +435,9 @@ async fn run() -> Result<()> {
         .connect(&dsn)
         .await
         .context("connect to PostgreSQL")?;
+    let schema_access = args.command.schema_access();
     if let Command::AuditProjectExport(options) = args.command {
+        schema::prepare(&db, schema_access).await?;
         return import_inventory::run(&db, options).await;
     }
     let maintenance = matches!(
@@ -393,11 +455,7 @@ async fn run() -> Result<()> {
         );
     let rotation = matches!(&args.command, Command::RotateCiVariableKey { .. });
     let mut lease = backup::lease(&db, maintenance || offline_import || rotation).await?;
-    let import_read_only = matches!(&args.command, Command::ImportRepository(options) if options.read_only())
-        || matches!(&args.command, Command::ImportProtectedBranches(options) if options.read_only());
-    if !maintenance && !import_read_only {
-        sqlx::migrate!().run(&db).await?;
-    }
+    schema::prepare(&db, schema_access).await?;
     match args.command {
         Command::CreateUser { username } => access::issue_token(&db, &username, false).await?,
         Command::GrantInstanceAdmin { username } => access::set_admin(&db, &username, true).await?,
