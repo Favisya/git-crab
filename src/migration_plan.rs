@@ -6,6 +6,11 @@ mod inventory;
 mod manifest;
 mod support;
 
+pub(crate) use capture::{StoredFile, sha256};
+pub(crate) use inventory::{Namespace, NamespaceType};
+pub(crate) use manifest::FORMAT_VERSION;
+pub(crate) use support::Support;
+
 use anyhow::{Context, Result, ensure};
 use capture::Capture;
 use inventory::Inventory;
@@ -127,7 +132,7 @@ fn count(findings: &[Finding]) -> Vec<FindingCount<'_>> {
         .collect()
 }
 
-fn write_private(path: &Path, content: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, content: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -176,7 +181,7 @@ pub(crate) fn run(options: &Options) -> Result<()> {
             (0, false) => "needs_action",
             _ => "blocked",
         },
-        manifest_sha256: (blocked == 0).then(|| capture::sha256(&content)),
+        manifest_sha256: (blocked == 0).then(|| sha256(&content)),
         totals: manifest.totals(&capture),
         findings: count(&findings),
     };

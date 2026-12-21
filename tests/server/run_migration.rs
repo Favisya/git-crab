@@ -1,0 +1,643 @@
+use crate::{Api, GitAccount, Postgres, checked, serve, wait_for};
+use data_encoding::HEXLOWER;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
+
+const TIME: &str = "2024-01-02T00:00:00Z";
+const STORES: [&str; 12] = [
+    "postgresql",
+    "gitaly",
+    "object_pools",
+    "lfs",
+    "uploads",
+    "packages",
+    "ci_artifacts",
+    "ci_traces",
+    "secure_files",
+    "redis",
+    "registry_metadata",
+    "registry_blobs",
+];
+
+fn sha256(content: impl AsRef<[u8]>) -> String {
+    HEXLOWER.encode(&Sha256::digest(content))
+}
+
+fn relation(ids: &[&str]) -> Value {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    let lines: String = ids.iter().map(|id| format!("{id}\n")).collect();
+    json!({"records": ids.len(), "identities_sha256": sha256(lines)})
+}
+
+fn sql(db: &Postgres, statement: &str) -> String {
+    let output = checked(Command::new("psql").args([
+        "-XAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        db.dsn.as_str(),
+        "-c",
+        statement,
+    ]));
+    String::from_utf8(output).unwrap().trim().to_owned()
+}
+
+/// A frozen instance: a personal project, its fork in another personal namespace with an open
+/// merge request, and a project in a nested group whose root gets a new name.
+struct Source {
+    snapshot: PathBuf,
+    manifest: PathBuf,
+    approved: String,
+}
+
+impl Source {
+    fn create(root: &Path) -> Self {
+        let snapshot = root.join("snapshot");
+        for project in [42, 43, 44] {
+            fs::create_dir_all(snapshot.join(format!("projects/{project}/tree"))).unwrap();
+        }
+        fs::create_dir_all(snapshot.join("groups/2")).unwrap();
+        let (main, topic) = Self::write_repositories(root, &snapshot);
+        Self::write_identities(&snapshot);
+        Self::write_records(&snapshot, &main, &topic);
+        let manifest = root.join("manifest.json");
+        Self::plan(&snapshot, &manifest);
+        let approved = sha256(fs::read(&manifest).unwrap());
+        Self {
+            snapshot,
+            manifest,
+            approved,
+        }
+    }
+
+    fn write_repositories(root: &Path, snapshot: &Path) -> (String, String) {
+        let work = root.join("work");
+        let git = |args: &[&str]| {
+            let output = checked(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&work)
+                    .args([
+                        "-c",
+                        "user.name=Test",
+                        "-c",
+                        "user.email=test@example.invalid",
+                    ])
+                    .args(args)
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null"),
+            );
+            String::from_utf8(output).unwrap().trim().to_owned()
+        };
+        fs::create_dir(&work).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "Start"]);
+        let main = git(&["rev-parse", "HEAD"]);
+        let bundle = |project: i64| {
+            let path = snapshot.join(format!("projects/{project}/project.bundle"));
+            path.to_str().unwrap().to_owned()
+        };
+        git(&["bundle", "create", "-q", &bundle(42), "HEAD", "main"]);
+        git(&["bundle", "create", "-q", &bundle(43), "HEAD", "main"]);
+        git(&["switch", "-q", "-c", "topic"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "Propose"]);
+        let topic = git(&["rev-parse", "HEAD"]);
+        git(&["switch", "-q", "main"]);
+        git(&[
+            "bundle",
+            "create",
+            "-q",
+            &bundle(44),
+            "HEAD",
+            "main",
+            "topic",
+        ]);
+        (main, topic)
+    }
+
+    fn rows(path: PathBuf, rows: &[Value]) {
+        let text: String = rows.iter().map(|row| format!("{row}\n")).collect();
+        fs::write(path, text).unwrap();
+    }
+
+    fn write_identities(snapshot: &Path) {
+        let account = |id: i64, name: &str| {
+            json!({
+                "id": id, "username": name, "name": name, "state": "active", "user_type": 0,
+                "external": false, "verified_primary_email": null, "profile": {},
+            })
+        };
+        Self::rows(
+            snapshot.join("accounts.ndjson"),
+            &[account(1, "alice"), account(20, "bob")],
+        );
+        fs::write(snapshot.join("groups/2/_all.ndjson"), "2\n3\n").unwrap();
+        for group in [
+            json!({"id": 2, "name": "Team", "path": "team", "parent_id": null}),
+            json!({"id": 3, "name": "Core", "path": "core", "parent_id": 2}),
+        ] {
+            let path = snapshot.join(format!("groups/2/{}.json", group["id"]));
+            fs::write(path, group.to_string()).unwrap();
+        }
+    }
+
+    fn write_records(snapshot: &Path, main: &str, topic: &str) {
+        let write = |project: i64, name: &str, rows: &[Value]| {
+            let path = format!("projects/{project}/tree/{name}.ndjson");
+            Self::rows(snapshot.join(path), rows);
+        };
+        let member = |project: i64, id: i64, user: i64, level: i64| {
+            json!({
+                "id": id, "source_id": project, "source_type": "Project", "user_id": user,
+                "access_level": level,
+            })
+        };
+        write(
+            42,
+            "project_members",
+            &[member(42, 1, 1, 50), member(42, 2, 20, 30)],
+        );
+        write(
+            44,
+            "project_members",
+            &[member(44, 3, 20, 50), member(44, 4, 1, 20)],
+        );
+        for (project, id) in [(42, 400), (43, 401)] {
+            // Both projects use issue IID 1.
+            let issue = json!({
+                "id": id, "iid": 1, "project_id": project, "title": format!("Issue {id}"),
+                "state": "opened", "confidential": false, "author_id": 1,
+                "created_at": TIME, "updated_at": TIME,
+            });
+            write(project, "issues", &[issue]);
+        }
+        let label = json!({"id": 7, "project_id": 42, "title": "bug", "color": "#fedcba"});
+        write(42, "labels", &[label]);
+        write(
+            42,
+            "merge_requests",
+            &[json!({
+                "id": 87, "iid": 1, "target_project_id": 42, "source_project_id": 44,
+                "title": "Proposal from a fork", "state": "opened", "author_id": 20,
+                "source_branch": "topic", "source_branch_sha": topic,
+                "target_branch": "main", "target_branch_sha": main,
+                "created_at": TIME, "updated_at": TIME,
+                "label_links": [{"label_id": 7, "target_type": "MergeRequest", "target_id": 87}],
+            })],
+        );
+    }
+
+    /// Build the manifest with `plan-migration`, as an operator would.
+    fn plan(snapshot: &Path, manifest: &Path) {
+        let mut files = Vec::new();
+        let mut pending = vec![snapshot.to_owned()];
+        while let Some(directory) = pending.pop() {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let content = fs::read(&path).unwrap();
+                files.push(json!({
+                    "path": path.strip_prefix(snapshot).unwrap(),
+                    "size": content.len(),
+                    "sha256": sha256(&content),
+                }));
+            }
+        }
+        let (bundles, records): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| file["path"].as_str().unwrap().ends_with(".bundle"));
+        let stores: Vec<_> = STORES
+            .iter()
+            .map(|kind| {
+                let files = match *kind {
+                    "postgresql" => &records,
+                    "gitaly" => &bundles,
+                    _ => return json!({"kind": kind, "location": "none", "state": "empty"}),
+                };
+                json!({
+                    "kind": kind, "location": "lab", "state": "captured", "captured_at": TIME,
+                    "files": files,
+                })
+            })
+            .collect();
+        let capture = json!({
+            "format_version": 1, "source_instance": "ce-lab", "edition": "ce",
+            "version": "19.6.2", "revision": "0123abcd", "schema_version": "20261112221109",
+            "freeze": {"started_at": TIME, "ended_at": TIME},
+            "stores": stores,
+            "keys": [{"name": "db_key_base", "reference": "vault:lab/db_key_base"}],
+        });
+        let project = |id: i64, path: &str, namespace: i64, relations: Value| {
+            json!({
+                "kind": "project", "id": id, "path": path, "namespace_id": namespace,
+                "repository_bytes": 1, "relations": relations,
+            })
+        };
+        let mut fork = project(
+            44,
+            "bob/demo",
+            20,
+            json!({"project_members": relation(&["3", "4"])}),
+        );
+        fork["forked_from"] = json!(42);
+        let mut grouped = project(
+            43,
+            "team/core/lib",
+            3,
+            json!({"issues": relation(&["401"])}),
+        );
+        grouped["records"] = json!({"wiki": 1});
+        let inventory = [
+            json!({"kind": "namespace", "id": 10, "type": "user", "path": "alice", "owner_id": 1}),
+            json!({"kind": "namespace", "id": 20, "type": "user", "path": "bob", "owner_id": 20}),
+            json!({
+                "kind": "namespace", "id": 2, "type": "group", "path": "team",
+                "target_path": "crew",
+            }),
+            json!({
+                "kind": "namespace", "id": 3, "type": "group", "path": "team/core",
+                "parent_id": 2,
+            }),
+            project(
+                42,
+                "alice/demo",
+                10,
+                json!({
+                    "project_members": relation(&["1", "2"]),
+                    "issues": relation(&["400"]),
+                    "labels": relation(&["7"]),
+                    "merge_requests": relation(&["87"]),
+                    "merge_request_links": relation(&["87:label:7"]),
+                }),
+            ),
+            grouped,
+            fork,
+        ];
+        fs::write(snapshot.join("capture.json"), capture.to_string()).unwrap();
+        let inventory_path = manifest.with_extension("ndjson");
+        Self::rows(inventory_path.clone(), &inventory);
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_forge-server"))
+                .args(["plan-migration", "--capture"])
+                .arg(snapshot.join("capture.json"))
+                .arg("--inventory")
+                .arg(&inventory_path)
+                .arg("--output")
+                .arg(manifest),
+        );
+    }
+}
+
+struct Target<'a> {
+    source: &'a Source,
+    root: PathBuf,
+    db: Postgres,
+}
+
+impl<'a> Target<'a> {
+    fn create(source: &'a Source, root: &Path, name: &str) -> Self {
+        let root = root.join(name);
+        fs::create_dir(&root).unwrap();
+        Self {
+            source,
+            db: Postgres::start(&root),
+            root,
+        }
+    }
+
+    fn command(&self, report: &str) -> Command {
+        let mut command = self.db.forge();
+        command
+            .args(["run-migration", "--group-owner", "alice", "--manifest"])
+            .arg(&self.source.manifest)
+            .args(["--approved-sha256", &self.source.approved, "--snapshot"])
+            .arg(&self.source.snapshot)
+            .arg("--repos")
+            .arg(self.root.join("repos"))
+            .arg("--report")
+            .arg(self.root.join(report));
+        command
+    }
+
+    fn report(&self, name: &str) -> Value {
+        serde_json::from_slice(&fs::read(self.root.join(name)).unwrap()).unwrap()
+    }
+
+    fn completes(&self, name: &str) -> Value {
+        checked(&mut self.command(name));
+        let report = self.report(name);
+        assert_eq!(report["status"], json!("verified_with_remaining_work"));
+        report
+    }
+
+    fn refuses(&self, command: &mut Command, reason: &str) -> Output {
+        let output = command.output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(stderr.contains(reason), "expected {reason:?} in {stderr}");
+        output
+    }
+
+    /// Identities, grants, content and refs. Generated issue and merge request IDs stay out: an
+    /// interrupted transaction uses up IDs, and only the source ID and the IID are preserved.
+    fn state(&self) -> String {
+        let rows = sql(
+            &self.db,
+            "SELECT 'project',api_id::text,owner,name,visibility,ready::text FROM projects
+             UNION ALL SELECT 'member',p.api_id::text,m.username,m.role,'','' FROM members m
+                 JOIN projects p ON p.id=m.project_id
+             UNION ALL SELECT 'group',full_path,kind,'','','' FROM namespaces
+             UNION ALL SELECT 'grant',n.full_path,g.username,g.access_level::text,'','' FROM group_members g
+                 JOIN namespaces n ON n.id=g.namespace_id
+             UNION ALL SELECT 'issue',p.api_id::text,x.source_issue::text,i.iid::text,i.title,i.author
+                 FROM issues i JOIN projects p ON p.id=i.project_id
+                 JOIN gitlab_issue_imports x ON x.issue_id=i.id
+             UNION ALL SELECT 'review',p.api_id::text,x.source_review::text,r.iid::text,r.title,r.author
+                 FROM reviews r JOIN projects p ON p.id=r.project_id
+                 JOIN gitlab_review_imports x ON x.review_id=r.id
+             UNION ALL SELECT 'fork',c.api_id::text,p.api_id::text,'','','' FROM project_forks f
+                 JOIN projects c ON c.id=f.project_id JOIN projects p ON p.id=f.parent_id
+             UNION ALL SELECT 'link',r.iid::text,l.name,'','','' FROM review_labels x
+                 JOIN project_labels l ON l.id=x.label_id
+                 JOIN reviews r ON r.project_id=x.project_id AND r.iid=x.review_iid
+             ORDER BY 1,2,3,4,5,6",
+        );
+        let refs: String = [42, 43, 44]
+            .iter()
+            .map(|project| {
+                let id = sql(
+                    &self.db,
+                    &format!("SELECT id FROM projects WHERE api_id={project}"),
+                );
+                let refs = checked(
+                    Command::new("git")
+                        .arg("--git-dir")
+                        .arg(self.root.join(format!("repos/{id}.git")))
+                        .args(["for-each-ref", "refs/heads", "refs/tags"]),
+                );
+                format!("{project}\n{}", String::from_utf8(refs).unwrap())
+            })
+            .collect();
+        format!("{rows}\n{refs}")
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn resumes_an_interrupted_migration_to_the_same_result() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create(root.path());
+    let control = Target::create(&source, root.path(), "a");
+    let report = control.completes("report.json");
+    let stages: Vec<_> = report["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            format!(
+                "{}:{}",
+                step["stage"].as_str().unwrap(),
+                step["subject"]["source_id"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        stages,
+        [
+            "accounts:null",
+            "groups:2",
+            "repository:42",
+            "repository:43",
+            "repository:44",
+            "project_members:42",
+            "project_members:44",
+            "labels:42",
+            "issues:42",
+            "issues:43",
+            "fork:44",
+            "merge_requests:42",
+        ]
+    );
+    let projects = report["projects"].as_array().unwrap();
+    assert!(
+        projects
+            .iter()
+            .all(|project| project["verified"] == json!(true))
+    );
+    assert_eq!(projects[1]["target_path"], json!("crew/core/lib"));
+    assert_eq!(projects[1]["remaining"][0]["record_type"], json!("wiki"));
+    assert_eq!(projects[0]["remaining"], json!([]));
+
+    // Kill the second run inside the first issue import.
+    let target = Target::create(&source, root.path(), "b");
+    checked(target.db.forge().args(["create-user", "operator"]));
+    sql(
+        &target.db,
+        "CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN PERFORM pg_sleep(60); RETURN NEW; END $$;
+         CREATE TRIGGER hold BEFORE INSERT ON gitlab_issue_imports
+         FOR EACH ROW EXECUTE FUNCTION hold()",
+    );
+    let mut child = target
+        .command("killed.json")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    wait_for(30, "the issue import", || {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "the migration ended early"
+        );
+        let waiting = "SELECT count(*) FROM pg_stat_activity WHERE wait_event='PgSleep'";
+        (sql(&target.db, waiting) == "1").then_some(())
+    });
+    child.kill().unwrap();
+    child.wait().unwrap();
+    sql(
+        &target.db,
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+         WHERE pid<>pg_backend_pid() AND datname=current_database()",
+    );
+    sql(
+        &target.db,
+        "DROP TRIGGER hold ON gitlab_issue_imports; DROP FUNCTION hold()",
+    );
+    assert_eq!(
+        sql(&target.db, "SELECT count(*) FROM migration_checkpoints"),
+        "8"
+    );
+    let report = target.completes("resumed.json");
+    let resumed = |report: &Value| {
+        let steps = report["steps"].as_array().unwrap();
+        steps
+            .iter()
+            .filter(|step| step["progress"] == "resumed")
+            .count()
+    };
+    assert_eq!(resumed(&report), 8);
+    sql(
+        &target.db,
+        "DELETE FROM namespaces WHERE full_path='operator'",
+    );
+    assert_eq!(target.state(), control.state());
+
+    let report = target.completes("again.json");
+    assert_eq!(resumed(&report), 12);
+    assert_eq!(target.state(), control.state());
+
+    let (app, base) = serve(target.db.forge(), &target.root);
+    let token = checked(target.db.forge().args(["rotate-token", "alice"]));
+    let token = String::from_utf8(token).unwrap();
+    let alice = GitAccount::with_token(&target.root, &base, "alice", token.trim());
+    let api = Api::new(&base, &alice);
+    for (id, path) in [(42, "alice%2Fdemo"), (43, "crew%2Fcore%2Flib")] {
+        let project = api.get(&format!("/api/v4/projects/{id}"));
+        assert_eq!(project["id"], json!(id));
+        assert_eq!(
+            api.get(&format!("/api/v4/projects/{path}"))["id"],
+            json!(id)
+        );
+        let url = project["http_url_to_repo"].as_str().unwrap();
+        let refs = checked(alice.git(&target.root).args(["ls-remote", url, "main"]));
+        assert!(!refs.is_empty());
+    }
+    let created = api.post("/api/v4/projects", json!({"name": "next"}));
+    assert_eq!(
+        created["id"],
+        json!(45),
+        "the next ID follows the reserved ones"
+    );
+    target.refuses(&mut target.command("live.json"), "database is busy");
+    drop(app);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn refuses_to_resume_on_changed_inputs_or_targets() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create(root.path());
+    let target = Target::create(&source, root.path(), "a");
+    target.completes("report.json");
+    target.refuses(&mut target.command("report.json"), "already exists");
+    let mut attempt = 0;
+    let mut refuses = |reason: &str| {
+        attempt += 1;
+        let name = format!("refused-{attempt}.json");
+        target.refuses(&mut target.command(&name), reason);
+        assert_eq!(target.report(&name)["status"], json!("incomplete"));
+    };
+
+    sql(
+        &target.db,
+        "UPDATE members SET role='maintainer' WHERE username='bob'",
+    );
+    refuses("ProjectMembers records of project 42 are Changed");
+    sql(
+        &target.db,
+        "UPDATE members SET role='writer' WHERE username='bob'",
+    );
+    sql(&target.db, "UPDATE issues SET title='edited'");
+    refuses("Issues records of project 42 are Changed");
+    sql(
+        &target.db,
+        "UPDATE issues i SET title='Issue '||r.source_issue FROM gitlab_issue_imports r
+         WHERE r.issue_id=i.id",
+    );
+    let repository = sql(&target.db, "SELECT id FROM projects WHERE api_id=44");
+    let repository = target.root.join(format!("repos/{repository}.git"));
+    let git = |args: &[&str]| {
+        checked(
+            Command::new("git")
+                .arg("--git-dir")
+                .arg(&repository)
+                .args(args),
+        );
+    };
+    git(&["update-ref", "refs/heads/extra", "refs/heads/main"]);
+    refuses("the repository of project 44 changed");
+    git(&["update-ref", "-d", "refs/heads/extra"]);
+
+    let labels = source.snapshot.join("projects/42/tree/labels.ndjson");
+    let original = fs::read_to_string(&labels).unwrap();
+    fs::write(&labels, original.replace("bug", "gub")).unwrap();
+    refuses("changed since the manifest was approved");
+    fs::write(&labels, original).unwrap();
+    let unlisted = source.snapshot.join("projects/42/tree/releases.ndjson");
+    fs::write(&unlisted, "").unwrap();
+    refuses("is not listed in the approved manifest");
+    fs::remove_file(&unlisted).unwrap();
+
+    let altered = |from: &str, to: &str| {
+        let original = target.command("altered.json");
+        let mut command = target.db.forge();
+        command.args(
+            original
+                .get_args()
+                .map(|argument| argument.to_str().unwrap().replace(from, to)),
+        );
+        command
+    };
+    let storage = target.root.join("repos").display().to_string();
+    let other = root.path().join("other-repos").display().to_string();
+    let mut wrong_storage = altered(&storage, &other);
+    let mut wrong_digest = altered(&source.approved, &"0".repeat(64));
+    target.refuses(
+        &mut wrong_storage,
+        "started with a different repository storage",
+    );
+    target.refuses(&mut wrong_digest, "differs from the approved digest");
+    target.completes("restored.json");
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn stops_on_an_occupied_project_id_and_prints_a_plan_offline() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create(root.path());
+    let target = Target::create(&source, root.path(), "a");
+    checked(target.db.forge().args(["create-user", "local"]));
+    sql(
+        &target.db,
+        "INSERT INTO projects(id,owner,name,default_branch,api_id) OVERRIDING SYSTEM VALUE
+         VALUES(gen_random_uuid(),'local','taken','main',43)",
+    );
+    target.refuses(
+        &mut target.command("report.json"),
+        "source project ID is already in use",
+    );
+    let report = target.report("report.json");
+    let failed: Vec<_> = report["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|step| step["progress"] == "failed")
+        .map(|step| step["subject"]["source_id"].clone())
+        .collect();
+    assert_eq!(failed, [json!(43)]);
+    assert_eq!(
+        sql(&target.db, "SELECT name FROM projects WHERE api_id=43"),
+        "taken"
+    );
+
+    let plan = checked(
+        Command::new(env!("CARGO_BIN_EXE_forge-server"))
+            .env_remove("DATABASE_URL")
+            .args(["run-migration", "--plan", "--manifest"])
+            .arg(&source.manifest)
+            .args(["--approved-sha256", &source.approved, "--snapshot"])
+            .arg(&source.snapshot),
+    );
+    let plan: Value = serde_json::from_slice(&plan).unwrap();
+    assert_eq!(plan.as_array().unwrap().len(), 12);
+}

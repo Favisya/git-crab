@@ -33,6 +33,7 @@ mod lfs;
 mod membership;
 mod merge_method;
 mod migration_plan;
+mod migration_run;
 mod namespaces;
 mod navigation;
 mod oauth;
@@ -161,6 +162,8 @@ enum Command {
     PrepareExportRelation(import_identities::Options),
     /// Check a frozen CE snapshot and write a migration manifest without opening a database.
     PlanMigration(migration_plan::Options),
+    /// Import the projects of an approved manifest into an offline target, or resume after a stop.
+    RunMigration(migration_run::Options),
     /// Import project milestones with original issue-tracker numbers and dates.
     ImportMilestones(import_export::Options),
     /// Import non-confidential project issues, comments and mapped metadata.
@@ -280,6 +283,11 @@ enum Command {
 }
 
 impl Command {
+    /// Parse a command that the coordinator builds, with the same validation as the command line.
+    fn from_arguments(arguments: Vec<std::ffi::OsString>) -> Result<Self> {
+        Ok(Args::try_parse_from(arguments)?.command)
+    }
+
     /// Every command states here whether it may change the target schema.
     /// Keep the match exhaustive so that a new command cannot skip the decision.
     fn schema_access(&self) -> schema::Access {
@@ -299,6 +307,7 @@ impl Command {
             | Self::Restore { .. }
             | Self::VerifyBackup { .. }
             | Self::VerifyCeAssets { .. }
+            | Self::PlanMigration(_)
             | Self::PrepareExportRelation(_) => Unmanaged,
             Self::CreateUser { .. }
             | Self::GrantInstanceAdmin { .. }
@@ -331,6 +340,7 @@ impl Command {
             | Self::ImportLabels(_)
             | Self::ImportMilestones(_)
             | Self::ImportIssues(_)
+            | Self::RunMigration(_)
             | Self::Serve { .. } => Migrate,
         }
     }
@@ -363,6 +373,46 @@ struct App {
     registry_api_url: Option<url::Url>,
     stock_ce_assets: Option<Arc<stock_ce_assets::Assets>>,
     gravatar_enabled: bool,
+}
+
+/// Run one importer or export audit. The caller has prepared the schema and holds the lease.
+async fn run_import(db: &PgPool, command: Command) -> Result<()> {
+    match command {
+        Command::AuditProjectExport(options) => import_inventory::run(db, options).await,
+        Command::ImportAccounts(options) => import_accounts::run(db, options).await,
+        Command::ImportSshKeys(options) => import_ssh_keys::run(db, options).await,
+        Command::ImportDeployKeys(options) => import_deploy_keys::run(db, options).await,
+        Command::ImportProjectWebhooks(options) => v4::webhooks::import::run(db, options).await,
+        Command::ImportProtectedBranches(options) => {
+            protection::import_deploy_rules::run(db, options).await
+        }
+        Command::ImportUploads(options) => v4::uploads::import::run(db, options).await,
+        Command::ImportWiki(options) => v4::wiki::import::run(db, options).await,
+        Command::ImportSnippet(options) => v4::snippets::import::run(db, options).await,
+        Command::ImportRepository(options) => import::run(db, options).await,
+        Command::ImportProjectPolicies(options) => import_project_policies::run(db, options).await,
+        Command::ImportCiVariables(options) => v4::ci_variables::import::run(db, options).await,
+        Command::ImportSecureFiles(options) => v4::secure_files::import::run(db, options).await,
+        Command::ImportCiHistory(options) => import_ci_history::run(db, options).await,
+        Command::ImportCiSchedules(options) => {
+            v4::pipeline_schedules::import::run(db, options).await
+        }
+        Command::ImportGenericPackages(options) => {
+            v4::import_packages::run(db, options, "generic").await
+        }
+        Command::ImportNpmPackages(options) => v4::import_packages::run(db, options, "npm").await,
+        Command::ImportMergeSettings(options) => import_merge_settings::run(db, options).await,
+        Command::ImportProjectMembers(options) => import_members::project(db, options).await,
+        Command::ImportForks(options) => import_forks::run(db, options).await,
+        Command::ImportGroups(options) => import_groups::run(db, options).await,
+        Command::ImportReleases(options) => v4::import_releases::run(db, options).await,
+        Command::ImportMergeRequests(options) => import_reviews::run(db, options).await,
+        Command::ImportIssues(options) => import_issues::run(db, options).await,
+        Command::ImportMilestones(options) => import_milestones::run(db, options).await,
+        Command::ImportLabels(options) => import_labels::run(db, options).await,
+        Command::ImportLfs(options) => lfs::import::run(db, options).await,
+        _ => anyhow::bail!("expected an import command"),
+    }
 }
 
 fn main() -> Result<()> {
@@ -399,6 +449,11 @@ async fn run() -> Result<()> {
     }
     if let Command::PlanMigration(options) = &args.command {
         return migration_plan::run(options);
+    }
+    if let Command::RunMigration(options) = &args.command
+        && options.plan_only()
+    {
+        return migration_run::plan(options);
     }
     let stock_ce_assets = match &args.command {
         Command::VerifyCeAssets { directory } => {
@@ -452,6 +507,7 @@ async fn run() -> Result<()> {
                 | Command::ImportProtectedBranches(_)
                 | Command::ImportCiHistory(_)
                 | Command::ImportProjectWebhooks(_)
+                | Command::RunMigration(_)
         );
     let rotation = matches!(&args.command, Command::RotateCiVariableKey { .. });
     let mut lease = backup::lease(&db, maintenance || offline_import || rotation).await?;
@@ -476,13 +532,6 @@ async fn run() -> Result<()> {
         Command::SetCommitEmail { username, email } => {
             commit_identity::set_email(&db, &username, email).await?
         }
-        Command::ImportAccounts(options) => import_accounts::run(&db, options).await?,
-        Command::ImportSshKeys(options) => import_ssh_keys::run(&db, options).await?,
-        Command::ImportDeployKeys(options) => import_deploy_keys::run(&db, options).await?,
-        Command::ImportProjectWebhooks(options) => v4::webhooks::import::run(&db, options).await?,
-        Command::ImportProtectedBranches(options) => {
-            protection::import_deploy_rules::run(&db, options).await?
-        }
         Command::ExpireMembers => println!(
             "Removed {} expired memberships.",
             membership::prune(&db).await?
@@ -491,38 +540,8 @@ async fn run() -> Result<()> {
         Command::RotateCiVariableKey { repos, resume } => {
             ci::secrets::rotate::run(&db, &repos, resume).await?
         }
-        Command::ImportUploads(options) => v4::uploads::import::run(&db, options).await?,
-        Command::ImportWiki(options) => v4::wiki::import::run(&db, options).await?,
-        Command::ImportSnippet(options) => v4::snippets::import::run(&db, options).await?,
-        Command::ImportRepository(options) => import::run(&db, options).await?,
-        Command::ImportProjectPolicies(options) => {
-            import_project_policies::run(&db, options).await?
-        }
-        Command::ImportCiVariables(options) => v4::ci_variables::import::run(&db, options).await?,
-        Command::ImportSecureFiles(options) => v4::secure_files::import::run(&db, options).await?,
-        Command::ImportCiHistory(options) => import_ci_history::run(&db, options).await?,
-        Command::ImportCiSchedules(options) => {
-            v4::pipeline_schedules::import::run(&db, options).await?
-        }
-        Command::ImportGenericPackages(options) => {
-            v4::import_packages::run(&db, options, "generic").await?
-        }
-        Command::ImportNpmPackages(options) => {
-            v4::import_packages::run(&db, options, "npm").await?
-        }
-        Command::ImportMergeSettings(options) => import_merge_settings::run(&db, options).await?,
-        Command::ImportProjectMembers(options) => import_members::project(&db, options).await?,
-        Command::ImportForks(options) => import_forks::run(&db, options).await?,
-        Command::ImportGroups(options) => import_groups::run(&db, options).await?,
-        Command::ImportReleases(options) => v4::import_releases::run(&db, options).await?,
-        Command::ImportMergeRequests(options) => import_reviews::run(&db, options).await?,
-        Command::ImportIssues(options) => import_issues::run(&db, options).await?,
-        Command::ImportMilestones(options) => import_milestones::run(&db, options).await?,
-        Command::AuditProjectExport(_)
-        | Command::PlanMigration(_)
-        | Command::PrepareExportRelation(_) => unreachable!(),
-        Command::ImportLabels(options) => import_labels::run(&db, options).await?,
-        Command::ImportLfs(options) => lfs::import::run(&db, options).await?,
+        Command::RunMigration(options) => migration_run::run(&db, options).await?,
+        Command::PlanMigration(_) | Command::PrepareExportRelation(_) => unreachable!(),
         Command::CheckLfs { owner, name, repos } => {
             lfs::audit::run(&db, &repos, &owner, &name).await?;
         }
@@ -936,6 +955,7 @@ async fn run() -> Result<()> {
                 result=backup::monitor_lease(&mut lease)=>result?,
             }
         }
+        import => run_import(&db, import).await?,
     }
     Ok(())
 }

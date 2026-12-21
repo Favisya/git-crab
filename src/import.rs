@@ -426,6 +426,17 @@ pub(crate) async fn copy_refs(
 }
 
 pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
+    execute(db, options).await.map(drop)
+}
+
+/// Check the source without writing to the target and return the digest that pins the import.
+pub(crate) async fn preview(db: &PgPool, options: RepositoryOptions) -> Result<String> {
+    ensure!(options.dry_run, "a preview requires --dry-run");
+    Ok(HEXLOWER.encode(&execute(db, options).await?))
+}
+
+/// Returns the digest of the imported or checked snapshot.
+async fn execute(db: &PgPool, options: RepositoryOptions) -> Result<Vec<u8>> {
     let RepositoryOptions {
         owner,
         name,
@@ -472,7 +483,8 @@ pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
         let pin = expect_snapshot
             .as_ref()
             .context("verification requires the SHA-256 from the import plan")?;
-        return verify_target(db, &storage, owner, name, pin, policy, identity).await;
+        verify_target(db, &storage, owner, name, pin, policy, identity).await?;
+        return Ok(pin.to_vec());
     }
     let original_source = source
         .context("import requires a source repository")?
@@ -530,7 +542,7 @@ pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
             verify_published(&storage, project.id).await?;
             if !dry_run {
                 println!("Already imported {owner}/{name} (ID {})", project.api_id);
-                return Ok(());
+                return Ok(digest);
             }
         }
     }
@@ -570,7 +582,7 @@ pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
             }
         };
         staged.report(action, owner, name, &digest, identity);
-        return Ok(());
+        return Ok(digest);
     }
 
     // Persist the reservation before publishing files. A retry can recover after the rename.
@@ -621,7 +633,7 @@ pub async fn run(db: &PgPool, options: RepositoryOptions) -> Result<()> {
         "Imported {owner}/{name} (ID {}, {} refs, default branch {})",
         project.api_id, staged.references, staged.branch
     );
-    Ok(())
+    Ok(digest)
 }
 
 #[cfg(test)]

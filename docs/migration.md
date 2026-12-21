@@ -413,6 +413,34 @@ Add `--projects` with the mapping you used for fork merge requests. Read `reconc
 
 The report holds counts, reasons and digests without titles or user names. `--details` creates a new file readable only by you with source and target IDs, target IIDs and a content digest for each record. Keep it in the private migration directory. The check compares content, authors, dates, who closed an issue, draft and squash flags, the source project of fork merge requests, note visibility, release assets and links to labels and milestones. A record with an extra link counts as `changed`, a missing link as `locally_deleted`. Compare assignees, thread resolution and diff positions by hand. Also check whether an open merge request was merged or closed on the target, because Git stores that state.
 
+### Run the project imports together
+
+`run-migration` takes the manifest that you approved, runs the importers above in dependency order and resumes after an interruption. It covers accounts, groups, repositories with their source project IDs, direct members, labels, milestones, issues, releases, fork links and merge requests. Stop GitCrab first. The command holds the exclusive database lease and refuses a live target.
+
+Place the inputs in the snapshot directory and list each one in `capture.json` before you run `plan-migration`. The command reads only listed files with matching digests.
+
+| Path in the snapshot | Content |
+| --- | --- |
+| `accounts.ndjson` | Output of `scripts/export-accounts.sql` |
+| `existing-accounts.tsv` | Optional mapping of source user IDs to existing local accounts |
+| `groups/ROOT_ID/` | `tree/groups` from the export of each top-level group |
+| `projects/PROJECT_ID/project.bundle` | Repository bundle with a HEAD |
+| `projects/PROJECT_ID/tree/` | `tree/project` from the project export, with IDs restored by `prepare-export-relation` |
+
+```sh
+approved=$(sha256sum < migration-manifest.json | cut -d' ' -f1)
+gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$approved" \
+  --snapshot ./snapshot --repos ./repositories --group-owner alice --plan
+gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$approved" \
+  --snapshot ./snapshot --repos ./repositories --group-owner alice --report run-1.json
+```
+
+`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records or direct memberships. Changes to group memberships are not checked.
+
+At the end it runs the [strict check](#check-that-nothing-was-lost) for each project and requires private visibility. The report lists `remaining` work per project, such as LFS files, packages, CI history and webhooks. Import those with the commands in this guide. The status `verified` means that nothing remains and you can start the cutover rehearsal. The command never changes visibility, DNS or traffic.
+
+Project IDs, IIDs and paths from the manifest are preserved. Issues and merge requests get new global IDs. Use the receipts or `--details` to map them. A fork link needs the fork owner's access to the parent project. A merge request from a fork needs the target owner's access to the fork.
+
 ## Import CI history
 
 Use a private, writable target project with its source ID preserved and a matching repository import record. Import accounts with the same `--source-instance`. Keep GitCrab offline and finish this step before creating new pipelines in the project.

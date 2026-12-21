@@ -1,5 +1,5 @@
 mod manifest;
-mod strict;
+pub(crate) mod strict;
 
 use crate::import_export::read_rows;
 use anyhow::{Context, Result, ensure};
