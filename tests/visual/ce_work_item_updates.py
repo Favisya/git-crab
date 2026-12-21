@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
-from ce_native_branch import ce_browser, test_instance
+from ce_native_branch import ce_browser, ce_tools, test_instance
 from fixture import api
 
 PIN = '1d622aeef067af01274e9569ac3760c8c15c7e1d'
@@ -127,14 +127,10 @@ def exercise(args, owner, guest):
             events = [(event['state'], event['user']['username'])
                       for event in api(owner, issue_api + '/resource_state_events')]
             assert sorted(events) == [('closed', owner['username']), ('reopened', owner['username'])], events
-            validator = Path(__file__).resolve().parents[1] / 'compat' / 'schemas.rb'
             cases = [{'route': issue_api, 'schema': ISSUE_SCHEMA, 'http': 200, 'body': item}
                      for item in (record, closed, reopened)]
-            checked = subprocess.run(
-                [os.environ.get('RUBY', 'ruby'), validator, args.upstream / SCHEMA_DIR],
-                input=json.dumps(cases), capture_output=True, text=True, check=True,
-            )
-            assert all(not check['errors'] for check in json.loads(checked.stdout))
+            checked = ce_tools.validate_schemas(args.upstream / SCHEMA_DIR, cases)
+            assert all(not check['errors'] for check in checked)
             notes = [note['body'] for note in api(owner, issue_api + '/notes') if note['system']]
             assert len(notes) == 2 and notes[0] == 'changed the description' and 'changed title from' in notes[1], notes
         finally:

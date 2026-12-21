@@ -4,11 +4,13 @@ set -euo pipefail
 umask 077
 : "${CE_CHECKOUT:?pinned GitLab FOSS source}"
 pin=1d622aeef067af01274e9569ac3760c8c15c7e1d
+bash tools/e8/require-ce.sh
+hooks=$PWD/tools/ce/qa/qa_hooks.rb
 mode=upstream_qa
 setup=()
 if [[ ${E8_QA_PRELOAD_USER:-0} == 1 ]]; then
     mode=upstream_qa_with_preload
-    setup=(--require "$PWD/tests/compat/qa_preload_user.rb")
+    setup=(--require "$PWD/tools/ce/qa/qa_preload_user.rb")
 fi
 if [[ ${1:-} == --versions ]]; then
     # Check prerequisites before starting a workload or fencing a database.
@@ -89,7 +91,6 @@ mkdir -p "$HOME/.pki/nssdb"
 certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"
 certutil -A -d "sql:$HOME/.pki/nssdb" -t 'C,,' -n e8 -i "$E7_CA"
 
-hooks=$PWD/tools/e8/qa_hooks.rb
 export E8_QA_STARTS=$work/starts.jsonl
 : > "$E8_QA_STARTS"
 log=$E7_ROOT/qa.log

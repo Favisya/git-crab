@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from run import HERE, PIN, api, git, server, smoke
+from run import PIN, ce_tools, api, git, server, smoke
 
 
 SPECS = [
@@ -68,6 +68,7 @@ SUITES = {
 
 
 def main(args):
+    initialization = ["--require", str(ce_tools.require("qa/qa_preload_user.rb"))] if args.preload_user else []
     checkout = args.upstream.resolve()
     assert git(checkout, "rev-parse", "HEAD") == PIN, "expected GitLab FOSS CE 19.6.2"
     specs, expected_examples = SUITES[args.suite]
@@ -117,7 +118,6 @@ def main(args):
         tmp.mkdir(exist_ok=True)
         with (tmp/".forge-qa.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            initialization = ["--require", str(HERE / "qa_preload_user.rb")] if args.preload_user else []
             command = [ruby, bundle, "exec", "ruby", "bin/qa", "Test::Instance::All", base, "--", *initialization, *specs]
             result = subprocess.run(command, cwd=qa, env=env, text=True, errors="replace",
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)

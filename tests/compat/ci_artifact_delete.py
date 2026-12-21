@@ -6,7 +6,6 @@ import json
 from math import ceil
 from pathlib import Path
 from random import Random
-import subprocess
 from time import perf_counter
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -15,7 +14,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from ci_rules import run_job
-from run import HERE, PIN, api, git, disposable_server, smoke
+from run import PIN, ce_tools, api, git, disposable_server, smoke
 
 JOB_SCHEMA = 'public_api/v4/job.json'
 SCHEMA_ROOT = 'spec/fixtures/api/schemas'
@@ -172,11 +171,7 @@ produce:
         assert not after.get('artifacts_file')
         assert all(row['file_type'] not in ('archive', 'metadata') for row in after['artifacts'])
         cases = [{'route': job_path, 'schema': JOB_SCHEMA, 'http': 200, 'body': after}]
-        validation = subprocess.run(
-            [env.get('RUBY', 'ruby'), HERE/'schemas.rb', args.upstream/SCHEMA_ROOT],
-            env=env, input=json.dumps(cases), text=True, capture_output=True, check=True,
-        )
-        check, = json.loads(validation.stdout)
+        check, = ce_tools.validate_schemas(args.upstream / SCHEMA_ROOT, cases, env)
         assert not check['errors'], check['errors']
         assert smoke.api(base, '/api/v4' + job_path + '/trace', 'Bearer ' + token) == (200, trace)
         call(archive_path, 'DELETE', expected=204)
@@ -214,7 +209,7 @@ if __name__ == '__main__':
     parser.add_argument('--base')
     parser.add_argument('--project', help='Disposable private CE project')
     parser.add_argument('--runner', type=Path, required=True)
-    parser.add_argument('--upstream', type=Path, required=True)
+    parser.add_argument('--upstream', type=ce_tools.schema_checkout, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--samples', type=int, default=0, help='Measure sequential GETs per variant after five warm-ups')
     args = parser.parse_args()

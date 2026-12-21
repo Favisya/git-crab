@@ -260,11 +260,11 @@ REST uses local event IDs. Map old event URLs and check ordering for equal times
 
 ### External merge request diffs
 
-Freeze writes to the synthetic project. Capture `merge_requests.ndjson` and export the external versions from the same snapshot on CE, with read access to its database and diff storage. Use a new output directory.
+Fetch the [CE helpers](../tests/compat/README.md#set-up-the-ce-helpers) and make the exporter available on the CE host. Freeze writes to the synthetic project. Capture `merge_requests.ndjson` and export the external versions from the same snapshot on CE, with read access to its database and diff storage. Use a new output directory.
 
 ```sh
 FORGE_SOURCE_PROJECT_ID=42 FORGE_EXTERNAL_DIFF_DIR=/path/to/external-diffs \
-  gitlab-rails runner /path/to/git-crab/scripts/export-project-external-diffs.rb
+  gitlab-rails runner /path/to/git-crab/tools/ce/migration/export-project-external-diffs.rb
 ```
 
 Copy `external-diffs.ndjson` and all `external-diff-*.bin` files together. The exporter accepts up to 8 MiB per external diff. Prepare the repositories and user map. For forked reviews, map source project IDs to GitCrab namespace/project paths in `projects.tsv`. The actor needs Owner access to the target and read access to the mapped sources.

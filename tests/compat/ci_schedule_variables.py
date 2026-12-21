@@ -2,13 +2,12 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 import time
 from urllib.parse import quote
 from uuid import uuid4
 
 from ci_rules import run_job
-from run import HERE, PIN, api, git, disposable_server, smoke
+from run import PIN, ce_tools, api, git, disposable_server, smoke
 
 
 def exercise(root, env, base, username, token, args):
@@ -110,9 +109,7 @@ scheduled:
         schema = 'pipeline_schedule_variable.json'
         cases = [{'route': 'schedule-variable', 'schema': schema, 'http': 200, 'body': value}
                  for value in (created, uploaded, edited, removed)]
-        result = subprocess.run([env.get('RUBY', 'ruby'), HERE/'schemas.rb', args.upstream/'spec/fixtures/api/schemas'],
-                                env=env, input=json.dumps(cases), text=True, capture_output=True, check=True)
-        checks = json.loads(result.stdout)
+        checks = ce_tools.validate_schemas(args.upstream / 'spec/fixtures/api/schemas', cases, env)
         assert len(checks) == len(cases) and all(not row['errors'] for row in checks), checks
         report = {'crud_and_duplicate_rejection': True, 'developer_cannot_read_or_change_owner_variables': True,
                   'variables_select_job_at_creation': True, 'runner_uses_current_text_and_file': True,
@@ -139,7 +136,7 @@ if __name__ == '__main__':
     parser.add_argument('--base')
     parser.add_argument('--project', help='Disposable private CE fixture')
     parser.add_argument('--runner', required=True, type=Path)
-    parser.add_argument('--upstream', required=True, type=Path)
+    parser.add_argument('--upstream', required=True, type=ce_tools.schema_checkout)
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if args.base and not args.project:

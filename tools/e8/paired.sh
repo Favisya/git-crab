@@ -4,6 +4,7 @@
 set -euo pipefail
 umask 077
 source tools/e8/exchange.sh
+bash tools/e8/require-ce.sh
 : "${E8_LAB:?fresh private directory outside the repository}" "${E7_CE_CONTAINER:?}" "${E8_DISPOSABLE_CE_ID:?}"
 : "${E7_CE_CREDS:?four confirmed fixture users}" "${E8_CI_EXE:?}" "${E8_EXE:?}"
 [[ $E8_LAB =~ ^/[a-zA-Z0-9._/-]+$ && ! -L $E8_LAB && ${#E8_LAB} -lt 65 ]]

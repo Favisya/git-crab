@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from uuid import uuid4
 
-from run import HERE, PIN, git, server, smoke
+from run import PIN, ce_tools, git, server, smoke
 
 
 def exercise(root, env, base, token, local, upstream, output):
@@ -58,9 +58,7 @@ def exercise(root, env, base, token, local, upstream, output):
             relative="spec/fixtures/api/schemas/public_api/v4/runner.json"
             assert git(checkout,"rev-parse","HEAD")==PIN and not git(checkout,"diff","HEAD","--",relative)
             case={"schema":"public_api/v4/runner.json","route":"/projects/:id/runners (one entry)","http":200,"body":entity}
-            result=subprocess.run([env.get("RUBY","ruby"),str(HERE/"schemas.rb"),str(checkout/"spec/fixtures/api/schemas")],
-                      input=json.dumps([case]),env=env,text=True,capture_output=True,check=True)
-            validation=json.loads(result.stdout)[0]
+            validation, = ce_tools.validate_schemas(checkout / "spec/fixtures/api/schemas", [case], env)
             print("Original runner schema:",len(validation["errors"]),"differences")
             if output:
                 output.write_text(json.dumps({"upstream":PIN,"schema_check":validation,"response_keys":sorted(entity)},indent=2)+"\n")
@@ -77,7 +75,7 @@ def exercise(root, env, base, token, local, upstream, output):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base",help="Disposable CE server. Set QA_USERNAME and QA_TOKEN with API/runner permissions.")
-    parser.add_argument("--upstream",type=Path,help="Validate an actual runner against the pinned FOSS schema.")
+    parser.add_argument("--upstream",type=ce_tools.schema_checkout,help="Validate an actual runner against the pinned FOSS schema.")
     parser.add_argument("--output",type=Path,help="Record schema differences separately from the functional test.")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="runner-registration-") as d:

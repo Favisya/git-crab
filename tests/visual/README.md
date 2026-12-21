@@ -2,6 +2,8 @@
 
 Run from the GitCrab root. Use the [CE 19.6.2 reference](../../docs/ce-web.md), a [GitCrab test instance](../../README.md), Git, Python with Playwright, Pillow and NumPy, and one Chromium build with the same fonts. Set `CHROMIUM` to its executable or use Playwright's Chromium.
 
+For the Gitaly lab or REST schema validation, [initialize the CE helpers](../compat/README.md#set-up-the-ce-helpers) first. Screenshot comparisons run independently.
+
 Use matching disposable accounts with the same username and display name. Set `OUT` to a new private directory outside the checkout and `FORGE_REVISION` to the full commit ID running on GitCrab. Store the account details in `$OUT/ce.json` and `$OUT/forge.json`. Each file needs `base`, `username`, `password` and `token` with API and Git write permissions. Keep the configuration, accessibility snapshots and screenshots private.
 
 ## Seed a project and compare screenshots

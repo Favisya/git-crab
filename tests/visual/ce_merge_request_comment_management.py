@@ -5,7 +5,6 @@ from hashlib import sha1
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -14,7 +13,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 from ce_merge_request_comments import NOTE_SCHEMA, fill_editor, merge_request_fixture, write_response
-from ce_native_branch import ce_browser, test_instance
+from ce_native_branch import ce_browser, ce_tools, test_instance
 from ce_work_item_updates import PIN, SCHEMA_DIR
 from fixture import api, git
 
@@ -179,17 +178,14 @@ def exercise(args, author, peer):
                     updated_discussion = api(author, merge_api + f"/discussions/{thread['id']}")
                     assert [entry['id'] for entry in updated_discussion['notes']] == [parent['id'], target_id]
 
-                validator = Path(__file__).resolve().parents[1] / 'compat' / 'schemas.rb'
-                validated = subprocess.run(
-                    [os.environ.get('RUBY', 'ruby'), validator, args.upstream / SCHEMA_DIR],
-                    input=json.dumps([{'route': target_path, 'schema': NOTE_SCHEMA, 'http': 200, 'body': [saved]}]),
-                    capture_output=True, text=True, check=True,
-                )
+                validated = ce_tools.validate_schemas(args.upstream / SCHEMA_DIR, [
+                    {'route': target_path, 'schema': NOTE_SCHEMA, 'http': 200, 'body': [saved]}
+                ])
                 expected = {
                     f'object property at `/0/{field}` is a disallowed additional property'
                     for field in ('commit_id', 'position', 'suggestions')
                 } if args.diff else set()
-                assert set(json.loads(validated.stdout)[0]['errors']) == expected, validated.stdout
+                assert set(validated[0]['errors']) == expected, validated
 
                 reporter_context = ce_browser.browser_context(browser, base, 'desktop', port)
                 cleanup.callback(reporter_context.close)

@@ -1,6 +1,6 @@
 # Recover E8 Forge data on CE 19.6.2
 
-Use this converter only for the synthetic [E8 exchange](../exchange.md).
+[Initialize the CE helpers](../../../tests/compat/README.md#set-up-the-ce-helpers) before preparing the destination. Use this converter only for the synthetic [E8 exchange](../exchange.md).
 Version 1 accepts the round A shape in [shape.v1](shape.v1), SQLx migration
 284 through 301, the private E7 projects and the loopback integration. It requires the
 Forge SQL dump and matching archive from the same fenced run. It reads no

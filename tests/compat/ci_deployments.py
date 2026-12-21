@@ -2,13 +2,12 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 import time
 from urllib.parse import urlencode
 from uuid import uuid4
 
 from ci_rules import run_job
-from run import HERE, PIN, api, git, disposable_server, smoke
+from run import PIN, ce_tools, api, git, disposable_server, smoke
 
 SCHEMAS = 'spec/fixtures/api/schemas'
 
@@ -233,9 +232,8 @@ stop:
         call(external_path, 'DELETE', expected=204)
         call(external_path, expected=404)
         assert [row['id'] for row in history(environment=external_name)] == [newer['id']]
-        check = subprocess.run([env.get('RUBY', 'ruby'), HERE / 'schemas.rb', args.upstream / SCHEMAS],
-                               input=json.dumps(contracts), text=True, check=True, stdout=subprocess.PIPE)
-        errors = [item for item in json.loads(check.stdout) if item['errors']]
+        check = ce_tools.validate_schemas(args.upstream / SCHEMAS, contracts, env)
+        errors = [item for item in check if item['errors']]
         # The pinned CE schema omits failure_reason from the nested job despite
         # including it in the original endpoint response.
         assert errors == [{
@@ -264,7 +262,7 @@ stop:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base')
-    parser.add_argument('--upstream', type=Path, required=True)
+    parser.add_argument('--upstream', type=ce_tools.schema_checkout, required=True)
     parser.add_argument('--runner', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()

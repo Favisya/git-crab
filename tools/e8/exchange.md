@@ -6,6 +6,8 @@ Run this on an isolated Linux test machine. Use only a **disposable, entirely sy
 
 ## Set up the lab
 
+Fetch the [CE helpers](../../tests/compat/README.md#set-up-the-ce-helpers) with `git submodule update --init tools/ce` before stopping any services.
+
 Export `CE_CHECKOUT` and point `E8_GRAPHQL_MODULE` at the directory containing GraphQL.js 16.11.0. The default is `$CE_CHECKOUT/node_modules/graphql`. Both rounds run the [pinned server queries](project-queries.json) with the project owner and an outsider. The client expands fragments from the CE git objects and drops client-only selections through the same loader as the schema inventory. It checks each document digest, compares selected private data with the fixture or REST response, then verifies the exact outsider response. Only statuses, verdicts and document digests enter the report. A missing client or a changed document fails its checks.
 
 
