@@ -272,13 +272,12 @@ fn imports_live_reviews_for_exact_branch_history_with_lock_retries_and_restore()
     checked(&mut command);
     let uuid = sql("SELECT id FROM projects WHERE name='reviews'");
     let repo_dir = root.join("repos").join(format!("{uuid}.git"));
-    // After a push returns, the server records its event and later measures the repository.
-    // Both hold the repository lock, during which imports are rejected as busy.
+    // After a push returns, the server still records its event and holds the
+    // repository lock meanwhile, during which imports are rejected as busy.
     let settle = |oid: &str| {
         let last = "SELECT new_oid FROM push_events WHERE branch='topic'
                     ORDER BY created_at DESC LIMIT 1";
         wait_for(30, "the push event", || (sql(last) == oid).then_some(()));
-        sql("DELETE FROM project_repository_tasks");
         let dir = fs::File::open(&repo_dir).unwrap();
         wait_for(10, "the repository lock to be released", || {
             dir.try_lock().ok()
