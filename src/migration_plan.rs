@@ -1,0 +1,184 @@
+//! Turns an operator-supplied CE snapshot into a reviewed migration manifest.
+//! Reads local files only. It never opens a database or the repository storage.
+
+mod capture;
+mod inventory;
+mod manifest;
+mod support;
+
+use anyhow::{Context, Result, ensure};
+use capture::Capture;
+use inventory::Inventory;
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    fs::OpenOptions,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(clap::Args)]
+pub(crate) struct Options {
+    /// Snapshot description (capture.json). Listed files are relative to its directory.
+    #[arg(long)]
+    capture: PathBuf,
+    /// NDJSON inventory of namespaces and projects taken from the same snapshot.
+    #[arg(long)]
+    inventory: PathBuf,
+    /// New private manifest file. Written only if nothing blocks the plan.
+    #[arg(long)]
+    output: PathBuf,
+    /// New private JSON report with paths and source IDs for every finding.
+    #[arg(long)]
+    details: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Severity {
+    NeedsAction,
+    Blocked,
+}
+
+/// One reason to stop or to act before the migration.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(crate) struct Finding {
+    pub severity: Severity,
+    pub code: &'static str,
+    /// Private: names the store, path or source ID.
+    pub subject: String,
+    pub action: &'static str,
+}
+
+#[derive(Default)]
+pub(crate) struct Findings(Vec<Finding>);
+
+impl Findings {
+    pub fn blocked(&mut self, code: &'static str, subject: impl ToString, action: &'static str) {
+        self.push(Severity::Blocked, code, subject, action);
+    }
+
+    pub fn needs_action(
+        &mut self,
+        code: &'static str,
+        subject: impl ToString,
+        action: &'static str,
+    ) {
+        self.push(Severity::NeedsAction, code, subject, action);
+    }
+
+    fn push(
+        &mut self,
+        severity: Severity,
+        code: &'static str,
+        subject: impl ToString,
+        action: &'static str,
+    ) {
+        self.0.push(Finding {
+            severity,
+            code,
+            subject: subject.to_string(),
+            action,
+        });
+    }
+
+    fn sorted(mut self) -> Vec<Finding> {
+        self.0.sort();
+        self.0
+    }
+}
+
+/// Counts, codes and actions without names, paths or source IDs.
+#[derive(Serialize)]
+struct Summary<'a> {
+    format_version: u32,
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest_sha256: Option<String>,
+    totals: manifest::Totals,
+    findings: Vec<FindingCount<'a>>,
+}
+
+#[derive(Serialize)]
+struct FindingCount<'a> {
+    severity: Severity,
+    code: &'a str,
+    count: usize,
+    action: &'a str,
+}
+
+fn count(findings: &[Finding]) -> Vec<FindingCount<'_>> {
+    let mut counts: BTreeMap<_, usize> = BTreeMap::new();
+    for finding in findings {
+        *counts
+            .entry((finding.severity, finding.code, finding.action))
+            .or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .rev()
+        .map(|((severity, code, action), count)| FindingCount {
+            severity,
+            code,
+            count,
+            action,
+        })
+        .collect()
+}
+
+fn write_private(path: &Path, content: &[u8]) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| format!("create {}", path.display()))?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+pub(crate) fn run(options: &Options) -> Result<()> {
+    let mut findings = Findings::default();
+    let capture = Capture::read(&options.capture, &mut findings)?;
+    let inventory = Inventory::read(&options.inventory, &mut findings)?;
+    capture.check_required(&inventory, &mut findings);
+    let manifest = manifest::Manifest::new(&capture, inventory, &mut findings);
+    let findings = findings.sorted();
+
+    let blocked = findings
+        .iter()
+        .filter(|finding| finding.severity == Severity::Blocked)
+        .count();
+    let content = manifest.canonical()?;
+    if let Some(path) = &options.details {
+        let mut report = serde_json::to_vec_pretty(&serde_json::json!({
+            "format_version": manifest::FORMAT_VERSION,
+            "findings": findings,
+            "largest": manifest.largest(&capture),
+        }))?;
+        report.push(b'\n');
+        write_private(path, &report)?;
+    }
+    if blocked == 0 {
+        write_private(&options.output, &content)?;
+    }
+    let summary = Summary {
+        format_version: manifest::FORMAT_VERSION,
+        status: match (blocked, findings.is_empty()) {
+            (0, true) => "ready",
+            (0, false) => "needs_action",
+            _ => "blocked",
+        },
+        manifest_sha256: (blocked == 0).then(|| capture::sha256(&content)),
+        totals: manifest.totals(&capture),
+        findings: count(&findings),
+    };
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    ensure!(
+        blocked == 0,
+        "the snapshot cannot be migrated as it is: {blocked} blocking findings"
+    );
+    Ok(())
+}

@@ -31,6 +31,7 @@ mod issue_closures;
 mod lfs;
 mod membership;
 mod merge_method;
+mod migration_plan;
 mod namespaces;
 mod navigation;
 mod oauth;
@@ -155,6 +156,8 @@ enum Command {
     AuditProjectExport(import_inventory::Options),
     /// Restore CE database IDs omitted from a portable project export.
     PrepareExportRelation(import_identities::Options),
+    /// Check a frozen CE snapshot and write a migration manifest without opening a database.
+    PlanMigration(migration_plan::Options),
     /// Import project milestones with original issue-tracker numbers and dates.
     ImportMilestones(import_export::Options),
     /// Import non-confidential project issues, comments and mapped metadata.
@@ -334,6 +337,9 @@ async fn run() -> Result<()> {
     if let Command::PrepareExportRelation(options) = args.command {
         return import_identities::run(options);
     }
+    if let Command::PlanMigration(options) = &args.command {
+        return migration_plan::run(options);
+    }
     let stock_ce_assets = match &args.command {
         Command::VerifyCeAssets { directory } => {
             stock_ce_assets::Assets::load(directory, true)?;
@@ -454,7 +460,9 @@ async fn run() -> Result<()> {
         Command::ImportMergeRequests(options) => import_reviews::run(&db, options).await?,
         Command::ImportIssues(options) => import_issues::run(&db, options).await?,
         Command::ImportMilestones(options) => import_milestones::run(&db, options).await?,
-        Command::AuditProjectExport(_) | Command::PrepareExportRelation(_) => unreachable!(),
+        Command::AuditProjectExport(_)
+        | Command::PlanMigration(_)
+        | Command::PrepareExportRelation(_) => unreachable!(),
         Command::ImportLabels(options) => import_labels::run(&db, options).await?,
         Command::ImportLfs(options) => lfs::import::run(&db, options).await?,
         Command::CheckLfs { owner, name, repos } => {

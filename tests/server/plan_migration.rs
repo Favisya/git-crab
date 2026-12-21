@@ -1,0 +1,393 @@
+use data_encoding::HEXLOWER;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+use tempfile::TempDir;
+
+const STORES: [&str; 12] = [
+    "postgresql",
+    "gitaly",
+    "object_pools",
+    "lfs",
+    "uploads",
+    "packages",
+    "ci_artifacts",
+    "ci_traces",
+    "secure_files",
+    "redis",
+    "registry_metadata",
+    "registry_blobs",
+];
+const FROZEN: &str = "2026-12-01T10:30:00Z";
+
+fn sha256(content: &[u8]) -> String {
+    HEXLOWER.encode(&Sha256::digest(content))
+}
+
+fn names(root: &Path) -> BTreeSet<PathBuf> {
+    fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+struct Snapshot {
+    root: TempDir,
+    capture: Value,
+    inventory: Vec<Value>,
+}
+
+impl Snapshot {
+    /// Up to five projects in a personal namespace and in nested groups, two of them forks.
+    fn with_projects(count: usize) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let stores: Vec<_> = STORES
+            .iter()
+            .map(|kind| json!({"kind": kind, "location": format!("{kind}-1"), "state": "empty"}))
+            .collect();
+        let mut snapshot = Self {
+            root,
+            capture: json!({
+                "format_version": 1, "source_instance": "ce-lab", "edition": "ce",
+                "version": "19.6.2", "revision": "0123abcd", "schema_version": "20261112221109",
+                "freeze": {"started_at": "2026-12-01T10:00:00Z", "ended_at": "2026-12-01T11:00:00Z"},
+                "features": ["lfs", "container_registry"],
+                "stores": stores,
+                "keys": [{"name": "db_key_base", "reference": "vault:ce-lab/db_key_base"}],
+            }),
+            inventory: vec![
+                json!({"kind": "namespace", "id": 1, "type": "user", "path": "alice", "owner_id": 9}),
+                json!({"kind": "namespace", "id": 2, "type": "group", "path": "team"}),
+                json!({"kind": "namespace", "id": 3, "type": "group", "path": "team/core", "parent_id": 2}),
+            ],
+        };
+        snapshot.store("postgresql", b"database dump");
+        snapshot.store("gitaly", b"repository archive");
+        let projects = [
+            ("alice/demo", 1, None),
+            ("team/app", 2, None),
+            ("team/core/lib", 3, None),
+            ("alice/app", 1, Some(43)),
+            ("team/core/app", 3, Some(45)),
+        ];
+        for (n, (path, namespace, parent)) in projects.into_iter().take(count).enumerate() {
+            let mut project = json!({
+                "kind": "project", "id": 42 + n, "path": path, "namespace_id": namespace,
+                "repository_bytes": 1000 * (n + 1),
+                "relations": {"issues": {"records": 1, "identities_sha256": sha256(b"40\n")}},
+                "records": {"wiki": 1, "epics": 0},
+            });
+            if let Some(parent) = parent {
+                project["forked_from"] = json!(parent);
+            }
+            snapshot.inventory.push(project);
+        }
+        snapshot
+    }
+
+    fn entry(&mut self, kind: &str) -> &mut Value {
+        let index = STORES.iter().position(|store| *store == kind).unwrap();
+        &mut self.capture["stores"][index]
+    }
+
+    fn store(&mut self, kind: &str, content: &[u8]) {
+        let path = format!("{kind}.tar");
+        fs::write(self.root.path().join(&path), content).unwrap();
+        let entry = self.entry(kind);
+        entry["state"] = json!("captured");
+        entry["captured_at"] = json!(FROZEN);
+        entry["files"] = json!([{"path": path, "size": content.len(), "sha256": sha256(content)}]);
+    }
+
+    /// Runs without a database URL, so opening a target would fail loudly.
+    fn plan(&self, output: &str) -> Output {
+        let root = self.root.path();
+        fs::write(root.join("capture.json"), self.capture.to_string()).unwrap();
+        let rows: String = self
+            .inventory
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect();
+        fs::write(root.join("inventory.ndjson"), rows).unwrap();
+        let details = format!("{output}.details");
+        Command::new(env!("CARGO_BIN_EXE_forge-server"))
+            .current_dir(root)
+            .env_remove("DATABASE_URL")
+            .args(["plan-migration", "--capture", "capture.json"])
+            .args(["--inventory", "inventory.ndjson", "--output", output])
+            .args(["--details", details.as_str()])
+            .output()
+            .unwrap()
+    }
+
+    fn accepted(&self, output: &str) -> (Value, Vec<u8>) {
+        let result = self.plan(output);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success(), "{stderr}{stdout}");
+        let manifest = fs::read(self.root.path().join(output)).unwrap();
+        let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(summary["manifest_sha256"], json!(sha256(&manifest)));
+        (summary, manifest)
+    }
+
+    /// Require a refusal without a manifest and return the blocking codes.
+    fn blocked(&self) -> Vec<String> {
+        let details = self.root.path().join("blocked.json.details");
+        let _ = fs::remove_file(&details);
+        let result = self.plan("blocked.json");
+        assert!(!result.status.success());
+        let mut expected = names(self.root.path());
+        assert!(expected.remove(&details));
+        assert!(!expected.contains(&self.root.path().join("blocked.json")));
+        assert!(!self.root.path().join("repositories").exists());
+        let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(summary["status"], json!("blocked"));
+        let findings = summary["findings"].as_array().unwrap();
+        assert!(
+            findings
+                .iter()
+                .all(|finding| !finding["action"].as_str().unwrap().is_empty())
+        );
+        findings
+            .iter()
+            .filter(|finding| finding["severity"] == "blocked")
+            .map(|finding| finding["code"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn plans_generated_instances_deterministically() {
+    for count in [0, 1, 5] {
+        let mut snapshot = Snapshot::with_projects(count);
+        let (summary, first) = snapshot.accepted("first.json");
+        assert_eq!(summary["totals"]["projects"], json!(count));
+        assert_eq!(summary["totals"]["namespaces"], json!(3));
+        let status = if count == 0 { "needs_action" } else { "ready" };
+        assert_eq!(summary["status"], json!(status));
+        // The order of records in the input carries no meaning.
+        snapshot.inventory.reverse();
+        snapshot.capture["stores"].as_array_mut().unwrap().reverse();
+        let (_, second) = snapshot.accepted("second.json");
+        assert_eq!(first, second);
+        let manifest: Value = serde_json::from_slice(&first).unwrap();
+        assert_eq!(manifest["projects"].as_array().unwrap().len(), count);
+        if count == 5 {
+            assert_eq!(manifest["projects"][4]["forked_from"], json!(45));
+            assert_eq!(
+                manifest["projects"][0]["support"],
+                json!({"epics": "absent", "issues": "supported", "wiki": "supported"})
+            );
+            // 31 bytes of files, all repositories and a second copy of the largest one.
+            assert_eq!(summary["totals"]["staging_bytes"], json!(31 + 15000 + 5000));
+            let details = fs::read(snapshot.root.path().join("first.json.details")).unwrap();
+            let details: Value = serde_json::from_slice(&details).unwrap();
+            assert_eq!(
+                details["largest"]["projects"][0],
+                json!({"path": "team/core/app", "bytes": 5000})
+            );
+        }
+        let result = snapshot.plan("first.json");
+        assert!(!result.status.success(), "an existing plan was overwritten");
+    }
+}
+
+#[test]
+fn separates_empty_disabled_and_uncaptured_stores() {
+    let mut snapshot = Snapshot::with_projects(1);
+    // Nobody uses the external registry, so an uncaptured one only needs a decision.
+    snapshot.entry("registry_blobs")["state"] = json!("not_captured");
+    let (summary, _) = snapshot.accepted("optional.json");
+    assert_eq!(summary["status"], json!("needs_action"));
+    assert_eq!(summary["findings"][0]["code"], json!("store_not_captured"));
+
+    let project = snapshot.inventory.last_mut().unwrap();
+    project["stores"] = json!({"registry_blobs": {"objects": 2, "bytes": 10}});
+    assert_eq!(snapshot.blocked(), ["required_store_not_captured"]);
+    for state in ["empty", "disabled"] {
+        snapshot.entry("registry_blobs")["state"] = json!(state);
+        assert_eq!(snapshot.blocked(), ["store_contradicts_inventory"]);
+    }
+    snapshot.store("registry_blobs", b"blobs");
+    snapshot.accepted("captured.json");
+
+    snapshot.entry("gitaly")["state"] = json!("not_captured");
+    snapshot.entry("gitaly")["files"] = json!([]);
+    assert_eq!(snapshot.blocked(), ["required_store_not_captured"]);
+    snapshot.capture["stores"].as_array_mut().unwrap().remove(1);
+    assert_eq!(snapshot.blocked(), ["store_not_declared"]);
+}
+
+#[test]
+fn blocks_mixed_damaged_and_foreign_snapshots() {
+    let snapshot = Snapshot::with_projects(1);
+    fs::write(
+        snapshot.root.path().join("gitaly.tar"),
+        b"repository archivf",
+    )
+    .unwrap();
+    assert_eq!(snapshot.blocked(), ["checksum_mismatch"]);
+    fs::remove_file(snapshot.root.path().join("gitaly.tar")).unwrap();
+    assert_eq!(snapshot.blocked(), ["missing_file"]);
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    fs::write(outside.path(), b"repository archive").unwrap();
+    std::os::unix::fs::symlink(outside.path(), snapshot.root.path().join("gitaly.tar")).unwrap();
+    assert_eq!(snapshot.blocked(), ["missing_file"]);
+
+    let mut snapshot = Snapshot::with_projects(1);
+    snapshot.entry("gitaly")["captured_at"] = json!("2026-12-01T11:00:01Z");
+    assert_eq!(snapshot.blocked(), ["mixed_snapshot"]);
+    snapshot.entry("gitaly")["captured_at"] = json!(FROZEN);
+    snapshot.entry("gitaly")["source_instance"] = json!("other-lab");
+    assert_eq!(snapshot.blocked(), ["mixed_snapshot"]);
+
+    let mut snapshot = Snapshot::with_projects(1);
+    snapshot.capture["version"] = json!("19.6.1");
+    assert_eq!(snapshot.blocked(), ["version_drift"]);
+    snapshot.capture["version"] = json!("19.6.2");
+    snapshot.capture["edition"] = json!("ee");
+    assert_eq!(snapshot.blocked(), ["unsupported_edition"]);
+}
+
+#[test]
+fn blocks_ambiguous_ownership_and_unsupported_records() {
+    let mut snapshot = Snapshot::with_projects(2);
+    snapshot.inventory.push(json!({
+        "kind": "namespace", "id": 4, "type": "group", "path": "team",
+    }));
+    assert_eq!(snapshot.blocked(), ["duplicate_path"]);
+    snapshot.inventory.pop();
+    snapshot.inventory.remove(1);
+    // The group is gone, which orphans its subgroup and its project.
+    assert_eq!(
+        snapshot.blocked(),
+        ["ambiguous_owner", "ambiguous_namespace"]
+    );
+
+    let mut snapshot = Snapshot::with_projects(1);
+    let project = snapshot.inventory.last_mut().unwrap();
+    project["forked_from"] = json!(7);
+    project["records"]["project_hooks"] = json!(2);
+    let (summary, _) = snapshot.accepted("actions.json");
+    let codes: Vec<_> = summary["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["records_need_action", "fork_parent_outside_plan"]);
+    let project = snapshot.inventory.last_mut().unwrap();
+    project["records"]["epics"] = json!(1);
+    assert_eq!(snapshot.blocked(), ["unsupported_records"]);
+}
+
+#[test]
+fn resolves_target_paths_for_names_the_target_rejects() {
+    let mut snapshot = Snapshot::with_projects(5);
+    // Only the top group is renamed. Its subgroup and projects follow.
+    snapshot.inventory[1]["target_path"] = json!("crew");
+    snapshot.inventory[3]["path"] = json!("alice/Demo.js");
+    assert_eq!(snapshot.blocked(), ["invalid_path"]);
+    snapshot.inventory[3]["target_path"] = json!("alice/demo-js");
+    let (_, manifest) = snapshot.accepted("renamed.json");
+    let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    let targets = |kind: &str| -> Vec<Value> {
+        let rows = manifest[kind].as_array().unwrap();
+        rows.iter().map(|row| row["target_path"].clone()).collect()
+    };
+    assert_eq!(targets("namespaces"), ["alice", "crew", "crew/core"]);
+    assert_eq!(
+        targets("projects"),
+        [
+            "alice/demo-js",
+            "crew/app",
+            "crew/core/lib",
+            "alice/app",
+            "crew/core/app"
+        ]
+    );
+    snapshot.inventory[3]["target_path"] = json!("alice/app");
+    assert_eq!(snapshot.blocked(), ["duplicate_path"]);
+}
+
+#[test]
+fn never_repeats_secrets_or_names_in_the_summary() {
+    let mut snapshot = Snapshot::with_projects(5);
+    let (summary, _) = snapshot.accepted("names.json");
+    let text = summary.to_string();
+    for private in ["alice", "team", "ce-lab", "vault"] {
+        assert!(!text.contains(private), "{private} in {text}");
+    }
+
+    let secret = "f5a1c0ffee5ec4e7";
+    snapshot.capture["keys"][0]["reference"] = json!(secret);
+    assert_eq!(snapshot.blocked(), ["invalid_key_reference"]);
+    let details = fs::read_to_string(snapshot.root.path().join("blocked.json.details")).unwrap();
+    assert!(!details.contains(secret));
+    snapshot.capture["keys"] = json!([]);
+    assert_eq!(snapshot.blocked(), ["missing_key_reference"]);
+    snapshot.capture["keys"] = json!([{"name": "db_key_base", "value": secret}]);
+    let result = snapshot.plan("value.json");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && !stderr.contains(secret),
+        "{stderr}"
+    );
+}
+
+/// Every field of a manifest appears in the published schema, and every required field is written.
+fn check_schema(schema: &Value, root: &Value, value: &Value, path: &str) {
+    let schema = match schema["$ref"].as_str() {
+        Some(reference) => root.pointer(reference.strip_prefix('#').unwrap()).unwrap(),
+        None => schema,
+    };
+    match value {
+        Value::Object(fields) => {
+            for name in schema["required"].as_array().into_iter().flatten() {
+                assert!(
+                    fields.contains_key(name.as_str().unwrap()),
+                    "{path}: {name}"
+                );
+            }
+            for (name, field) in fields {
+                let known = schema["properties"]
+                    .get(name)
+                    .or_else(|| schema.get("additionalProperties"))
+                    .unwrap_or_else(|| panic!("{path}.{name} is missing from the schema"));
+                check_schema(known, root, field, &format!("{path}.{name}"));
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                check_schema(&schema["items"], root, item, path);
+            }
+        }
+        _ => {
+            if let Some(allowed) = schema["enum"].as_array() {
+                assert!(allowed.contains(value), "{path}: {value}");
+            }
+        }
+    }
+}
+
+#[test]
+fn manifest_follows_the_published_schema() {
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../docs/schemas/migration-manifest-v1.schema.json"
+    ))
+    .unwrap();
+    let mut snapshot = Snapshot::with_projects(5);
+    snapshot.store("lfs", b"objects");
+    let project = snapshot.inventory.last_mut().unwrap();
+    project["stores"] = json!({"lfs": {"objects": 1, "bytes": 7}});
+    project["unread_export_files"] = json!({"boards": 1});
+    let (_, manifest) = snapshot.accepted("manifest.json");
+    let manifest = serde_json::from_slice(&manifest).unwrap();
+    check_schema(&schema, &schema, &manifest, "manifest");
+}

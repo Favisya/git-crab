@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GitCrab migration manifest, version 1",
+  "description": "Written by gitcrab plan-migration. Private: contains paths and source IDs. Readers must ignore unknown top-level fields.",
+  "type": "object",
+  "required": ["format_version", "source", "stores", "namespaces", "projects"],
+  "properties": {
+    "format_version": {"const": 1},
+    "source": {
+      "type": "object",
+      "required": ["source_instance", "edition", "version", "revision", "schema_version", "freeze", "features", "keys"],
+      "properties": {
+        "source_instance": {"type": "string"},
+        "edition": {"const": "ce"},
+        "version": {"const": "19.6.2"},
+        "revision": {"type": "string"},
+        "schema_version": {"type": "string"},
+        "freeze": {
+          "type": "object",
+          "required": ["started_at", "ended_at"],
+          "properties": {
+            "started_at": {"type": "string", "format": "date-time"},
+            "ended_at": {"type": "string", "format": "date-time"}
+          }
+        },
+        "features": {"type": "array", "items": {"type": "string"}},
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "reference"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "reference": {"type": "string", "pattern": "^(vault|file|env|op):."}
+            }
+          }
+        }
+      }
+    },
+    "stores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "location", "state"],
+        "properties": {
+          "kind": {"$ref": "#/$defs/store"},
+          "location": {"type": "string"},
+          "state": {"enum": ["captured", "empty", "disabled", "not_captured"]},
+          "source_instance": {"type": "string"},
+          "captured_at": {"type": "string", "format": "date-time"},
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "size", "sha256"],
+              "properties": {
+                "path": {"type": "string"},
+                "size": {"$ref": "#/$defs/count"},
+                "sha256": {"$ref": "#/$defs/sha256"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "namespaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "path", "target_path"],
+        "properties": {
+          "id": {"type": "integer"},
+          "type": {"enum": ["group", "user"]},
+          "path": {"type": "string"},
+          "target_path": {"type": "string"},
+          "parent_id": {"type": "integer"},
+          "owner_id": {"type": "integer"}
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_project", "path", "target_path", "namespace_id", "repository_bytes", "relations", "records", "untracked", "stores", "support"],
+        "properties": {
+          "source_project": {"type": "integer"},
+          "path": {"type": "string"},
+          "target_path": {"type": "string"},
+          "namespace_id": {"type": "integer"},
+          "forked_from": {"type": "integer"},
+          "repository_bytes": {"$ref": "#/$defs/count"},
+          "relations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["records", "identities_sha256"],
+              "properties": {
+                "records": {"$ref": "#/$defs/count"},
+                "identities_sha256": {"$ref": "#/$defs/sha256"},
+                "accepted": {"type": "array"}
+              }
+            }
+          },
+          "records": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+          "untracked": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+          "stores": {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/store"},
+            "additionalProperties": {
+              "type": "object",
+              "required": ["objects", "bytes"],
+              "properties": {
+                "objects": {"$ref": "#/$defs/count"},
+                "bytes": {"$ref": "#/$defs/count"}
+              }
+            }
+          },
+          "support": {
+            "type": "object",
+            "additionalProperties": {"enum": ["supported", "needs_action", "blocked", "absent"]}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "store": {
+      "enum": ["postgresql", "gitaly", "object_pools", "lfs", "uploads", "packages", "ci_artifacts", "ci_traces", "secure_files", "redis", "registry_metadata", "registry_blobs"]
+    }
+  }
+}

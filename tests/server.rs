@@ -138,6 +138,8 @@ mod membership_expiry_acl;
 mod package_recovery;
 #[path = "server/pages.rs"]
 mod pages;
+#[path = "server/plan_migration.rs"]
+mod plan_migration;
 #[path = "server/portable_export.rs"]
 mod portable_export;
 #[path = "server/portable_resources.rs"]
