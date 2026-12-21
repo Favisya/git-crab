@@ -43,6 +43,14 @@ struct Link {
     filepath: Option<String>,
 }
 const COLUMNS: &str = "id,release_id,name,url,link_type,filepath";
+/// The content of a link, read back to compare it with an imported release.
+#[derive(Deserialize)]
+pub(super) struct StoredLink {
+    pub(super) name: String,
+    url: String,
+    link_type: String,
+    filepath: Option<String>,
+}
 impl Link {
     fn json(&self, app: &App, project: &Project, tag: &str) -> WebResult<Value> {
         let direct = if let Some(path) = &self.filepath {
@@ -108,6 +116,14 @@ impl Fields {
         }
     }
 
+    /// Whether `insert` would store exactly this link.
+    pub(super) fn matches(&self, stored: &StoredLink) -> bool {
+        self.name.as_ref() == Some(&stored.name)
+            && self.url.as_ref() == Some(&stored.url)
+            && self.link_type.as_deref().unwrap_or("other") == stored.link_type
+            && self.direct_asset_path.as_ref().and_then(Option::as_ref) == stored.filepath.as_ref()
+    }
+
     fn validate(&self, create: bool) -> WebResult<()> {
         if create && (self.name.is_none() || self.url.is_none()) {
             return Err(bad_request("Asset name and URL are required"));
@@ -163,8 +179,10 @@ pub(in crate::v4) struct NewAssets {
     pub(in crate::v4) links: Vec<Fields>,
 }
 impl NewAssets {
-    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
-        self.links.iter().filter_map(|link| link.name.as_deref())
+    pub(super) fn named(&self) -> impl Iterator<Item = (&str, &Fields)> {
+        self.links
+            .iter()
+            .filter_map(|link| Some((link.name.as_deref()?, link)))
     }
 
     pub(super) fn validate(&self) -> WebResult<()> {

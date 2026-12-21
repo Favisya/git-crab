@@ -50,6 +50,7 @@ impl Row {
             && self.confidential == Some(issue.confidential)
             && self.created_at == Some(issue.created_at)
             && self.due_date == issue.due_date
+            && self.links.only(&issue.labels, issue.milestone)
     }
 
     fn target(&self) -> Option<Target> {
@@ -142,8 +143,9 @@ async fn issues(db: &mut PgConnection, target: Uuid, project: i64) -> Result<BTr
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT r.source_issue,r.fingerprint,i.id,i.iid,i.title,i.description,i.author,i.is_closed,
                 i.confidential,i.created_at,i.due_date,
+                i.milestone_id IS NOT NULL AS has_milestone,
                 ARRAY(SELECT x.source_label FROM issue_labels l
-                      JOIN gitlab_label_imports x ON x.label_id=l.label_id
+                      LEFT JOIN gitlab_label_imports x ON x.label_id=l.label_id
                        AND x.target_project=r.target_project AND x.source_project=r.source_project
                       WHERE l.project_id=i.project_id AND l.issue_iid=i.iid) AS labels,
                 (SELECT x.source_milestone FROM gitlab_milestone_imports x
@@ -169,7 +171,7 @@ async fn notes(
     project: i64,
 ) -> Result<BTreeMap<i64, NoteRow>> {
     let rows: Vec<NoteRow> = sqlx::query_as(
-        "SELECT r.source_note,r.source_issue AS source_parent,n.id,n.author,n.body,n.created_at,
+        "SELECT r.source_note,r.source_issue AS source_parent,n.id,n.author,n.body,n.created_at,n.internal,
                 n.issue_id IS NOT DISTINCT FROM i.issue_id AS parent_matches
          FROM gitlab_issue_note_imports r
          JOIN gitlab_issue_imports i USING (target_project,source_project,source_issue)

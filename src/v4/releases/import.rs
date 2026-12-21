@@ -417,8 +417,25 @@ pub(crate) async fn reconcile(
         author: Option<String>,
         commit_sha: Option<String>,
         released_at: Option<DateTime<Utc>>,
-        assets: Vec<String>,
-        milestones: Vec<i64>,
+        assets: sqlx::types::Json<Vec<assets::StoredLink>>,
+        /// `None` stands for a milestone that did not come from the source project.
+        milestones: Vec<Option<i64>>,
+    }
+    impl Live {
+        fn asset(&self, name: &str) -> Option<&assets::StoredLink> {
+            self.assets.iter().find(|asset| asset.name == name)
+        }
+
+        /// Whether every live link comes from the source release.
+        fn has_only_links_of(&self, record: &Record) -> bool {
+            self.assets
+                .iter()
+                .all(|asset| record.assets.named().any(|(name, _)| name == asset.name))
+                && self
+                    .milestones
+                    .iter()
+                    .all(|id| id.is_some_and(|id| record.milestones.contains(&id)))
+        }
     }
     let Some(batch) = ledger.accept(OBJECTS, read(source, users, project)) else {
         return Ok(());
@@ -426,9 +443,12 @@ pub(crate) async fn reconcile(
     ledger.add_skips(batch.skips);
     let rows: Vec<Live> = sqlx::query_as(
         "SELECT i.source_tag,i.fingerprint,r.id,r.tag_name,r.name,r.description,r.author,r.commit_sha,
-                r.released_at,ARRAY(SELECT l.name FROM release_links l WHERE l.release_id=r.id) AS assets,
+                r.released_at,
+                (SELECT coalesce(json_agg(json_build_object('name',l.name,'url',l.url,
+                        'link_type',l.link_type,'filepath',l.filepath)),'[]')
+                 FROM release_links l WHERE l.release_id=r.id) AS assets,
                 ARRAY(SELECT x.source_milestone FROM release_milestones m
-                      JOIN gitlab_milestone_imports x ON x.milestone_id=m.milestone_id
+                      LEFT JOIN gitlab_milestone_imports x ON x.milestone_id=m.milestone_id
                        AND x.target_project=i.target_project AND x.source_project=i.source_project
                       WHERE m.release_id=r.id) AS milestones
          FROM gitlab_release_imports i
@@ -458,29 +478,30 @@ pub(crate) async fn reconcile(
                         .sha
                         .as_ref()
                         .is_none_or(|sha| row.commit_sha.as_ref() == Some(sha))
-                    && row.released_at == Some(record.released_at);
+                    && row.released_at == Some(record.released_at)
+                    && row.has_only_links_of(record);
                 (target, matches)
             }),
         });
         ledger.record(Object::Releases, tag, Some(&digest), receipt);
         // Links are written with the release, so a missing one was removed later.
-        let mut link = |source_id: String, present: bool| {
+        let mut link = |source_id: String, matches: Option<bool>| {
             let receipt = row.map(|_| Receipt {
                 source_matches: true,
-                live: live_target
-                    .clone()
-                    .filter(|_| present)
-                    .map(|target| (target, true)),
+                live: live_target.clone().zip(matches),
             });
             ledger.record(Object::ReleaseLinks, source_id, None, receipt);
         };
-        for asset in record.assets.names() {
-            let present = row.is_some_and(|row| row.assets.iter().any(|name| name == asset));
-            link(format!("{tag}:asset:{asset}"), present);
+        for (name, asset) in record.assets.named() {
+            let live = row.and_then(|row| row.asset(name));
+            link(
+                format!("{tag}:asset:{name}"),
+                live.map(|live| asset.matches(live)),
+            );
         }
         for milestone in &record.milestones {
-            let present = row.is_some_and(|row| row.milestones.contains(milestone));
-            link(milestone_link(tag, *milestone), present);
+            let live = row.is_some_and(|row| row.milestones.contains(&Some(*milestone)));
+            link(milestone_link(tag, *milestone), live.then_some(true));
         }
     }
     Ok(())

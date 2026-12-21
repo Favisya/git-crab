@@ -380,7 +380,9 @@ fn strict_audit_rejects_wrong_targets_and_damaged_sources() {
         export.problems(),
         [
             "labels/unexplained_outcome/changed/live_content_differs",
+            "issues/unexplained_outcome/changed/live_content_differs",
             "issue_links/unexplained_outcome/locally_deleted/imported_target_deleted",
+            "merge_requests/unexplained_outcome/changed/live_content_differs",
             "merge_request_links/unexplained_outcome/locally_deleted/imported_target_deleted",
         ]
     );
@@ -439,6 +441,130 @@ fn strict_audit_rejects_wrong_targets_and_damaged_sources() {
             format!("merge_request_links/{deleted}"),
         ]
     );
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_notices_every_edited_or_added_detail() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    export.passes();
+    let add_label = |record: &str, label: &str| {
+        format!(
+            "INSERT INTO {record}_labels(project_id,{record}_iid,label_id)
+             SELECT r.project_id,r.iid,l.id FROM {record}s r
+             JOIN project_labels l ON l.project_id=r.project_id AND l.name='{label}'"
+        )
+    };
+    let remove_label = |record: &str, label: &str| {
+        format!(
+            "DELETE FROM {record}_labels WHERE label_id=
+             (SELECT id FROM project_labels WHERE name='{label}')"
+        )
+    };
+    let edit = |table: &str, column: &str, edited: &str, imported: &str| {
+        let update = |value: &str| format!("UPDATE {table} SET {column}={value}");
+        (update(edited), update(imported))
+    };
+    let labels =
+        |record: &str, label: &str| (add_label(record, label), remove_label(record, label));
+    // This label has no import receipt.
+    sql(
+        &export.db,
+        "INSERT INTO project_labels(project_id,name,color)
+         SELECT id,'local','#123456' FROM projects",
+    );
+    let cases = [
+        (
+            "issue_notes",
+            edit("issue_notes", "internal", "true", "false"),
+        ),
+        (
+            "merge_requests",
+            edit("reviews", "title", "'Proposal'", "'Draft: Proposal'"),
+        ),
+        (
+            "merge_requests",
+            edit("reviews", "squash", "NOT squash", "NOT squash"),
+        ),
+        (
+            "merge_requests",
+            edit(
+                "reviews",
+                "milestone_id",
+                "(SELECT id FROM project_milestones)",
+                "NULL",
+            ),
+        ),
+        (
+            "release_links",
+            edit(
+                "release_links",
+                "url",
+                "'https://example.invalid/other'",
+                "'https://example.invalid/guide'",
+            ),
+        ),
+        (
+            "release_links",
+            edit("release_links", "link_type", "'package'", "'other'"),
+        ),
+        (
+            "release_links",
+            edit("release_links", "filepath", "'/guide'", "NULL"),
+        ),
+        (
+            "releases",
+            (
+                "INSERT INTO release_links(release_id,name,url,link_type)
+                 SELECT id,'Extra','https://example.invalid/extra','other' FROM project_releases"
+                    .to_owned(),
+                "DELETE FROM release_links WHERE name='Extra'".to_owned(),
+            ),
+        ),
+        ("issues", labels("issue", "feature")),
+        ("issues", labels("issue", "local")),
+        ("merge_requests", labels("review", "feature")),
+    ];
+    for (relation, (change, undo)) in cases {
+        sql(&export.db, &change);
+        assert_eq!(
+            export.problems(),
+            [format!(
+                "{relation}/unexplained_outcome/changed/live_content_differs"
+            )],
+            "{change}"
+        );
+        sql(&export.db, &undo);
+        export.passes();
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_keeps_the_id_of_a_membership_outside_the_project() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    let members = export.tree.join("project_members.ndjson");
+    let inherited = json!({
+        "id": 99, "source_id": 7, "source_type": "Namespace", "user_id": 20, "access_level": 30,
+    });
+    let text = fs::read_to_string(&members).unwrap();
+    fs::write(&members, format!("{text}{inherited}\n")).unwrap();
+    let mut manifest = export.manifest();
+    let mut relation = expected(&["1", "2", "99"]);
+    relation["accepted"] =
+        json!([{"action": "skipped", "reason": "outside_source_project", "count": 1}]);
+    manifest["projects"][0]["relations"]["project_members"] = relation;
+    let output = export.audit(Some(&manifest), &[]);
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{report}");
 }
 
 #[test]

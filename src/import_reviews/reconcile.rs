@@ -32,6 +32,9 @@ struct Row {
     api_id: Option<i64>,
     iid: Option<i64>,
     ready_title: Option<String>,
+    draft: Option<bool>,
+    imported_state: Option<String>,
+    squash: Option<bool>,
     description: Option<String>,
     author: Option<String>,
     source_branch: Option<String>,
@@ -41,15 +44,26 @@ struct Row {
     links: LiveLinks,
 }
 
+/// The title without a draft prefix, and whether the title carries one.
+#[derive(sqlx::FromRow)]
+struct Title {
+    ready: String,
+    prefixed: bool,
+}
+
 impl Row {
-    fn matches(&self, review: &Review, ready_title: &str) -> bool {
+    fn matches(&self, review: &Review, title: &Title) -> bool {
         self.iid == Some(review.iid)
-            && self.ready_title.as_deref() == Some(ready_title)
+            && self.ready_title.as_ref() == Some(&title.ready)
+            && self.draft == Some(title.prefixed || review.draft == Some(true))
+            && self.imported_state.as_ref() == review.archive.as_ref().map(|archive| &archive.state)
+            && self.squash == Some(review.squash.unwrap_or(review.archived_squash))
             && self.description.as_ref() == Some(&review.description)
             && self.author.as_ref() == Some(&review.author.username)
             && self.source_branch.as_ref() == Some(&review.source_branch)
             && self.target_branch.as_ref() == Some(&review.target_branch)
             && self.created_at == Some(review.created_at)
+            && self.links.only(&review.labels, review.milestone)
     }
 
     fn target(&self) -> Option<Target> {
@@ -80,18 +94,18 @@ pub(crate) async fn reconcile(
         return Ok(());
     };
     ledger.add_skips(batch.skips);
-    let titles = ready_titles(db, &batch.rows).await?;
+    let titles = titles(db, &batch.rows).await?;
     let mut rows = reviews(db, target, project).await?;
     let mut notes = notes(db, target, project).await?;
     let mut votes = votes(db, target, project).await?;
-    for ((id, mut review), ready_title) in batch.rows.into_iter().zip(titles) {
+    for ((id, mut review), title) in batch.rows.into_iter().zip(titles) {
         let row = rows.remove(&id);
         let digest = fingerprint(&review)?;
         let receipt = row.as_ref().map(|row| Receipt {
             source_matches: row.fingerprint == digest,
             live: row
                 .target()
-                .map(|target| (target, row.matches(&review, &ready_title))),
+                .map(|target| (target, row.matches(&review, &title))),
         });
         ledger.record(Object::MergeRequests, id, Some(&digest), receipt);
         let live = row.as_ref().map(|row| (row.target(), &row.links));
@@ -141,17 +155,12 @@ fn record_vote(
     );
 }
 
-/// The import may add or drop a draft prefix, so titles compare without it.
-async fn ready_titles(
-    db: &mut PgConnection,
-    reviews: &BTreeMap<i64, Review>,
-) -> Result<Vec<String>> {
-    let titles: Vec<_> = reviews
-        .values()
-        .map(|review| review.title.as_str())
-        .collect();
-    Ok(sqlx::query_scalar(
-        "SELECT forge_ready_title(title) FROM unnest($1::text[]) WITH ORDINALITY AS t(title,n) ORDER BY n",
+/// The import may add a draft prefix to the exported title, so both parts compare separately.
+async fn titles(db: &mut PgConnection, reviews: &BTreeMap<i64, Review>) -> Result<Vec<Title>> {
+    let titles: Vec<_> = reviews.values().map(|review| review.title.trim()).collect();
+    Ok(sqlx::query_as(
+        "SELECT forge_ready_title(title) AS ready,forge_ready_title(title)<>title AS prefixed
+         FROM unnest($1::text[]) WITH ORDINALITY AS t(title,n) ORDER BY n",
     )
     .bind(titles)
     .fetch_all(db)
@@ -161,9 +170,11 @@ async fn ready_titles(
 async fn reviews(db: &mut PgConnection, target: Uuid, project: i64) -> Result<BTreeMap<i64, Row>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.source_review,i.fingerprint,r.api_id,r.iid,forge_ready_title(r.title) AS ready_title,
+                forge_ready_title(r.title)<>r.title AS draft,r.imported_state,r.squash,
                 r.description,r.author,r.source_branch,r.target_branch,r.created_at,
+                r.milestone_id IS NOT NULL AS has_milestone,
                 ARRAY(SELECT x.source_label FROM review_labels l
-                      JOIN gitlab_label_imports x ON x.label_id=l.label_id
+                      LEFT JOIN gitlab_label_imports x ON x.label_id=l.label_id
                        AND x.target_project=i.target_project AND x.source_project=i.source_project
                       WHERE l.project_id=r.project_id AND l.review_iid=r.iid) AS labels,
                 (SELECT x.source_milestone FROM gitlab_milestone_imports x
@@ -189,7 +200,7 @@ async fn notes(
     project: i64,
 ) -> Result<BTreeMap<i64, NoteRow>> {
     let rows: Vec<NoteRow> = sqlx::query_as(
-        "SELECT i.source_note,i.source_review AS source_parent,c.id,c.author,c.body,c.created_at,
+        "SELECT i.source_note,i.source_review AS source_parent,c.id,c.author,c.body,c.created_at,false AS internal,
                 c.review_id IS NOT DISTINCT FROM r.review_id AS parent_matches
          FROM gitlab_review_note_imports i
          JOIN gitlab_review_imports r USING (target_project,source_project,source_review)

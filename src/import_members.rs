@@ -93,7 +93,8 @@ enum Candidate {
 }
 #[derive(Default)]
 pub struct Batch {
-    foreign: usize,
+    /// Source IDs of memberships in other groups or projects, if the export has them.
+    foreign: Vec<Option<i64>>,
     entries: BTreeMap<i64, Candidate>,
 }
 #[derive(Default)]
@@ -125,7 +126,7 @@ impl Batch {
             );
             let member: Export = serde_json::from_slice(line)?;
             if member.source_id != Some(source) || member.source_type.as_deref() != Some(kind) {
-                batch.foreign += 1;
+                batch.foreign.push(member.id);
                 return Ok(());
             }
             let id = member
@@ -235,7 +236,7 @@ pub async fn apply(
         );
         previous.insert(receipt.source_member, receipt);
     }
-    report.foreign += batch.foreign;
+    report.foreign += batch.foreign.len();
     for (member, candidate) in batch.entries {
         let (user, name, level, expires_at) = match candidate {
             Candidate::Restricted { .. } => {
@@ -361,10 +362,10 @@ pub(crate) async fn reconcile(
     let Some((users, batch)) = ledger.accept(&[Object::ProjectMembers], parsed) else {
         return Ok(());
     };
-    for _ in 0..batch.foreign {
+    for id in batch.foreign {
         ledger.classify(
             Object::ProjectMembers,
-            None,
+            id.map(|id| id.to_string()),
             Action::Skipped,
             OUTSIDE_PROJECT,
         );

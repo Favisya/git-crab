@@ -22,13 +22,27 @@ pub(crate) struct NoteRow {
     author: Option<String>,
     body: Option<String>,
     created_at: Option<DateTime<Utc>>,
+    internal: Option<bool>,
 }
 
-/// Source IDs of the labels and the milestone that a live record carries now.
+/// The labels and the milestone that a live record carries now, by source ID.
 #[derive(sqlx::FromRow)]
 pub(crate) struct LiveLinks {
-    labels: Vec<i64>,
+    /// `None` stands for a label that did not come from the source project.
+    labels: Vec<Option<i64>>,
     milestone: Option<i64>,
+    has_milestone: Option<bool>,
+}
+
+impl LiveLinks {
+    /// Whether every live link comes from the source record. `links` reports the missing ones.
+    pub fn only(&self, labels: &BTreeSet<i64>, milestone: Option<i64>) -> bool {
+        self.labels
+            .iter()
+            .all(|label| label.is_some_and(|label| labels.contains(&label)))
+            && (self.has_milestone != Some(true)
+                || (milestone.is_some() && self.milestone == milestone))
+    }
 }
 
 pub(crate) fn note(
@@ -45,7 +59,8 @@ pub(crate) fn note(
             let matches = row.parent_matches
                 && row.author.as_ref() == Some(&note.author.username)
                 && row.body.as_ref() == Some(&note.body)
-                && row.created_at == Some(note.created_at);
+                && row.created_at == Some(note.created_at)
+                && row.internal == Some(note.internal);
             (Target::new(id, None), matches)
         }),
     });
@@ -74,7 +89,7 @@ pub(crate) fn links(
         };
         let receipt = live.as_ref().map(|(target, live)| {
             let present = match relation {
-                "label" => live.labels.contains(&related),
+                "label" => live.labels.contains(&Some(related)),
                 _ => live.milestone == Some(related),
             };
             Receipt {
