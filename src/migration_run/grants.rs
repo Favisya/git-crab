@@ -1,12 +1,18 @@
-//! Direct access on the target, compared with what the importers granted.
+//! Direct access on the target, compared with the approved snapshot.
 
-use super::Source;
+use super::{
+    Source,
+    steps::{self, Stage, Step, Subject},
+};
+use crate::import_members::{Batch, Budget, Grant};
 use anyhow::{Result, ensure};
+use chrono::NaiveDate;
 use sqlx::PgPool;
+use std::collections::BTreeMap;
 
-/// An importer writes a grant and its receipt in one transaction, so both sides must match at any
-/// time. Projects shared with a group count as grants, because no importer creates a share.
-const DIFFERENCES: &str = "
+/// Importers write a grant and its receipt in one transaction, so both must match at any time.
+/// Projects shared with a group count as grants, because no importer creates a share.
+const LIVE_DIFFERENCES: &str = "
     WITH target_projects AS (
         SELECT p.id,'project '||p.api_id AS place,n.personal_owner
         FROM projects p JOIN namespaces n ON n.id=p.namespace_id WHERE p.api_id=ANY($1)
@@ -35,32 +41,139 @@ const DIFFERENCES: &str = "
         FROM project_group_links l JOIN target_projects t ON t.id=l.project_id
         JOIN namespaces n ON n.id=l.group_id
     )
-    SELECT place,holder
+    SELECT holder||' in '||place
     FROM (SELECT * FROM expected WHERE forge_membership_active(expires_at)) e
     FULL JOIN (SELECT * FROM live WHERE forge_membership_active(expires_at)) l USING (place,holder)
     WHERE (e.level,e.expires_at) IS DISTINCT FROM (l.level,l.expires_at)
     ORDER BY place,holder";
 
-/// Refuse access that the approved export does not explain, and access that is missing.
-pub(super) async fn check(db: &PgPool, source: &Source, group_owner: Option<&str>) -> Result<()> {
-    let projects: Vec<_> = source.projects.keys().copied().collect();
-    let groups: Vec<_> = source.namespaces.keys().copied().collect();
-    let differences: Vec<(String, String)> = sqlx::query_as(DIFFERENCES)
-        .bind(projects)
-        .bind(groups)
-        .bind(group_owner)
-        .fetch_all(db)
-        .await?;
-    let named: Vec<_> = differences
-        .iter()
-        .take(5)
-        .map(|(place, holder)| format!("{holder} in {place}"))
-        .collect();
+const RECEIPTS: &str = "
+    SELECT 'project '||p.api_id AS place,x.source_container,x.source_member,x.source_user,
+           x.username,x.access_level,x.expires_at
+    FROM gitlab_member_imports x JOIN projects p ON p.id=x.project_id WHERE p.api_id=ANY($1)
+    UNION ALL
+    SELECT 'group '||g.source_group,x.source_container,x.source_member,x.source_user,
+           x.username,x.access_level,x.expires_at
+    FROM gitlab_member_imports x JOIN gitlab_group_nodes g USING (namespace_id)
+    WHERE g.source_group=ANY($2)
+    ORDER BY place,source_member";
+
+#[derive(sqlx::FromRow)]
+struct Receipt {
+    place: String,
+    source_container: i64,
+    source_member: i64,
+    #[sqlx(flatten)]
+    grant: Grant,
+}
+
+/// A project or group together with the memberships that its approved export contains.
+struct Approved {
+    source: i64,
+    /// The step that imports the memberships.
+    step: Step,
+    grants: BTreeMap<i64, Grant>,
+}
+
+pub(super) struct Check<'a> {
+    pub db: &'a PgPool,
+    pub source: &'a Source,
+    pub users: &'a BTreeMap<i64, String>,
+    pub group_owner: Option<&'a str>,
+}
+
+impl Check<'_> {
+    /// Refuse access that the approved snapshot does not explain, and access that is missing.
+    /// `done` tells whether a step finished. Until then its receipts may be absent.
+    pub async fn run(&self, done: impl Fn(Step) -> bool) -> Result<()> {
+        let projects: Vec<_> = self.source.projects.keys().copied().collect();
+        let groups: Vec<_> = self.source.namespaces.keys().copied().collect();
+        let receipts: Vec<Receipt> = sqlx::query_as(RECEIPTS)
+            .bind(&projects)
+            .bind(&groups)
+            .fetch_all(self.db)
+            .await?;
+        let today: NaiveDate =
+            sqlx::query_scalar("SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date")
+                .fetch_one(self.db)
+                .await?;
+        let mut approved = self.approved()?;
+        let mut unexplained = Vec::new();
+        for receipt in receipts {
+            let grant = approved
+                .get_mut(&receipt.place)
+                .filter(|place| place.source == receipt.source_container)
+                .and_then(|place| place.grants.remove(&receipt.source_member));
+            if grant.as_ref() != Some(&receipt.grant) {
+                unexplained.push(format!("{} in {}", receipt.grant.username, receipt.place));
+            }
+        }
+        // The importers leave out a membership that has already expired.
+        let missing = approved
+            .iter()
+            .filter(|(_, place)| done(place.step))
+            .flat_map(|(name, place)| place.grants.values().map(move |grant| (name, grant)))
+            .filter(|(_, grant)| grant.expires_at.is_none_or(|day| day > today))
+            .map(|(name, grant)| format!("{} in {name}", grant.username));
+        unexplained.extend(missing);
+        ensure_none(
+            &unexplained,
+            "imported memberships",
+            "the approved snapshot",
+        )?;
+
+        let differences: Vec<String> = sqlx::query_scalar(LIVE_DIFFERENCES)
+            .bind(projects)
+            .bind(groups)
+            .bind(self.group_owner)
+            .fetch_all(self.db)
+            .await?;
+        ensure_none(&differences, "direct grants", "the import")
+    }
+
+    fn approved(&self) -> Result<BTreeMap<String, Approved>> {
+        let projects = self.source.projects.keys().map(|&id| {
+            let step = Step {
+                subject: Subject::Project(id),
+                stage: Stage::ProjectMembers,
+            };
+            let file = steps::relation(id, step.stage);
+            Ok((format!("project {id}"), self.read(id, step, &file)?))
+        });
+        let groups = self.source.groups().map(|(id, root)| {
+            let step = Step {
+                subject: Subject::Group(root),
+                stage: Stage::Groups,
+            };
+            let file = format!("groups/{root}/{id}/members.ndjson");
+            Ok((format!("group {id}"), self.read(id, step, &file)?))
+        });
+        projects.chain(groups).collect()
+    }
+
+    /// A project or group without an export has no approved memberships.
+    fn read(&self, source: i64, step: Step, file: &str) -> Result<Approved> {
+        let grants = if self.source.has(file) {
+            let path = self.source.file(file)?.path;
+            let group = matches!(step.subject, Subject::Group(_));
+            Batch::read(&path, source, group, self.users, &mut Budget::default())?.grants()
+        } else {
+            BTreeMap::new()
+        };
+        Ok(Approved {
+            source,
+            step,
+            grants,
+        })
+    }
+}
+
+fn ensure_none(differences: &[String], what: &str, reference: &str) -> Result<()> {
     ensure!(
         differences.is_empty(),
-        "{} direct grants differ from the import, first {}; restore them or start again on a clean target",
+        "{} {what} differ from {reference}, first {}; restore them or start again on a clean target",
         differences.len(),
-        named.join(", ")
+        differences[..differences.len().min(5)].join(", ")
     );
     Ok(())
 }

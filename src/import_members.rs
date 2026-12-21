@@ -91,6 +91,14 @@ enum Candidate {
         expires_at: Option<NaiveDate>,
     },
 }
+/// A direct membership that the importers can apply.
+#[derive(PartialEq, Eq, sqlx::FromRow)]
+pub(crate) struct Grant {
+    pub source_user: i64,
+    pub username: String,
+    pub access_level: i32,
+    pub expires_at: Option<NaiveDate>,
+}
 #[derive(Default)]
 pub struct Batch {
     /// Source IDs of memberships in other groups or projects, if the export has them.
@@ -164,6 +172,30 @@ impl Batch {
             Ok(())
         })?;
         Ok(batch)
+    }
+
+    /// The memberships of mapped users by source ID.
+    pub(crate) fn grants(self) -> BTreeMap<i64, Grant> {
+        self.entries
+            .into_iter()
+            .filter_map(|(id, candidate)| match candidate {
+                Candidate::Mapped {
+                    source_user,
+                    username,
+                    level,
+                    expires_at,
+                } => Some((
+                    id,
+                    Grant {
+                        source_user,
+                        username,
+                        access_level: level,
+                        expires_at,
+                    },
+                )),
+                Candidate::Restricted { .. } | Candidate::Unmapped => None,
+            })
+            .collect()
     }
 }
 #[derive(Default)]

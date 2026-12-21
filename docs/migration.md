@@ -435,7 +435,7 @@ gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$app
   --snapshot ./snapshot --repos ./repositories --group-owner alice --report run-1.json
 ```
 
-`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records, fork links or merge request sources. It also stops if the direct members of an imported project or group, or the groups a project is shared with, differ from the import in either direction. It checks the approved digest before it opens the target.
+`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records, fork links or merge request sources. It also stops if the direct members of an imported project or group, or the groups a project is shared with, differ from the approved snapshot in either direction. This includes memberships that a separate import added. It checks the approved digest before it opens the target.
 
 At the end it runs the [strict check](#check-that-nothing-was-lost) for each project and requires private visibility. The report lists `remaining` imports per project, such as LFS files, packages and CI history. Run them with the commands in this guide.
 

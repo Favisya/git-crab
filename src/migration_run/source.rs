@@ -224,6 +224,21 @@ impl Source {
             .filter(|parent| self.projects.contains_key(parent))
     }
 
+    /// Every group with its top-level group. The export of the latter contains the whole tree.
+    pub fn groups(&self) -> impl Iterator<Item = (i64, i64)> {
+        self.namespaces
+            .values()
+            .filter(|row| row.kind == NamespaceType::Group)
+            .map(|row| {
+                let mut root = row;
+                // The planner allows only parents with a shorter path.
+                while let Some(parent) = root.parent_id.and_then(|id| self.namespaces.get(&id)) {
+                    root = parent;
+                }
+                (row.id, root.id)
+            })
+    }
+
     pub fn is_personal(&self, project: &Project) -> bool {
         self.namespaces
             .get(&project.namespace_id)

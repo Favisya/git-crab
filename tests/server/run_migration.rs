@@ -742,6 +742,93 @@ fn refuses_to_resume_on_unexpected_access_or_a_lost_source_project() {
     }
     target.completes("restored.json");
 
+    // A separate import adds a grant together with a matching receipt.
+    checked(target.db.forge().args(["create-user", "carol"]));
+    let users = root.path().join("other-users.tsv");
+    fs::write(&users, "20\tbob\n77\tcarol\n").unwrap();
+    let extra = |id: i64, kind: &str| {
+        json!({
+            "id": 50, "source_id": id, "source_type": kind, "user_id": 77, "access_level": 40,
+        })
+    };
+    let import = |command: &str, source: &Path, target_options: &[&str]| {
+        checked(
+            target
+                .db
+                .forge()
+                .arg(command)
+                .arg("--source")
+                .arg(source)
+                .arg("--users")
+                .arg(&users)
+                .args(target_options),
+        );
+    };
+    let undo = "DELETE FROM members WHERE username='carol';
+                DELETE FROM group_members WHERE username='carol';
+                DELETE FROM gitlab_member_imports WHERE username='carol'";
+    let unexplained = |place: &str| {
+        format!("1 imported memberships differ from the approved snapshot, first carol in {place};")
+    };
+    for (id, owner, name, reason) in [
+        (43, "crew/core", "lib", unexplained("project 43")),
+        (
+            42,
+            "alice",
+            "demo",
+            "1 ProjectMembers records of project 42 are Changed".to_owned(),
+        ),
+    ] {
+        let file = root.path().join(format!("members-{id}.ndjson"));
+        Source::rows(file.clone(), &[extra(id, "Project")]);
+        let source_project = id.to_string();
+        let options = [
+            "--owner",
+            owner,
+            "--name",
+            name,
+            "--source-project",
+            &source_project,
+        ];
+        import("import-project-members", &file, &options);
+        refuses(&format!("import-{id}.json"), &reason);
+        sql(&target.db, undo);
+    }
+    let groups = root.path().join("other-groups");
+    fs::create_dir_all(groups.join("2")).unwrap();
+    for file in ["_all.ndjson", "2.json", "3.json"] {
+        fs::copy(
+            source.snapshot.join("groups/2").join(file),
+            groups.join(file),
+        )
+        .unwrap();
+    }
+    Source::rows(groups.join("2/members.ndjson"), &[extra(2, "Namespace")]);
+    let options = ["--owner", "alice", "--source-root", "2", "--path", "crew"];
+    import("import-groups", &groups, &options);
+    refuses("import-groups.json", &unexplained("group 2"));
+    sql(&target.db, undo);
+
+    // A finished step cannot lose a grant together with its receipt either.
+    sql(
+        &target.db,
+        "CREATE TABLE lost AS SELECT * FROM gitlab_member_imports WHERE namespace_id IS NOT NULL;
+         DELETE FROM gitlab_member_imports WHERE namespace_id IS NOT NULL;
+         DELETE FROM group_members WHERE username='bob'",
+    );
+    refuses(
+        "lost.json",
+        "1 imported memberships differ from the approved snapshot, first bob in group 3;",
+    );
+    sql(
+        &target.db,
+        &format!(
+            "INSERT INTO gitlab_member_imports SELECT * FROM lost; DROP TABLE lost;
+             INSERT INTO group_members VALUES({core},'bob',30)"
+        ),
+    );
+    target.completes("imports.json");
+
     // The parent link of the fork stays valid, only the merge request loses its source.
     sql(
         &target.db,

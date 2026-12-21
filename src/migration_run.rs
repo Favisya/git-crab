@@ -282,7 +282,13 @@ impl Run<'_> {
     }
 
     async fn check_grants(&self) -> Result<()> {
-        grants::check(self.db, self.source, self.group_owner).await
+        let check = grants::Check {
+            db: self.db,
+            source: self.source,
+            users: &self.account_map().await?,
+            group_owner: self.group_owner,
+        };
+        check.run(|step| self.checkpoints.get(step).is_some()).await
     }
 
     /// Compare the live link and its receipt with the manifest.
