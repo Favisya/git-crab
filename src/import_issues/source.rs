@@ -2,8 +2,11 @@ use super::designs;
 use crate::{
     import_export::{
         read_rows,
-        records::{self, Actor, LabelLink, Note, Related, actor, relation, users, valid_text},
+        records::{
+            self, Actor, LabelLink, Link, Note, Related, actor, relation, users, valid_text,
+        },
     },
+    import_outcomes::{OUTSIDE_PROJECT, Object, Skips},
     v4::metadata::Kind,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -18,15 +21,13 @@ use std::{
 pub(super) struct Batch {
     pub rows: BTreeMap<i64, Issue>,
     pub high_iid: Option<i64>,
-    pub outside: usize,
     pub restricted_iids: Vec<i64>,
-    pub skipped_notes: usize,
-    pub skipped_links: usize,
-    pub skipped_state_events: usize,
+    pub skips: Skips,
 }
 
 #[derive(Deserialize)]
 struct Scope {
+    id: Option<i64>,
     project_id: Option<i64>,
 }
 #[derive(Deserialize)]
@@ -37,6 +38,30 @@ struct Visibility {
     issue_type: Option<String>,
     work_item_type: Option<WorkItemType>,
     service_desk_reply_to: Option<String>,
+}
+impl Visibility {
+    /// Why this issue cannot keep its meaning or its audience in the target.
+    fn restriction(&self, include_confidential: bool) -> Option<&'static str> {
+        if self.confidential && !include_confidential {
+            Some("confidential_issue")
+        } else if self.discussion_locked == Some(true) {
+            Some("locked_discussion")
+        } else if self.service_desk_reply_to.is_some() {
+            Some("service_desk_issue")
+        } else if self
+            .work_item_type
+            .as_ref()
+            .is_some_and(|kind| kind.name != "Issue")
+            || self
+                .issue_type
+                .as_deref()
+                .is_some_and(|kind| kind != "issue")
+        {
+            Some("unsupported_work_item_type")
+        } else {
+            None
+        }
+    }
 }
 #[derive(Deserialize)]
 struct WorkItemType {
@@ -259,7 +284,7 @@ fn state_events(
     users: &BTreeMap<i64, String>,
     issue_id: i64,
     ids: &mut BTreeSet<i64>,
-    skipped: &mut usize,
+    skips: &mut Skips,
 ) -> Result<BTreeMap<i64, StateEvent>> {
     let mut events = BTreeMap::new();
     for raw in input {
@@ -274,7 +299,8 @@ fn state_events(
             || raw["close_after_error_tracking_resolve"].as_bool() != Some(false)
             || raw["close_auto_resolve_prometheus_alert"].as_bool() != Some(false)
         {
-            *skipped += 1;
+            let source_id = raw["id"].as_i64().map(|id| id.to_string());
+            skips.unsupported(Object::IssueStateEvents, source_id, "incomplete_provenance");
             continue;
         }
         let row: ExportedStateEvent = serde_json::from_value(raw)?;
@@ -312,18 +338,17 @@ pub(super) fn read(
     let mut batch = Batch {
         rows: BTreeMap::new(),
         high_iid: None,
-        outside: 0,
         restricted_iids: Vec::new(),
-        skipped_notes: 0,
-        skipped_links: 0,
-        skipped_state_events: 0,
+        skips: Skips::default(),
     };
     let mut iids = BTreeSet::new();
     let mut note_ids = BTreeSet::new();
     let mut state_event_ids = BTreeSet::new();
     read_rows(path, |line, _| {
-        if serde_json::from_slice::<Scope>(line)?.project_id != Some(project) {
-            batch.outside += 1;
+        let scope: Scope = serde_json::from_slice(line)?;
+        let source_id = scope.id.map(|id| id.to_string());
+        if scope.project_id != Some(project) {
+            batch.skips.skip(Object::Issues, source_id, OUTSIDE_PROJECT);
             return Ok(());
         }
         let visibility: Visibility = serde_json::from_slice(line)?;
@@ -331,17 +356,8 @@ pub(super) fn read(
             (1..i64::MAX).contains(&visibility.iid) && iids.insert(visibility.iid),
             "invalid or duplicate source issue IID"
         );
-        if (visibility.confidential && !include_confidential)
-            || visibility.discussion_locked == Some(true)
-            || visibility.service_desk_reply_to.is_some()
-            || visibility
-                .work_item_type
-                .is_some_and(|kind| kind.name != "Issue")
-            || visibility
-                .issue_type
-                .as_deref()
-                .is_some_and(|kind| kind != "issue")
-        {
+        if let Some(reason) = visibility.restriction(include_confidential) {
+            batch.skips.unsupported(Object::Issues, source_id, reason);
             batch.restricted_iids.push(visibility.iid);
             return Ok(());
         }
@@ -377,7 +393,7 @@ pub(super) fn read(
             project,
             row.id,
             Kind::Issue,
-            &mut batch.skipped_links,
+            &mut batch.skips,
         )?;
         let notes = records::notes(
             row.notes,
@@ -386,7 +402,7 @@ pub(super) fn read(
             row.id,
             Kind::Issue,
             &mut note_ids,
-            &mut batch.skipped_notes,
+            &mut batch.skips,
         )?;
         let (internal_notes, notes) = notes.into_iter().partition(|(_, note)| note.internal);
         let issue = Issue {
@@ -409,7 +425,12 @@ pub(super) fn read(
                 project,
                 row.milestone_id,
                 row.milestone,
-                &mut batch.skipped_links,
+                Link {
+                    parent: Kind::Issue,
+                    parent_id: row.id,
+                    relation: "milestone",
+                },
+                &mut batch.skips,
             )?,
             labels,
             assignee: assignee.map(|id| actor(&users, id)).transpose()?,
@@ -420,7 +441,7 @@ pub(super) fn read(
                 &users,
                 row.id,
                 &mut state_event_ids,
-                &mut batch.skipped_state_events,
+                &mut batch.skips,
             )?,
         };
         ensure!(

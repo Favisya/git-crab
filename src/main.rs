@@ -24,6 +24,7 @@ mod import_labels;
 mod import_members;
 mod import_merge_settings;
 mod import_milestones;
+mod import_outcomes;
 mod import_project_policies;
 mod import_reviews;
 mod import_ssh_keys;

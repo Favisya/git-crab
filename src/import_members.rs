@@ -1,4 +1,7 @@
-use crate::import_export::{read_rows, records};
+use crate::{
+    import_export::{read_rows, records},
+    import_outcomes::{self, Action, Ledger, OUTSIDE_PROJECT, Object, Receipt, UNMAPPED_USER},
+};
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -76,7 +79,10 @@ impl Export {
     }
 }
 enum Candidate {
-    Restricted,
+    Restricted {
+        /// The source user, if this grant belongs to the owner of a personal project.
+        personal_owner: Option<i64>,
+    },
     Unmapped,
     Mapped {
         source_user: i64,
@@ -126,8 +132,11 @@ impl Batch {
                 .id
                 .filter(|id| *id > 0)
                 .context("scoped membership has no positive ID")?;
+            let restricted = Candidate::Restricted {
+                personal_owner: member.personal_owner(),
+            };
             let candidate = if !member.eligible(group) {
-                Candidate::Restricted
+                restricted
             } else if let (Some(source_user), Some(level)) = (member.user_id, member.access_level) {
                 match users.get(&source_user) {
                     Some(user) => Candidate::Mapped {
@@ -145,7 +154,7 @@ impl Batch {
                     None => Candidate::Unmapped,
                 }
             } else {
-                Candidate::Restricted
+                restricted
             };
             ensure!(
                 batch.entries.insert(id, candidate).is_none(),
@@ -229,7 +238,7 @@ pub async fn apply(
     report.foreign += batch.foreign;
     for (member, candidate) in batch.entries {
         let (user, name, level, expires_at) = match candidate {
-            Candidate::Restricted => {
+            Candidate::Restricted { .. } => {
                 ensure!(
                     !previous.contains_key(&member),
                     "membership {member} changed eligibility after import; review the local grant"
@@ -324,5 +333,99 @@ pub async fn project(db: &sqlx::PgPool, options: ProjectOptions) -> Result<()> {
     .await?;
     tx.commit().await?;
     report.print();
+    Ok(())
+}
+
+/// Compare exported direct memberships with their receipts and the live grants.
+pub(crate) async fn reconcile(
+    db: &mut PgConnection,
+    target: Uuid,
+    project: i64,
+    source: &Path,
+    users: &Path,
+    ledger: &mut Ledger,
+) -> Result<()> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        source_member: i64,
+        source_user: i64,
+        username: String,
+        account: i64,
+        level: Option<i32>,
+        expires_at: Option<NaiveDate>,
+    }
+    let parsed = mapping(users).and_then(|users| {
+        let batch = Batch::read(source, project, false, &users, &mut Budget::default())?;
+        Ok((users, batch))
+    });
+    let Some((users, batch)) = ledger.accept(&[Object::ProjectMembers], parsed) else {
+        return Ok(());
+    };
+    for _ in 0..batch.foreign {
+        ledger.classify(
+            Object::ProjectMembers,
+            None,
+            Action::Skipped,
+            OUTSIDE_PROJECT,
+        );
+    }
+    let (today, owner): (NaiveDate, Option<String>) = sqlx::query_as(
+        "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date,
+                (SELECT n.personal_owner FROM projects p JOIN namespaces n ON n.id=p.namespace_id
+                 WHERE p.id=$1)",
+    )
+    .bind(target)
+    .fetch_one(&mut *db)
+    .await?;
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT x.source_member,x.source_user,x.username,a.api_id AS account,m.expires_at,
+                CASE m.role WHEN 'reader' THEN 20 WHEN 'writer' THEN 30 WHEN 'maintainer' THEN 40 END level
+         FROM gitlab_member_imports x JOIN accounts a ON a.username=x.username
+         LEFT JOIN members m ON m.project_id=x.project_id AND m.username=x.username
+         WHERE x.project_id=$1 AND x.source_container=$2",
+    )
+    .bind(target)
+    .bind(project)
+    .fetch_all(db)
+    .await?;
+    let mut rows: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|row| (row.source_member, row))
+        .collect();
+    for (id, candidate) in batch.entries {
+        let (action, reason) = match candidate {
+            Candidate::Restricted { personal_owner } => {
+                let mapped = personal_owner.and_then(|user| users.get(&user));
+                if mapped.is_some() && mapped == owner.as_ref() {
+                    (Action::Verified, "personal_project_owner")
+                } else {
+                    (Action::Unsupported, "restricted_membership")
+                }
+            }
+            Candidate::Unmapped => (Action::Unsupported, UNMAPPED_USER),
+            Candidate::Mapped { expires_at, .. }
+                if expires_at.is_some_and(|day| day <= today) && !rows.contains_key(&id) =>
+            {
+                (Action::Skipped, "source_membership_expired")
+            }
+            Candidate::Mapped {
+                source_user,
+                username,
+                level,
+                expires_at,
+            } => {
+                let receipt = rows.remove(&id).map(|row| Receipt {
+                    source_matches: (row.source_user, &row.username) == (source_user, &username),
+                    live: row.level.map(|live| {
+                        let matches = (live, row.expires_at) == (level, expires_at);
+                        (import_outcomes::Target::new(row.account, None), matches)
+                    }),
+                });
+                ledger.record(Object::ProjectMembers, id, None, receipt);
+                continue;
+            }
+        };
+        ledger.classify(Object::ProjectMembers, Some(id.to_string()), action, reason);
+    }
     Ok(())
 }

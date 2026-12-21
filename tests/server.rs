@@ -88,6 +88,8 @@ mod import_milestones;
 mod import_npm_packages;
 #[path = "server/import_project_webhooks.rs"]
 mod import_project_webhooks;
+#[path = "server/import_reconciliation.rs"]
+mod import_reconciliation;
 #[path = "server/import_ref_policy.rs"]
 mod import_ref_policy;
 #[path = "server/import_release_recovery.rs"]

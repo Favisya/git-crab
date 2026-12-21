@@ -1,0 +1,90 @@
+//! Comparison shared by the record types that issues and merge requests have in common.
+
+use super::{
+    fingerprint,
+    records::{Link, Note},
+};
+use crate::{
+    import_outcomes::{Ledger, Object, Receipt, Target},
+    v4::metadata::Kind,
+};
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use std::collections::BTreeSet;
+
+/// A note receipt with the live note behind it. `id` is empty when the note was deleted.
+#[derive(sqlx::FromRow)]
+pub(crate) struct NoteRow {
+    pub source_note: i64,
+    source_parent: i64,
+    id: Option<i64>,
+    parent_matches: bool,
+    author: Option<String>,
+    body: Option<String>,
+    created_at: Option<DateTime<Utc>>,
+}
+
+/// Source IDs of the labels and the milestone that a live record carries now.
+#[derive(sqlx::FromRow)]
+pub(crate) struct LiveLinks {
+    labels: Vec<i64>,
+    milestone: Option<i64>,
+}
+
+pub(crate) fn note(
+    ledger: &mut Ledger,
+    object: Object,
+    parent: i64,
+    id: i64,
+    note: &Note,
+    row: Option<NoteRow>,
+) -> Result<()> {
+    let receipt = row.map(|row| Receipt {
+        source_matches: row.source_parent == parent,
+        live: row.id.map(|id| {
+            let matches = row.parent_matches
+                && row.author.as_ref() == Some(&note.author.username)
+                && row.body.as_ref() == Some(&note.body)
+                && row.created_at == Some(note.created_at);
+            (Target::new(id, None), matches)
+        }),
+    });
+    ledger.record(object, id, Some(&fingerprint(note)?), receipt);
+    Ok(())
+}
+
+/// The parent import writes its links in the same transaction, so a missing link was removed later.
+pub(crate) fn links(
+    ledger: &mut Ledger,
+    parent: Kind,
+    parent_id: i64,
+    labels: &BTreeSet<i64>,
+    milestone: Option<i64>,
+    live: Option<(Option<Target>, &LiveLinks)>,
+) {
+    let expected = labels
+        .iter()
+        .map(|label| ("label", *label))
+        .chain(milestone.map(|milestone| ("milestone", milestone)));
+    for (relation, related) in expected {
+        let link = Link {
+            parent,
+            parent_id,
+            relation,
+        };
+        let receipt = live.as_ref().map(|(target, live)| {
+            let present = match relation {
+                "label" => live.labels.contains(&related),
+                _ => live.milestone == Some(related),
+            };
+            Receipt {
+                source_matches: true,
+                live: target
+                    .clone()
+                    .filter(|_| present)
+                    .map(|target| (target, true)),
+            }
+        });
+        ledger.record(link.object(), link.source_id(Some(related)), None, receipt);
+    }
+}

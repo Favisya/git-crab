@@ -1,0 +1,464 @@
+use crate::{Api, GitAccount, Postgres, checked, serve};
+use data_encoding::HEXLOWER;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const TIME: &str = "2024-01-02T00:00:00Z";
+const SECRET_TITLE: &str = "Private roadmap";
+
+fn sql(db: &Postgres, statement: &str) -> String {
+    let output = checked(Command::new("psql").args([
+        "-XAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        db.dsn.as_str(),
+        "-c",
+        statement,
+    ]));
+    String::from_utf8(output).unwrap().trim().to_owned()
+}
+
+/// Independent of the implementation: `LC_ALL=C sort | sha256sum`.
+fn expected(ids: &[&str]) -> Value {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    let lines: String = ids.iter().map(|id| format!("{id}\n")).collect();
+    json!({
+        "records": ids.len(),
+        "identities_sha256": HEXLOWER.encode(&Sha256::digest(lines)),
+    })
+}
+
+struct Export {
+    db: Postgres,
+    root: PathBuf,
+    tree: PathBuf,
+}
+
+impl Export {
+    fn create(root: &Path) -> Self {
+        let db = Postgres::start(root);
+        let (app, base) = serve(db.forge(), root);
+        let alice = GitAccount::create(&db, root, &base, "alice");
+        checked(db.forge().args(["create-user", "bob"]));
+        let api = Api::new(&base, &alice);
+        let project = api.post(
+            "/api/v4/projects",
+            json!({"name": "demo", "initialize_with_readme": true}),
+        );
+        let scope = format!("/api/v4/projects/{}", project["id"]);
+        api.expect(
+            "PUT",
+            "/api/projects/alice/demo/members/bob",
+            Some(json!({"role": "writer"})),
+            204,
+        );
+        let head = api.get(&format!("{scope}/repository/branches/main"))["commit"]["id"].clone();
+        let topic = json!({"branch": "topic", "ref": "main"});
+        api.post(&format!("{scope}/repository/branches"), topic);
+        drop(app);
+        let export = Self {
+            db,
+            root: root.to_owned(),
+            tree: root.join("tree"),
+        };
+        fs::create_dir(&export.tree).unwrap();
+        fs::write(root.join("users.tsv"), "1\talice\n20\tbob\n").unwrap();
+        export.write_source(&head);
+        export
+    }
+
+    fn write(&self, name: &str, rows: &[Value]) {
+        let text: String = rows.iter().map(|row| format!("{row}\n")).collect();
+        fs::write(self.tree.join(format!("{name}.ndjson")), text).unwrap();
+    }
+
+    fn write_source(&self, head: &Value) {
+        let label = |id: i64, title: &str| json!({"id": id, "project_id": 42, "title": title, "color": "#fedcba"});
+        self.write("labels", &[label(7, "bug"), label(8, "feature")]);
+        self.write(
+            "milestones",
+            &[json!({
+                "id": 33, "iid": 3, "project_id": 42, "title": "Ship", "state": "active",
+                "created_at": TIME, "updated_at": TIME,
+            })],
+        );
+        let note = |id: i64, kind: &str, parent: i64, system: bool| {
+            json!({
+                "id": id, "project_id": 42, "noteable_type": kind, "noteable_id": parent,
+                "system": system, "author_id": 20, "note": "A comment",
+                "created_at": TIME, "updated_at": TIME,
+            })
+        };
+        let event = |id: Value| {
+            json!({
+                "id": id, "issue_id": 40, "user_id": 1, "state": "closed", "created_at": TIME,
+                "source_commit": null, "source_merge_request_id": null,
+                "close_after_error_tracking_resolve": false,
+                "close_auto_resolve_prometheus_alert": false,
+            })
+        };
+        let labels = |kind: &str, parent: i64| json!([{"label_id": 7, "target_type": kind, "target_id": parent}]);
+        self.write(
+            "issues",
+            &[json!({
+                "id": 40, "iid": 4, "project_id": 42, "title": SECRET_TITLE, "state": "closed",
+                "confidential": false, "author_id": 1, "closed_at": TIME, "closed_by_id": 1,
+                "created_at": TIME, "updated_at": TIME, "milestone_id": 33,
+                "label_links": labels("Issue", 40),
+                "notes": [note(400, "Issue", 40, false), note(401, "Issue", 40, true)],
+                "resource_state_events": [event(json!(500))],
+            })],
+        );
+        self.write(
+            "merge_requests",
+            &[json!({
+                "id": 87, "iid": 5, "target_project_id": 42, "source_project_id": 42,
+                "title": "Proposal", "state": "opened", "draft": true, "author_id": 20,
+                "source_branch": "topic", "source_branch_sha": head,
+                "target_branch": "main", "target_branch_sha": head,
+                "created_at": TIME, "updated_at": TIME, "label_links": labels("MergeRequest", 87),
+                "notes": [note(870, "MergeRequest", 87, false)],
+                "approvals": [
+                    {"user_id": 1, "created_at": TIME},
+                    {"user_id": 99, "created_at": TIME},
+                ],
+            })],
+        );
+        self.write(
+            "releases",
+            &[json!({
+                "tag": "v1", "name": "First", "project_id": 42, "author_id": 1, "sha": head,
+                "created_at": TIME, "updated_at": TIME, "released_at": TIME,
+                "links": [{"name": "Guide", "url": "https://example.invalid/guide"}],
+                "milestone_releases": [{"milestone_id": 33}],
+            })],
+        );
+        let member = |id: i64, user: i64, level: i64| {
+            json!({
+                "id": id, "source_id": 42, "source_type": "Project", "user_id": user,
+                "access_level": level,
+            })
+        };
+        self.write("project_members", &[member(1, 1, 50), member(2, 20, 30)]);
+        self.write("boards", &[json!({"id": 1})]);
+    }
+
+    /// What the reviewed source contains, including two explained losses.
+    fn manifest(&self) -> Value {
+        let mut notes = expected(&["400", "401"]);
+        notes["accepted"] = json!([
+            {"action": "unsupported", "reason": "system_note", "count": 1},
+        ]);
+        let mut approvals = expected(&["87:user:1", "87:user:99"]);
+        approvals["accepted"] = json!([
+            {"action": "unsupported", "reason": "unmapped_user", "count": 1},
+        ]);
+        json!({
+            "format_version": 1,
+            "projects": [{
+                "source_project": 42,
+                "relations": {
+                    "labels": expected(&["7", "8"]),
+                    "milestones": expected(&["33"]),
+                    "issues": expected(&["40"]),
+                    "issue_notes": notes,
+                    "issue_state_events": expected(&["500"]),
+                    "issue_links": expected(&["40:label:7", "40:milestone:33"]),
+                    "merge_requests": expected(&["87"]),
+                    "merge_request_notes": expected(&["870"]),
+                    "merge_request_links": expected(&["87:label:7"]),
+                    "merge_request_approvals": approvals,
+                    "releases": expected(&["v1"]),
+                    "release_links": expected(&["v1:asset:Guide", "v1:milestone:33"]),
+                    "project_members": expected(&["1", "2"]),
+                },
+                "untracked": {"boards": 1},
+            }],
+        })
+    }
+
+    fn command(&self, name: &str) -> Command {
+        let mut command = self.db.forge();
+        command.args([name, "--owner", "alice", "--name", "demo"]);
+        command.args(["--source-project", "42", "--source"]);
+        command
+    }
+
+    fn import(&self, relation: &str) {
+        let name = format!("import-{}", relation.replace('_', "-"));
+        let mut command = self.command(&name);
+        command.arg(self.tree.join(format!("{relation}.ndjson")));
+        if !matches!(relation, "labels" | "milestones") {
+            command.arg("--users").arg(self.root.join("users.tsv"));
+        }
+        if matches!(relation, "merge_requests" | "releases") {
+            command.arg("--repos").arg(self.root.join("repos"));
+        }
+        checked(&mut command);
+    }
+
+    fn audit(&self, manifest: Option<&Value>, extra: &[&str]) -> Output {
+        let mut command = self.command("audit-project-export");
+        command.arg(&self.tree);
+        if let Some(manifest) = manifest {
+            let path = self.root.join("manifest.json");
+            fs::write(&path, manifest.to_string()).unwrap();
+            command.arg("--manifest").arg(path);
+            command.arg("--users").arg(self.root.join("users.tsv"));
+        }
+        command.args(extra).output().unwrap()
+    }
+
+    fn passes(&self) -> Vec<u8> {
+        let output = self.audit(Some(&self.manifest()), &[]);
+        let report = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}{report}");
+        output.stdout
+    }
+
+    /// Require a nonzero exit and return `relation/problem/action/reason` for every problem.
+    fn problems(&self) -> Vec<String> {
+        let output = self.audit(Some(&self.manifest()), &[]);
+        assert!(!output.status.success());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["reconciliation"]["passed"], json!(false));
+        report["reconciliation"]["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|problem| {
+                ["relation", "problem", "action", "reason"]
+                    .iter()
+                    .filter_map(|key| problem[key].as_str())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .collect()
+    }
+}
+
+const IMPORTS: [&str; 6] = [
+    "labels",
+    "milestones",
+    "issues",
+    "project_members",
+    "releases",
+    "merge_requests",
+];
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_requires_an_explained_copy_of_the_source() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+
+    // The default report keeps its format and succeeds although nothing was imported.
+    let before = export.audit(None, &[]);
+    assert!(before.status.success());
+    let report: Value = serde_json::from_slice(&before.stdout).unwrap();
+    let keys: Vec<_> = report.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "format_version",
+            "project_policies",
+            "relations",
+            "scope",
+            "source_project",
+            "target",
+            "tracked_relations_absent_from_export",
+        ]
+    );
+    assert_eq!(
+        report["relations"]["labels"]["reasons"]["no_import_receipt"],
+        json!(2)
+    );
+
+    // An import interrupted between two commands names what is still missing.
+    for relation in &IMPORTS[..5] {
+        export.import(relation);
+    }
+    let absent = "unexplained_outcome/absent/no_import_receipt";
+    assert_eq!(
+        export.problems(),
+        [
+            format!("merge_requests/{absent}"),
+            format!("merge_request_notes/{absent}"),
+            format!("merge_request_links/{absent}"),
+            format!("merge_request_approvals/{absent}"),
+        ]
+    );
+    export.import(IMPORTS[5]);
+    let first = export.passes();
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    assert_eq!(export.passes(), first, "a replay changed the report");
+    let shared = String::from_utf8(first).unwrap();
+    assert!(!shared.contains(SECRET_TITLE) && !shared.contains("bob"));
+
+    let details = export.root.join("details.ndjson");
+    let private = ["--details", details.to_str().unwrap()];
+    let audit = export.audit(Some(&export.manifest()), &private);
+    assert!(audit.status.success());
+    let mode = fs::metadata(&details).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let issue_id = sql(&export.db, "SELECT id FROM issues WHERE iid=4");
+    let text = fs::read_to_string(&details).unwrap();
+    let issue = text
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|row| row["object"] == "issues")
+        .unwrap();
+    assert_eq!(issue["source_id"], json!("40"));
+    assert_eq!(issue["target"], json!({"id": issue_id, "iid": 4}));
+    assert_eq!(issue["action"], json!("verified"));
+    assert_eq!(issue["source_sha256"].as_str().unwrap().len(), 64);
+    let audit = export.audit(Some(&export.manifest()), &private);
+    assert!(!audit.status.success(), "private details were overwritten");
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_rejects_wrong_targets_and_damaged_sources() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    for relation in IMPORTS {
+        export.import(relation);
+    }
+    export.passes();
+    let labels = export.tree.join("labels.ndjson");
+    let original = fs::read_to_string(&labels).unwrap();
+
+    fs::remove_file(&labels).unwrap();
+    assert_eq!(export.problems(), ["labels/source_absent"]);
+    fs::write(&labels, "").unwrap();
+    assert_eq!(export.problems(), ["labels/record_count_differs"]);
+    let first = original.lines().next().unwrap();
+    fs::write(&labels, format!("{first}\n{first}\n")).unwrap();
+    assert_eq!(export.problems(), ["labels/source_unreadable"]);
+    // The same number of records, one of them replaced.
+    fs::write(&labels, original.replace(r#""id":8"#, r#""id":9"#)).unwrap();
+    assert_eq!(
+        export.problems(),
+        [
+            "labels/identities_differ",
+            "labels/unexplained_outcome/absent/no_import_receipt",
+        ]
+    );
+    fs::write(&labels, original.replace("feature", "renamed upstream")).unwrap();
+    assert_eq!(
+        export.problems(),
+        ["labels/unexplained_outcome/changed/source_changed_since_import"]
+    );
+    fs::write(&labels, &original).unwrap();
+
+    export.write(
+        "project_feature",
+        &[json!({"project_id": 42, "package_registry_access_level": 77})],
+    );
+    assert_eq!(export.problems(), ["project_policies/source_unreadable"]);
+    fs::remove_file(export.tree.join("project_feature.ndjson")).unwrap();
+    export.write("boards", &[json!({"id": 1}), json!({"id": 2})]);
+    assert_eq!(export.problems(), ["boards/untracked_records_differ"]);
+    export.write("boards", &[json!({"id": 1})]);
+    export.passes();
+
+    // Receipts keep the count while pointing at each other's labels.
+    let swap = "UPDATE gitlab_label_imports a SET label_id=b.label_id FROM gitlab_label_imports b
+                WHERE a.source_label+b.source_label=15 AND a.source_label<>b.source_label";
+    sql(&export.db, swap);
+    assert_eq!(
+        export.problems(),
+        [
+            "labels/unexplained_outcome/changed/live_content_differs",
+            "issue_links/unexplained_outcome/locally_deleted/imported_target_deleted",
+            "merge_request_links/unexplained_outcome/locally_deleted/imported_target_deleted",
+        ]
+    );
+    sql(&export.db, swap);
+    export.passes();
+
+    sql(
+        &export.db,
+        "UPDATE issue_notes SET body='edited' WHERE body='A comment'",
+    );
+    assert_eq!(
+        export.problems(),
+        ["issue_notes/unexplained_outcome/changed/live_content_differs"]
+    );
+    sql(
+        &export.db,
+        "UPDATE issue_notes SET body='A comment' WHERE body='edited'",
+    );
+    sql(
+        &export.db,
+        "UPDATE members SET role='maintainer' WHERE username='bob'",
+    );
+    assert_eq!(
+        export.problems(),
+        ["project_members/unexplained_outcome/changed/live_content_differs"]
+    );
+    sql(
+        &export.db,
+        "UPDATE members SET role='writer' WHERE username='bob'",
+    );
+    sql(&export.db, "DELETE FROM release_links");
+    assert_eq!(
+        export.problems(),
+        ["release_links/unexplained_outcome/locally_deleted/imported_target_deleted"]
+    );
+    sql(&export.db, "DELETE FROM project_releases");
+    let deleted = "unexplained_outcome/locally_deleted/imported_target_deleted";
+    assert_eq!(
+        export.problems(),
+        [
+            format!("releases/{deleted}"),
+            format!("release_links/{deleted}")
+        ]
+    );
+    // Start the label check from a complete copy again.
+    sql(&export.db, "DELETE FROM gitlab_release_imports");
+    export.import("releases");
+    export.passes();
+    sql(&export.db, "DELETE FROM project_labels WHERE name='bug'");
+    let deleted = "unexplained_outcome/locally_deleted/imported_target_deleted";
+    assert_eq!(
+        export.problems(),
+        [
+            format!("labels/{deleted}"),
+            format!("issue_links/{deleted}"),
+            format!("merge_request_links/{deleted}"),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_rejects_manifests_nobody_can_check() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    let rejects = |manifest: &Value, reason: &str| {
+        let output = export.audit(Some(manifest), &[]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && output.stdout.is_empty());
+        assert!(stderr.contains(reason), "expected {reason:?} in {stderr}");
+    };
+    let mut manifest = export.manifest();
+    manifest["projects"][0]["relations"]["epics"] = expected(&[]);
+    rejects(&manifest, "unknown variant `epics`");
+    let mut manifest = export.manifest();
+    manifest["projects"][0]["source_project"] = json!(43);
+    rejects(&manifest, "does not list project 42");
+    let mut manifest = export.manifest();
+    manifest["format_version"] = json!(2);
+    rejects(&manifest, "unsupported source manifest version 2");
+}

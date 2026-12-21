@@ -1,3 +1,4 @@
+pub(crate) mod reconcile;
 pub mod records;
 
 use anyhow::{Context, Result, ensure};

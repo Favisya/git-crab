@@ -1,14 +1,16 @@
 mod approvals;
 pub(crate) mod external_diffs;
 mod forks;
+pub(crate) mod reconcile;
 
 use crate::v4::archived_reviews::{self, DiffRefs, Metrics, Source};
 use crate::{
     diff_position::Position,
     import_export::{
         self, fingerprint, read_rows,
-        records::{self, Actor, LabelLink, Note, Related, SourceThread},
+        records::{self, Actor, LabelLink, Link, Note, Related, SourceThread},
     },
+    import_outcomes::{OUTSIDE_PROJECT, Object, Skips},
     projects::git,
     v4::metadata::Kind,
 };
@@ -55,6 +57,7 @@ pub struct ReviewOptions {
 
 #[derive(Deserialize)]
 struct Scope {
+    id: Option<i64>,
     target_project_id: Option<i64>,
 }
 #[derive(Deserialize)]
@@ -67,6 +70,33 @@ struct Status {
     squash: Option<bool>,
     approvals_before_merge: Option<i64>,
     merge_when_pipeline_succeeds: Option<bool>,
+}
+impl Status {
+    /// Why this merge request cannot continue with the same meaning in the target.
+    fn restriction(
+        &self,
+        source: i64,
+        projects: Option<&crate::import_forks::ProjectMap>,
+    ) -> Option<&'static str> {
+        let Some(origin) = self.source_project_id else {
+            return Some("deleted_source_project");
+        };
+        if origin != source && !projects.is_some_and(|map| map.contains(origin)) {
+            Some("unmapped_source_project")
+        } else if !matches!(self.state.as_str(), "opened" | "closed" | "merged") {
+            Some("unsupported_state")
+        } else if self.confidential == Some(true) {
+            Some("confidential_merge_request")
+        } else if self.discussion_locked == Some(true) {
+            Some("locked_discussion")
+        } else if self.state == "opened" && self.merge_when_pipeline_succeeds == Some(true) {
+            Some("scheduled_merge")
+        } else if self.state == "opened" && self.approvals_before_merge.unwrap_or(0) != 0 {
+            Some("required_approvals")
+        } else {
+            None
+        }
+    }
 }
 #[derive(Deserialize)]
 struct Exported {
@@ -149,31 +179,31 @@ struct Batch {
     rows: BTreeMap<i64, Review>,
     iids: BTreeSet<i64>,
     skipped: Vec<i64>,
-    foreign: usize,
-    notes_skipped: usize,
-    unmapped_approvals: usize,
-    links_skipped: usize,
+    skips: Skips,
 }
+/// Reads the merge requests of project `source`, with their inline diffs if requested.
 fn read(
-    options: &ReviewOptions,
+    path: &Path,
+    users: &BTreeMap<i64, String>,
+    source: i64,
     projects: Option<&crate::import_forks::ProjectMap>,
+    inline_diffs: bool,
 ) -> Result<Batch> {
-    let users = records::users(&options.users)?;
-    let source = options.export.source_project;
     let mut batch = Batch {
-        diffs: options.inline_diffs.then(external_diffs::Manifest::default),
+        diffs: inline_diffs.then(external_diffs::Manifest::default),
         rows: BTreeMap::new(),
         iids: BTreeSet::new(),
         skipped: Vec::new(),
-        foreign: 0,
-        notes_skipped: 0,
-        unmapped_approvals: 0,
-        links_skipped: 0,
+        skips: Skips::default(),
     };
     let mut note_ids = BTreeSet::new();
-    read_rows(&options.export.source, |line, _| {
-        if serde_json::from_slice::<Scope>(line)?.target_project_id != Some(source) {
-            batch.foreign += 1;
+    read_rows(path, |line, _| {
+        let scope: Scope = serde_json::from_slice(line)?;
+        let source_id = scope.id.map(|id| id.to_string());
+        if scope.target_project_id != Some(source) {
+            batch
+                .skips
+                .skip(Object::MergeRequests, source_id, OUTSIDE_PROJECT);
             return Ok(());
         }
         let status: Status = serde_json::from_slice(line)?;
@@ -182,16 +212,11 @@ fn read(
             "invalid or duplicate source merge request IID"
         );
         let foreign = status.source_project_id.filter(|id| *id != source);
-        if status.source_project_id.is_none()
-            || foreign.is_some_and(|id| !projects.is_some_and(|map| map.contains(id)))
-            || !matches!(status.state.as_str(), "opened" | "closed" | "merged")
-            || status.confidential == Some(true)
-            || status.discussion_locked == Some(true)
-            || (status.state == "opened"
-                && (status.merge_when_pipeline_succeeds == Some(true)
-                    || status.approvals_before_merge.unwrap_or(0) != 0))
-        {
+        if let Some(reason) = status.restriction(source, projects) {
             batch.skipped.push(status.iid);
+            batch
+                .skips
+                .unsupported(Object::MergeRequests, source_id, reason);
             return Ok(());
         }
         let mut row: Exported = serde_json::from_slice(line)?;
@@ -206,6 +231,9 @@ fn read(
                 .or_else(|| refs.and_then(|v| v.start_commit_sha.clone()));
             if row.source_branch_sha.is_none() || row.target_branch_sha.is_none() {
                 batch.skipped.push(status.iid);
+                batch
+                    .skips
+                    .unsupported(Object::MergeRequests, source_id, "missing_branch_sha");
                 return Ok(());
             }
         }
@@ -265,12 +293,12 @@ fn read(
         }
         let (diff_notes, mut notes): (BTreeMap<_, _>, BTreeMap<_, _>) = records::notes(
             row.notes,
-            &users,
+            users,
             source,
             row.id,
             Kind::Review,
             &mut note_ids,
-            &mut batch.notes_skipped,
+            &mut batch.skips,
         )?
         .into_iter()
         .partition(|(_, n)| n.diff.is_some());
@@ -282,8 +310,8 @@ fn read(
             approvals: approvals::mapped(
                 row.approvals.unwrap_or_default(),
                 row.id,
-                &users,
-                &mut batch.unmapped_approvals,
+                users,
+                &mut batch.skips,
             )?,
             source_project: foreign,
             squash: (archive.is_none() && status.squash == Some(true)).then_some(true),
@@ -293,7 +321,7 @@ fn read(
             iid: status.iid,
             title: row.title,
             description,
-            author: records::actor(&users, row.author_id)?,
+            author: records::actor(users, row.author_id)?,
             created_at: row.created_at,
             updated_at: row.updated_at,
             source_branch: row.source_branch,
@@ -307,15 +335,20 @@ fn read(
                 source,
                 row.milestone_id,
                 row.milestone,
-                &mut batch.links_skipped,
+                Link {
+                    parent: Kind::Review,
+                    parent_id: row.id,
+                    relation: "milestone",
+                },
+                &mut batch.skips,
             )?,
-            assignee: assignee.map(|id| records::actor(&users, id)).transpose()?,
+            assignee: assignee.map(|id| records::actor(users, id)).transpose()?,
             labels: records::labels(
                 row.label_links,
                 source,
                 row.id,
                 Kind::Review,
-                &mut batch.links_skipped,
+                &mut batch.skips,
             )?,
             notes,
             diff_notes,
@@ -330,8 +363,7 @@ fn read(
         Ok(())
     })?;
     ensure!(
-        !options.inline_diffs
-            || (!batch.rows.is_empty() && batch.foreign == 0 && batch.skipped.is_empty()),
+        !inline_diffs || (!batch.rows.is_empty() && batch.skips.count(Object::MergeRequests) == 0),
         "inline diffs require a complete batch of supported merge requests"
     );
     Ok(batch)
@@ -522,8 +554,14 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
         .as_deref()
         .map(crate::import_forks::ProjectMap::read)
         .transpose()?;
-    let batch = read(&options, mapping.as_ref())?;
     let source = options.export.source_project;
+    let batch = read(
+        &options.export.source,
+        &records::users(&options.users)?,
+        source,
+        mapping.as_ref(),
+        options.inline_diffs,
+    )?;
     let mut diffs = options
         .external_diffs
         .as_deref()
@@ -791,11 +829,13 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
     drop(forks);
     println!(
         "{created} merge requests imported, {existing} previously imported, {notes} comments imported; {} foreign requests, {} unsupported requests, {} notes and {} external relations skipped; {partial_history} historical requests with unavailable patch or commits; {refreshed} historical snapshots supplemented; {approvals_imported} exported approvals recorded, {} unmapped approval identities skipped",
-        batch.foreign,
+        batch
+            .skips
+            .count_reason(Object::MergeRequests, OUTSIDE_PROJECT),
         batch.skipped.len(),
-        batch.notes_skipped,
-        batch.links_skipped,
-        batch.unmapped_approvals
+        batch.skips.count(Object::MergeRequestNotes),
+        batch.skips.count(Object::MergeRequestLinks),
+        batch.skips.count(Object::MergeRequestApprovals)
     );
     if options.inline_diffs {
         println!("{versions_imported} inline diff versions imported");

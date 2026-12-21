@@ -163,6 +163,10 @@ pub(in crate::v4) struct NewAssets {
     pub(in crate::v4) links: Vec<Fields>,
 }
 impl NewAssets {
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.links.iter().filter_map(|link| link.name.as_deref())
+    }
+
     pub(super) fn validate(&self) -> WebResult<()> {
         let (mut names, mut urls, mut paths) = (HashSet::new(), HashSet::new(), HashSet::new());
         for fields in &self.links {
