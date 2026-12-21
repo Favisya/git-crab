@@ -30,6 +30,12 @@ pub(crate) struct ReleaseImportOptions {
     #[arg(long)]
     dry_run: bool,
 }
+impl ReleaseImportOptions {
+    pub(crate) fn read_only(&self) -> bool {
+        self.dry_run
+    }
+}
+
 #[derive(Deserialize)]
 struct Row {
     tag: String,
@@ -301,12 +307,12 @@ pub(crate) async fn run(pool: &PgPool, options: ReleaseImportOptions) -> Result<
         .repos
         .canonicalize()
         .context("repository storage not found")?;
-    let stage = root.join(crate::v4::forks::STAGING);
-    std::fs::create_dir_all(&stage)?;
-    let stage_guard = File::open(stage)?;
-    stage_guard
-        .try_lock_shared()
-        .context("server startup is recovering storage; retry import")?;
+    // A preview stages nothing, so it needs neither the directory nor its lock.
+    let stage_guard = if options.dry_run {
+        None
+    } else {
+        Some(crate::v4::forks::share_staging(&root)?)
+    };
     let mut tx = pool.begin().await?;
     let project = options.project.target(&mut tx).await?;
     let repo = Repo::for_import(
@@ -327,9 +333,9 @@ pub(crate) async fn run(pool: &PgPool, options: ReleaseImportOptions) -> Result<
     }
     let n = plans.len();
     let existing = batch.records.len() - n;
-    if options.dry_run || n == 0 {
-        tx.rollback().await?;
-    } else {
+    if let Some(stage_guard) = &stage_guard
+        && n != 0
+    {
         let ids: Vec<_> = plans.iter().map(|p| p.id).collect();
         let mut refs = String::from("start\n");
         for plan in &plans {
@@ -384,6 +390,8 @@ pub(crate) async fn run(pool: &PgPool, options: ReleaseImportOptions) -> Result<
             }
         }
         result?;
+    } else {
+        tx.rollback().await?;
     }
     println!(
         "{n} releases {}, {existing} previously imported, {} outside the selected project, {} external milestone relations skipped",

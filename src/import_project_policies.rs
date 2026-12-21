@@ -28,8 +28,15 @@ pub(crate) struct ProjectPolicyOptions {
     /// Retain the source's disabled container expiration policy as read-only project metadata.
     #[arg(long)]
     retain_disabled_container_expiration_policy: bool,
+    /// Print the changes and roll the transaction back.
     #[arg(long)]
     dry_run: bool,
+}
+
+impl ProjectPolicyOptions {
+    pub(crate) fn read_only(&self) -> bool {
+        self.dry_run
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, sqlx::FromRow)]

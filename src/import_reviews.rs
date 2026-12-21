@@ -26,6 +26,9 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Tables whose generated IDs an import consumes.
+const NUMBERED_TABLES: &[&str] = &["reviews", "review_comments", "review_diff_versions"];
+
 #[derive(clap::Args)]
 pub struct ReviewOptions {
     #[command(flatten)]
@@ -53,6 +56,12 @@ pub struct ReviewOptions {
     actor: Option<String>,
     #[arg(long, env = "FORGE_REPOS", default_value = "./repositories")]
     repos: PathBuf,
+}
+
+impl ReviewOptions {
+    pub fn read_only(&self) -> bool {
+        self.dry_run
+    }
 }
 
 #[derive(Deserialize)]
@@ -576,9 +585,10 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
     }
     let mut tx = db.begin().await?;
     let mut forks = match (mapping.as_ref(), options.actor.as_deref()) {
-        (Some(mapping), Some(actor)) => {
-            Some(forks::ForkImports::open(&mut tx, mapping, actor, &options.repos).await?)
-        }
+        (Some(mapping), Some(actor)) => Some(
+            forks::ForkImports::open(&mut tx, mapping, actor, &options.repos, options.dry_run)
+                .await?,
+        ),
         _ => None,
     };
     let project = options.export.target(&mut tx).await?;
@@ -609,11 +619,12 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
         options.repos.clone()
     };
     let repo = root.join(format!("{project}.git"));
-    let _discussion_policy = if batch
+    let has_threads = batch
         .rows
         .values()
-        .any(|r| !r.diff_notes.is_empty() || !r.threads.is_empty())
-    {
+        .any(|r| !r.diff_notes.is_empty() || !r.threads.is_empty());
+    // A preview publishes nothing and must not create the lock file.
+    let _discussion_policy = if has_threads && !options.dry_run {
         Some(
             crate::discussion_policy::guard(&repo, false)
                 .await
@@ -633,9 +644,14 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
     let mut snapshots = Vec::new();
     let mut pending = Vec::new();
     let archive_repo =
-        crate::repository::Repo::for_import(project, repo.clone(), options.export.owner.clone());
+        crate::repository::Repo::for_import(project, repo.clone(), options.export.owner.clone())
+            .staged_in(forks.as_ref().and_then(forks::ForkImports::scratch));
     if let Some(manifest) = &diffs {
         manifest.lock_versions(&mut tx).await?;
+    }
+    if options.dry_run {
+        // An import locks the project and its counter before it inserts, so keep that order.
+        crate::preview::isolate_sequences(&mut tx, NUMBERED_TABLES).await?;
     }
     for (source_id, r) in batch.rows {
         let foreign_repo = match (&forks, r.source_project) {
@@ -807,9 +823,6 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
     }
     if options.dry_run {
         tx.rollback().await?;
-        // Startup takes the staging lock to remove orphan directories. Let the
-        // dry run clean its own TempDirs before that lock becomes available.
-        drop(snapshots);
         print!("dry run: ");
     } else {
         if versions_imported != 0

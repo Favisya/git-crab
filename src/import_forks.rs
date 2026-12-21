@@ -29,6 +29,12 @@ pub struct Options {
     dry_run: bool,
 }
 
+impl Options {
+    pub fn read_only(&self) -> bool {
+        self.dry_run
+    }
+}
+
 pub(crate) struct ProjectMap(BTreeMap<i64, String>);
 
 impl ProjectMap {

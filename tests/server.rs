@@ -7,7 +7,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde_json::{Value, json};
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     str, thread,
@@ -86,6 +88,8 @@ mod import_merge_settings;
 mod import_milestones;
 #[path = "server/import_npm_packages.rs"]
 mod import_npm_packages;
+#[path = "server/import_previews.rs"]
+mod import_previews;
 #[path = "server/import_project_webhooks.rs"]
 mod import_project_webhooks;
 #[path = "server/import_reconciliation.rs"]
@@ -140,6 +144,8 @@ mod membership_expiry_acl;
 mod package_recovery;
 #[path = "server/pages.rs"]
 mod pages;
+#[path = "server/plan_migration.rs"]
+mod plan_migration;
 #[path = "server/portable_export.rs"]
 mod portable_export;
 #[path = "server/portable_resources.rs"]
@@ -272,10 +278,44 @@ fn wait_for<T>(seconds: u64, description: &str, mut observe: impl FnMut() -> Opt
     }
 }
 
-struct TestProcess(Child);
+/// The database sessions of one test process, found by their application name.
+struct Sessions {
+    dsn: OsString,
+    name: String,
+}
+
+impl Sessions {
+    /// Name the sessions of a command that `Postgres::forge` created.
+    fn of(command: &mut Command) -> Option<Self> {
+        let (_, dsn) = command.get_envs().find(|(key, _)| *key == "DATABASE_URL")?;
+        let dsn = dsn?.to_owned();
+        let name = format!("test-{}", uuid::Uuid::new_v4().simple());
+        command.env("PGAPPNAME", &name);
+        Some(Self { dsn, name })
+    }
+
+    fn closed(&self) -> bool {
+        let query = format!(
+            "SELECT count(*) FROM pg_stat_activity WHERE application_name='{}'",
+            self.name
+        );
+        let output = Command::new("psql")
+            .arg("-XAtqd")
+            .arg(&self.dsn)
+            .args(["-c", &query])
+            .output();
+        // A stopped database has no sessions either.
+        output.is_ok_and(|output| !output.status.success() || output.stdout == b"0\n")
+    }
+}
+
+/// Stops with its owner. PostgreSQL closes the sessions of a killed client a moment later,
+/// and until then an offline command would find the database busy.
+struct TestProcess(Child, Option<Sessions>);
 
 impl TestProcess {
     fn start(command: &mut Command, log: &Path) -> Self {
+        let sessions = Sessions::of(command);
         let output = fs::File::create(log).unwrap();
         let child = command
             .stdin(Stdio::null())
@@ -283,7 +323,7 @@ impl TestProcess {
             .stderr(output)
             .spawn()
             .unwrap_or_else(|error| panic!("{command:?}: {error}"));
-        Self(child)
+        Self(child, sessions)
     }
 }
 
@@ -291,6 +331,14 @@ impl Drop for TestProcess {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.1.as_ref().is_some_and(|sessions| !sessions.closed()) {
+            if Instant::now() >= deadline {
+                eprintln!("database sessions of a stopped test process are still open");
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 

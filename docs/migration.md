@@ -64,6 +64,69 @@ check_sha256 "${REGISTRY_DUMP:?}" "${REGISTRY_DUMP_SHA256:?}"
 
 If the Registry uses external object storage, verify a separate bucket snapshot against the manifest. Check the write boundary, configuration and encryption material independently.
 
+### Check the snapshot and write a manifest
+
+`plan-migration` checks the frozen snapshot before anything touches the target. It reads local files, needs no `DATABASE_URL` and writes nothing except the two files you name. Describe the snapshot in `capture.json` and place the captured files next to it or below that directory.
+
+```json
+{
+  "format_version": 1,
+  "source_instance": "ce-lab",
+  "edition": "ce",
+  "version": "19.6.2",
+  "revision": "0123abcd",
+  "schema_version": "20261112221109",
+  "freeze": {"started_at": "2026-12-01T10:00:00Z", "ended_at": "2026-12-01T11:00:00Z"},
+  "features": ["container_registry", "lfs"],
+  "stores": [
+    {
+      "kind": "postgresql", "location": "db-1", "state": "captured",
+      "captured_at": "2026-12-01T10:30:00Z",
+      "files": [{"path": "db/ce.sql.gz", "size": 1024, "sha256": "..."}]
+    },
+    {"kind": "redis", "location": "redis-1", "state": "empty"}
+  ],
+  "keys": [{"name": "db_key_base", "reference": "vault:ce-lab/db_key_base"}]
+}
+```
+
+Declare all twelve stores: `postgresql`, `gitaly`, `object_pools`, `lfs`, `uploads`, `packages`, `ci_artifacts`, `ci_traces`, `secure_files`, `redis`, `registry_metadata` and `registry_blobs`. Use `empty` for a store you checked, `disabled` for a feature that is off and `not_captured` if you do not know. Use opaque location IDs and keep real addresses in your notes. Record where a key is kept with `vault:`, `file:`, `env:` or `op:`. Never put its value into the file.
+
+List namespaces and projects from the same database snapshot in `inventory.ndjson`, one object per line.
+
+```json
+{"kind":"namespace","id":1,"type":"user","path":"alice","owner_id":9}
+{"kind":"project","id":42,"path":"alice/Demo.js","target_path":"alice/demo-js","namespace_id":1,"repository_bytes":1000,"relations":{"issues":{"records":12,"identities_sha256":"..."}},"records":{"lfs_objects":3,"wiki":1,"project_hooks":2},"stores":{"lfs":{"objects":3,"bytes":4096}}}
+```
+
+Put types with comparable identities under `relations`, and counts of all other types under `records`. Set `forked_from` to the source ID of the parent project. GitCrab accepts lowercase paths without dots in project names. Set `target_path` where the target path has to differ. Subgroups and projects follow a renamed namespace, and an explicit `target_path` must stay directly below the target of its namespace. Only projects and top-level groups can get a new name independently. For a personal namespace, set `owner_id` and use the local username as its target. For example, map `alice.dev` to `alice` in the account import and set `target_path` to `alice` in the inventory.
+
+`accepted` under a relation can list `skipped` and `unsupported` records only. For `lfs_objects`, `uploads`, `generic_packages`, `npm_packages`, `secure_files` and `container_repositories`, state under `stores` how many objects the project keeps in `lfs`, `uploads`, `packages`, `secure_files` or `registry_blobs`. Fewer objects than records, or objects without records, block the plan.
+
+```sh
+umask 077
+gitcrab plan-migration --capture snapshot/capture.json --inventory snapshot/inventory.ndjson \
+  --output migration-manifest.json --details plan-details.json
+```
+
+The summary on standard output holds counts, sizes and digests without names or paths. A blocked plan exits nonzero, writes no manifest and names the corrective action.
+
+```json
+{
+  "status": "blocked",
+  "findings": [{
+    "severity": "blocked",
+    "code": "required_store_not_captured",
+    "count": 1,
+    "action": "Capture the store within the write freeze and list its files"
+  }]
+}
+```
+
+`--details` lists the affected paths and IDs and the largest files and projects. `staging_bytes` adds the snapshot, one unpacked copy of all project data and a second copy of the largest project. The same input always produces the same manifest. Record `manifest_sha256` when you approve it. The [JSON schema](schemas/migration-manifest-v1.schema.json) describes the format.
+
+The command trusts the declared versions, times and counts. It verifies file sizes and digests, and it does not read inside the archives. Compare the inventory with the source database before you approve the manifest.
+
 ## Map identities before importing related data
 
 Maintain one mapping per `(source_instance, source_type, source_id)`. Record the target ID from the API. For issues and merge requests, also record the source and target project IDs and IIDs. Keep current and previous paths, group ancestry, membership scopes, role levels and expiration dates. Give each source instance a distinct namespace root.
@@ -80,6 +143,20 @@ Maintain one mapping per `(source_instance, source_type, source_id)`. Record the
 - Map project and group token bots, roles and scopes. Replace integration credentials. Test rotation and revocation and verify project and group deploy token access separately for Git and packages.
 - Register a new OAuth client, update the integration's client ID and secret and repeat consent. Check callback `state`, PKCE S256, single-use codes, restricted scopes, refresh and revocation.
 - Drain active CI jobs or let the job tokens expire. Create a new runner with `POST /api/v4/user/runners` and register it in a separate configuration. Match tags, project scope and `run_untagged`. Test `POST /api/v4/runners/verify` with old, new and revoked credentials. Confirm the official Runner checks out the expected commit and produces the expected trace.
+
+## Preview without changing the target
+
+Commands with `--dry-run` or `--verify-target`, `audit-project-export` and `check-lfs` never create or upgrade the target schema. They require a database at exactly the schema version of the GitCrab build you run and stop with an explanation otherwise.
+
+| Target | What to do before a preview |
+| --- | --- |
+| Empty database | Create the target owner with `gitcrab create-user` or restore a backup |
+| Older schema | Back up the target, then start the current GitCrab version once. Use a restored copy to leave the original untouched |
+| Newer schema or a different migration checksum | Run the GitCrab version that applied it |
+
+A preview leaves rows, ID sequences, Git refs and the repository storage unchanged when it succeeds, fails or gets killed. It copies repositories into `TMPDIR`, which needs enough free space and must be outside the source and target storage. A killed preview can leave a `forge-preview-*` directory there. Remove it by hand.
+
+A merge request preview locks the review and comment tables until it finishes, so comments on a running server wait for it. Preview large imports with GitCrab offline. For `import-repository --dry-run`, a database role with `SELECT` on `namespaces`, `projects` and `_sqlx_migrations` is enough.
 
 ## Import a repository
 
