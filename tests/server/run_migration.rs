@@ -770,15 +770,7 @@ fn refuses_to_resume_on_unexpected_access_or_a_lost_source_project() {
     let unexplained = |place: &str| {
         format!("1 imported memberships differ from the approved snapshot, first carol in {place};")
     };
-    for (id, owner, name, reason) in [
-        (43, "crew/core", "lib", unexplained("project 43")),
-        (
-            42,
-            "alice",
-            "demo",
-            "1 ProjectMembers records of project 42 are Changed".to_owned(),
-        ),
-    ] {
+    for (id, owner, name) in [(43, "crew/core", "lib"), (42, "alice", "demo")] {
         let file = root.path().join(format!("members-{id}.ndjson"));
         Source::rows(file.clone(), &[extra(id, "Project")]);
         let source_project = id.to_string();
@@ -791,7 +783,10 @@ fn refuses_to_resume_on_unexpected_access_or_a_lost_source_project() {
             &source_project,
         ];
         import("import-project-members", &file, &options);
-        refuses(&format!("import-{id}.json"), &reason);
+        refuses(
+            &format!("import-{id}.json"),
+            &format!("1 ProjectMembers records of project {id} are Changed"),
+        );
         sql(&target.db, undo);
     }
     let groups = root.path().join("other-groups");
@@ -808,6 +803,25 @@ fn refuses_to_resume_on_unexpected_access_or_a_lost_source_project() {
     import("import-groups", &groups, &options);
     refuses("import-groups.json", &unexplained("group 2"));
     sql(&target.db, undo);
+
+    // The same holds for any other record, here an issue in a project without members.
+    let file = root.path().join("issues-43.ndjson");
+    let issue = json!({
+        "id": 499, "iid": 99, "project_id": 43, "title": "Added later", "state": "opened",
+        "confidential": false, "author_id": 20, "created_at": TIME, "updated_at": TIME,
+    });
+    Source::rows(file.clone(), &[issue]);
+    let options = [
+        "--owner",
+        "crew/core",
+        "--name",
+        "lib",
+        "--source-project",
+        "43",
+    ];
+    import("import-issues", &file, &options);
+    refuses("issue.json", "1 Issues records of project 43 are Changed");
+    sql(&target.db, "DELETE FROM issues WHERE title='Added later'");
 
     // A finished step cannot lose a grant together with its receipt either.
     sql(
