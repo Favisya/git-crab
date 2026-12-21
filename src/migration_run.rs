@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use checkpoint::Checkpoints;
 use serde::Serialize;
-use source::{Project, Source};
+use source::{ACCOUNTS, EXISTING_ACCOUNTS, Finding, Project, Source};
 use sqlx::PgPool;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -43,6 +43,9 @@ pub(crate) struct Options {
     /// Print the steps without opening the target.
     #[arg(long)]
     plan: bool,
+    /// Finding of the plan that you resolved or accept, as CODE:SUBJECT. Repeat for each one.
+    #[arg(long = "accept-finding", value_name = "CODE:SUBJECT")]
+    accepted: Vec<String>,
     /// New private JSON file with the result of each step and the remaining work.
     #[arg(long, required_unless_present = "plan")]
     report: Option<PathBuf>,
@@ -51,6 +54,24 @@ pub(crate) struct Options {
 impl Options {
     pub(crate) fn plan_only(&self) -> bool {
         self.plan
+    }
+
+    /// Check everything that needs no database, so that a mistake leaves the target untouched.
+    pub(crate) fn approve(&self) -> Result<Source> {
+        let source = Source::read(&self.manifest, &self.approved_sha256, &self.snapshot)?;
+        for accepted in &self.accepted {
+            ensure!(
+                source.findings.iter().any(|finding| finding.is(accepted)),
+                "the approved manifest has no finding {accepted}"
+            );
+        }
+        if let Some(report) = &self.report {
+            ensure!(
+                !report.try_exists()?,
+                "the report file already exists; choose a new name"
+            );
+        }
+        Ok(source)
     }
 }
 
@@ -80,6 +101,13 @@ struct ProjectReport {
 }
 
 #[derive(Serialize)]
+struct FindingReport {
+    #[serde(flatten)]
+    finding: Finding,
+    accepted: bool,
+}
+
+#[derive(Serialize)]
 struct Report {
     format_version: u32,
     manifest_sha256: String,
@@ -89,44 +117,36 @@ struct Report {
     error: Option<String>,
     steps: Vec<StepReport>,
     projects: Vec<ProjectReport>,
+    findings: Vec<FindingReport>,
 }
 
-/// Print the order of work. Reads the manifest only.
-pub(crate) fn plan(options: &Options) -> Result<()> {
-    let source = Source::read(
-        &options.manifest,
-        &options.approved_sha256,
-        &options.snapshot,
-    )?;
-    println!("{}", serde_json::to_string_pretty(&steps::order(&source))?);
+/// Print the order of work.
+pub(crate) fn plan(source: &Source) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(&steps::order(source))?);
     Ok(())
 }
 
-pub(crate) async fn run(db: &PgPool, options: Options) -> Result<()> {
-    let source = Source::read(
-        &options.manifest,
-        &options.approved_sha256,
-        &options.snapshot,
-    )?;
+/// Run or resume the migration of a source that `Options::approve` returned.
+pub(crate) async fn run(db: &PgPool, options: Options, source: Source) -> Result<()> {
     let report_path = options
         .report
         .as_deref()
         .context("name a new report file")?;
-    ensure!(
-        !report_path.try_exists()?,
-        "the report file already exists; choose a new name"
-    );
     fs::create_dir_all(&options.repos)?;
     let storage = options.repos.canonicalize()?;
+    let scratch = tempfile::tempdir()?;
+    let manifest = scratch.path().join("manifest.json");
+    fs::write(&manifest, &source.manifest)?;
     let mut run = Run {
         checkpoints: Checkpoints::open(db, &source.instance, &source.manifest_sha256, &storage)
             .await?,
         db,
         source: &source,
         storage,
-        manifest: options.manifest.canonicalize()?,
+        manifest,
         group_owner: options.group_owner.as_deref(),
-        scratch: tempfile::tempdir()?,
+        accepted: &options.accepted,
+        scratch,
         progress: steps::order(&source)
             .into_iter()
             .map(|step| StepReport {
@@ -152,7 +172,8 @@ struct Run<'a> {
     storage: PathBuf,
     manifest: PathBuf,
     group_owner: Option<&'a str>,
-    /// Generated identity maps. They hold no input that the manifest does not cover.
+    accepted: &'a [String],
+    /// The approved manifest and identity maps generated from it.
     scratch: TempDir,
     progress: Vec<StepReport>,
     verified: BTreeSet<i64>,
@@ -248,7 +269,35 @@ impl Run<'_> {
                 self.check_repository(project, snapshot).await?;
                 self.check_drift(project).await?;
             }
+            let step = Step {
+                stage: Stage::Fork,
+                ..step
+            };
+            if self.checkpoints.get(step).is_some() {
+                self.check_fork(project).await?;
+            }
         }
+        Ok(())
+    }
+
+    /// Compare the live link and its receipt with the manifest.
+    async fn check_fork(&self, project: &Project) -> Result<()> {
+        let linked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM gitlab_fork_imports i
+                JOIN project_forks f USING (project_id,parent_id)
+                JOIN projects c ON c.id=f.project_id JOIN projects p ON p.id=f.parent_id
+             WHERE i.source_child=$1 AND i.source_parent=$2 AND c.api_id=$1 AND p.api_id=$2)",
+        )
+        .bind(project.source_project)
+        .bind(project.forked_from)
+        .fetch_one(self.db)
+        .await?;
+        ensure!(
+            linked,
+            "the fork link of project {} was changed or removed on the target since the import; \
+             restore it or start again on a clean target",
+            project.source_project
+        );
         Ok(())
     }
 
@@ -310,7 +359,7 @@ impl Run<'_> {
     /// Digest of everything a step reads from the snapshot, verified against the manifest.
     fn input(&self, step: Step) -> Result<String> {
         let input = match (step.subject, step.stage) {
-            (Subject::Instance, _) => self.source.file("accounts.ndjson")?,
+            (Subject::Instance, _) => return self.source.accounts(),
             (Subject::Group(id), _) => self.source.directory(&format!("groups/{id}"))?,
             (Subject::Project(id), Stage::Repository) => {
                 self.source.file(&format!("projects/{id}/project.bundle"))?
@@ -355,9 +404,9 @@ impl Run<'_> {
     async fn accounts(&self) -> Result<()> {
         let mut command = Arguments::new("import-accounts")
             .option("--source-instance", &self.source.instance)
-            .option("--source", self.source.file("accounts.ndjson")?.path);
-        if self.source.has("existing-accounts.tsv") {
-            let existing = self.source.file("existing-accounts.tsv")?;
+            .option("--source", self.source.file(ACCOUNTS)?.path);
+        if self.source.has(EXISTING_ACCOUNTS) {
+            let existing = self.source.file(EXISTING_ACCOUNTS)?;
             command = command.option("--existing", existing.path);
         }
         run_import(self.db, command.parse()?).await?;
@@ -496,6 +545,9 @@ impl Run<'_> {
             visibility == "private",
             "the target project is {visibility}; keep it private until cutover"
         );
+        if self.source.planned_parent(project).is_some() {
+            self.check_fork(project).await?;
+        }
         let tree = self
             .source
             .directory(&steps::tree(project.source_project))?;
@@ -559,9 +611,20 @@ impl Run<'_> {
                 remaining: steps::remaining(project),
             })
             .collect();
+        let findings: Vec<_> = self
+            .source
+            .findings
+            .iter()
+            .map(|finding| FindingReport {
+                finding: finding.clone(),
+                accepted: self.accepted.iter().any(|accepted| finding.is(accepted)),
+            })
+            .collect();
         let status = if error.is_some() {
             "incomplete"
-        } else if projects.iter().all(|project| project.remaining.is_empty()) {
+        } else if projects.iter().all(|project| project.remaining.is_empty())
+            && findings.iter().all(|finding| finding.accepted)
+        {
             "verified"
         } else {
             "verified_with_remaining_work"
@@ -573,6 +636,7 @@ impl Run<'_> {
             error: error.map(|error| format!("{error:#}")),
             steps: std::mem::take(&mut self.progress),
             projects,
+            findings,
         }
     }
 }

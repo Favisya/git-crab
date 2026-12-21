@@ -5,7 +5,10 @@ use super::{
     capture::{StoreKind, valid_digest},
     support::{self, Support},
 };
-use crate::{access::valid_name, import_export::read_rows, namespaces::valid_path};
+use crate::{
+    access::valid_name, import_export::read_rows, import_inventory::AcceptedAction,
+    namespaces::valid_path,
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -104,14 +107,6 @@ struct Accepted {
     action: AcceptedAction,
     reason: String,
     count: u64,
-}
-
-/// The strict audit explains away only records that were never importable.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AcceptedAction {
-    Skipped,
-    Unsupported,
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]

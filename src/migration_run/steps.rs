@@ -109,20 +109,19 @@ pub(super) fn order(source: &Source) -> Vec<Step> {
     ] {
         each(stage, &exported(stage));
     }
+    // The manifest carries a finding for a fork whose parent is outside the plan.
     each(Stage::Fork, &|project| {
-        project
-            .forked_from
-            .is_some_and(|parent| source.projects.contains_key(&parent))
+        source.planned_parent(project).is_some()
     });
     each(Stage::MergeRequests, &exported(Stage::MergeRequests));
     steps
 }
 
-/// Work on one project that this command leaves to the operator.
+/// Records of one project that another importer still has to transfer.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(super) struct Remaining {
     pub record_type: String,
-    pub action: String,
+    pub action: &'static str,
 }
 
 /// Types that the stages above import and the final audit checks.
@@ -146,13 +145,13 @@ pub(super) fn remaining(project: &Project) -> Vec<Remaining> {
     project
         .support
         .iter()
-        .filter(|(name, support)| **support != Support::Absent && !COVERED.contains(&name.as_str()))
-        .map(|(name, support)| Remaining {
+        // Types that need another action are findings of the plan.
+        .filter(|(name, support)| {
+            **support == Support::Supported && !COVERED.contains(&name.as_str())
+        })
+        .map(|(name, _)| Remaining {
             record_type: name.clone(),
-            action: match support {
-                Support::Supported => "run the matching importer and check its report".to_owned(),
-                _ => "follow the action that plan-migration reported".to_owned(),
-            },
+            action: "Run the matching importer and check its report",
         })
         .collect()
 }

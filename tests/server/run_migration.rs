@@ -36,6 +36,12 @@ fn relation(ids: &[&str]) -> Value {
     json!({"records": ids.len(), "identities_sha256": sha256(lines)})
 }
 
+fn system_note(id: &str) -> Value {
+    let mut notes = relation(&[id]);
+    notes["accepted"] = json!([{"action": "unsupported", "reason": "system_note", "count": 1}]);
+    notes
+}
+
 fn sql(db: &Postgres, statement: &str) -> String {
     let output = checked(Command::new("psql").args([
         "-XAtq",
@@ -58,6 +64,11 @@ struct Source {
 
 impl Source {
     fn create(root: &Path) -> Self {
+        Self::create_with(root, |_| {})
+    }
+
+    /// `change` edits the inventory before the plan.
+    fn create_with(root: &Path, change: impl FnOnce(&mut [Value])) -> Self {
         let snapshot = root.join("snapshot");
         for project in [42, 43, 44] {
             fs::create_dir_all(snapshot.join(format!("projects/{project}/tree"))).unwrap();
@@ -67,7 +78,7 @@ impl Source {
         Self::write_identities(&snapshot);
         Self::write_records(&snapshot, &main, &topic);
         let manifest = root.join("manifest.json");
-        Self::plan(&snapshot, &manifest);
+        Self::plan(&snapshot, &manifest, change);
         let approved = sha256(fs::read(&manifest).unwrap());
         Self {
             snapshot,
@@ -137,6 +148,7 @@ impl Source {
             snapshot.join("accounts.ndjson"),
             &[account(1, "alice"), account(20, "bob")],
         );
+        fs::write(snapshot.join("existing-accounts.tsv"), "20\tbob\n").unwrap();
         fs::write(snapshot.join("groups/2/_all.ndjson"), "2\n3\n").unwrap();
         for group in [
             json!({"id": 2, "name": "Team", "path": "team", "parent_id": null}),
@@ -169,11 +181,16 @@ impl Source {
             &[member(44, 3, 20, 50), member(44, 4, 1, 20)],
         );
         for (project, id) in [(42, 400), (43, 401)] {
-            // Both projects use issue IID 1.
+            // Both projects use issue IID 1. No importer keeps the system note.
+            let system_note = json!({
+                "id": id * 10, "project_id": project, "noteable_type": "Issue", "noteable_id": id,
+                "system": true, "author_id": 1, "note": "closed", "created_at": TIME,
+                "updated_at": TIME,
+            });
             let issue = json!({
                 "id": id, "iid": 1, "project_id": project, "title": format!("Issue {id}"),
                 "state": "opened", "confidential": false, "author_id": 1,
-                "created_at": TIME, "updated_at": TIME,
+                "created_at": TIME, "updated_at": TIME, "notes": [system_note],
             });
             write(project, "issues", &[issue]);
         }
@@ -194,7 +211,7 @@ impl Source {
     }
 
     /// Build the manifest with `plan-migration`, as an operator would.
-    fn plan(snapshot: &Path, manifest: &Path) {
+    fn plan(snapshot: &Path, manifest: &Path, change: impl FnOnce(&mut [Value])) {
         let mut files = Vec::new();
         let mut pending = vec![snapshot.to_owned()];
         while let Some(directory) = pending.pop() {
@@ -253,10 +270,10 @@ impl Source {
             43,
             "team/core/lib",
             3,
-            json!({"issues": relation(&["401"])}),
+            json!({"issues": relation(&["401"]), "issue_notes": system_note("4010")}),
         );
         grouped["records"] = json!({"wiki": 1});
-        let inventory = [
+        let mut inventory = [
             json!({"kind": "namespace", "id": 10, "type": "user", "path": "alice", "owner_id": 1}),
             json!({"kind": "namespace", "id": 20, "type": "user", "path": "bob", "owner_id": 20}),
             json!({
@@ -274,6 +291,7 @@ impl Source {
                 json!({
                     "project_members": relation(&["1", "2"]),
                     "issues": relation(&["400"]),
+                    "issue_notes": system_note("4000"),
                     "labels": relation(&["7"]),
                     "merge_requests": relation(&["87"]),
                     "merge_request_links": relation(&["87:label:7"]),
@@ -282,6 +300,7 @@ impl Source {
             grouped,
             fork,
         ];
+        change(&mut inventory);
         fs::write(snapshot.join("capture.json"), capture.to_string()).unwrap();
         let inventory_path = manifest.with_extension("ndjson");
         Self::rows(inventory_path.clone(), &inventory);
@@ -312,6 +331,13 @@ impl<'a> Target<'a> {
             db: Postgres::start(&root),
             root,
         }
+    }
+
+    /// The snapshot maps source user 20 to this existing account.
+    fn with_bob(source: &'a Source, root: &Path, name: &str) -> Self {
+        let target = Self::create(source, root, name);
+        checked(target.db.forge().args(["create-user", "bob"]));
+        target
     }
 
     fn command(&self, report: &str) -> Command {
@@ -396,7 +422,7 @@ impl<'a> Target<'a> {
 fn resumes_an_interrupted_migration_to_the_same_result() {
     let root = tempfile::tempdir().unwrap();
     let source = Source::create(root.path());
-    let control = Target::create(&source, root.path(), "a");
+    let control = Target::with_bob(&source, root.path(), "a");
     let report = control.completes("report.json");
     let stages: Vec<_> = report["steps"]
         .as_array()
@@ -438,7 +464,7 @@ fn resumes_an_interrupted_migration_to_the_same_result() {
     assert_eq!(projects[0]["remaining"], json!([]));
 
     // Kill the second run inside the first issue import.
-    let target = Target::create(&source, root.path(), "b");
+    let target = Target::with_bob(&source, root.path(), "b");
     checked(target.db.forge().args(["create-user", "operator"]));
     sql(
         &target.db,
@@ -527,7 +553,7 @@ fn resumes_an_interrupted_migration_to_the_same_result() {
 fn refuses_to_resume_on_changed_inputs_or_targets() {
     let root = tempfile::tempdir().unwrap();
     let source = Source::create(root.path());
-    let target = Target::create(&source, root.path(), "a");
+    let target = Target::with_bob(&source, root.path(), "a");
     target.completes("report.json");
     target.refuses(&mut target.command("report.json"), "already exists");
     let mut attempt = 0;
@@ -568,6 +594,27 @@ fn refuses_to_resume_on_changed_inputs_or_targets() {
     refuses("the repository of project 44 changed");
     git(&["update-ref", "-d", "refs/heads/extra"]);
 
+    let link = "(SELECT id FROM projects WHERE api_id=42)";
+    sql(&target.db, "DELETE FROM project_forks");
+    refuses("the fork link of project 44 was changed or removed");
+    let other_parent = "(SELECT id FROM projects WHERE api_id=43)";
+    let relink = |parent: &str| {
+        format!(
+            "DELETE FROM project_forks;
+             INSERT INTO project_forks(project_id,parent_id,creator,copied_repository)
+             SELECT id,{parent},'bob',false FROM projects WHERE api_id=44"
+        )
+    };
+    sql(&target.db, &relink(other_parent));
+    refuses("the fork link of project 44 was changed or removed");
+    sql(&target.db, &relink(link));
+
+    let mapping = source.snapshot.join("existing-accounts.tsv");
+    let original = fs::read_to_string(&mapping).unwrap();
+    fs::write(&mapping, "20\talice\n").unwrap();
+    refuses("existing-accounts.tsv changed since the manifest was approved");
+    fs::write(&mapping, original).unwrap();
+
     let labels = source.snapshot.join("projects/42/tree/labels.ndjson");
     let original = fs::read_to_string(&labels).unwrap();
     fs::write(&labels, original.replace("bug", "gub")).unwrap();
@@ -578,20 +625,10 @@ fn refuses_to_resume_on_changed_inputs_or_targets() {
     refuses("is not listed in the approved manifest");
     fs::remove_file(&unlisted).unwrap();
 
-    let altered = |from: &str, to: &str| {
-        let original = target.command("altered.json");
-        let mut command = target.db.forge();
-        command.args(
-            original
-                .get_args()
-                .map(|argument| argument.to_str().unwrap().replace(from, to)),
-        );
-        command
-    };
     let storage = target.root.join("repos").display().to_string();
     let other = root.path().join("other-repos").display().to_string();
-    let mut wrong_storage = altered(&storage, &other);
-    let mut wrong_digest = altered(&source.approved, &"0".repeat(64));
+    let mut wrong_storage = altered(&target, &storage, &other);
+    let mut wrong_digest = altered(&target, &source.approved, &"0".repeat(64));
     target.refuses(
         &mut wrong_storage,
         "started with a different repository storage",
@@ -605,7 +642,7 @@ fn refuses_to_resume_on_changed_inputs_or_targets() {
 fn stops_on_an_occupied_project_id_and_prints_a_plan_offline() {
     let root = tempfile::tempdir().unwrap();
     let source = Source::create(root.path());
-    let target = Target::create(&source, root.path(), "a");
+    let target = Target::with_bob(&source, root.path(), "a");
     checked(target.db.forge().args(["create-user", "local"]));
     sql(
         &target.db,
@@ -640,4 +677,84 @@ fn stops_on_an_occupied_project_id_and_prints_a_plan_offline() {
     );
     let plan: Value = serde_json::from_slice(&plan).unwrap();
     assert_eq!(plan.as_array().unwrap().len(), 12);
+}
+
+/// Replace the values of a complete command, as clap rejects a repeated option.
+fn altered(target: &Target, from: &str, to: &str) -> Command {
+    let mut command = target.db.forge();
+    command.args(
+        target
+            .command("altered.json")
+            .get_args()
+            .map(|argument| argument.to_str().unwrap().replace(from, to)),
+    );
+    command
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn rejects_an_unapproved_manifest_before_it_opens_the_schema() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create(root.path());
+    let target = Target::create(&source, root.path(), "a");
+    let mut newer: Value = serde_json::from_slice(&fs::read(&source.manifest).unwrap()).unwrap();
+    newer["format_version"] = json!(2);
+    let content = newer.to_string();
+    let path = root.path().join("newer.json");
+    fs::write(&path, &content).unwrap();
+    let mut wrong_version = target.db.forge();
+    wrong_version
+        .args(["run-migration", "--manifest"])
+        .arg(&path)
+        .args(["--approved-sha256", &sha256(&content), "--snapshot"])
+        .arg(&source.snapshot)
+        .arg("--report")
+        .arg(target.root.join("newer-report.json"));
+    let mut unknown_finding = target.command("unknown.json");
+    unknown_finding.args(["--accept-finding", "no_projects:inventory"]);
+    for (mut command, reason) in [
+        (
+            altered(&target, &source.approved, &"0".repeat(64)),
+            "differs from the approved digest",
+        ),
+        (wrong_version, "unsupported manifest version 2"),
+        (unknown_finding, "has no finding no_projects:inventory"),
+    ] {
+        target.refuses(&mut command, reason);
+        let tables = "SELECT count(*) FROM pg_tables WHERE schemaname='public'";
+        assert_eq!(sql(&target.db, tables), "0", "{reason}");
+        assert!(!target.root.join("repos").exists());
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn verifies_a_lost_fork_link_only_after_an_explicit_decision() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create_with(root.path(), |inventory| {
+        // The parent of project 42 stays behind, and nothing else is left to import.
+        for project in inventory {
+            if project["id"] == json!(42) && project["kind"] == "project" {
+                project["forked_from"] = json!(7);
+            }
+            if project["kind"] == "project" {
+                project["records"] = json!({});
+            }
+        }
+    });
+    let target = Target::with_bob(&source, root.path(), "a");
+    let run = |name: &str, accepted: &[&str]| {
+        checked(target.command(name).args(accepted));
+        target.report(name)
+    };
+    let report = run("undecided.json", &[]);
+    assert_eq!(report["status"], json!("verified_with_remaining_work"));
+    let finding = &report["findings"][0];
+    assert_eq!(finding["code"], json!("fork_parent_outside_plan"));
+    assert_eq!(finding["subject"], json!("alice/demo"));
+    assert_eq!(finding["accepted"], json!(false));
+    let decision = ["--accept-finding", "fork_parent_outside_plan:alice/demo"];
+    let report = run("decided.json", &decision);
+    assert_eq!(report["findings"][0]["accepted"], json!(true));
+    assert_eq!(report["status"], json!("verified"));
 }

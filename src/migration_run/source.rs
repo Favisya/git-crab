@@ -2,7 +2,7 @@
 
 use crate::migration_plan::{Namespace, NamespaceType, StoredFile, Support, sha256};
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -18,6 +18,15 @@ struct Document {
     stores: Vec<Store>,
     namespaces: Vec<Namespace>,
     projects: Vec<Project>,
+    findings: Vec<Finding>,
+}
+
+/// Something that plan-migration left for the operator to decide or do.
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Finding {
+    pub code: String,
+    pub subject: String,
+    action: String,
 }
 
 #[derive(Deserialize)]
@@ -32,7 +41,7 @@ struct Store {
 }
 
 #[derive(Clone, Deserialize)]
-pub(super) struct Project {
+pub(crate) struct Project {
     pub source_project: i64,
     pub target_path: String,
     pub namespace_id: i64,
@@ -49,17 +58,31 @@ impl Project {
     }
 }
 
-pub(super) struct Source {
+impl Finding {
+    /// Whether an operator's `CODE:SUBJECT` names this finding.
+    pub fn is(&self, name: &str) -> bool {
+        name.split_once(':') == Some((&self.code, &self.subject))
+    }
+}
+
+/// Snapshot files of the accounts stage.
+pub(super) const ACCOUNTS: &str = "accounts.ndjson";
+pub(super) const EXISTING_ACCOUNTS: &str = "existing-accounts.tsv";
+
+pub(crate) struct Source {
+    /// The approved bytes. The file on disk may change later.
+    pub manifest: Vec<u8>,
     pub instance: String,
     pub manifest_sha256: String,
     pub namespaces: BTreeMap<i64, Namespace>,
     pub projects: BTreeMap<i64, Project>,
+    pub findings: Vec<Finding>,
     root: PathBuf,
     files: BTreeMap<String, StoredFile>,
 }
 
 /// Snapshot files that one stage reads, already compared with the manifest.
-pub(super) struct Input {
+pub(crate) struct Input {
     pub path: PathBuf,
     pub sha256: String,
 }
@@ -80,6 +103,7 @@ impl Source {
             document.format_version
         );
         Ok(Self {
+            manifest: content,
             instance: document.source.source_instance,
             manifest_sha256,
             namespaces: document
@@ -92,6 +116,7 @@ impl Source {
                 .into_iter()
                 .map(|row| (row.source_project, row))
                 .collect(),
+            findings: document.findings,
             root: snapshot.canonicalize().context("open snapshot directory")?,
             files: document
                 .stores
@@ -119,6 +144,26 @@ impl Source {
         })
     }
 
+    /// Verify the account export together with the optional mapping to existing accounts.
+    pub fn accounts(&self) -> Result<String> {
+        self.file(ACCOUNTS)?;
+        self.digest(
+            [ACCOUNTS, EXISTING_ACCOUNTS]
+                .iter()
+                .filter_map(|name| self.files.get(*name)),
+        )
+    }
+
+    /// Verify files and combine their digests.
+    fn digest<'a>(&self, files: impl Iterator<Item = &'a StoredFile>) -> Result<String> {
+        let mut hash = Sha256::new();
+        for file in files {
+            self.verify(file)?;
+            hash.update(format!("{}  {}\n", file.sha256, file.path));
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
     /// Verify a directory. Its content must be exactly what the manifest lists below it.
     pub fn directory(&self, path: &str) -> Result<Input> {
         let prefix = format!("{path}/");
@@ -132,11 +177,7 @@ impl Source {
             !listed.is_empty(),
             "{path} has no files in the approved manifest"
         );
-        let mut hash = Sha256::new();
-        for file in listed.values() {
-            self.verify(file)?;
-            hash.update(format!("{}  {}\n", file.sha256, file.path));
-        }
+        let sha256 = self.digest(listed.values().copied())?;
         let mut pending = vec![path.to_owned()];
         while let Some(directory) = pending.pop() {
             for entry in std::fs::read_dir(self.root.join(&directory))? {
@@ -155,7 +196,7 @@ impl Source {
         }
         Ok(Input {
             path: self.root.join(path),
-            sha256: format!("{:x}", hash.finalize()),
+            sha256,
         })
     }
 
@@ -175,6 +216,13 @@ impl Source {
             file.path
         );
         Ok(())
+    }
+
+    /// The parent of a fork, if this migration imports it as well.
+    pub fn planned_parent(&self, project: &Project) -> Option<i64> {
+        project
+            .forked_from
+            .filter(|parent| self.projects.contains_key(parent))
     }
 
     pub fn is_personal(&self, project: &Project) -> bool {

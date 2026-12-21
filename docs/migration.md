@@ -435,9 +435,17 @@ gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$app
   --snapshot ./snapshot --repos ./repositories --group-owner alice --report run-1.json
 ```
 
-`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records or direct memberships. Changes to group memberships are not checked.
+`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records, fork links or direct memberships. It checks the approved digest before it opens the target. Changes to group memberships are not checked.
 
-At the end it runs the [strict check](#check-that-nothing-was-lost) for each project and requires private visibility. The report lists `remaining` work per project, such as LFS files, packages, CI history and webhooks. Import those with the commands in this guide. The status `verified` means that nothing remains and you can start the cutover rehearsal. The command never changes visibility, DNS or traffic.
+At the end it runs the [strict check](#check-that-nothing-was-lost) for each project and requires private visibility. The report lists `remaining` imports per project, such as LFS files, packages and CI history. Run them with the commands in this guide.
+
+The report also repeats the `findings` of the plan, for example webhooks that need new secrets or a fork whose parent is outside the plan. Resolve each one or accept the loss, then name it in every later run:
+
+```sh
+gitcrab run-migration ... --accept-finding fork_parent_outside_plan:alice/demo
+```
+
+The status `verified` requires that no import remains and that you accepted every finding. You can then start the cutover rehearsal. The command never changes visibility, DNS or traffic.
 
 Project IDs, IIDs and paths from the manifest are preserved. Issues and merge requests get new global IDs. Use the receipts or `--details` to map them. A fork link needs the fork owner's access to the parent project. A merge request from a fork needs the target owner's access to the fork.
 

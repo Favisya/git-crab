@@ -46,9 +46,9 @@ struct Accepted {
 }
 
 /// Only records that were never importable can be explained away.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum AcceptedAction {
+pub(crate) enum AcceptedAction {
     Skipped,
     Unsupported,
 }

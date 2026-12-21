@@ -1,4 +1,5 @@
 mod manifest;
+pub(crate) use manifest::AcceptedAction;
 pub(crate) mod strict;
 
 use crate::import_export::read_rows;

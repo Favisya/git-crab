@@ -450,10 +450,13 @@ async fn run() -> Result<()> {
     if let Command::PlanMigration(options) = &args.command {
         return migration_plan::run(options);
     }
-    if let Command::RunMigration(options) = &args.command
-        && options.plan_only()
-    {
-        return migration_run::plan(options);
+    let mut migration = None;
+    if let Command::RunMigration(options) = &args.command {
+        let source = options.approve()?;
+        if options.plan_only() {
+            return migration_run::plan(&source);
+        }
+        migration = Some(source);
     }
     let stock_ce_assets = match &args.command {
         Command::VerifyCeAssets { directory } => {
@@ -540,7 +543,10 @@ async fn run() -> Result<()> {
         Command::RotateCiVariableKey { repos, resume } => {
             ci::secrets::rotate::run(&db, &repos, resume).await?
         }
-        Command::RunMigration(options) => migration_run::run(&db, options).await?,
+        Command::RunMigration(options) => {
+            let source = migration.context("the manifest was not checked")?;
+            migration_run::run(&db, options, source).await?
+        }
         Command::PlanMigration(_) | Command::PrepareExportRelation(_) => unreachable!(),
         Command::CheckLfs { owner, name, repos } => {
             lfs::audit::run(&db, &repos, &owner, &name).await?;
