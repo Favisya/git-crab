@@ -45,5 +45,5 @@ else
     [[ $(docker inspect "$CE_REVERSE_CONTAINER" -f '{{.Image}}') == sha256:f0e3d703314267518b87f9b46d8065c51e4023d7769f255c1471d16a15922831 ]]
     jq -e --arg label "$E7_LABEL" --slurpfile users "$CE_REVERSE_CREDS" \
         '.path == ($users[0].owner.username + "/" + $label + "-git")' <<<"$manifest" >/dev/null
-    docker exec -i -e "E8_VERSIONS=$manifest" "$CE_REVERSE_CONTAINER" gitlab-rails runner - < "$(dirname "$0")/versions.rb"
+    docker exec -i -e "E8_VERSIONS=$manifest" "$CE_REVERSE_CONTAINER" gitlab-rails runner - < "$(dirname "$0")/../../ce/migration/versions.rb"
 fi

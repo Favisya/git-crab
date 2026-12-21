@@ -3,13 +3,12 @@ import argparse
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import time
 from urllib import parse
 from uuid import uuid4
 
-from run import HERE, PIN, git, server, smoke
+from run import PIN, ce_tools, git, server, smoke
 
 
 def run_web_pipeline(root, env, api, base, token, scope, project_id, pipeline, sha):
@@ -244,7 +243,7 @@ publish:
 if __name__=="__main__":
     args=argparse.ArgumentParser(description=__doc__)
     args.add_argument("--base")
-    args.add_argument("--upstream",type=Path)
+    args.add_argument("--upstream",type=ce_tools.schema_checkout)
     args.add_argument("--output",type=Path)
     a=args.parse_args()
     with tempfile.TemporaryDirectory(prefix="ci-push-") as temp:
@@ -255,10 +254,10 @@ if __name__=="__main__":
                 checkout=a.upstream.resolve()
                 assert git(checkout,"rev-parse","HEAD")==PIN and not git(checkout,"diff","HEAD","--","spec/fixtures/api/schemas")
                 cases=[{"route":"/projects/:id/pipelines","schema":"public_api/v4/pipelines.json","http":200,"body":rows}]
-                report=subprocess.run([env.get("RUBY","ruby"),str(HERE/"schemas.rb"),str(checkout/"spec/fixtures/api/schemas")],
-                       input=json.dumps(cases),env=env,text=True,capture_output=True,check=True)
-                if a.output:a.output.write_text(report.stdout)
-                errors=json.loads(report.stdout)[0]["errors"]
+                report = ce_tools.validate_schemas(checkout / "spec/fixtures/api/schemas", cases, env)
+                if a.output:
+                    a.output.write_text(json.dumps(report, separators=(",", ":"), ensure_ascii=False) + "\n")
+                errors = report[0]["errors"]
                 assert not errors, errors
                 print("Original pipeline schema differences:",len(errors))
     print("PASS: real push, two ordered CI stages, exact SHA, repeat push and invalid stage handling")

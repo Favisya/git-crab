@@ -4,12 +4,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from run import HERE,PIN,api,git,server,smoke
+from run import PIN, api, ce_tools, git, server, smoke
 
 
 def exercise(root,env,base,token,upstream):
@@ -34,9 +33,7 @@ def exercise(root,env,base,token,upstream):
     folder=upstream/"spec/fixtures/api/schemas"
     assert git(upstream,"rev-parse","HEAD")==PIN and not git(upstream,"diff","HEAD","--",folder)
     entries=[{"route":"/projects/:id/search?scope=wiki_blobs","schema":schema,"http":200,"body":matches}]
-    result=subprocess.run([env.get("RUBY","ruby"),str(HERE/"schemas.rb"),str(folder)],input=json.dumps(entries),
-                          text=True,capture_output=True,check=True,env=env)
-    checked=json.loads(result.stdout)
+    checked = ce_tools.validate_schemas(folder, entries, env)
     assert checked[0]["errors"]==[],checked
     assert api(base,token,route.replace("/search?","/-/search?"))==(200,matches)
     assert api(base,token,route+"&page=2&per_page=2")[1]==matches[2:]
@@ -50,7 +47,7 @@ def exercise(root,env,base,token,upstream):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("upstream",type=Path)
+    parser.add_argument("upstream",type=ce_tools.schema_checkout)
     parser.add_argument("--base")
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()

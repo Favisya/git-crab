@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 
 from ci_deployments import wait_for
-from run import HERE, PIN, git as upstream_git, disposable_server, smoke
+from run import PIN, ce_tools, git as upstream_git, disposable_server, smoke
 
 
 def claim_job(base, token, manager):
@@ -196,9 +196,7 @@ def exercise(root, env, base, user, token, upstream=None, report=None, browser=F
         if upstream:
             checkout=upstream.resolve()
             assert upstream_git(checkout,"rev-parse","HEAD")==PIN and not upstream_git(checkout,"diff","HEAD","--","spec/fixtures/api/schemas")
-            result=subprocess.run([env.get("RUBY","ruby"),str(HERE/"schemas.rb"),str(checkout/"spec/fixtures/api/schemas")],
-                                  input=json.dumps(samples),text=True,env=env,capture_output=True,check=True)
-            contract=json.loads(result.stdout)
+            contract = ce_tools.validate_schemas(checkout / "spec/fixtures/api/schemas", samples, env)
             if report:
                 shapes=[{k:sorted(v) if isinstance(v,dict) else None for k,v in s["body"].items() if k in ("runner","runner_manager","project","pipeline","commit")} for s in samples]
                 report.write_text(json.dumps({"schemas":contract,"keys":[sorted(s["body"]) for s in samples],"nested_keys":shapes},indent=2)+"\n")
@@ -210,7 +208,7 @@ def exercise(root, env, base, user, token, upstream=None, report=None, browser=F
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Disposable GitLab instance. Set QA_USERNAME and QA_TOKEN.")
-    parser.add_argument("--upstream",type=Path)
+    parser.add_argument("--upstream",type=ce_tools.schema_checkout)
     parser.add_argument("--output",type=Path)
     parser.add_argument("--artifacts",action="store_true",help="Test archive upload, download and stage dependencies.")
     parser.add_argument("--browser",action="store_true",help="Also test Forge job log navigation in Chromium.")

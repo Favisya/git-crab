@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import socketserver
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 import time
@@ -18,6 +19,9 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 from fixture import api
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ce_tools
 
 # The original browser script and the protocol harness share a filename.
 spec = importlib.util.spec_from_file_location('ce_gateway_browser', Path(__file__).with_name('ce_web_gateway.py'))
@@ -58,7 +62,7 @@ def test_instance(args, merge_id=None, profile_id=None, work_item_id=None, creat
                   profile_status_id=None, manage_merge_request_metadata=False, merge_request_create_probe=None,
                   manage_merge_request_state=False, merge_request_target_id=None,
                   source_deletion=None, stock_gitaly=False, profile_ssh_key_id=None):
-    root = Path(__file__).resolve().parents[1]
+    lab = ce_tools.require('gitaly/gitaly_branch_lab.sh')
     env = os.environ | {'GITALY_BIN': str(args.gitaly), 'GITALY_TEST_BROWSER': '1',
                         'GITALY_TEST_OWNER': args.owner, 'GITALY_TEST_PEER': args.peer}
     if merge_id is not None:
@@ -111,7 +115,7 @@ def test_instance(args, merge_id=None, profile_id=None, work_item_id=None, creat
             or merge_request_id is not None or merge_request_create_probe is not None):
         env['FORGE_CE_WORK_ITEM_LIB'] = str(args.work_item_library)
     with tempfile.TemporaryFile(mode='w+') as log:
-        command = ['bash', str(root / 'compat' / 'gitaly_branch_lab.sh'), args.container,
+        command = ['bash', str(lab), args.container,
                    args.relative_path, args.project, str(args.id)]
         with subprocess.Popen(command, text=True, env=env, stdin=subprocess.PIPE,
                               stdout=log, stderr=subprocess.STDOUT) as process:

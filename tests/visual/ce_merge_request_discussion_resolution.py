@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -11,7 +10,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 from ce_merge_request_comments import NOTE_SCHEMA, fill_editor, merge_request_fixture, write_response
-from ce_native_branch import ce_browser, test_instance
+from ce_native_branch import ce_browser, ce_tools, test_instance
 from ce_work_item_updates import PIN, SCHEMA_DIR
 from fixture import api, git
 
@@ -190,16 +189,11 @@ def exercise(args, owner, peer):
                 repeated = send(page, 'DELETE')
                 assert repeated.status == 200 and ATTESTATION not in repeated.headers
                 assert live_state(False) == reopened
-                validator = Path(__file__).resolve().parents[1] / 'compat' / 'schemas.rb'
-                checked = subprocess.run(
-                    [os.environ.get('RUBY', 'ruby'), validator, args.upstream / SCHEMA_DIR],
-                    input=json.dumps([
-                        {'route': thread_api, 'schema': NOTE_SCHEMA, 'http': 200, 'body': notes}
-                        for notes in (resolved, reopened)
-                    ]),
-                    capture_output=True, text=True, check=True,
-                )
-                resolved_schema, reopened_schema = json.loads(checked.stdout)
+                checked = ce_tools.validate_schemas(args.upstream / SCHEMA_DIR, [
+                    {'route': thread_api, 'schema': NOTE_SCHEMA, 'http': 200, 'body': notes}
+                    for notes in (resolved, reopened)
+                ])
+                resolved_schema, reopened_schema = checked
                 expected_resolver_errors = {
                     f'value at `/{index}/resolved_by` is not one of the types: ["string", "null"]'
                     for index in range(2)

@@ -5,6 +5,7 @@ Use `forge-gitaly` to handle selected read and write RPCs for one bare repositor
 Build a Linux executable for the container's architecture. Set `GITALY_BIN` if Cargo writes the binary outside `interop/gitaly/target/debug/`.
 
 ```sh
+git submodule update --init tools/ce
 cargo build --locked --manifest-path interop/gitaly/Cargo.toml
 ```
 
@@ -13,7 +14,7 @@ cargo build --locked --manifest-path interop/gitaly/Cargo.toml
 Set `CE_CONTAINER` to the container name. Set `FIRST_REPO` and `SECOND_REPO` to two distinct repository paths relative to the container's storage root. Use `PROJECT_PATH` for the first project's namespace and slug. Give the first project at least two commits on `main`, a file in its root commit and a tracked `README.md`. Include `README` in a commit title for the message search. The second project needs a valid `HEAD`.
 
 ```sh
-GITALY_TEST_REF=refs/heads/main bash tests/compat/gitaly_lab.sh \
+GITALY_TEST_REF=refs/heads/main bash tools/ce/gitaly/gitaly_lab.sh \
   "$CE_CONTAINER" "$FIRST_REPO" "$SECOND_REPO" "$PROJECT_PATH"
 ```
 
@@ -25,5 +26,5 @@ Use a private first project and set `PROJECT_ID` to its numeric ID. Set `OWNER` 
 
 ```sh
 GITALY_TEST_OWNER="$OWNER" GITALY_TEST_PEER="$PEER" GITALY_TEST_RACE_REF=refs/heads/race \
-  bash tests/compat/gitaly_branch_lab.sh "$CE_CONTAINER" "$FIRST_REPO" "$PROJECT_PATH" "$PROJECT_ID"
+  bash tools/ce/gitaly/gitaly_branch_lab.sh "$CE_CONTAINER" "$FIRST_REPO" "$PROJECT_PATH" "$PROJECT_ID"
 ```

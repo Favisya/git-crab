@@ -61,4 +61,4 @@ fi
 [[ $# == 0 ]]
 stage=$(docker exec -u git "$CE_REVERSE_CONTAINER" mktemp /tmp/e8-ci.XXXXXXXX)
 docker exec -i -u git "$CE_REVERSE_CONTAINER" bash -c 'cat > "$1"' -- "$stage" < "$work/input"
-docker exec -i -e "E8_CI_FILE=$stage" "$CE_REVERSE_CONTAINER" gitlab-rails runner - < "$dir/reverse-ci.rb"
+docker exec -i -e "E8_CI_FILE=$stage" "$CE_REVERSE_CONTAINER" gitlab-rails runner - < "$dir/../ce/migration/reverse-ci.rb"

@@ -14,6 +14,7 @@ from urllib import request, error
 PIN = "1d622aeef067af01274e9569ac3760c8c15c7e1d"
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import ce_tools
 import smoke
 
 
@@ -97,10 +98,7 @@ def run(args):
             for route, schema in endpoints:
                 status, data = api(base, token, route)
                 cases.append({"route":route, "schema":"public_api/v4/"+schema+".json", "http":status, "body":data})
-            ruby = env.get("RUBY", "ruby")
-            validation = subprocess.run([ruby, HERE/"schemas.rb", schemas], env=env, input=json.dumps(cases),
-                                        text=True, capture_output=True, check=True)
-            checks = json.loads(validation.stdout)
+            checks = ce_tools.validate_schemas(schemas, cases, env)
             report = {"target":args.label, "gitlab_ce":PIN, "checks":checks}
             if not args.base:
                 with open(smoke.BINARY, "rb") as binary:
@@ -115,7 +113,7 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("forge", type=Path)
-    parser.add_argument("upstream", type=Path)
+    parser.add_argument("upstream", type=ce_tools.schema_checkout)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--label", default="forge")
     parser.add_argument("--base", help="Existing disposable server; uses QA_USERNAME and QA_TOKEN")

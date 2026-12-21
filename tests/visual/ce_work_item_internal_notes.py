@@ -12,7 +12,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 from ce_merge_request_comments import merge_request_fixture
-from ce_native_branch import ce_browser, test_instance
+from ce_native_branch import ce_browser, ce_tools, test_instance
 from ce_work_item_comments import ATTESTATION, NOTE_SCHEMA, note_mutation
 from ce_work_item_updates import PIN, SCHEMA_DIR
 from fixture import api, git
@@ -92,13 +92,10 @@ def exercise(args, owner, peer):
                 assert [(row['body'], row['internal'], row['confidential']) for row in rows] == [
                     (public, False, False), (internal, True, True), (reply, True, True),
                 ]
-                verifier = Path(__file__).resolve().parents[1] / 'compat' / 'schemas.rb'
-                checked = subprocess.run(
-                    [os.environ.get('RUBY', 'ruby'), verifier, args.upstream / SCHEMA_DIR],
-                    input=json.dumps([{'route': note_path, 'schema': NOTE_SCHEMA, 'http': 200, 'body': rows}]),
-                    capture_output=True, text=True, check=True,
-                )
-                assert not json.loads(checked.stdout)[0]['errors'], checked.stdout
+                checked = ce_tools.validate_schemas(args.upstream / SCHEMA_DIR, [
+                    {'route': note_path, 'schema': NOTE_SCHEMA, 'http': 200, 'body': rows}
+                ])
+                assert not checked[0]['errors'], checked
 
                 api(owner, project + '/members', 'POST', {'user_id': peer_id, 'access_level': 10})
                 cleanup.callback(remove, membership)

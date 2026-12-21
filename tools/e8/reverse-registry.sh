@@ -43,7 +43,7 @@ stage=$(docker exec -u git "$E7_CE_CONTAINER" mktemp /tmp/e8-registry.XXXXXXXX)
 trap 'docker exec -u git "$E7_CE_CONTAINER" unlink "$stage"' EXIT
 docker exec -i -u git "$E7_CE_CONTAINER" bash -c 'cat > "$1"' -- "$stage" < "$root/transfer.json"
 docker exec -i -e "E8_TRANSFER=$stage" "$E7_CE_CONTAINER" gitlab-rails runner - \
-    < "$(dirname "$0")/reverse-registry.rb" > "$root/map.json"
+    < "$(dirname "$0")/../ce/migration/reverse-registry.rb" > "$root/map.json"
 jq -er '.project' "$root/map.json" > "$root/project"
 cp "$root/source.tsv" "$root/files"
 jq -c '{packages:(.packages|length),tags:(.packages|length),repository,repeated}' "$root/map.json"

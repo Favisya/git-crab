@@ -4,6 +4,8 @@
 
 ## Prepare a reader
 
+[Initialize the CE helpers](../../tests/compat/README.md#set-up-the-ce-helpers) before starting the import.
+
 Use Linux with the paired workload prerequisites, PostgreSQL 17 tools, Ruby 3.4 with OpenSSL and YAML, Redis 7.2 and a local build of Forge with the complete CE assets. Keep the four users' original numeric IDs and usernames in `E7_CE_CREDS`. The converter issues fresh passwords and tokens. Sessions, password hashes, token digests and private SSH keys stay on the source side.
 
 The [credential check](revoke.sh) revokes one Developer token and deletes its test SSH key. Forge retains the revoked token's owner, name, scope, dates and last-use information with a fresh random digest. Keep the private round A client directory until round B finishes. The client retries the original token and key before the first write and after restart. Both must fail.

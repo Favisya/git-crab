@@ -2,6 +2,14 @@
 
 Run commands from the GitCrab root. Use a clean checkout of [GitLab FOSS CE 19.6.2](../../docs/upstream.md) and disposable accounts on separate servers. These tests write projects and change permissions. Keep credentials and results outside the checkout. The scripts use `forge` for the GitCrab side of a comparison.
 
+## Set up the CE helpers
+
+GitCrab builds and runs without Ruby. REST schema checks, Rails exports, the named QA launcher, Gitaly labs and exchange rehearsals use [git-crab-compat](https://github.com/git-rust/git-crab-compat). Fetch the pinned revision before running them and repeat after switching GitCrab revisions.
+
+```sh
+git submodule update --init tools/ce
+```
+
 Follow the [build and PostgreSQL instructions](../../CONTRIBUTING.md) first. Point `CE_CHECKOUT` at the reference source. Use an absolute output directory so the QA commands can change working directories.
 
 ```sh
@@ -28,7 +36,7 @@ Set `CE_CONTAINER` to the running CE container and `CE_CAPTURE` to the [Chromium
 ```sh
 mkdir -p "$OUT"
 docker exec -e FORGE_ROUTE_METADATA=1 -i "$CE_CONTAINER" gitlab-rails runner - \
-  < tests/compat/ce_routes.rb > "$OUT/ce-rest-routes.json"
+  < tools/ce/api/ce_routes.rb > "$OUT/ce-rest-routes.json"
 python3 tests/compat/route_inventory.py "$OUT/ce-rest-routes.json" --forge . \
   --ce-checkout "$CE_CHECKOUT" --ce-browser-capture "$CE_CAPTURE" \
   --catalog "$OUT/ce-rest-catalog.json"
@@ -49,13 +57,13 @@ To use a disposable CE server, add `--base "$CE_URL" --label ce --group "$QA_GRO
 
 ### Run a named suite against an existing disposable server
 
-The paired report calls [run-gitlab-qa](../../scripts/run-gitlab-qa) with selections from
-[qa-suites.tsv](qa-suites.tsv). To repeat a suite, export the owner credentials above
+The paired report calls `tools/ce/qa/run-gitlab-qa` with selections from
+`tools/ce/qa/qa-suites.tsv`. To repeat a suite, export the owner credentials above
 and set `GITLAB_SANDBOX_NAME` to the group path. Use a fresh output directory for each run.
 Set `QA_GROUP_VISIBILITY=private` for a private group.
 
 ```sh
-scripts/run-gitlab-qa "$CE_CHECKOUT" "$CE_URL" ce api "$OUT/api-ce"
+tools/ce/qa/run-gitlab-qa "$CE_CHECKOUT" "$CE_URL" ce api "$OUT/api-ce"
 ```
 
 For GitCrab, use its own test URL, group and credentials and replace `ce` with `forge`.
@@ -70,7 +78,7 @@ Use the same Ruby and Bundler environment as GitLab QA. Capture the ordinary dry
 ```sh
 QA_OUT="$OUT/qa"
 mkdir -p "$QA_OUT"
-COMPAT_DIR="$PWD/tests/compat"
+COMPAT_DIR="$PWD/tools/ce/qa"
 (
   cd "$CE_CHECKOUT/qa"
   export QA_RSPEC_DRY_RUN=true
@@ -87,12 +95,12 @@ QA_FLAGS=$(jq -sr 'flatten | [.[].feature_flag | if type == "object" then .name 
   | if type == "array" then .[] else . end | select(type == "string")] | unique | join(",")' \
   "$QA_OUT/api.metadata.json" "$QA_OUT/browser_ui.metadata.json")
 docker exec -e QA_INVENTORY_FLAGS="$QA_FLAGS" -i "$CE_CONTAINER" /opt/gitlab/bin/gitlab-rails runner - \
-  < tests/compat/qa_stock_settings.rb > "$QA_OUT/stock-settings.json"
+  < tools/ce/qa/qa_stock_settings.rb > "$QA_OUT/stock-settings.json"
 python3 tests/compat/qa_catalog.py --upstream "$CE_CHECKOUT" --declarations "$QA_OUT" \
   --stock-settings "$QA_OUT/stock-settings.json" --output "$QA_OUT/qa-catalog.json"
 ```
 
-Append `--native-report ce PATH` or `--native-report forge PATH` to the catalog command for each report from `scripts/run-gitlab-qa` or `native.py`. Check the declaration count and digests against the [pinned QA data](../fixtures/ce-19.6.2/ce-qa-19.6.2.json).
+Append `--native-report ce PATH` or `--native-report forge PATH` to the catalog command for each report from `tools/ce/qa/run-gitlab-qa` or `native.py`. Check the declaration count and digests against the [pinned QA data](../fixtures/ce-19.6.2/ce-qa-19.6.2.json).
 
 ## GraphQL
 

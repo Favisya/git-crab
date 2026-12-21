@@ -4,14 +4,13 @@ import json
 import math
 from pathlib import Path
 from statistics import median
-import subprocess
 from time import perf_counter
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from run import HERE, PIN, git, disposable_server, smoke
+from run import PIN, ce_tools, git, disposable_server, smoke
 
 SCHEMAS = 'spec/fixtures/api/schemas'
 CONTRACTS = 'public_api/v4/'
@@ -164,9 +163,8 @@ def exercise(root, env, base, token, args):
         call(scope, 'PUT', {'visibility': 'private'})
         call(environments, actor=peer, expected=403)
         call(scope + '/deployments', actor=peer, expected=403)
-        checks = subprocess.run([env.get('RUBY', 'ruby'), HERE / 'schemas.rb', args.upstream / SCHEMAS],
-                                input=json.dumps(contracts), text=True, check=True, stdout=subprocess.PIPE)
-        errors = [case for case in json.loads(checks.stdout) if case['errors']]
+        checks = ce_tools.validate_schemas(args.upstream / SCHEMAS, contracts, env)
+        errors = [case for case in checks if case['errors']]
         assert not errors, errors
         report = {
             'contract_responses': len(contracts), 'upstream_schemas_unchanged': True,
@@ -187,7 +185,7 @@ def exercise(root, env, base, token, args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base')
-    parser.add_argument('--upstream', type=Path, required=True)
+    parser.add_argument('--upstream', type=ce_tools.schema_checkout, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--samples', type=int, default=0,
                         help='measure serial loopback requests per endpoint after five warmups')

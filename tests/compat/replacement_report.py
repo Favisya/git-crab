@@ -10,7 +10,7 @@ from secrets import token_urlsafe
 import subprocess
 import sys
 
-from run import HERE, PIN, api, disposable_server, git, smoke
+from run import HERE, PIN, api, ce_tools, disposable_server, git, smoke
 
 
 ROOT = HERE.parents[1]
@@ -80,6 +80,7 @@ def check(results, name, target, passed, evidence, reason=None, **details):
 
 
 def target_checks(args, target, env, results, secrets):
+    launcher = ce_tools.require("qa/run-gitlab-qa")
     upstream, root = args.upstream, args.output / target
     ce = target == "ce"
     remote = ["--base", args.ce_base] if ce else []
@@ -99,7 +100,7 @@ def target_checks(args, target, env, results, secrets):
         native_file, native_log = directory / "report.json", directory / "command.log"
         try:
             with qa_target(args, ce, env) as (base, qa_env, qa_secrets):
-                code = execute([ROOT / "scripts/run-gitlab-qa", upstream, base, target, suite, native_file.parent],
+                code = execute([launcher, upstream, base, target, suite, native_file.parent],
                                native_log, qa_env, [*secrets, *qa_secrets])
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             code = 1

@@ -223,6 +223,7 @@ prepare() {
 
 case "$1" in
     import|controls)
+        bash tools/e8/require-ce.sh
         [[ ! -e $work && ! -L $work && $(realpath -m "$work")/ != "$PWD/"* ]]
         prepare
         if [[ $1 == controls ]]; then source tools/e8/forward-controls.sh; fi

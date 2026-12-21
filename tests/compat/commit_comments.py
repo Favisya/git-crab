@@ -2,14 +2,13 @@
 import argparse
 import json
 import os
-import subprocess
 from pathlib import Path
 import tempfile
 from uuid import uuid4
 
 import requests
 
-from run import HERE, PIN, git, server, smoke
+from run import PIN, ce_tools, git, server, smoke
 
 
 def exercise(base, token, visitor_token, upstream):
@@ -70,9 +69,7 @@ def exercise(base, token, visitor_token, upstream):
         schema_root = upstream / "spec/fixtures/api/schemas"
         assert not git(upstream,"status","--porcelain","--untracked-files=no","--","spec/fixtures/api/schemas")
         entries = [{"schema":"public_api/v4/commit_note.json","http":200,"body":item} for item in captured]
-        validation = subprocess.run([os.environ.get("RUBY","ruby"), HERE/"schemas.rb", schema_root],
-                                    input=json.dumps(entries), text=True, capture_output=True, check=True)
-        schema_results = json.loads(validation.stdout)
+        schema_results = ce_tools.validate_schemas(schema_root, entries)
         assert all(not row["errors"] for row in schema_results), schema_results
         # A private project with the same actor owning it must mask all comment data.
         requests.put(scope,headers=owner,json={"visibility":"private"},timeout=30).raise_for_status()
@@ -88,7 +85,7 @@ def exercise(base, token, visitor_token, upstream):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("upstream",type=Path)
+    parser.add_argument("upstream",type=ce_tools.schema_checkout)
     parser.add_argument("--base")
     parser.add_argument("--output",type=Path)
     args = parser.parse_args()

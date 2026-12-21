@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Execute from the repository root with only the private, disposable endpoints.
 source tools/e8/reverse/env.sh
+bash tools/e8/require-ce.sh
 printf '%s\n' '{"version":1,"complete":false,"reconciled":false}' >"$FBASE/proof.json"
 base=tools/e8/reverse
 registry=tools/e8/reverse-registry.sh

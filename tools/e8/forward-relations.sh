@@ -18,7 +18,7 @@ ce -c "SELECT json_build_object('webhook',(SELECT json_build_object('id',id,'pro
     'wiki', (SELECT json_build_object('ciphertext',encode(encrypted_properties,'base64'),'iv',encode(encrypted_properties_iv,'base64'))
         FROM integrations WHERE project_id=$ui_id AND active AND type_new='Integrations::ExternalWiki'),
     'delivery',(SELECT row_to_json(d) FROM web_hook_logs_daily d WHERE project_id=$git_id))" > "$source/destinations"
-tar -xOf "$dir/ce.tar" gitlab-secrets.json | ruby tools/e8/forward-destinations.rb "$source"
+tar -xOf "$dir/ce.tar" gitlab-secrets.json | ruby tools/ce/migration/forward-destinations.rb "$source"
 "$FORGE_BIN" import-project-webhooks "${git_target[@]}" --source-project "$git_id" --source-instance "$E7_LABEL" \
     --source "$source/hook" < "$source/mapping" > "$work/hook.json"
 
