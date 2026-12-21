@@ -4,11 +4,14 @@ use anyhow::Result;
 use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Source record types that the importers account for one by one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, sqlx::Type,
+)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub(crate) enum Object {
     Labels,
     Milestones,
@@ -43,6 +46,13 @@ pub(crate) enum Action {
     Skipped,
     /// GitCrab cannot represent the record.
     Unsupported,
+}
+
+impl Action {
+    /// Whether the outcome follows from comparing the source record with its import receipt.
+    fn has_receipt(self) -> bool {
+        matches!(self, Self::Verified | Self::Changed | Self::LocallyDeleted)
+    }
 }
 
 pub(crate) const OUTSIDE_PROJECT: &str = "outside_source_project";
@@ -247,18 +257,31 @@ impl Ledger {
         });
     }
 
-    /// Report an import receipt that the source does not explain. It replaces the outcome of a
-    /// record that the importer would leave out, so that every identity still counts once.
-    pub fn unexpected(&mut self, object: Object, source_id: impl ToString) {
-        let source_id = Some(source_id.to_string());
-        self.outcomes
-            .retain(|outcome| outcome.object != object || outcome.source_id != source_id);
-        self.classify(
-            object,
-            source_id,
-            Action::Changed,
-            "unexpected_import_receipt",
-        );
+    /// Report live import receipts that the source does not explain. Such a receipt replaces the
+    /// outcome of a record that the importer leaves out, so that every identity counts once.
+    pub fn expose(&mut self, receipts: impl IntoIterator<Item = (Object, String)>) {
+        let mut unexpected: BTreeSet<_> = receipts
+            .into_iter()
+            // The records of an unreadable source are unknown, which is a problem of its own.
+            .filter(|(object, _)| self.sources.get(object) != Some(&Presence::Unreadable))
+            .collect();
+        for outcome in &self.outcomes {
+            if let (true, Some(id)) = (outcome.action.has_receipt(), &outcome.source_id) {
+                unexpected.remove(&(outcome.object, id.clone()));
+            }
+        }
+        self.outcomes.retain(|outcome| {
+            let id = outcome.source_id.clone().unwrap_or_default();
+            !unexpected.contains(&(outcome.object, id))
+        });
+        for (object, id) in unexpected {
+            self.classify(
+                object,
+                Some(id),
+                Action::Changed,
+                "unexpected_import_receipt",
+            );
+        }
     }
 
     /// Outcomes in an order that does not depend on the source file or the database.
@@ -383,22 +406,41 @@ mod tests {
     }
 
     #[test]
-    fn unexpected_receipts_replace_a_skip_of_the_same_record() {
-        let object = Object::MergeRequestApprovals;
+    fn unexplained_receipts_replace_a_skip_and_count_once() {
         let mut skips = Skips::default();
-        skips.unsupported(object, Some("87:user:99".to_owned()), UNMAPPED_USER);
-        skips.unsupported(Object::Issues, Some("87:user:99".to_owned()), UNMAPPED_USER);
+        skips.unsupported(Object::Issues, Some("1".to_owned()), UNMAPPED_USER);
+        skips.unsupported(Object::Issues, Some("2".to_owned()), UNMAPPED_USER);
         let mut ledger = Ledger::default();
-        ledger.source(&[object, Object::Issues], Presence::Present);
+        ledger.source(&[Object::Issues], Presence::Present);
+        ledger.source(&[Object::Labels], Presence::Absent);
+        ledger.source(&[Object::Releases], Presence::Unreadable);
         ledger.add_skips(skips);
-        ledger.unexpected(object, "87:user:99");
-        ledger.unexpected(object, "87:user:100");
-        let summaries = ledger.summaries();
-        assert_eq!(summaries[&object].records, 2);
-        let changed = BTreeMap::from([("unexpected_import_receipt", 2)]);
-        let outcomes = BTreeMap::from([(Action::Changed, changed)]);
-        assert_eq!(summaries[&object].outcomes, outcomes);
-        assert_eq!(summaries[&Object::Issues].records, 1);
+        ledger.record(Object::Issues, 3, None, receipt(true, Some(true)));
+        ledger.expose(
+            [
+                (Object::Issues, "1"),
+                (Object::Issues, "3"),
+                (Object::Issues, "99/3"),
+                (Object::Labels, "7"),
+                (Object::Releases, "v1"),
+            ]
+            .map(|(object, id)| (object, id.to_owned())),
+        );
+        let outcomes: Vec<_> = ledger
+            .sorted()
+            .iter()
+            .map(|outcome| (outcome.object, outcome.source_id.as_deref(), outcome.action))
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                (Object::Labels, Some("7"), Action::Changed),
+                (Object::Issues, Some("1"), Action::Changed),
+                (Object::Issues, Some("2"), Action::Unsupported),
+                (Object::Issues, Some("3"), Action::Verified),
+                (Object::Issues, Some("99/3"), Action::Changed),
+            ]
+        );
     }
 
     #[test]

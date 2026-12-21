@@ -428,9 +428,5 @@ pub(crate) async fn reconcile(
         };
         ledger.classify(Object::ProjectMembers, Some(id.to_string()), action, reason);
     }
-    // Another source file or user mapping can add grants that this source leaves out.
-    for id in rows.into_keys() {
-        ledger.unexpected(Object::ProjectMembers, id);
-    }
     Ok(())
 }

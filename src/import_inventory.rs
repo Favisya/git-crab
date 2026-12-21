@@ -1,4 +1,5 @@
 mod manifest;
+mod receipts;
 mod strict;
 
 use crate::import_export::read_rows;
