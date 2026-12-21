@@ -445,6 +445,8 @@ The report also repeats the `findings` of the plan, for example webhooks that ne
 gitcrab run-migration ... --accept-finding fork_parent_outside_plan:alice/demo
 ```
 
+The report also lists skipped direct group memberships. For each one, the subject is `GROUP_ID/MEMBERSHIP_ID` from the source. Review the account mapping for `unmapped_group_member` and the role or eligibility for `restricted_group_member`. GitCrab never upgrades a Guest to a higher role. To accept a specific loss, include its decision on every run, for example `--accept-finding restricted_group_member:3/10`. Accepting a loss grants no access.
+
 The status `verified` requires that no import remains and that you accepted every finding. You can then start the cutover rehearsal. The command never changes visibility, DNS or traffic.
 
 Project IDs, IIDs and paths from the manifest are preserved. Issues and merge requests get new global IDs. Use the receipts or `--details` to map them. A fork link needs the fork owner's access to the parent project. A merge request from a fork needs the target owner's access to the fork.

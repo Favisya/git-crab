@@ -1,7 +1,8 @@
 //! Direct access on the target, compared with the approved snapshot.
 
 use super::{
-    Source,
+    Finding, Source,
+    source::ACCOUNTS,
     steps::{self, Stage, Step, Subject},
 };
 use crate::import_members::{Batch, Budget, Grant};
@@ -9,6 +10,27 @@ use anyhow::{Result, ensure};
 use chrono::NaiveDate;
 use sqlx::PgPool;
 use std::collections::BTreeMap;
+
+/// Validate explicit decisions offline. Before the accounts step, an empty
+/// target map alone would incorrectly mark every eligible user as unmapped.
+pub(super) fn source_findings(source: &Source) -> Result<Vec<Finding>> {
+    let accounts = crate::import_accounts::active_ids(&source.file(ACCOUNTS)?.path)?;
+    let mut findings = Vec::new();
+    for (id, root) in source.groups() {
+        let file = format!("groups/{root}/{id}/members.ndjson");
+        if !source.has(&file) {
+            continue;
+        }
+        let path = source.file(&file)?.path;
+        let batch = Batch::read(&path, id, true, &BTreeMap::new(), &mut Budget::default())?;
+        for (member, user) in batch.skipped() {
+            if user.is_none_or(|id| !accounts.contains(&id)) {
+                findings.push(Finding::group_member(id, member, user));
+            }
+        }
+    }
+    Ok(findings)
+}
 
 /// Importers write a grant and its receipt in one transaction, so both must match at any time.
 /// Projects shared with a group count as grants, because no importer creates a share.
@@ -73,6 +95,7 @@ struct Approved {
     /// The step that imports the memberships.
     step: Step,
     grants: BTreeMap<i64, Grant>,
+    skipped: Vec<Finding>,
 }
 
 pub(super) struct Check<'a> {
@@ -85,7 +108,7 @@ pub(super) struct Check<'a> {
 impl Check<'_> {
     /// Refuse access that the approved snapshot does not explain, and access that is missing.
     /// `done` tells whether a step finished. Until then its receipts may be absent.
-    pub async fn run(&self, done: impl Fn(Step) -> bool) -> Result<()> {
+    pub async fn run(&self, done: impl Fn(Step) -> bool) -> Result<Vec<Finding>> {
         let projects: Vec<_> = self.source.projects.keys().copied().collect();
         let groups: Vec<_> = self.source.namespaces.keys().copied().collect();
         let receipts: Vec<Receipt> = sqlx::query_as(RECEIPTS)
@@ -128,7 +151,12 @@ impl Check<'_> {
             .bind(self.group_owner)
             .fetch_all(self.db)
             .await?;
-        ensure_none(&differences, "direct grants", "the import")
+        ensure_none(&differences, "direct grants", "the import")?;
+        Ok(approved
+            .into_values()
+            .filter(|place| done(place.step))
+            .flat_map(|place| place.skipped)
+            .collect())
     }
 
     fn approved(&self) -> Result<BTreeMap<String, Approved>> {
@@ -153,10 +181,18 @@ impl Check<'_> {
 
     /// A project or group without an export has no approved memberships.
     fn read(&self, source: i64, step: Step, file: &str) -> Result<Approved> {
+        let mut skipped = Vec::new();
         let grants = if self.source.has(file) {
             let path = self.source.file(file)?.path;
             let group = matches!(step.subject, Subject::Group(_));
-            Batch::read(&path, source, group, self.users, &mut Budget::default())?.grants()
+            let batch = Batch::read(&path, source, group, self.users, &mut Budget::default())?;
+            // The project audit already reconciles skips against its manifest.
+            if group {
+                for (member, user) in batch.skipped() {
+                    skipped.push(Finding::group_member(source, member, user));
+                }
+            }
+            batch.grants()
         } else {
             BTreeMap::new()
         };
@@ -164,6 +200,7 @@ impl Check<'_> {
             source,
             step,
             grants,
+            skipped,
         })
     }
 }

@@ -44,7 +44,7 @@ pub(crate) struct Options {
     /// Print the steps without opening the target.
     #[arg(long)]
     plan: bool,
-    /// Finding of the plan that you resolved or accept, as CODE:SUBJECT. Repeat for each one.
+    /// Finding of the plan or run that you resolved or accept, as CODE:SUBJECT. Repeat for each one.
     #[arg(long = "accept-finding", value_name = "CODE:SUBJECT")]
     accepted: Vec<String>,
     /// New private JSON file with the result of each step and the remaining work.
@@ -60,11 +60,19 @@ impl Options {
     /// Check everything that needs no database, so that a mistake leaves the target untouched.
     pub(crate) fn approve(&self) -> Result<Source> {
         let source = Source::read(&self.manifest, &self.approved_sha256, &self.snapshot)?;
-        for accepted in &self.accepted {
-            ensure!(
-                source.findings.iter().any(|finding| finding.is(accepted)),
-                "the approved manifest has no finding {accepted}"
-            );
+        let extra: Vec<_> = self
+            .accepted
+            .iter()
+            .filter(|name| !source.findings.iter().any(|finding| finding.is(name)))
+            .collect();
+        if !extra.is_empty() {
+            let members = grants::source_findings(&source)?;
+            for accepted in extra {
+                ensure!(
+                    members.iter().any(|finding| finding.is(accepted)),
+                    "the approved manifest has no finding {accepted}"
+                );
+            }
         }
         if let Some(report) = &self.report {
             ensure!(
@@ -156,6 +164,7 @@ pub(crate) async fn run(db: &PgPool, options: Options, source: Source) -> Result
             })
             .collect(),
         verified: BTreeSet::new(),
+        group_findings: Vec::new(),
     };
     let result = run.execute().await;
     let report = run.report(result.as_ref().err());
@@ -178,6 +187,7 @@ struct Run<'a> {
     scratch: TempDir,
     progress: Vec<StepReport>,
     verified: BTreeSet<i64>,
+    group_findings: Vec<Finding>,
 }
 
 /// Command-line arguments of an importer. Reusing its interface keeps its validation.
@@ -244,7 +254,7 @@ impl Run<'_> {
     }
 
     /// Refuse to build on files or rows that changed after their stage finished.
-    async fn check_resume(&self) -> Result<()> {
+    async fn check_resume(&mut self) -> Result<()> {
         for report in &self.progress {
             let Some(done) = self.checkpoints.get(report.step) else {
                 continue;
@@ -281,14 +291,17 @@ impl Run<'_> {
         self.check_grants().await
     }
 
-    async fn check_grants(&self) -> Result<()> {
+    async fn check_grants(&mut self) -> Result<()> {
         let check = grants::Check {
             db: self.db,
             source: self.source,
             users: &self.account_map().await?,
             group_owner: self.group_owner,
         };
-        check.run(|step| self.checkpoints.get(step).is_some()).await
+        self.group_findings = check
+            .run(|step| self.checkpoints.get(step).is_some())
+            .await?;
+        Ok(())
     }
 
     /// Compare the live link and its receipt with the manifest.
@@ -626,6 +639,7 @@ impl Run<'_> {
             .source
             .findings
             .iter()
+            .chain(&self.group_findings)
             .map(|finding| FindingReport {
                 finding: finding.clone(),
                 accepted: self.accepted.iter().any(|accepted| finding.is(accepted)),

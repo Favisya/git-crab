@@ -21,7 +21,7 @@ struct Document {
     findings: Vec<Finding>,
 }
 
-/// Something that plan-migration left for the operator to decide or do.
+/// Work or loss that requires an explicit operator decision.
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Finding {
     pub code: String,
@@ -59,6 +59,24 @@ impl Project {
 }
 
 impl Finding {
+    pub(super) fn group_member(group: i64, member: i64, unmapped: Option<i64>) -> Self {
+        let (code, action) = match unmapped {
+            Some(user) => (
+                "unmapped_group_member",
+                format!("Review the missing account mapping for source user {user}"),
+            ),
+            None => (
+                "restricted_group_member",
+                "Review the unsupported group membership before accepting its loss".to_owned(),
+            ),
+        };
+        Self {
+            code: code.to_owned(),
+            subject: format!("{group}/{member}"),
+            action,
+        }
+    }
+
     /// Whether an operator's `CODE:SUBJECT` names this finding.
     pub fn is(&self, name: &str) -> bool {
         name.split_once(':') == Some((&self.code, &self.subject))

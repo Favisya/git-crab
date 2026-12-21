@@ -83,7 +83,7 @@ enum Candidate {
         /// The source user, if this grant belongs to the owner of a personal project.
         personal_owner: Option<i64>,
     },
-    Unmapped,
+    Unmapped(i64),
     Mapped {
         source_user: i64,
         username: String,
@@ -160,7 +160,7 @@ impl Batch {
                                 "expected a GitLab membership expiration date in YYYY-MM-DD format",
                             )?,
                     },
-                    None => Candidate::Unmapped,
+                    None => Candidate::Unmapped(source_user),
                 }
             } else {
                 restricted
@@ -172,6 +172,18 @@ impl Batch {
             Ok(())
         })?;
         Ok(batch)
+    }
+
+    /// Scoped memberships that cannot produce a grant. A missing user ID means
+    /// the membership itself is restricted, regardless of account mapping.
+    pub(crate) fn skipped(&self) -> impl Iterator<Item = (i64, Option<i64>)> {
+        self.entries
+            .iter()
+            .filter_map(|(&id, candidate)| match candidate {
+                Candidate::Restricted { .. } => Some((id, None)),
+                Candidate::Unmapped(user) => Some((id, Some(*user))),
+                Candidate::Mapped { .. } => None,
+            })
     }
 
     /// The memberships of mapped users by source ID.
@@ -193,7 +205,7 @@ impl Batch {
                         expires_at,
                     },
                 )),
-                Candidate::Restricted { .. } | Candidate::Unmapped => None,
+                Candidate::Restricted { .. } | Candidate::Unmapped(_) => None,
             })
             .collect()
     }
@@ -279,7 +291,7 @@ pub async fn apply(
                 report.restricted += 1;
                 continue;
             }
-            Candidate::Unmapped => {
+            Candidate::Unmapped(_) => {
                 report.unmapped += 1;
                 continue;
             }
@@ -435,7 +447,7 @@ pub(crate) async fn reconcile(
                     (Action::Unsupported, "restricted_membership")
                 }
             }
-            Candidate::Unmapped => (Action::Unsupported, UNMAPPED_USER),
+            Candidate::Unmapped(_) => (Action::Unsupported, UNMAPPED_USER),
             Candidate::Mapped { expires_at, .. }
                 if expires_at.is_some_and(|day| day <= today) && !rows.contains_key(&id) =>
             {

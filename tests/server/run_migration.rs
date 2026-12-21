@@ -64,11 +64,15 @@ struct Source {
 
 impl Source {
     fn create(root: &Path) -> Self {
-        Self::create_with(root, |_| {})
+        Self::create_with(root, |_| {}, |_| {})
     }
 
-    /// `change` edits the inventory before the plan.
-    fn create_with(root: &Path, change: impl FnOnce(&mut [Value])) -> Self {
+    /// Edit the snapshot before hashing it, then edit the inventory before planning.
+    fn create_with(
+        root: &Path,
+        edit: impl FnOnce(&Path),
+        change: impl FnOnce(&mut [Value]),
+    ) -> Self {
         let snapshot = root.join("snapshot");
         for project in [42, 43, 44] {
             fs::create_dir_all(snapshot.join(format!("projects/{project}/tree"))).unwrap();
@@ -77,6 +81,7 @@ impl Source {
         let (main, topic) = Self::write_repositories(root, &snapshot);
         Self::write_identities(&snapshot);
         Self::write_records(&snapshot, &main, &topic);
+        edit(&snapshot);
         let manifest = root.join("manifest.json");
         Self::plan(&snapshot, &manifest, change);
         let approved = sha256(fs::read(&manifest).unwrap());
@@ -953,7 +958,10 @@ fn rejects_an_unapproved_manifest_before_it_opens_the_schema() {
         .arg(target.root.join("oversized-report.json"));
     let mut unknown_finding = target.command("unknown.json");
     unknown_finding.args(["--accept-finding", "no_projects:inventory"]);
+    let mut mapped = target.command("mapped.json");
+    mapped.args(["--accept-finding", "unmapped_group_member:3/9"]);
     for (mut command, reason) in [
+        (mapped, "has no finding unmapped_group_member:3/9"),
         (
             altered(&target, &source.approved, &"0".repeat(64)),
             "differs from the approved digest",
@@ -973,17 +981,21 @@ fn rejects_an_unapproved_manifest_before_it_opens_the_schema() {
 #[ignore = "requires local PostgreSQL executables and Git"]
 fn verifies_a_lost_fork_link_only_after_an_explicit_decision() {
     let root = tempfile::tempdir().unwrap();
-    let source = Source::create_with(root.path(), |inventory| {
-        // The parent of project 42 stays behind, and nothing else is left to import.
-        for project in inventory {
-            if project["id"] == json!(42) && project["kind"] == "project" {
-                project["forked_from"] = json!(7);
+    let source = Source::create_with(
+        root.path(),
+        |_| {},
+        |inventory| {
+            // The parent of project 42 stays behind, and nothing else is left to import.
+            for project in inventory {
+                if project["id"] == json!(42) && project["kind"] == "project" {
+                    project["forked_from"] = json!(7);
+                }
+                if project["kind"] == "project" {
+                    project["records"] = json!({});
+                }
             }
-            if project["kind"] == "project" {
-                project["records"] = json!({});
-            }
-        }
-    });
+        },
+    );
     let target = Target::with_bob(&source, root.path(), "a");
     let run = |name: &str, accepted: &[&str]| {
         checked(target.command(name).args(accepted));
@@ -999,4 +1011,55 @@ fn verifies_a_lost_fork_link_only_after_an_explicit_decision() {
     let report = run("decided.json", &decision);
     assert_eq!(report["findings"][0]["accepted"], json!(true));
     assert_eq!(report["status"], json!("verified"));
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn skipped_group_members_need_individual_decisions_on_every_run() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create_with(
+        root.path(),
+        |snapshot| {
+            let member = |id, user, level| {
+                json!({
+                    "id": id, "source_id": 3, "source_type": "Namespace", "user_id": user,
+                    "access_level": level,
+                })
+            };
+            Source::rows(
+                snapshot.join("groups/2/3/members.ndjson"),
+                &[member(9, 99, 30), member(10, 20, 10)],
+            );
+        },
+        |inventory| {
+            for project in inventory {
+                if project["kind"] == "project" {
+                    project["records"] = json!({});
+                }
+            }
+        },
+    );
+    let target = Target::with_bob(&source, root.path(), "a");
+    let report = target.completes("first.json");
+    let findings = &report["findings"];
+    assert_eq!(findings.as_array().unwrap().len(), 2);
+    assert_eq!(findings[0]["code"], "unmapped_group_member");
+    assert_eq!(findings[0]["subject"], "3/9");
+    assert_eq!(findings[1]["code"], "restricted_group_member");
+    assert_eq!(findings[1]["subject"], "3/10");
+
+    let one = ["--accept-finding", "unmapped_group_member:3/9"];
+    let other = ["--accept-finding", "restricted_group_member:3/10"];
+    checked(target.command("one.json").args(one));
+    let report = target.report("one.json");
+    assert_eq!(report["status"], "verified_with_remaining_work");
+    assert_eq!(report["findings"][0]["accepted"], true);
+    assert_eq!(report["findings"][1]["accepted"], false);
+
+    checked(target.command("both.json").args(one).args(other));
+    assert_eq!(target.report("both.json")["status"], "verified");
+    assert_eq!(target.completes("resume.json")["findings"], *findings);
+    let members = "SELECT count(*) FROM group_members m JOIN namespaces n ON n.id=m.namespace_id
+                   WHERE n.full_path='crew/core'";
+    assert_eq!(sql(&target.db, members), "0");
 }

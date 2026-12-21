@@ -4,7 +4,13 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Json};
-use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf, sync::LazyLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 #[derive(Args)]
 pub struct Options {
@@ -269,11 +275,11 @@ impl ExportedAccount {
     }
 }
 
-fn load(options: &Options) -> Result<BTreeMap<i64, ExportedAccount>> {
-    let meta = fs::symlink_metadata(&options.source)?;
+fn load(path: &Path) -> Result<BTreeMap<i64, ExportedAccount>> {
+    let meta = fs::symlink_metadata(path)?;
     ensure!(meta.is_file(), "expected a regular account snapshot");
     let mut rows = BTreeMap::new();
-    import_export::read_rows(&options.source, |line, _| {
+    import_export::read_rows(path, |line, _| {
         let account: ExportedAccount = serde_json::from_slice(line)?;
         ensure!(
             account.id > 0 && !rows.contains_key(&account.id),
@@ -283,6 +289,15 @@ fn load(options: &Options) -> Result<BTreeMap<i64, ExportedAccount>> {
         Ok(())
     })?;
     Ok(rows)
+}
+
+/// Source IDs the accounts step must map before it can finish.
+pub(crate) fn active_ids(path: &Path) -> Result<BTreeSet<i64>> {
+    Ok(load(path)?
+        .into_values()
+        .filter(ExportedAccount::active_human)
+        .map(|account| account.id)
+        .collect())
 }
 
 pub(crate) fn active_human(state: Option<&str>, user_type: Option<i16>) -> bool {
@@ -302,7 +317,7 @@ pub(crate) fn validate_source_instance(source_instance: &str) -> Result<()> {
 
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     validate_source_instance(&options.source_instance)?;
-    let rows = load(&options)?;
+    let rows = load(&options.source)?;
     let mappings = options
         .existing
         .as_deref()
