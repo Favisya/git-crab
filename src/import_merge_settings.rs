@@ -14,6 +14,12 @@ pub struct MergeSettingsOptions {
     dry_run: bool,
 }
 
+impl MergeSettingsOptions {
+    pub fn read_only(&self) -> bool {
+        self.dry_run
+    }
+}
+
 #[derive(Deserialize)]
 struct Export {
     merge_method: Option<Method>,
@@ -80,9 +86,16 @@ pub async fn run(db: &sqlx::PgPool, options: MergeSettingsOptions) -> Result<()>
             .fetch_optional(db)
             .await?
             .context("target project not found")?;
-    let _guard = crate::discussion_policy::guard(&options.repos.join(format!("{id}.git")), false)
-        .await
-        .map_err(|e| anyhow::anyhow!(e.1))?;
+    // A preview publishes nothing and must not create the lock file.
+    let _guard = if options.dry_run {
+        None
+    } else {
+        Some(
+            crate::discussion_policy::guard(&options.repos.join(format!("{id}.git")), false)
+                .await
+                .map_err(|e| anyhow::anyhow!(e.1))?,
+        )
+    };
     let mut tx = db.begin().await?;
     ensure!(
         id == target.target(&mut tx).await?,

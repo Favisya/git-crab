@@ -33,7 +33,7 @@ def check(root, env, app, base, owner, stranger, git, run, api):
     sql("""CREATE ROLE import_preview LOGIN;
            ALTER ROLE import_preview SET default_transaction_read_only TO on;
            GRANT USAGE ON SCHEMA public TO import_preview;
-           GRANT SELECT ON namespaces,projects TO import_preview""")
+           GRANT SELECT ON namespaces,projects,_sqlx_migrations TO import_preview""")
     read_only = env | {"DATABASE_URL": "postgresql://import_preview@" + env["DATABASE_URL"].split("@", 1)[1]}
     fresh_storage = root/"missing-storage-parent"/"repos"
     path=base+"/api/v4/projects/alice%2Farchived"
@@ -57,7 +57,7 @@ def check(root, env, app, base, owner, stranger, git, run, api):
     sql("CREATE DATABASE import_preview_empty")
     empty_dsn = env["DATABASE_URL"].replace("/postgres?", "/import_preview_empty?")
     empty = load("archived", fresh_storage, "--dry-run", command_env=env | {"DATABASE_URL": empty_dsn})
-    assert empty.returncode and b"namespaces" in empty.stderr
+    assert empty.returncode and b"no GitCrab schema" in empty.stderr
     assert sql("SELECT count(*) FROM pg_tables WHERE schemaname='public'", empty_dsn) == b"0"
     assert not fresh_storage.parent.exists()
     nested = source/"invalid-storage"

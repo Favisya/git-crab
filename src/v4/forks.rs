@@ -80,6 +80,19 @@ pub(crate) fn prepared(storage: &FsPath, id: Uuid) -> std::path::PathBuf {
     storage.join(STAGING).join(format!("prepared-{id}"))
 }
 
+/// Share the staging area with other writers. Server startup waits for this lock before cleanup.
+pub(crate) fn share_staging(storage: &FsPath) -> anyhow::Result<fs::File> {
+    use anyhow::Context;
+
+    let stage = storage.join(STAGING);
+    fs::create_dir_all(&stage)?;
+    let guard = fs::File::open(stage)?;
+    guard
+        .try_lock_shared()
+        .context("server startup is recovering storage; retry import")?;
+    Ok(guard)
+}
+
 pub(crate) async fn clean_staging(db: &sqlx::PgPool, storage: &FsPath) -> anyhow::Result<()> {
     let root = storage.join(STAGING);
     fs::create_dir_all(&root)?;

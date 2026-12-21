@@ -86,6 +86,8 @@ mod import_merge_settings;
 mod import_milestones;
 #[path = "server/import_npm_packages.rs"]
 mod import_npm_packages;
+#[path = "server/import_previews.rs"]
+mod import_previews;
 #[path = "server/import_project_webhooks.rs"]
 mod import_project_webhooks;
 #[path = "server/import_ref_policy.rs"]

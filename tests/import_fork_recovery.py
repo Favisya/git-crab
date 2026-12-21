@@ -29,7 +29,7 @@ def exercise(root):
     quote=lambda path:shlex.quote(str(path))
     (shim/"git").write_text(f"""#!/bin/sh
 case "$*" in
-  *".forge-fork-staging/review-"*" fetch "*) kind=prepare ;;
+  *"/forge-preview-"*"/review-"*" fetch "*) kind=preview ;;
   *" fetch "*":refs/forge/proposals/"*) kind=publish ;;
   *) kind=other ;;
 esac
@@ -98,13 +98,13 @@ exec {quote(shutil.which("git"))} "$@"
             data={"title":"Durable cross-project import","source_branch":"topic","author_id":66,"state":"opened","source_project_id":72,
                   "target_project_id":91,"source_branch_sha":head,"target_branch_sha":old,"created_at":"2024-01-02T00:00:00Z","updated_at":"2024-01-02T00:00:00Z"}
             records.write_text("".join(json.dumps(data|{"id":i+100,"iid":i,"target_branch":branch})+"\n" for i,branch in [(3,"main"),(5,"stable")]))
-        dry=start("prepare","--dry-run")
+        dry=start("preview","--dry-run")
         log=live/"startup.log"
         try:
             with smoke.process([smoke.BINARY,"serve","--listen","127.0.0.1:0","--ssh-listen","127.0.0.1:0","--repos",repos],env,log) as server:
                 until(lambda:root_owned() or server.poll() is not None,"server takes storage lock")
-                assert server.poll() is None and "Listening on" not in log.read_text()
-                assert list(stage.glob("review-*"))
+                assert server.poll() is None
+                assert not list(stage.glob("review-*"))
                 release.touch()
                 out,err=dry.communicate(timeout=45)
                 assert dry.returncode==0 and b"dry run: 2 merge requests" in out,(out,err)

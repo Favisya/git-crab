@@ -53,8 +53,8 @@ fn staging_dirs(stage: &Path, prefix: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-// Interrupt a whole fork MR import: the shim holds the CLI inside the staging
-// prepare or the proposal publication, a dry run must not leave rows behind, a
+// Interrupt a whole fork MR import: the shim holds the CLI inside the preview
+// copy or the proposal publication, a killed dry run must leave no trace, a
 // SIGKILL after the SQL commit leaves two durable requests, and the parked
 // snapshots survive the source branch deletion, the offline backup and a
 // same-batch retry until they restore with the exact LFS content.
@@ -84,7 +84,7 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
     fs::write(
         shim.join("git"),
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *\".forge-fork-staging/review-\"*\" fetch \"*) kind=prepare ;;\n  *\" fetch \"*\":refs/forge/proposals/\"*) kind=publish ;;\n  *) kind=other ;;\nesac\nif [ \"$kind\" = \"$(cat '{mode}')\" ]; then\n  touch '{marker}'\n  for n in $(seq 1 1200); do [ -f '{release}' ] && break; sleep .025; done\nfi\nexec '{real}' \"$@\"\n",
+            "#!/bin/sh\ncase \"$*\" in\n  *\"/forge-preview-\"*\"/review-\"*\" fetch \"*) kind=preview ;;\n  *\" fetch \"*\":refs/forge/proposals/\"*) kind=publish ;;\n  *) kind=other ;;\nesac\nif [ \"$kind\" = \"$(cat '{mode}')\" ]; then\n  touch '{marker}'\n  for n in $(seq 1 1200); do [ -f '{release}' ] && break; sleep .025; done\nfi\nexec '{real}' \"$@\"\n",
             mode = mode.display(),
             marker = marker.display(),
             release = release.display(),
@@ -294,9 +294,21 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
     }
     fs::write(&records, manifest).unwrap();
     drop(app);
-    // The dry run holds the staging lock while the server startup waits for
-    // it, and rolls its whole batch back without leaving a review behind.
-    let (_dry_pid, dry_rx) = start_cli("prepare", &["--dry-run"]);
+    // A dry run copies proposals outside the storage, so even SIGKILL leaves
+    // no staged files, and the server can start while a preview is running.
+    let (killed_pid, killed_rx) = start_cli("preview", &["--dry-run"]);
+    assert!(staging_dirs(&stage, "").is_empty());
+    assert_eq!(
+        unsafe { libc::killpg(killed_pid as libc::pid_t, libc::SIGKILL) },
+        0
+    );
+    killed_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the killed dry run never exits");
+    assert!(staging_dirs(&stage, "").is_empty());
+    assert_eq!(sql(&postgres, "SELECT count(*) FROM reviews"), "0");
+
+    let (_dry_pid, dry_rx) = start_cli("preview", &["--dry-run"]);
     let app_log = live.join("startup.log");
     let mut server_command = postgres.forge();
     server_command.env_remove("FORGE_SSH_LISTEN").args([
@@ -317,13 +329,7 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
         );
         root_owned(&repos).then_some(())
     });
-    let log = fs::read_to_string(&app_log).unwrap();
-    assert!(server.0.try_wait().unwrap().is_none(), "{log}");
-    assert!(!log.contains("Listening on"), "{log}");
-    assert!(
-        !staging_dirs(&stage, "review-").is_empty(),
-        "the dry run never staged its copies"
-    );
+    assert!(staging_dirs(&stage, "review-").is_empty());
     fs::write(&release, b"").unwrap();
     let dry = dry_rx
         .recv_timeout(Duration::from_secs(45))
