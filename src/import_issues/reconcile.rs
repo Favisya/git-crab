@@ -33,6 +33,8 @@ struct Row {
     description: Option<String>,
     author: Option<String>,
     is_closed: Option<bool>,
+    closed_at: Option<DateTime<Utc>>,
+    closed_by: Option<String>,
     confidential: Option<bool>,
     created_at: Option<DateTime<Utc>>,
     due_date: Option<NaiveDate>,
@@ -47,6 +49,8 @@ impl Row {
             && self.description.as_ref() == Some(&issue.description)
             && self.author.as_ref() == Some(&issue.author.username)
             && self.is_closed == Some(issue.closed)
+            && self.closed_at == issue.closed_at
+            && self.closed_by.as_ref() == issue.closed_by.as_ref().map(|actor| &actor.username)
             && self.confidential == Some(issue.confidential)
             && self.created_at == Some(issue.created_at)
             && self.due_date == issue.due_date
@@ -142,6 +146,7 @@ fn record_event(
 async fn issues(db: &mut PgConnection, target: Uuid, project: i64) -> Result<BTreeMap<i64, Row>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT r.source_issue,r.fingerprint,i.id,i.iid,i.title,i.description,i.author,i.is_closed,
+                i.closed_at,i.closed_by,
                 i.confidential,i.created_at,i.due_date,
                 i.milestone_id IS NOT NULL AS has_milestone,
                 ARRAY(SELECT x.source_label FROM issue_labels l

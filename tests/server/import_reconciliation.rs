@@ -525,6 +525,26 @@ fn strict_audit_notices_every_edited_or_added_detail() {
                 "DELETE FROM release_links WHERE name='Extra'".to_owned(),
             ),
         ),
+        ("issues", edit("issues", "closed_by", "'bob'", "'alice'")),
+        ("issues", edit("issues", "closed_by", "NULL", "'alice'")),
+        (
+            "issues",
+            edit(
+                "issues",
+                "closed_at",
+                "closed_at+interval '1 day'",
+                "closed_at-interval '1 day'",
+            ),
+        ),
+        (
+            "merge_requests",
+            edit(
+                "reviews",
+                "remove_source_branch",
+                "NOT remove_source_branch",
+                "NOT remove_source_branch",
+            ),
+        ),
         ("issues", labels("issue", "feature")),
         ("issues", labels("issue", "local")),
         ("merge_requests", labels("review", "feature")),
@@ -541,6 +561,70 @@ fn strict_audit_notices_every_edited_or_added_detail() {
         sql(&export.db, &undo);
         export.passes();
     }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_checks_the_source_project_of_a_fork_merge_request() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    let token = checked(export.db.forge().args(["rotate-token", "alice"]));
+    let token = String::from_utf8(token).unwrap();
+    let (app, base) = serve(export.db.forge(), root.path());
+    let alice = GitAccount::with_token(root.path(), &base, "alice", token.trim());
+    let api = Api::new(&base, &alice);
+    // Both forks have the exported branch.
+    for path in ["fork", "other"] {
+        api.post("/api/v4/projects/alice%2Fdemo/fork", json!({"path": path}));
+    }
+    drop(app);
+    let requests = export.tree.join("merge_requests.ndjson");
+    let text = fs::read_to_string(&requests).unwrap();
+    let mut request: Value = serde_json::from_str(&text).unwrap();
+    request["source_project_id"] = json!(72);
+    request["author_id"] = json!(1);
+    export.write("merge_requests", &[request]);
+    let projects = export.root.join("projects.tsv");
+    fs::write(&projects, "42\talice/demo\n72\talice/fork\n").unwrap();
+    let projects = projects.to_str().unwrap();
+    for relation in &IMPORTS[..5] {
+        export.import(relation);
+    }
+    let mut import = export.command("import-merge-requests");
+    import
+        .arg(&requests)
+        .arg("--users")
+        .arg(export.root.join("users.tsv"))
+        .arg("--repos")
+        .arg(export.root.join("repos"))
+        .args(["--actor", "alice", "--projects", projects]);
+    checked(&mut import);
+
+    let audit = || export.audit(Some(&export.manifest()), &["--projects", projects]);
+    let changed = || {
+        let output = audit();
+        assert!(!output.status.success());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let problems = report["reconciliation"]["problems"].as_array().unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0]["relation"], json!("merge_requests"));
+        assert_eq!(problems[0]["action"], json!("changed"));
+    };
+    assert!(audit().status.success());
+    let project = |name: &str| format!("(SELECT id FROM projects WHERE name='{name}')");
+    let source = |name: &str| {
+        let project = project(name);
+        sql(
+            &export.db,
+            &format!("UPDATE review_sources SET source_project_id={project}"),
+        );
+    };
+    source("other");
+    changed();
+    source("fork");
+    assert!(audit().status.success());
+    sql(&export.db, "DELETE FROM review_sources");
+    changed();
 }
 
 #[test]

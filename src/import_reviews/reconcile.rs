@@ -35,6 +35,9 @@ struct Row {
     draft: Option<bool>,
     imported_state: Option<String>,
     squash: Option<bool>,
+    remove_source_branch: Option<bool>,
+    /// Path of the fork that holds the source branch.
+    fork: Option<String>,
     description: Option<String>,
     author: Option<String>,
     source_branch: Option<String>,
@@ -52,8 +55,14 @@ struct Title {
 }
 
 impl Row {
-    fn matches(&self, review: &Review, title: &Title) -> bool {
+    /// `fork` is the path that the project mapping gives to the source project of the request.
+    fn matches(&self, review: &Review, title: &Title, fork: Option<&str>) -> bool {
+        // The import never deletes a branch in a fork.
+        let remove_source =
+            review.remove_source && (review.source_project.is_none() || review.archive.is_some());
         self.iid == Some(review.iid)
+            && self.fork.as_deref() == fork
+            && self.remove_source_branch == Some(remove_source)
             && self.ready_title.as_ref() == Some(&title.ready)
             && self.draft == Some(title.prefixed || review.draft == Some(true))
             && self.imported_state.as_ref() == review.archive.as_ref().map(|archive| &archive.state)
@@ -101,11 +110,14 @@ pub(crate) async fn reconcile(
     for ((id, mut review), title) in batch.rows.into_iter().zip(titles) {
         let row = rows.remove(&id);
         let digest = fingerprint(&review)?;
+        let fork = review
+            .source_project
+            .and_then(|id| projects.and_then(|projects| projects.path(id)));
         let receipt = row.as_ref().map(|row| Receipt {
             source_matches: row.fingerprint == digest,
             live: row
                 .target()
-                .map(|target| (target, row.matches(&review, &title))),
+                .map(|target| (target, row.matches(&review, &title, fork))),
         });
         ledger.record(Object::MergeRequests, id, Some(&digest), receipt);
         let live = row.as_ref().map(|row| (row.target(), &row.links));
@@ -171,6 +183,10 @@ async fn reviews(db: &mut PgConnection, target: Uuid, project: i64) -> Result<BT
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.source_review,i.fingerprint,r.api_id,r.iid,forge_ready_title(r.title) AS ready_title,
                 forge_ready_title(r.title)<>r.title AS draft,r.imported_state,r.squash,
+                r.remove_source_branch,
+                (SELECT p.owner||'/'||p.name FROM review_sources s
+                 JOIN projects p ON p.id=s.source_project_id
+                 WHERE s.review_id=r.id AND NOT s.detached) AS fork,
                 r.description,r.author,r.source_branch,r.target_branch,r.created_at,
                 r.milestone_id IS NOT NULL AS has_milestone,
                 ARRAY(SELECT x.source_label FROM review_labels l
