@@ -6,8 +6,10 @@ use super::{
     support::{self, Support},
 };
 use crate::{
-    access::valid_name, import_export::read_rows, import_inventory::AcceptedAction,
-    namespaces::valid_path,
+    access::valid_name,
+    import_export::read_rows,
+    import_inventory::AcceptedAction,
+    namespaces::{group_slug, valid_path},
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -241,7 +243,11 @@ impl Inventory {
     fn check_paths(&self, findings: &mut Findings) {
         let namespaces = self.namespaces.values().map(|row| {
             let target = row.target_path.as_deref().unwrap_or(&row.path);
-            (&row.path, target, valid_path(target))
+            let valid = match (row.kind, row.parent_id) {
+                (NamespaceType::Group, None) => group_slug(target, true),
+                _ => valid_path(target),
+            };
+            (&row.path, target, valid)
         });
         let projects = self.projects.values().map(|row| {
             let target = row.target_path.as_deref().unwrap_or(&row.path);
@@ -270,28 +276,32 @@ impl Inventory {
     }
 
     /// Every target must lie directly below the target of its parent, as the importers create it.
+    /// They can rename projects and top-level groups, but a subgroup keeps its own name.
     fn check_targets(&self, findings: &mut Findings) {
         let namespaces = self.namespaces.values().map(|row| {
-            let parent = row.parent_id.map(|parent| self.target_of(parent));
-            (&row.path, &row.target_path, parent)
-        });
-        let projects = self.projects.values().map(|row| {
-            let parent = Some(self.target_of(row.namespace_id));
-            (&row.path, &row.target_path, parent)
-        });
-        for (path, target, parent) in namespaces.chain(projects) {
-            let target = target.as_deref().unwrap_or(path);
-            let consistent = match parent {
+            let target = row.target_path.as_deref().unwrap_or(&row.path);
+            let consistent = match row.parent_id.map(|parent| self.target_of(parent)) {
                 None => !target.contains('/'),
-                Some(Some(parent)) => is_child(target, parent),
+                Some(Some(parent)) => target == target_below(Some(parent), &row.path),
                 // The missing parent is reported on its own.
                 Some(None) => true,
             };
+            (&row.path, consistent)
+        });
+        let projects = self.projects.values().map(|row| {
+            let target = row.target_path.as_deref().unwrap_or(&row.path);
+            let parent = self.target_of(row.namespace_id);
+            (
+                &row.path,
+                parent.is_none_or(|parent| is_child(target, parent)),
+            )
+        });
+        for (path, consistent) in namespaces.chain(projects) {
             if !consistent {
                 findings.blocked(
                     "target_outside_namespace",
                     path,
-                    "Set target_path directly below the target of the namespace, or rename the namespace",
+                    "Set target_path directly below the target of the namespace. A subgroup keeps its own name",
                 );
             }
         }
@@ -305,6 +315,8 @@ impl Inventory {
                     row.owner_id.is_some_and(|id| id > 0) && !row.path.contains('/')
                 }
                 (NamespaceType::User, Some(_)) => false,
+                // The owner marks a personal namespace.
+                (NamespaceType::Group, _) if row.owner_id.is_some() => false,
                 (NamespaceType::Group, None) => !row.path.contains('/'),
                 // A parent path is strictly shorter, so a chain of parents cannot form a cycle.
                 (NamespaceType::Group, Some(parent)) => {
@@ -317,7 +329,7 @@ impl Inventory {
                 findings.blocked(
                     "ambiguous_namespace",
                     &row.path,
-                    "Include every parent group, and the owner of each personal namespace",
+                    "Include every parent group and the owner of each personal namespace. Remove owner_id from groups",
                 );
             }
             // An account has one personal namespace, named after the account.
