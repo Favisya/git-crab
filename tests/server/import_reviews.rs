@@ -270,6 +270,20 @@ fn imports_live_reviews_for_exact_branch_history_with_lock_retries_and_restore()
     ]);
     command.arg(&milestone);
     checked(&mut command);
+    let uuid = sql("SELECT id FROM projects WHERE name='reviews'");
+    let repo_dir = root.join("repos").join(format!("{uuid}.git"));
+    // After a push returns, the server still records its event and holds the
+    // repository lock meanwhile, during which imports are rejected as busy.
+    let settle = |oid: &str| {
+        let last = "SELECT new_oid FROM push_events WHERE branch='topic'
+                    ORDER BY created_at DESC LIMIT 1";
+        wait_for(30, "the push event", || (sql(last) == oid).then_some(()));
+        let dir = fs::File::open(&repo_dir).unwrap();
+        wait_for(10, "the repository lock to be released", || {
+            dir.try_lock().ok()
+        });
+    };
+    settle(&new);
     // A stale target SHA must roll the whole batch back before any review exists.
     write(&[
         record.clone(),
@@ -287,20 +301,10 @@ fn imports_live_reviews_for_exact_branch_history_with_lock_retries_and_restore()
     );
     // An external shared lock on the repository directory blocks the import.
     write(&all_rows());
-    let uuid = sql("SELECT id FROM projects WHERE name='reviews'");
-    let repo_dir = root.join("repos").join(format!("{uuid}.git"));
     let lock = fs::File::open(&repo_dir).unwrap();
     lock.lock_shared().unwrap();
     fails("repository is busy");
     drop(lock);
-    // A push's background event processing briefly holds the repository lock,
-    // during which imports are rejected as busy; wait for it to be released.
-    let lock_free = || {
-        let dir = fs::File::open(&repo_dir).unwrap();
-        wait_for(10, "the repository lock to be released", || {
-            dir.try_lock().ok()
-        });
-    };
     // Stop the importer after it checked both branch tips and inserted its
     // uncommitted receipt; a real receive-pack must wait for the directory lock.
     let paused = merge(
@@ -442,10 +446,10 @@ FOR EACH ROW EXECUTE FUNCTION wait_for_import();";
         api.get(&format!("{scope}/repository/branches/topic"))["commit"]["id"],
         json!(incoming)
     );
-    lock_free();
+    settle(&incoming);
     fails("does not match the exported SHA");
     git(&["push", "origin", &format!("+{new}:refs/heads/topic")]);
-    lock_free();
+    settle(&new);
     // Simultaneous retries: one import commits, the other recognizes the receipt.
     write(&all_rows());
     let (first, second) = thread::scope(|pool| {

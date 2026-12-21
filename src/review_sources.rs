@@ -224,12 +224,9 @@ impl Source {
 
     pub(crate) async fn prepare(&self, target: &Repo) -> WebResult<Prepared> {
         let source = self.path(target)?;
-        let root = source
-            .parent()
-            .ok_or_else(|| internal("missing repository root"))?;
         let stage = tempfile::Builder::new()
             .prefix("review-")
-            .tempdir_in(root.join(crate::v4::forks::STAGING))
+            .tempdir_in(target.staging()?)
             .map_err(internal)?;
         self.head(target).await?.ok_or_else(missing)?;
         crate::import::copy_refs(&source, stage.path(), &self.branch, Some(&self.branch))

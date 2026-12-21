@@ -1,4 +1,4 @@
-use crate::{import_forks::ProjectMap, repository::Repo, review_sources, v4::forks::STAGING};
+use crate::{import_forks::ProjectMap, repository::Repo, review_sources};
 use anyhow::{Context, Result, ensure};
 use sqlx::{PgConnection, PgPool};
 use std::{
@@ -6,14 +6,41 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
 };
+use tempfile::TempDir;
 use uuid::Uuid;
+
+/// Where proposal copies live until the import publishes or drops them.
+enum Staging {
+    /// The lock keeps server startup from removing copies that are still in use.
+    Shared { _lock: File },
+    /// A preview keeps its copies outside the repository storage.
+    Preview(TempDir),
+}
+
+impl Staging {
+    fn open(root: &Path, preview: bool) -> Result<Self> {
+        if preview {
+            return Ok(Self::Preview(crate::preview::workspace(&[root])?));
+        }
+        Ok(Self::Shared {
+            _lock: crate::v4::forks::share_staging(root)?,
+        })
+    }
+
+    fn directory(&self) -> Option<&Path> {
+        match self {
+            Self::Shared { .. } => None,
+            Self::Preview(directory) => Some(directory.path()),
+        }
+    }
+}
 
 pub(super) struct ForkImports<'a> {
     root: PathBuf,
     actor: &'a str,
     ids: BTreeMap<i64, Uuid>,
     locks: BTreeMap<Uuid, File>,
-    _staging: File,
+    staging: Staging,
 }
 
 impl<'a> ForkImports<'a> {
@@ -22,16 +49,12 @@ impl<'a> ForkImports<'a> {
         mapping: &ProjectMap,
         actor: &'a str,
         root: &Path,
+        preview: bool,
     ) -> Result<Self> {
         let root = root
             .canonicalize()
             .context("open fork repository root; check --repos")?;
-        let stage = root.join(STAGING);
-        std::fs::create_dir_all(&stage)?;
-        let staging = File::open(stage)?;
-        staging
-            .try_lock_shared()
-            .context("repository staging is recovering; retry the import")?;
+        let staging = Staging::open(&root, preview)?;
         sqlx::query("SELECT pg_advisory_xact_lock_shared(734902,1)")
             .execute(&mut *conn)
             .await?;
@@ -41,9 +64,15 @@ impl<'a> ForkImports<'a> {
             actor,
             ids,
             locks: BTreeMap::new(),
-            _staging: staging,
+            staging,
         })
     }
+
+    /// Scratch space that replaces the shared staging area, if this is a preview.
+    pub(super) fn scratch(&self) -> Option<&Path> {
+        self.staging.directory()
+    }
+
     pub(super) async fn verify_target(
         &self,
         conn: &mut PgConnection,
@@ -84,7 +113,8 @@ impl<'a> ForkImports<'a> {
             id,
             self.root.join(format!("{id}.git")),
             self.actor.to_owned(),
-        ))
+        )
+        .staged_in(self.scratch()))
     }
     pub(super) async fn lock_source(
         &mut self,

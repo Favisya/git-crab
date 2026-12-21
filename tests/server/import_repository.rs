@@ -128,7 +128,7 @@ fn imports_bare_git_repositories_with_read_only_previews_and_safe_retries() {
         "CREATE ROLE import_preview LOGIN;\
               ALTER ROLE import_preview SET default_transaction_read_only TO on;\
               GRANT USAGE ON SCHEMA public TO import_preview;\
-              GRANT SELECT ON namespaces,projects TO import_preview",
+              GRANT SELECT ON namespaces,projects,_sqlx_migrations TO import_preview",
     );
     let mut reader_dsn = dsn.clone();
     reader_dsn.set_username("import_preview").unwrap();
@@ -170,7 +170,7 @@ fn imports_bare_git_repositories_with_read_only_previews_and_safe_retries() {
         .output()
         .unwrap();
     assert!(!empty.status.success());
-    assert!(String::from_utf8_lossy(&empty.stderr).contains("namespaces"));
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("no GitCrab schema"));
     assert_eq!(
         sql(
             &empty_dsn,

@@ -22,6 +22,7 @@ pub struct Repo {
     pub project_url: Option<url::Url>,
     pub permission: Permission,
     pub path: std::path::PathBuf,
+    staging: Option<std::path::PathBuf>,
     _permit: Option<OwnedSemaphorePermit>,
 }
 
@@ -33,8 +34,26 @@ impl Repo {
             actor: owner,
             project_url: None,
             permission: Permission::Manage,
+            staging: None,
             _permit: None,
         }
+    }
+
+    /// Put temporary copies in `directory` instead of the shared staging area.
+    pub(crate) fn staged_in(mut self, directory: Option<&std::path::Path>) -> Self {
+        self.staging = directory.map(Into::into);
+        self
+    }
+
+    pub(crate) fn staging(&self) -> WebResult<std::path::PathBuf> {
+        if let Some(directory) = &self.staging {
+            return Ok(directory.clone());
+        }
+        let root = self
+            .path
+            .parent()
+            .ok_or_else(|| internal("missing repository root"))?;
+        Ok(root.join(crate::v4::forks::STAGING))
     }
 
     async fn open(app: &App, headers: &HeaderMap, owner: &str, project: &str) -> WebResult<Self> {
@@ -85,6 +104,7 @@ impl Repo {
             project_url: None,
             permission,
             path: app.repos.join(format!("{id}.git")),
+            staging: None,
             _permit: Some(permit),
         })
     }
