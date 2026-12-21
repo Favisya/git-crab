@@ -54,7 +54,8 @@ fn staging_dirs(stage: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 // Interrupt a whole fork MR import: the shim holds the CLI inside the preview
-// copy or the proposal publication, a killed dry run must leave no trace, a
+// copy, the staging prepare or the proposal publication, a killed dry run must
+// leave no trace, a server startup waits for a real import that is staging, a
 // SIGKILL after the SQL commit leaves two durable requests, and the parked
 // snapshots survive the source branch deletion, the offline backup and a
 // same-batch retry until they restore with the exact LFS content.
@@ -84,7 +85,7 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
     fs::write(
         shim.join("git"),
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *\"/forge-preview-\"*\"/review-\"*\" fetch \"*) kind=preview ;;\n  *\" fetch \"*\":refs/forge/proposals/\"*) kind=publish ;;\n  *) kind=other ;;\nesac\nif [ \"$kind\" = \"$(cat '{mode}')\" ]; then\n  touch '{marker}'\n  for n in $(seq 1 1200); do [ -f '{release}' ] && break; sleep .025; done\nfi\nexec '{real}' \"$@\"\n",
+            "#!/bin/sh\ncase \"$*\" in\n  *\"/forge-preview-\"*\"/review-\"*\" fetch \"*) kind=preview ;;\n  *\".forge-fork-staging/review-\"*\" fetch \"*) kind=prepare ;;\n  *\" fetch \"*\":refs/forge/proposals/\"*) kind=publish ;;\n  *) kind=other ;;\nesac\nif [ \"$kind\" = \"$(cat '{mode}')\" ]; then\n  touch '{marker}'\n  for n in $(seq 1 1200); do [ -f '{release}' ] && break; sleep .025; done\nfi\nexec '{real}' \"$@\"\n",
             mode = mode.display(),
             marker = marker.display(),
             release = release.display(),
@@ -308,27 +309,63 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
     assert!(staging_dirs(&stage, "").is_empty());
     assert_eq!(sql(&postgres, "SELECT count(*) FROM reviews"), "0");
 
-    let (_dry_pid, dry_rx) = start_cli("preview", &["--dry-run"]);
     let app_log = live.join("startup.log");
-    let mut server_command = postgres.forge();
-    server_command.env_remove("FORGE_SSH_LISTEN").args([
-        "serve",
-        "--listen",
-        "127.0.0.1:0",
-        "--ssh-listen",
-        "127.0.0.1:0",
-        "--repos",
-        repos.to_str().unwrap(),
-    ]);
-    let mut server = TestProcess::start(&mut server_command, &app_log);
-    wait_for(15, "the server to take the storage lock", || {
-        assert!(
-            server.0.try_wait().unwrap().is_none(),
-            "{}",
-            fs::read_to_string(&app_log).unwrap()
-        );
-        root_owned(&repos).then_some(())
-    });
+    let start_server = || {
+        let mut command = postgres.forge();
+        command.env_remove("FORGE_SSH_LISTEN").args([
+            "serve",
+            "--listen",
+            "127.0.0.1:0",
+            "--ssh-listen",
+            "127.0.0.1:0",
+            "--repos",
+            repos.to_str().unwrap(),
+        ]);
+        let mut server = TestProcess::start(&mut command, &app_log);
+        wait_for(15, "the server to take the storage lock", || {
+            let log = fs::read_to_string(&app_log).unwrap();
+            assert!(server.0.try_wait().unwrap().is_none(), "{log}");
+            root_owned(&repos).then_some(())
+        });
+        server
+    };
+    let listening = |server: &mut TestProcess| {
+        wait_for(15, "the HTTP listener", || {
+            let log = fs::read_to_string(&app_log).unwrap();
+            assert!(server.0.try_wait().unwrap().is_none(), "{log}");
+            log.split_inclusive('\n').find_map(|line| {
+                line.strip_suffix('\n')?
+                    .strip_prefix("Listening on ")
+                    .map(str::to_owned)
+            })
+        })
+    };
+
+    // A real import holds the staging lock. The server waits for it, keeps the
+    // copies in use, and removes them once the import is dead.
+    let (import_pid, import_rx) = start_cli("prepare", &[]);
+    let mut server = start_server();
+    thread::sleep(Duration::from_secs(1));
+    let log = fs::read_to_string(&app_log).unwrap();
+    assert!(!log.contains("Listening on"), "{log}");
+    assert!(
+        !staging_dirs(&stage, "review-").is_empty(),
+        "the import never staged its copies"
+    );
+    assert_eq!(
+        unsafe { libc::killpg(import_pid as libc::pid_t, libc::SIGKILL) },
+        0
+    );
+    import_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the killed import never exits");
+    listening(&mut server);
+    assert!(staging_dirs(&stage, "review-").is_empty());
+    assert_eq!(sql(&postgres, "SELECT count(*) FROM reviews"), "0");
+    drop(server);
+
+    let (_dry_pid, dry_rx) = start_cli("preview", &["--dry-run"]);
+    let mut server = start_server();
     assert!(staging_dirs(&stage, "review-").is_empty());
     fs::write(&release, b"").unwrap();
     let dry = dry_rx
@@ -344,15 +381,7 @@ fn import_fork_recovery_resumes_pending_reviews_after_cli_kill_and_restore() {
         "{}",
         String::from_utf8_lossy(&dry.stdout)
     );
-    let address = wait_for(15, "the HTTP listener", || {
-        let log = fs::read_to_string(&app_log).unwrap();
-        assert!(server.0.try_wait().unwrap().is_none(), "{log}");
-        log.split_inclusive('\n').find_map(|line| {
-            line.strip_suffix('\n')?
-                .strip_prefix("Listening on ")
-                .map(str::to_owned)
-        })
-    });
+    let address = listening(&mut server);
     let base = format!("http://{address}");
     // The live service is running, so normal authenticated Git can delete the
     // branch after the crash.
