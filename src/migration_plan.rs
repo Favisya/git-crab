@@ -42,7 +42,7 @@ pub(crate) enum Severity {
 }
 
 /// One reason to stop or to act before the migration.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub(crate) struct Finding {
     pub severity: Severity,
     pub code: &'static str,
@@ -144,8 +144,13 @@ pub(crate) fn run(options: &Options) -> Result<()> {
     let capture = Capture::read(&options.capture, &mut findings)?;
     let inventory = Inventory::read(&options.inventory, &mut findings)?;
     capture.check_required(&inventory, &mut findings);
-    let manifest = manifest::Manifest::new(&capture, inventory, &mut findings);
+    let mut manifest = manifest::Manifest::new(&capture, inventory, &mut findings);
     let findings = findings.sorted();
+    manifest.findings = findings
+        .iter()
+        .filter(|finding| finding.severity == Severity::NeedsAction)
+        .cloned()
+        .collect();
 
     let blocked = findings
         .iter()

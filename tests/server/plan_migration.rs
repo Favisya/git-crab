@@ -345,6 +345,50 @@ fn blocks_ambiguous_ownership_and_unsupported_records() {
 }
 
 #[test]
+fn blocks_fork_cycles_and_shared_personal_owners() {
+    let mut snapshot = Snapshot::with_projects(5);
+    // 42 and 43 fork each other. 45 forks 43 and is not part of the cycle.
+    snapshot.inventory[3]["forked_from"] = json!(43);
+    snapshot.inventory[4]["forked_from"] = json!(42);
+    assert_eq!(snapshot.blocked(), ["invalid_fork"]);
+    let details = fs::read(snapshot.root.path().join("blocked.json.details")).unwrap();
+    let details: Value = serde_json::from_slice(&details).unwrap();
+    let subjects: Vec<_> = details["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(subjects, ["alice/demo", "team/app"]);
+    snapshot.inventory[4]["forked_from"] = json!(43);
+    assert_eq!(snapshot.blocked(), ["invalid_fork"]);
+    snapshot.inventory[4]["forked_from"] = json!(7);
+    snapshot.accepted("chain.json");
+
+    let mut snapshot = Snapshot::with_projects(1);
+    let bob = json!({"kind": "namespace", "id": 4, "type": "user", "path": "bob", "owner_id": 9});
+    snapshot.inventory.insert(0, bob);
+    assert_eq!(snapshot.blocked(), ["duplicate_namespace_owner"]);
+    for owner in [0, -9] {
+        snapshot.inventory[0]["owner_id"] = json!(owner);
+        assert_eq!(snapshot.blocked(), ["ambiguous_namespace"]);
+    }
+    snapshot.inventory[0]["owner_id"] = json!(10);
+    snapshot.accepted("owners.json");
+}
+
+#[test]
+fn accepts_identity_digests_only_as_the_schema_writes_them() {
+    let mut snapshot = Snapshot::with_projects(1);
+    let digest = sha256(b"40\n");
+    for invalid in [digest.to_uppercase(), digest[1..].to_owned()] {
+        let project = snapshot.inventory.last_mut().unwrap();
+        project["relations"]["issues"]["identities_sha256"] = json!(invalid);
+        assert_eq!(snapshot.blocked(), ["relation_not_reconcilable"]);
+    }
+}
+
+#[test]
 fn resolves_target_paths_for_names_the_target_rejects() {
     let mut snapshot = Snapshot::with_projects(5);
     // Only the top group is renamed. Its subgroup and projects follow.
@@ -451,6 +495,11 @@ fn check_schema(schema: &Value, root: &Value, value: &Value, path: &str) {
             if let Some(allowed) = schema["enum"].as_array() {
                 assert!(allowed.contains(value), "{path}: {value}");
             }
+            if schema["pattern"] == "^[0-9a-f]{64}$" {
+                let digest = value.as_str().unwrap();
+                let valid = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+                assert!(digest.len() == 64 && digest.bytes().all(valid), "{path}");
+            }
         }
     }
 }
@@ -470,6 +519,14 @@ fn manifest_follows_the_published_schema() {
         json!([{"action": "skipped", "reason": "outside_source_project", "count": 1}]);
     project["unread_export_files"] = json!({"boards": 1});
     let (_, manifest) = snapshot.accepted("manifest.json");
-    let manifest = serde_json::from_slice(&manifest).unwrap();
+    let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    assert_eq!(manifest["findings"][0]["code"], json!("unread_export_file"));
+    check_schema(&schema, &schema, &manifest, "manifest");
+
+    // Readers tell "nothing to decide" from a manifest that does not say.
+    let (summary, manifest) = Snapshot::with_projects(1).accepted("ready.json");
+    let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    assert_eq!(summary["status"], json!("ready"));
+    assert_eq!(manifest["findings"], json!([]));
     check_schema(&schema, &schema, &manifest, "manifest");
 }

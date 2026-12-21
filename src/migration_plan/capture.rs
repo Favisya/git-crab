@@ -155,7 +155,8 @@ fn opaque(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
-fn valid_digest(value: &str) -> bool {
+/// The only form that the manifest schema accepts.
+pub(super) fn valid_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

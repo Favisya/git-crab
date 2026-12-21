@@ -1,7 +1,7 @@
 //! The versioned result of a plan. Later migration steps refer to it by digest.
 
 use super::{
-    Findings,
+    Finding, Findings,
     capture::{Capture, SourceRecord, Store, StoreKind},
     inventory::{Inventory, Namespace, Project},
     support::Support,
@@ -20,6 +20,8 @@ pub(crate) struct Manifest<'a> {
     stores: &'a [Store],
     namespaces: Vec<Namespace>,
     projects: Vec<PlannedProject>,
+    /// Everything the operator still has to decide or do. A blocked plan has no manifest.
+    pub findings: Vec<Finding>,
 }
 
 #[derive(Serialize)]
@@ -90,6 +92,7 @@ impl<'a> Manifest<'a> {
             stores: capture.stores(),
             namespaces: inventory.namespaces.into_values().collect(),
             projects,
+            findings: Vec::new(),
         }
     }
 

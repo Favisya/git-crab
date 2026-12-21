@@ -3,9 +3,10 @@
   "title": "GitCrab migration manifest, version 1",
   "description": "Written by gitcrab plan-migration. Private: contains paths and source IDs. Readers must ignore unknown top-level fields.",
   "type": "object",
-  "required": ["format_version", "source", "stores", "namespaces", "projects"],
+  "required": ["format_version", "source", "stores", "namespaces", "projects", "findings"],
   "properties": {
     "format_version": {"const": 1},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "source": {
       "type": "object",
       "required": ["source_instance", "edition", "version", "revision", "schema_version", "freeze", "features", "keys"],
@@ -137,6 +138,16 @@
     }
   },
   "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["severity", "code", "subject", "action"],
+      "properties": {
+        "severity": {"enum": ["needs_action"]},
+        "code": {"type": "string"},
+        "subject": {"type": "string"},
+        "action": {"type": "string"}
+      }
+    },
     "count": {"type": "integer", "minimum": 0},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "store": {

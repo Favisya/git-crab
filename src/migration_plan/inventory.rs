@@ -2,7 +2,7 @@
 
 use super::{
     Findings,
-    capture::StoreKind,
+    capture::{StoreKind, valid_digest},
     support::{self, Support},
 };
 use crate::{access::valid_name, import_export::read_rows, namespaces::valid_path};
@@ -179,6 +179,7 @@ impl Inventory {
         })
         .context("read migration inventory")?;
         inventory.check_namespaces(findings);
+        inventory.check_forks(findings);
         inventory.resolve_targets();
         inventory.check_paths(findings);
         inventory.check_targets(findings);
@@ -302,9 +303,12 @@ impl Inventory {
     }
 
     fn check_namespaces(&self, findings: &mut Findings) {
+        let mut owners = BTreeSet::new();
         for row in self.namespaces.values() {
             let consistent = match (row.kind, row.parent_id) {
-                (NamespaceType::User, None) => row.owner_id.is_some() && !row.path.contains('/'),
+                (NamespaceType::User, None) => {
+                    row.owner_id.is_some_and(|id| id > 0) && !row.path.contains('/')
+                }
                 (NamespaceType::User, Some(_)) => false,
                 (NamespaceType::Group, None) => !row.path.contains('/'),
                 // A parent path is strictly shorter, so a chain of parents cannot form a cycle.
@@ -319,6 +323,16 @@ impl Inventory {
                     "ambiguous_namespace",
                     &row.path,
                     "Include every parent group, and the owner of each personal namespace",
+                );
+            }
+            // An account has one personal namespace, named after the account.
+            if row.kind == NamespaceType::User
+                && row.owner_id.is_some_and(|owner| !owners.insert(owner))
+            {
+                findings.blocked(
+                    "duplicate_namespace_owner",
+                    &row.path,
+                    "Correct owner_id. A source user owns exactly one personal namespace",
                 );
             }
         }
@@ -336,14 +350,21 @@ impl Inventory {
                 "Include the project's namespace with a matching path",
             );
         }
-        if let Some(parent) = project.forked_from {
-            if parent == project.source_project {
-                findings.blocked(
-                    "invalid_fork",
-                    &project.path,
-                    "Correct the fork parent in the inventory",
-                );
-            } else if !self.projects.contains_key(&parent) {
+    }
+
+    /// The parent of a fork, if the plan contains it.
+    fn planned_parent(&self, project: i64) -> Option<i64> {
+        self.projects
+            .get(&project)?
+            .forked_from
+            .filter(|parent| self.projects.contains_key(parent))
+    }
+
+    fn check_forks(&self, findings: &mut Findings) {
+        for project in self.projects.values() {
+            if project.forked_from.is_some()
+                && self.planned_parent(project.source_project).is_none()
+            {
                 findings.needs_action(
                     "fork_parent_outside_plan",
                     &project.path,
@@ -351,6 +372,33 @@ impl Inventory {
                 );
             }
         }
+        for id in self.fork_cycles() {
+            findings.blocked(
+                "invalid_fork",
+                &self.projects[&id].path,
+                "Correct the fork parents in the inventory. A project cannot descend from itself",
+            );
+        }
+    }
+
+    /// Projects that are their own ancestor. Visits every project once.
+    fn fork_cycles(&self) -> BTreeSet<i64> {
+        let mut visited = BTreeSet::new();
+        let mut cyclic = BTreeSet::new();
+        for start in self.projects.keys() {
+            let mut chain = Vec::new();
+            let mut next = Some(*start);
+            while let Some(id) = next {
+                if !visited.insert(id) {
+                    let entry = chain.iter().position(|seen| *seen == id);
+                    cyclic.extend(entry.into_iter().flat_map(|entry| &chain[entry..]));
+                    break;
+                }
+                chain.push(id);
+                next = self.planned_parent(id);
+            }
+        }
+        cyclic
     }
 }
 
@@ -398,13 +446,11 @@ fn check_records(project: &Project, findings: &mut Findings) {
         }
     }
     for (name, relation) in &project.relations {
-        let digest = &relation.identities_sha256;
-        let valid = digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
-        if !valid || !RECONCILED.contains(&name.as_str()) {
+        if !valid_digest(&relation.identities_sha256) || !RECONCILED.contains(&name.as_str()) {
             findings.blocked(
                 "relation_not_reconcilable",
                 subject(name),
-                "List only comparable types under relations, each with its identities_sha256",
+                "List only comparable types under relations, each with its lowercase identities_sha256",
             );
         }
     }
