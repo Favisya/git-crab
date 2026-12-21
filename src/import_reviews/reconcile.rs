@@ -142,6 +142,11 @@ pub(crate) async fn reconcile(
             record_vote(ledger, id, vote, live, parent.clone());
         }
     }
+    // A replay with another user mapping can store votes that this source leaves out.
+    for (review, user) in votes.into_keys() {
+        let id = approvals::source_id(review, user);
+        ledger.unexpected(Object::MergeRequestApprovals, id);
+    }
     Ok(())
 }
 

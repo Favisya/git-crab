@@ -247,6 +247,20 @@ impl Ledger {
         });
     }
 
+    /// Report an import receipt that the source does not explain. It replaces the outcome of a
+    /// record that the importer would leave out, so that every identity still counts once.
+    pub fn unexpected(&mut self, object: Object, source_id: impl ToString) {
+        let source_id = Some(source_id.to_string());
+        self.outcomes
+            .retain(|outcome| outcome.object != object || outcome.source_id != source_id);
+        self.classify(
+            object,
+            source_id,
+            Action::Changed,
+            "unexpected_import_receipt",
+        );
+    }
+
     /// Outcomes in an order that does not depend on the source file or the database.
     pub fn sorted(&mut self) -> &[Outcome] {
         self.outcomes.sort_by(|a, b| {
@@ -366,6 +380,25 @@ mod tests {
                 (Action::Verified, "matched"),
             ]
         );
+    }
+
+    #[test]
+    fn unexpected_receipts_replace_a_skip_of_the_same_record() {
+        let object = Object::MergeRequestApprovals;
+        let mut skips = Skips::default();
+        skips.unsupported(object, Some("87:user:99".to_owned()), UNMAPPED_USER);
+        skips.unsupported(Object::Issues, Some("87:user:99".to_owned()), UNMAPPED_USER);
+        let mut ledger = Ledger::default();
+        ledger.source(&[object, Object::Issues], Presence::Present);
+        ledger.add_skips(skips);
+        ledger.unexpected(object, "87:user:99");
+        ledger.unexpected(object, "87:user:100");
+        let summaries = ledger.summaries();
+        assert_eq!(summaries[&object].records, 2);
+        let changed = BTreeMap::from([("unexpected_import_receipt", 2)]);
+        let outcomes = BTreeMap::from([(Action::Changed, changed)]);
+        assert_eq!(summaries[&object].outcomes, outcomes);
+        assert_eq!(summaries[&Object::Issues].records, 1);
     }
 
     #[test]
