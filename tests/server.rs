@@ -245,6 +245,8 @@ mod work_items_native;
 mod project_boards;
 #[path = "server/release_assets.rs"]
 mod release_assets;
+#[path = "server/run_migration.rs"]
+mod run_migration;
 #[path = "server/snippets.rs"]
 mod snippets;
 #[path = "server/time_tracking.rs"]

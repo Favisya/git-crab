@@ -1,6 +1,7 @@
 mod manifest;
 mod receipts;
-mod strict;
+pub(crate) mod strict;
+pub(crate) use manifest::{AcceptedAction, SIZE_LIMIT, read_limited};
 
 use crate::import_export::read_rows;
 use anyhow::{Context, Result, ensure};

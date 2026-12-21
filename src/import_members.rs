@@ -83,13 +83,21 @@ enum Candidate {
         /// The source user, if this grant belongs to the owner of a personal project.
         personal_owner: Option<i64>,
     },
-    Unmapped,
+    Unmapped(i64),
     Mapped {
         source_user: i64,
         username: String,
         level: i32,
         expires_at: Option<NaiveDate>,
     },
+}
+/// A direct membership that the importers can apply.
+#[derive(PartialEq, Eq, sqlx::FromRow)]
+pub(crate) struct Grant {
+    pub source_user: i64,
+    pub username: String,
+    pub access_level: i32,
+    pub expires_at: Option<NaiveDate>,
 }
 #[derive(Default)]
 pub struct Batch {
@@ -152,7 +160,7 @@ impl Batch {
                                 "expected a GitLab membership expiration date in YYYY-MM-DD format",
                             )?,
                     },
-                    None => Candidate::Unmapped,
+                    None => Candidate::Unmapped(source_user),
                 }
             } else {
                 restricted
@@ -164,6 +172,42 @@ impl Batch {
             Ok(())
         })?;
         Ok(batch)
+    }
+
+    /// Scoped memberships that cannot produce a grant. A missing user ID means
+    /// the membership itself is restricted, regardless of account mapping.
+    pub(crate) fn skipped(&self) -> impl Iterator<Item = (i64, Option<i64>)> {
+        self.entries
+            .iter()
+            .filter_map(|(&id, candidate)| match candidate {
+                Candidate::Restricted { .. } => Some((id, None)),
+                Candidate::Unmapped(user) => Some((id, Some(*user))),
+                Candidate::Mapped { .. } => None,
+            })
+    }
+
+    /// The memberships of mapped users by source ID.
+    pub(crate) fn grants(self) -> BTreeMap<i64, Grant> {
+        self.entries
+            .into_iter()
+            .filter_map(|(id, candidate)| match candidate {
+                Candidate::Mapped {
+                    source_user,
+                    username,
+                    level,
+                    expires_at,
+                } => Some((
+                    id,
+                    Grant {
+                        source_user,
+                        username,
+                        access_level: level,
+                        expires_at,
+                    },
+                )),
+                Candidate::Restricted { .. } | Candidate::Unmapped(_) => None,
+            })
+            .collect()
     }
 }
 #[derive(Default)]
@@ -247,7 +291,7 @@ pub async fn apply(
                 report.restricted += 1;
                 continue;
             }
-            Candidate::Unmapped => {
+            Candidate::Unmapped(_) => {
                 report.unmapped += 1;
                 continue;
             }
@@ -403,7 +447,7 @@ pub(crate) async fn reconcile(
                     (Action::Unsupported, "restricted_membership")
                 }
             }
-            Candidate::Unmapped => (Action::Unsupported, UNMAPPED_USER),
+            Candidate::Unmapped(_) => (Action::Unsupported, UNMAPPED_USER),
             Candidate::Mapped { expires_at, .. }
                 if expires_at.is_some_and(|day| day <= today) && !rows.contains_key(&id) =>
             {

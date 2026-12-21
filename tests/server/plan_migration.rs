@@ -378,6 +378,19 @@ fn blocks_fork_cycles_and_shared_personal_owners() {
 }
 
 #[test]
+fn blocks_a_manifest_that_other_commands_would_reject() {
+    let mut snapshot = Snapshot::with_projects(1);
+    let project = snapshot.inventory.last().unwrap().clone();
+    for id in 100..9100 {
+        let mut project = project.clone();
+        project["id"] = json!(id);
+        project["path"] = json!(format!("alice/project-{id}"));
+        snapshot.inventory.push(project);
+    }
+    assert_eq!(snapshot.blocked(), ["manifest_too_large"]);
+}
+
+#[test]
 fn accepts_identity_digests_only_as_the_schema_writes_them() {
     let mut snapshot = Snapshot::with_projects(1);
     let digest = sha256(b"40\n");

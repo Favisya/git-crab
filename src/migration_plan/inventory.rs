@@ -8,6 +8,7 @@ use super::{
 use crate::{
     access::valid_name,
     import_export::read_rows,
+    import_inventory::AcceptedAction,
     namespaces::{group_slug, valid_path},
 };
 use anyhow::{Context, Result, ensure};
@@ -108,14 +109,6 @@ struct Accepted {
     action: AcceptedAction,
     reason: String,
     count: u64,
-}
-
-/// The strict audit explains away only records that were never importable.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AcceptedAction {
-    Skipped,
-    Unsupported,
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]

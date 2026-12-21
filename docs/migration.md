@@ -123,7 +123,7 @@ The summary on standard output holds counts, sizes and digests without names or 
 }
 ```
 
-`--details` lists the affected paths and IDs and the largest files and projects. `staging_bytes` adds the snapshot, one unpacked copy of all project data and a second copy of the largest project. The same input always produces the same manifest. Record `manifest_sha256` when you approve it. The [JSON schema](schemas/migration-manifest-v1.schema.json) describes the format.
+`--details` lists the affected paths and IDs and the largest files and projects. `staging_bytes` adds the snapshot, one unpacked copy of all project data and a second copy of the largest project. The same input always produces the same manifest. A manifest above 4 MiB blocks the plan, because the later commands reject it. Record `manifest_sha256` when you approve it. The [JSON schema](schemas/migration-manifest-v1.schema.json) describes the format.
 
 The command trusts the declared versions, times and counts. It verifies file sizes and digests, and it does not read inside the archives. Compare the inventory with the source database before you approve the manifest.
 
@@ -412,6 +412,44 @@ Add `--projects` with the mapping you used for fork merge requests. Read `reconc
 | `skipped`, `unsupported` | The importer left the record out for the stated reason |
 
 The report holds counts, reasons and digests without titles or user names. `--details` creates a new file readable only by you with source and target IDs, target IIDs and a content digest for each record. Keep it in the private migration directory. The check compares content, authors, dates, who closed an issue, draft and squash flags, the source project of fork merge requests, note visibility, release assets and links to labels and milestones. A record that was imported from another file, source project or user mapping and is missing from this source counts as `changed` with the reason `unexpected_import_receipt`. A record with an extra link counts as `changed`, a missing link as `locally_deleted`. Compare assignees, thread resolution and diff positions by hand. Also check whether an open merge request was merged or closed on the target, because Git stores that state.
+
+### Run the project imports together
+
+`run-migration` takes the manifest that you approved, runs the importers above in dependency order and resumes after an interruption. It covers accounts, groups, repositories with their source project IDs, direct members, labels, milestones, issues, releases, fork links and merge requests. Stop GitCrab first. The command holds the exclusive database lease and refuses a live target.
+
+Place the inputs in the snapshot directory and list each one in `capture.json` before you run `plan-migration`. The command reads only listed files with matching digests.
+
+| Path in the snapshot | Content |
+| --- | --- |
+| `accounts.ndjson` | Output of `scripts/export-accounts.sql` |
+| `existing-accounts.tsv` | Optional mapping of source user IDs to existing local accounts |
+| `groups/ROOT_ID/` | `tree/groups` from the export of each top-level group |
+| `projects/PROJECT_ID/project.bundle` | Repository bundle with a HEAD |
+| `projects/PROJECT_ID/tree/` | `tree/project` from the project export, with IDs restored by `prepare-export-relation` |
+
+```sh
+approved=$(sha256sum < migration-manifest.json | cut -d' ' -f1)
+gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$approved" \
+  --snapshot ./snapshot --repos ./repositories --group-owner alice --plan
+gitcrab run-migration --manifest migration-manifest.json --approved-sha256 "$approved" \
+  --snapshot ./snapshot --repos ./repositories --group-owner alice --report run-1.json
+```
+
+`--plan` prints the steps without opening the target. After a failure, fix the cause and repeat the command with a new report name. Finished steps are not repeated. The command refuses to resume if the manifest, the GitCrab build, the storage path or an input changed, or if somebody edited or deleted imported refs, records, fork links or merge request sources. It also stops if the direct members of an imported project or group, or the groups a project is shared with, differ from the approved snapshot in either direction. This includes memberships that a separate import added. It checks the approved digest before it opens the target.
+
+At the end it runs the [strict check](#check-that-nothing-was-lost) for each project and requires private visibility. The report lists `remaining` imports per project, such as LFS files, packages and CI history. Run them with the commands in this guide.
+
+The report also repeats the `findings` of the plan, for example webhooks that need new secrets or a fork whose parent is outside the plan. Resolve each one or accept the loss, then name it in every later run:
+
+```sh
+gitcrab run-migration ... --accept-finding fork_parent_outside_plan:alice/demo
+```
+
+The report also lists skipped direct group memberships. For each one, the subject is `GROUP_ID/MEMBERSHIP_ID` from the source. Review the account mapping for `unmapped_group_member` and the role or eligibility for `restricted_group_member`. GitCrab never upgrades a Guest to a higher role. To accept a specific loss, include its decision on every run, for example `--accept-finding restricted_group_member:3/10`. Accepting a loss grants no access.
+
+The status `verified` requires that no import remains and that you accepted every finding. You can then start the cutover rehearsal. The command never changes visibility, DNS or traffic.
+
+Project IDs, IIDs and paths from the manifest are preserved. Issues and merge requests get new global IDs. Use the receipts or `--details` to map them. A fork link needs the fork owner's access to the parent project. A merge request from a fork needs the target owner's access to the fork.
 
 ## Import CI history
 

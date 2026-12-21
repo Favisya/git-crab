@@ -1,0 +1,265 @@
+//! The approved manifest and the snapshot files that it lists.
+
+use crate::migration_plan::{Namespace, NamespaceType, StoredFile, Support, sha256};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+struct Document {
+    format_version: u32,
+    source: SourceInstance,
+    stores: Vec<Store>,
+    namespaces: Vec<Namespace>,
+    projects: Vec<Project>,
+    findings: Vec<Finding>,
+}
+
+/// Work or loss that requires an explicit operator decision.
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Finding {
+    pub code: String,
+    pub subject: String,
+    action: String,
+}
+
+#[derive(Deserialize)]
+struct SourceInstance {
+    source_instance: String,
+}
+
+#[derive(Deserialize)]
+struct Store {
+    #[serde(default)]
+    files: Vec<StoredFile>,
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct Project {
+    pub source_project: i64,
+    pub target_path: String,
+    pub namespace_id: i64,
+    pub forked_from: Option<i64>,
+    pub support: BTreeMap<String, Support>,
+}
+
+impl Project {
+    /// Namespace and name on the target.
+    pub fn route(&self) -> Result<(&str, &str)> {
+        self.target_path
+            .rsplit_once('/')
+            .context("project target path has no namespace")
+    }
+}
+
+impl Finding {
+    pub(super) fn group_member(group: i64, member: i64, unmapped: Option<i64>) -> Self {
+        let (code, action) = match unmapped {
+            Some(user) => (
+                "unmapped_group_member",
+                format!("Review the missing account mapping for source user {user}"),
+            ),
+            None => (
+                "restricted_group_member",
+                "Review the unsupported group membership before accepting its loss".to_owned(),
+            ),
+        };
+        Self {
+            code: code.to_owned(),
+            subject: format!("{group}/{member}"),
+            action,
+        }
+    }
+
+    /// Whether an operator's `CODE:SUBJECT` names this finding.
+    pub fn is(&self, name: &str) -> bool {
+        name.split_once(':') == Some((&self.code, &self.subject))
+    }
+}
+
+/// Snapshot files of the accounts stage.
+pub(super) const ACCOUNTS: &str = "accounts.ndjson";
+pub(super) const EXISTING_ACCOUNTS: &str = "existing-accounts.tsv";
+
+pub(crate) struct Source {
+    /// The approved bytes. The file on disk may change later.
+    pub manifest: Vec<u8>,
+    pub instance: String,
+    pub manifest_sha256: String,
+    pub namespaces: BTreeMap<i64, Namespace>,
+    pub projects: BTreeMap<i64, Project>,
+    pub findings: Vec<Finding>,
+    root: PathBuf,
+    files: BTreeMap<String, StoredFile>,
+}
+
+/// Snapshot files that one stage reads, already compared with the manifest.
+pub(crate) struct Input {
+    pub path: PathBuf,
+    pub sha256: String,
+}
+
+impl Source {
+    pub fn read(manifest: &Path, approved: &str, snapshot: &Path) -> Result<Self> {
+        let content = crate::import_inventory::read_limited(manifest)?;
+        let manifest_sha256 = sha256(&content);
+        ensure!(
+            manifest_sha256 == approved,
+            "the manifest differs from the approved digest"
+        );
+        let document: Document = serde_json::from_slice(&content).context("read manifest")?;
+        ensure!(
+            document.format_version == crate::migration_plan::FORMAT_VERSION,
+            "unsupported manifest version {}",
+            document.format_version
+        );
+        Ok(Self {
+            manifest: content,
+            instance: document.source.source_instance,
+            manifest_sha256,
+            namespaces: document
+                .namespaces
+                .into_iter()
+                .map(|row| (row.id, row))
+                .collect(),
+            projects: document
+                .projects
+                .into_iter()
+                .map(|row| (row.source_project, row))
+                .collect(),
+            findings: document.findings,
+            root: snapshot.canonicalize().context("open snapshot directory")?,
+            files: document
+                .stores
+                .into_iter()
+                .flat_map(|store| store.files)
+                .map(|file| (file.path.clone(), file))
+                .collect(),
+        })
+    }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
+    /// Verify one listed file.
+    pub fn file(&self, path: &str) -> Result<Input> {
+        let file = self
+            .files
+            .get(path)
+            .with_context(|| format!("{path} is not listed in the approved manifest"))?;
+        self.verify(file)?;
+        Ok(Input {
+            path: self.root.join(path),
+            sha256: file.sha256.clone(),
+        })
+    }
+
+    /// Verify the account export together with the optional mapping to existing accounts.
+    pub fn accounts(&self) -> Result<String> {
+        self.file(ACCOUNTS)?;
+        self.digest(
+            [ACCOUNTS, EXISTING_ACCOUNTS]
+                .iter()
+                .filter_map(|name| self.files.get(*name)),
+        )
+    }
+
+    /// Verify files and combine their digests.
+    fn digest<'a>(&self, files: impl Iterator<Item = &'a StoredFile>) -> Result<String> {
+        let mut hash = Sha256::new();
+        for file in files {
+            self.verify(file)?;
+            hash.update(format!("{}  {}\n", file.sha256, file.path));
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
+    /// Verify a directory. Its content must be exactly what the manifest lists below it.
+    pub fn directory(&self, path: &str) -> Result<Input> {
+        let prefix = format!("{path}/");
+        let mut listed: BTreeMap<&str, &StoredFile> = self
+            .files
+            .iter()
+            .filter(|(name, _)| name.starts_with(&prefix))
+            .map(|(name, file)| (name.as_str(), file))
+            .collect();
+        ensure!(
+            !listed.is_empty(),
+            "{path} has no files in the approved manifest"
+        );
+        let sha256 = self.digest(listed.values().copied())?;
+        let mut pending = vec![path.to_owned()];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(self.root.join(&directory))? {
+                let entry = entry?;
+                let name = entry.file_name();
+                let name = format!("{directory}/{}", name.to_string_lossy());
+                if entry.file_type()?.is_dir() {
+                    pending.push(name);
+                } else {
+                    ensure!(
+                        listed.remove(name.as_str()).is_some(),
+                        "{name} is not listed in the approved manifest"
+                    );
+                }
+            }
+        }
+        Ok(Input {
+            path: self.root.join(path),
+            sha256,
+        })
+    }
+
+    fn verify(&self, file: &StoredFile) -> Result<()> {
+        let path = self.root.join(&file.path);
+        ensure!(
+            path.canonicalize().is_ok_and(|real| real == path),
+            "{} is missing or a link",
+            file.path
+        );
+        let mut input = File::open(&path)?;
+        let mut hash = Sha256::new();
+        io::copy(&mut input, &mut hash)?;
+        ensure!(
+            format!("{:x}", hash.finalize()) == file.sha256,
+            "{} changed since the manifest was approved",
+            file.path
+        );
+        Ok(())
+    }
+
+    /// The parent of a fork, if this migration imports it as well.
+    pub fn planned_parent(&self, project: &Project) -> Option<i64> {
+        project
+            .forked_from
+            .filter(|parent| self.projects.contains_key(parent))
+    }
+
+    /// Every group with its top-level group. The export of the latter contains the whole tree.
+    pub fn groups(&self) -> impl Iterator<Item = (i64, i64)> {
+        self.namespaces
+            .values()
+            .filter(|row| row.kind == NamespaceType::Group)
+            .map(|row| {
+                let mut root = row;
+                // The planner allows only parents with a shorter path.
+                while let Some(parent) = root.parent_id.and_then(|id| self.namespaces.get(&id)) {
+                    root = parent;
+                }
+                (row.id, root.id)
+            })
+    }
+
+    pub fn is_personal(&self, project: &Project) -> bool {
+        self.namespaces
+            .get(&project.namespace_id)
+            .is_some_and(|namespace| namespace.kind == NamespaceType::User)
+    }
+}

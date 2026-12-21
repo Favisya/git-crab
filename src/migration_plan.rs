@@ -6,6 +6,12 @@ mod inventory;
 mod manifest;
 mod support;
 
+pub(crate) use capture::{StoredFile, sha256};
+pub(crate) use inventory::{Namespace, NamespaceType};
+pub(crate) use manifest::FORMAT_VERSION;
+pub(crate) use support::Support;
+
+use crate::import_inventory::SIZE_LIMIT as MANIFEST_LIMIT;
 use anyhow::{Context, Result, ensure};
 use capture::Capture;
 use inventory::Inventory;
@@ -127,7 +133,7 @@ fn count(findings: &[Finding]) -> Vec<FindingCount<'_>> {
         .collect()
 }
 
-fn write_private(path: &Path, content: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, content: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -145,18 +151,26 @@ pub(crate) fn run(options: &Options) -> Result<()> {
     let inventory = Inventory::read(&options.inventory, &mut findings)?;
     capture.check_required(&inventory, &mut findings);
     let mut manifest = manifest::Manifest::new(&capture, inventory, &mut findings);
-    let findings = findings.sorted();
+    let mut findings = findings.sorted();
     manifest.findings = findings
         .iter()
         .filter(|finding| finding.severity == Severity::NeedsAction)
         .cloned()
         .collect();
+    let content = manifest.canonical()?;
+    if content.len() > MANIFEST_LIMIT {
+        findings.push(Finding {
+            severity: Severity::Blocked,
+            code: "manifest_too_large",
+            subject: "manifest".to_owned(),
+            action: "The limit is 4 MiB. Import this instance with the separate commands, project by project",
+        });
+    }
 
     let blocked = findings
         .iter()
         .filter(|finding| finding.severity == Severity::Blocked)
         .count();
-    let content = manifest.canonical()?;
     if let Some(path) = &options.details {
         let mut report = serde_json::to_vec_pretty(&serde_json::json!({
             "format_version": manifest::FORMAT_VERSION,
@@ -176,7 +190,7 @@ pub(crate) fn run(options: &Options) -> Result<()> {
             (0, false) => "needs_action",
             _ => "blocked",
         },
-        manifest_sha256: (blocked == 0).then(|| capture::sha256(&content)),
+        manifest_sha256: (blocked == 0).then(|| sha256(&content)),
         totals: manifest.totals(&capture),
         findings: count(&findings),
     };

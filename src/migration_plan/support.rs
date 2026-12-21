@@ -1,9 +1,9 @@
 //! What GitCrab can do with each type of source record.
 
 use super::capture::StoreKind;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Support {
     /// An importer transfers the records.

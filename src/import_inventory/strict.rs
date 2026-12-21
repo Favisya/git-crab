@@ -23,7 +23,7 @@ use uuid::Uuid;
 /// Files that contain project policies rather than countable records.
 const POLICY_FILES: [&str; 2] = ["project_feature", "ci_cd_settings"];
 
-pub(super) struct Source<'a> {
+pub(crate) struct Source<'a> {
     pub directory: &'a Path,
     pub project: i64,
     pub users: &'a Path,
