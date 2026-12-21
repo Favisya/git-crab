@@ -89,8 +89,7 @@ pub(crate) struct Input {
 
 impl Source {
     pub fn read(manifest: &Path, approved: &str, snapshot: &Path) -> Result<Self> {
-        let content =
-            std::fs::read(manifest).with_context(|| format!("open {}", manifest.display()))?;
+        let content = crate::import_inventory::read_limited(manifest)?;
         let manifest_sha256 = sha256(&content);
         ensure!(
             manifest_sha256 == approved,

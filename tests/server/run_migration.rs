@@ -157,6 +157,14 @@ impl Source {
             let path = snapshot.join(format!("groups/2/{}.json", group["id"]));
             fs::write(path, group.to_string()).unwrap();
         }
+        fs::create_dir(snapshot.join("groups/2/3")).unwrap();
+        Self::rows(
+            snapshot.join("groups/2/3/members.ndjson"),
+            &[json!({
+                "id": 9, "source_id": 3, "source_type": "Namespace", "user_id": 20,
+                "access_level": 30,
+            })],
+        );
     }
 
     fn write_records(snapshot: &Path, main: &str, topic: &str) {
@@ -639,6 +647,123 @@ fn refuses_to_resume_on_changed_inputs_or_targets() {
 
 #[test]
 #[ignore = "requires local PostgreSQL executables and Git"]
+fn refuses_to_resume_on_unexpected_access_or_a_lost_source_project() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::create(root.path());
+    let target = Target::with_bob(&source, root.path(), "a");
+    checked(target.db.forge().args(["create-user", "guest"]));
+    target.completes("report.json");
+    // Without its checkpoint the last import would run again.
+    sql(
+        &target.db,
+        "DELETE FROM migration_checkpoints WHERE stage='merge_requests'",
+    );
+    let project = |id: i64| format!("(SELECT id FROM projects WHERE api_id={id})");
+    let group = |path: &str| format!("(SELECT id FROM namespaces WHERE full_path='{path}')");
+    let member = |id: i64, name: &str| {
+        let project = project(id);
+        (
+            format!(
+                "INSERT INTO members(project_id,username,role) VALUES({project},'{name}','maintainer')"
+            ),
+            format!("DELETE FROM members WHERE project_id={project} AND username='{name}'"),
+        )
+    };
+    let level = |path: &str, name: &str, change: &str, original: &str| {
+        let place = format!("WHERE namespace_id={} AND username='{name}'", group(path));
+        (
+            format!("UPDATE group_members SET {change} {place}"),
+            format!("UPDATE group_members SET {original} {place}"),
+        )
+    };
+    let team = group("crew");
+    let core = group("crew/core");
+    let cases = [
+        // Project 43 has no member export, project 42 has one.
+        (member(43, "guest"), "guest in project 43"),
+        (member(42, "guest"), "guest in project 42"),
+        (
+            (
+                format!(
+                    "INSERT INTO project_group_links(project_id,group_id,group_access)
+                     VALUES({},{team},30)",
+                    project(42)
+                ),
+                "DELETE FROM project_group_links".to_owned(),
+            ),
+            "group crew in project 42",
+        ),
+        (
+            (
+                format!("INSERT INTO group_members VALUES({team},'guest',50)"),
+                "DELETE FROM group_members WHERE username='guest'".to_owned(),
+            ),
+            "guest in group 2",
+        ),
+        (
+            (
+                format!("DELETE FROM group_members WHERE namespace_id={core}"),
+                format!("INSERT INTO group_members VALUES({core},'bob',30)"),
+            ),
+            "bob in group 3",
+        ),
+        (
+            level("crew/core", "bob", "access_level=40", "access_level=30"),
+            "bob in group 3",
+        ),
+        (
+            level(
+                "crew/core",
+                "bob",
+                "expires_at='2999-01-01'",
+                "expires_at=NULL",
+            ),
+            "bob in group 3",
+        ),
+        (
+            level("crew", "alice", "access_level=40", "access_level=50"),
+            "alice in group 2",
+        ),
+    ];
+    let refuses = |name: &str, reason: &str| {
+        target.refuses(&mut target.command(name), reason);
+        let report = target.report(name);
+        assert_eq!(report["status"], json!("incomplete"));
+        let steps = report["steps"].as_array().unwrap();
+        assert!(steps.iter().all(|step| step["progress"] == "pending"));
+    };
+    for (index, ((change, restore), named)) in cases.iter().enumerate() {
+        sql(&target.db, change);
+        refuses(
+            &format!("grant-{index}.json"),
+            &format!("1 direct grants differ from the import, first {named};"),
+        );
+        sql(&target.db, restore);
+    }
+    target.completes("restored.json");
+
+    // The parent link of the fork stays valid, only the merge request loses its source.
+    sql(
+        &target.db,
+        "CREATE TABLE saved AS SELECT review_id,source_project_id,initial_sha FROM review_sources;
+         DELETE FROM review_sources",
+    );
+    assert_eq!(sql(&target.db, "SELECT count(*) FROM saved"), "1");
+    assert_eq!(sql(&target.db, "SELECT count(*) FROM project_forks"), "1");
+    refuses(
+        "source.json",
+        "MergeRequests records of project 42 are Changed",
+    );
+    sql(
+        &target.db,
+        "INSERT INTO review_sources(review_id,source_project_id,initial_sha) SELECT * FROM saved;
+         DROP TABLE saved",
+    );
+    target.completes("complete.json");
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
 fn stops_on_an_occupied_project_id_and_prints_a_plan_offline() {
     let root = tempfile::tempdir().unwrap();
     let source = Source::create(root.path());
@@ -710,6 +835,21 @@ fn rejects_an_unapproved_manifest_before_it_opens_the_schema() {
         .arg(&source.snapshot)
         .arg("--report")
         .arg(target.root.join("newer-report.json"));
+    // Spaces after the document change neither its meaning nor its approval.
+    let mut content = fs::read(&source.manifest).unwrap();
+    content.resize(4 * 1024 * 1024 + 1, b' ');
+    let oversized = root.path().join("oversized.json");
+    fs::write(&oversized, &content).unwrap();
+    let mut too_large = target.db.forge();
+    too_large
+        .args(["run-migration", "--group-owner", "alice", "--manifest"])
+        .arg(&oversized)
+        .args(["--approved-sha256", &sha256(&content), "--snapshot"])
+        .arg(&source.snapshot)
+        .arg("--repos")
+        .arg(target.root.join("repos"))
+        .arg("--report")
+        .arg(target.root.join("oversized-report.json"));
     let mut unknown_finding = target.command("unknown.json");
     unknown_finding.args(["--accept-finding", "no_projects:inventory"]);
     for (mut command, reason) in [
@@ -718,6 +858,7 @@ fn rejects_an_unapproved_manifest_before_it_opens_the_schema() {
             "differs from the approved digest",
         ),
         (wrong_version, "unsupported manifest version 2"),
+        (too_large, "source manifest exceeds 4 MiB"),
         (unknown_finding, "has no finding no_projects:inventory"),
     ] {
         target.refuses(&mut command, reason);

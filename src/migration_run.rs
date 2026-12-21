@@ -2,6 +2,7 @@
 //! It never changes visibility, DNS or traffic.
 
 mod checkpoint;
+mod grants;
 mod source;
 mod steps;
 
@@ -239,7 +240,7 @@ impl Run<'_> {
             })?;
             self.verified.insert(project.source_project);
         }
-        Ok(())
+        self.check_grants().await
     }
 
     /// Refuse to build on files or rows that changed after their stage finished.
@@ -277,7 +278,11 @@ impl Run<'_> {
                 self.check_fork(project).await?;
             }
         }
-        Ok(())
+        self.check_grants().await
+    }
+
+    async fn check_grants(&self) -> Result<()> {
+        grants::check(self.db, self.source, self.group_owner).await
     }
 
     /// Compare the live link and its receipt with the manifest.

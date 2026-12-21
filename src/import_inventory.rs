@@ -1,5 +1,5 @@
 mod manifest;
-pub(crate) use manifest::AcceptedAction;
+pub(crate) use manifest::{AcceptedAction, SIZE_LIMIT, read_limited};
 pub(crate) mod strict;
 
 use crate::import_export::read_rows;

@@ -8,7 +8,21 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
 
 const FORMAT_VERSION: u32 = 1;
-const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
+/// The planner, the runner and the audit accept the same manifests.
+pub(crate) const SIZE_LIMIT: usize = 4 * 1024 * 1024;
+
+/// Read a manifest without trusting its size.
+pub(crate) fn read_limited(path: &Path) -> Result<Vec<u8>> {
+    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "expected a regular source manifest file"
+    );
+    let mut bytes = Vec::new();
+    file.take(SIZE_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= SIZE_LIMIT, "source manifest exceeds 4 MiB");
+    Ok(bytes)
+}
 
 /// A migration manifest also describes stores and namespaces, which this check does not need.
 #[derive(Deserialize)]
@@ -81,18 +95,7 @@ pub(super) struct Manifest {
 
 impl Manifest {
     pub fn read(path: &Path, source_project: i64) -> Result<Self> {
-        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        ensure!(
-            file.metadata()?.is_file(),
-            "expected a regular source manifest file"
-        );
-        let mut bytes = Vec::new();
-        file.take(SIZE_LIMIT + 1).read_to_end(&mut bytes)?;
-        ensure!(
-            bytes.len() as u64 <= SIZE_LIMIT,
-            "source manifest exceeds 4 MiB"
-        );
-        Self::parse(&bytes, source_project)
+        Self::parse(&read_limited(path)?, source_project)
     }
 
     fn parse(bytes: &[u8], source_project: i64) -> Result<Self> {
