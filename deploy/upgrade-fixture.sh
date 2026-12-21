@@ -17,14 +17,31 @@ fixture_git() {
         git -C "$work/client" "$@"
 }
 
+# A concurrent coordinator can hold the pipeline lock. Only 204 means poll
+# again. Never replay a claim on a transport error or accept an empty job.
+claim_job() {
+    local status deadline=$((SECONDS + 30))
+    while (( SECONDS < deadline )); do
+        status=$(curl -q -sS --noproxy '*' --max-time 10 --json "@$work/request" \
+            -o "$work/job" -w '%{http_code}' "$base/api/v4/jobs/request")
+        case $status in
+            201) return 0 ;;
+            204) sleep 0.25 ;;
+            *) echo "Unexpected Runner claim status $status" >&2; return 1 ;;
+        esac
+    done
+    echo "Runner did not receive a job within 30 seconds" >&2
+    return 1
+}
+
 # Use the Runner HTTP contract to create a completed job with a real ZIP.
 seed_job() {
     local id=$1 job
     fixture_http owner "/api/v4/projects/$id/pipeline" --json '{"ref":"main"}' >/dev/null
     fixture_http owner /api/v4/user/runners --json \
         "{\"runner_type\":\"project_type\",\"project_id\":$id,\"tag_list\":[\"recovery\"]}" |
-        jq -e '{token,system_id:"s_recovery41",info:{name:"gitlab-runner",version:"19.6.0"}}' |
-        curl -q -fsS --noproxy '*' --max-time 30 --json @- "$base/api/v4/jobs/request" > "$work/job"
+        jq -e '{token,system_id:"s_recovery41",info:{name:"gitlab-runner",version:"19.6.0"}}' > "$work/request"
+    claim_job
     job=$(jq -er '.id | numbers' "$work/job")
     jq -er '"JOB-TOKEN: " + .token' "$work/job" > "$work/job-header"
     fixture_git owner archive --format=zip HEAD proof.txt > "$work/artifacts.zip"
