@@ -782,6 +782,63 @@ fn strict_audit_notices_records_from_a_separate_import() {
 
 #[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn strict_audit_checks_members_and_votes_even_without_source_files() {
+    let root = tempfile::tempdir().unwrap();
+    let export = Export::create(root.path());
+    let files = ["project_members", "merge_requests"];
+    for relation in IMPORTS {
+        if !files.contains(&relation) {
+            export.import(relation);
+        }
+    }
+    let mut manifest = export.manifest();
+    for relation in [
+        "project_members",
+        "merge_requests",
+        "merge_request_links",
+        "merge_request_notes",
+        "merge_request_approvals",
+    ] {
+        manifest["projects"][0]["relations"][relation] = expected(&[]);
+    }
+    let paths = files.map(|name| export.tree.join(format!("{name}.ndjson")));
+    let original = paths.each_ref().map(|path| fs::read(path).unwrap());
+    let audit = || export.audit(Some(&manifest), &[]);
+    for path in &paths {
+        fs::remove_file(path).unwrap();
+    }
+    assert!(audit().status.success());
+    for ((name, path), rows) in files.into_iter().zip(&paths).zip(original) {
+        fs::write(path, rows).unwrap();
+        export.import(name);
+        fs::remove_file(path).unwrap();
+    }
+
+    for absent in [true, false] {
+        if !absent {
+            for path in &paths {
+                fs::write(path, b"").unwrap();
+            }
+        }
+        let output = audit();
+        assert!(!output.status.success());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        for object in ["project_members", "merge_request_approvals"] {
+            let relation = &report["reconciliation"]["relations"][object];
+            if absent {
+                assert_eq!(relation["source"], "absent");
+            }
+            assert_eq!(
+                relation["outcomes"]["changed"],
+                json!({"unexpected_import_receipt": 1}),
+                "{object}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
 fn strict_audit_checks_the_source_project_of_a_fork_merge_request() {
     let root = tempfile::tempdir().unwrap();
     let export = Export::create(root.path());
