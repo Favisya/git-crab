@@ -546,9 +546,6 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
         );
     }
     let mut tx = db.begin().await?;
-    if options.dry_run {
-        crate::preview::isolate_sequences(&mut tx, NUMBERED_TABLES).await?;
-    }
     let mut forks = match (mapping.as_ref(), options.actor.as_deref()) {
         (Some(mapping), Some(actor)) => Some(
             forks::ForkImports::open(&mut tx, mapping, actor, &options.repos, options.dry_run)
@@ -613,6 +610,10 @@ pub async fn run(db: &PgPool, options: ReviewOptions) -> Result<()> {
             .staged_in(forks.as_ref().and_then(forks::ForkImports::scratch));
     if let Some(manifest) = &diffs {
         manifest.lock_versions(&mut tx).await?;
+    }
+    if options.dry_run {
+        // An import locks the project and its counter before it inserts, so keep that order.
+        crate::preview::isolate_sequences(&mut tx, NUMBERED_TABLES).await?;
     }
     for (source_id, r) in batch.rows {
         let foreign_repo = match (&forks, r.source_project) {

@@ -22,6 +22,7 @@ pub(crate) fn workspace(protected: &[&Path]) -> Result<TempDir> {
 ///
 /// PostgreSQL never rolls back `nextval`, but it does roll back `ALTER SEQUENCE ... RESTART`.
 /// The table lock keeps concurrent inserts from taking the same IDs until the preview ends.
+/// Call this after every lock that the real import takes before it inserts into `tables`.
 pub(crate) async fn isolate_sequences(
     tx: &mut PgConnection,
     tables: &[&'static str],

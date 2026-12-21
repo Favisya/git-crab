@@ -1,11 +1,11 @@
-use crate::{Api, GitAccount, Postgres, checked, serve};
+use crate::{Api, GitAccount, Postgres, checked, serve, wait_for};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
 };
 
 const TIME: &str = "2024-01-02T00:00:00Z";
@@ -473,4 +473,69 @@ fn previews_leave_ids_files_and_refs_unchanged_after_success_and_failure() {
     rows(&releases, &[release]);
     let output = String::from_utf8(checked(&mut fixture.import_releases())).unwrap();
     assert!(output.starts_with("1 releases imported"), "{output}");
+}
+
+/// Wait until `count` sessions of the target database are blocked by another session.
+fn wait_for_blocked(db: &Postgres, count: usize) {
+    let blocked = "SELECT count(*) FROM pg_stat_activity
+                   WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))<>0";
+    wait_for(30, "a blocked import", || {
+        (sql(db, blocked) == count.to_string()).then_some(())
+    });
+}
+
+fn start(mut command: Command) -> Child {
+    command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+fn finishes(child: Child, report: &str) {
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stdout.contains(report), "expected {report:?} in {stdout}");
+}
+
+#[tokio::test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+async fn preview_waits_for_an_import_of_the_same_project() {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = Fixture::create(root.path());
+    let ids = "SELECT string_agg(api_id::text,',' ORDER BY api_id) FROM reviews";
+    rows(
+        &fixture.path("reviews.ndjson"),
+        &[fixture.review(3, 91, &fixture.old)],
+    );
+    let mut writer = PgConnection::connect(fixture.db.dsn.as_str())
+        .await
+        .unwrap();
+
+    // An import that already holds the project continues while a preview waits for it.
+    let mut tx = writer.begin().await.unwrap();
+    sqlx::query("LOCK TABLE review_counters IN SHARE MODE")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let import = start(fixture.import_reviews());
+    wait_for_blocked(&fixture.db, 1);
+    let mut preview = fixture.import_reviews();
+    preview.arg("--dry-run");
+    let preview = start(preview);
+    wait_for_blocked(&fixture.db, 2);
+    tx.commit().await.unwrap();
+    finishes(import, "1 merge requests imported, 0 previously imported");
+    finishes(preview, "0 merge requests imported, 1 previously imported");
+    assert_eq!(sql(&fixture.db, ids), "1");
+    assert_eq!(
+        sql(
+            &fixture.db,
+            "SELECT last_value,is_called FROM reviews_api_id_seq
+             UNION ALL SELECT last_value,is_called FROM review_comments_id_seq",
+        ),
+        "1|t\n1|t"
+    );
 }
