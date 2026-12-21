@@ -101,9 +101,17 @@ pub(crate) struct Relation {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Accepted {
-    action: String,
+    action: AcceptedAction,
     reason: String,
     count: u64,
+}
+
+/// The strict audit explains away only records that were never importable.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AcceptedAction {
+    Skipped,
+    Unsupported,
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
@@ -173,9 +181,11 @@ impl Inventory {
         inventory.check_namespaces(findings);
         inventory.resolve_targets();
         inventory.check_paths(findings);
+        inventory.check_targets(findings);
         for project in inventory.projects.values() {
             inventory.check_owner(project, findings);
             check_records(project, findings);
+            check_stores(project, findings);
         }
         Ok(inventory)
     }
@@ -263,6 +273,34 @@ impl Inventory {
         }
     }
 
+    /// Every target must lie directly below the target of its parent, as the importers create it.
+    fn check_targets(&self, findings: &mut Findings) {
+        let namespaces = self.namespaces.values().map(|row| {
+            let parent = row.parent_id.map(|parent| self.target_of(parent));
+            (&row.path, &row.target_path, parent)
+        });
+        let projects = self.projects.values().map(|row| {
+            let parent = Some(self.target_of(row.namespace_id));
+            (&row.path, &row.target_path, parent)
+        });
+        for (path, target, parent) in namespaces.chain(projects) {
+            let target = target.as_deref().unwrap_or(path);
+            let consistent = match parent {
+                None => !target.contains('/'),
+                Some(Some(parent)) => is_child(target, parent),
+                // The missing parent is reported on its own.
+                Some(None) => true,
+            };
+            if !consistent {
+                findings.blocked(
+                    "target_outside_namespace",
+                    path,
+                    "Set target_path directly below the target of the namespace, or rename the namespace",
+                );
+            }
+        }
+    }
+
     fn check_namespaces(&self, findings: &mut Findings) {
         for row in self.namespaces.values() {
             let consistent = match (row.kind, row.parent_id) {
@@ -327,6 +365,22 @@ fn target_below(parent: Option<&str>, path: &str) -> String {
 fn is_child(path: &str, parent: &str) -> bool {
     path.rsplit_once('/')
         .is_some_and(|(prefix, _)| prefix == parent)
+}
+
+/// Records without their objects, or objects without records, would be lost without a trace.
+fn check_stores(project: &Project, findings: &mut Findings) {
+    let counts: BTreeMap<_, _> = project.counts().collect();
+    for (kind, types) in support::STORED {
+        let records: u64 = types.iter().filter_map(|name| counts.get(name)).sum();
+        let objects = project.stores.get(&kind).map_or(0, |usage| usage.objects);
+        if records > objects || (records == 0 && objects != 0) {
+            findings.blocked(
+                "store_usage_mismatch",
+                format!("{}:{kind:?}", project.path),
+                "Count the records and the objects they keep in this store from the same snapshot",
+            );
+        }
+    }
 }
 
 fn check_records(project: &Project, findings: &mut Findings) {

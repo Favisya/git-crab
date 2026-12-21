@@ -1,5 +1,6 @@
 //! What GitCrab can do with each type of source record.
 
+use super::capture::StoreKind;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -76,6 +77,15 @@ const NEEDS_ACTION: &[(&str, &str)] = &[
         "runners",
         "Create new runners on the target and register them separately",
     ),
+];
+
+/// Types whose records keep at least one object each in a store outside PostgreSQL and Gitaly.
+pub(crate) const STORED: [(StoreKind, &[&str]); 5] = [
+    (StoreKind::Lfs, &["lfs_objects"]),
+    (StoreKind::Uploads, &["uploads"]),
+    (StoreKind::Packages, &["generic_packages", "npm_packages"]),
+    (StoreKind::SecureFiles, &["secure_files"]),
+    (StoreKind::RegistryBlobs, &["container_repositories"]),
 ];
 
 /// Classify a source type and say what the operator has to do about it.

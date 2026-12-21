@@ -96,10 +96,12 @@ List namespaces and projects from the same database snapshot in `inventory.ndjso
 
 ```json
 {"kind":"namespace","id":1,"type":"user","path":"alice","owner_id":9}
-{"kind":"project","id":42,"path":"alice/Demo.js","target_path":"alice/demo-js","namespace_id":1,"repository_bytes":1000,"relations":{"issues":{"records":12,"identities_sha256":"..."}},"records":{"wiki":1,"project_hooks":2},"stores":{"lfs":{"objects":3,"bytes":4096}}}
+{"kind":"project","id":42,"path":"alice/Demo.js","target_path":"alice/demo-js","namespace_id":1,"repository_bytes":1000,"relations":{"issues":{"records":12,"identities_sha256":"..."}},"records":{"lfs_objects":3,"wiki":1,"project_hooks":2},"stores":{"lfs":{"objects":3,"bytes":4096}}}
 ```
 
-Put types with comparable identities under `relations`, and counts of all other types under `records`. Set `forked_from` to the source ID of the parent project. GitCrab accepts lowercase paths without dots in project names. Set `target_path` where the source path differs. Projects follow a renamed namespace.
+Put types with comparable identities under `relations`, and counts of all other types under `records`. Set `forked_from` to the source ID of the parent project. GitCrab accepts lowercase paths without dots in project names. Set `target_path` where the target path has to differ. Subgroups and projects follow a renamed namespace, and an explicit `target_path` must stay directly below the target of its namespace.
+
+`accepted` under a relation can list `skipped` and `unsupported` records only. For `lfs_objects`, `uploads`, `generic_packages`, `npm_packages`, `secure_files` and `container_repositories`, state under `stores` how many objects the project keeps in `lfs`, `uploads`, `packages`, `secure_files` or `registry_blobs`. Fewer objects than records, or objects without records, block the plan.
 
 ```sh
 umask 077

@@ -99,7 +99,18 @@
               "properties": {
                 "records": {"$ref": "#/$defs/count"},
                 "identities_sha256": {"$ref": "#/$defs/sha256"},
-                "accepted": {"type": "array"}
+                "accepted": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["action", "reason", "count"],
+                    "properties": {
+                      "action": {"enum": ["skipped", "unsupported"]},
+                      "reason": {"type": "string"},
+                      "count": {"$ref": "#/$defs/count"}
+                    }
+                  }
+                }
               }
             }
           },

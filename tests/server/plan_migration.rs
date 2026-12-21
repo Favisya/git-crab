@@ -208,6 +208,7 @@ fn separates_empty_disabled_and_uncaptured_stores() {
     assert_eq!(summary["findings"][0]["code"], json!("store_not_captured"));
 
     let project = snapshot.inventory.last_mut().unwrap();
+    project["records"]["container_repositories"] = json!(1);
     project["stores"] = json!({"registry_blobs": {"objects": 2, "bytes": 10}});
     assert_eq!(snapshot.blocked(), ["required_store_not_captured"]);
     for state in ["empty", "disabled"] {
@@ -222,6 +223,62 @@ fn separates_empty_disabled_and_uncaptured_stores() {
     assert_eq!(snapshot.blocked(), ["required_store_not_captured"]);
     snapshot.capture["stores"].as_array_mut().unwrap().remove(1);
     assert_eq!(snapshot.blocked(), ["store_not_declared"]);
+}
+
+#[test]
+fn blocks_records_and_store_objects_that_do_not_match() {
+    let mut snapshot = Snapshot::with_projects(1);
+    let mut plan = |records: Value, stores: Value| {
+        let project = snapshot.inventory.last_mut().unwrap();
+        project["records"] = records;
+        project["stores"] = stores;
+        snapshot.blocked()
+    };
+    // The LFS store is declared empty in every case.
+    let lfs = |objects: u64| json!({"lfs": {"objects": objects, "bytes": 10}});
+    for (records, stores) in [
+        (json!({"lfs_objects": 3}), json!({})),
+        (json!({"lfs_objects": 3}), lfs(0)),
+        (json!({"uploads": 1}), json!({})),
+        (json!({"secure_files": 1}), json!({})),
+        (json!({"container_repositories": 1}), json!({})),
+    ] {
+        assert_eq!(plan(records, stores), ["store_usage_mismatch"]);
+    }
+    let both = ["store_usage_mismatch", "store_contradicts_inventory"];
+    assert_eq!(plan(json!({"lfs_objects": 3}), lfs(2)), both);
+    assert_eq!(plan(json!({}), lfs(3)), both);
+    let packages = json!({"packages": {"objects": 2, "bytes": 10}});
+    let two_types = json!({"generic_packages": 2, "npm_packages": 1});
+    assert_eq!(plan(two_types, packages), both);
+    // Matching counts reach the check of the empty store itself.
+    assert_eq!(
+        plan(json!({"lfs_objects": 3}), lfs(3)),
+        ["store_contradicts_inventory"]
+    );
+    snapshot.store("lfs", b"objects");
+    snapshot.accepted("captured.json");
+}
+
+#[test]
+fn accepts_only_losses_that_the_strict_audit_can_explain() {
+    let mut snapshot = Snapshot::with_projects(1);
+    let mut accept = |action: &str| {
+        let project = snapshot.inventory.last_mut().unwrap();
+        project["relations"]["issues"]["accepted"] =
+            json!([{"action": action, "reason": "outside_source_project", "count": 1}]);
+        snapshot.plan(&format!("{action}.json"))
+    };
+    for action in ["skipped", "unsupported"] {
+        assert!(accept(action).status.success());
+    }
+    for action in ["absent", "changed", "locally_deleted", "verified"] {
+        let result = accept(action);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success());
+        assert!(stderr.contains("unknown variant"), "{stderr}");
+    }
+    assert!(!snapshot.root.path().join("absent.json").exists());
 }
 
 #[test]
@@ -317,6 +374,28 @@ fn resolves_target_paths_for_names_the_target_rejects() {
 }
 
 #[test]
+fn blocks_targets_outside_the_resolved_namespace() {
+    let mut snapshot = Snapshot::with_projects(5);
+    snapshot.inventory[1]["target_path"] = json!("crew");
+    // The old name of the renamed group, somebody else's namespace and a missing subgroup.
+    for target in ["team/app", "alice/tool", "crew/tools/app"] {
+        snapshot.inventory[4]["target_path"] = json!(target);
+        assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+    }
+    snapshot.inventory[4]["target_path"] = json!("crew/tool");
+    snapshot.accepted("project.json");
+
+    snapshot.inventory[2]["target_path"] = json!("team/core");
+    assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+    snapshot.inventory[2]["target_path"] = json!("crew/base");
+    snapshot.accepted("subgroup.json");
+    snapshot.inventory[1]["target_path"] = json!("company/crew");
+    snapshot.inventory[2]["target_path"] = json!("company/crew/base");
+    snapshot.inventory[4]["target_path"] = json!("company/crew/tool");
+    assert_eq!(snapshot.blocked(), ["target_outside_namespace"]);
+}
+
+#[test]
 fn never_repeats_secrets_or_names_in_the_summary() {
     let mut snapshot = Snapshot::with_projects(5);
     let (summary, _) = snapshot.accepted("names.json");
@@ -385,7 +464,10 @@ fn manifest_follows_the_published_schema() {
     let mut snapshot = Snapshot::with_projects(5);
     snapshot.store("lfs", b"objects");
     let project = snapshot.inventory.last_mut().unwrap();
+    project["records"]["lfs_objects"] = json!(1);
     project["stores"] = json!({"lfs": {"objects": 1, "bytes": 7}});
+    project["relations"]["issues"]["accepted"] =
+        json!([{"action": "skipped", "reason": "outside_source_project", "count": 1}]);
     project["unread_export_files"] = json!({"boards": 1});
     let (_, manifest) = snapshot.accepted("manifest.json");
     let manifest = serde_json::from_slice(&manifest).unwrap();
