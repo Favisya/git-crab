@@ -248,6 +248,17 @@ pub(super) fn extract<'a>(
         .map(|(_, _, reference, path)| (reference, path))
 }
 
+/// The `ref_type` that names the namespace of a qualified reference. A SHA or HEAD has none.
+fn reference_type(reference: &str) -> Option<&'static str> {
+    if reference.starts_with("refs/heads/") {
+        Some("heads")
+    } else if reference.starts_with("refs/tags/") {
+        Some("tags")
+    } else {
+        None
+    }
+}
+
 fn logs_reference<'a>(
     tail: &'a str,
     refs: &'a [String],

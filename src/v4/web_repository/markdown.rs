@@ -14,11 +14,13 @@ use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd, html::push_html};
 use regex::Regex;
 use serde_json::json;
 use std::{collections::HashMap, sync::LazyLock};
-use url::{ParseError, Position, Url};
+use url::{ParseError, Position, Url, form_urlencoded};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
 // A deep path would otherwise turn a small file of short links into a huge page.
 const RESOLVED_LINKS_LIMIT: usize = 8 * 1024 * 1024;
+/// Stands in for the text of a heading that has no characters for a slug.
+const EMPTY_SLUG: &str = "heading";
 
 pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
     crate::v4::issues::validate_text(text, 65536, false)?;
@@ -148,7 +150,8 @@ impl<'a> RepositoryLinks<'a> {
             document,
             blob: root("blob")?,
             raw: root("raw")?,
-            ref_type,
+            // Without it a longer tag or branch name could claim the start of a linked path.
+            ref_type: ref_type.or_else(|| super::reference_type(reference)),
         })
     }
 
@@ -161,9 +164,18 @@ impl<'a> RepositoryLinks<'a> {
             return None;
         }
         let mut target = self.document.join(destination).ok()?;
-        if let Some(ref_type) = self.ref_type {
-            target.query_pairs_mut().append_pair("ref_type", ref_type);
-        }
+        let query = target
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|pair| {
+                form_urlencoded::parse(pair.as_bytes()).any(|(key, _)| key != "ref_type")
+            })
+            .map(str::to_owned)
+            .chain(self.ref_type.map(|ref_type| format!("ref_type={ref_type}")))
+            .collect::<Vec<_>>()
+            .join("&");
+        target.set_query((!query.is_empty()).then_some(&query));
         let root = if image { &self.raw } else { &self.blob };
         Some(format!("{root}{}", &target[Position::BeforePath..]))
     }
@@ -193,12 +205,11 @@ impl Headings {
                 }
                 let label = escape(&text);
                 // A slug has no characters that need escaping in an attribute.
-                output.push(Event::InlineHtml(
-                    format!(
-                        r##"<a class="anchor" href="#{slug}" aria-label="Link to heading '{label}'"></a>"##
-                    )
-                    .into(),
-                ));
+                let permalink = format!(
+                    r##"<a class="anchor" href="#{slug}" aria-label="Link to heading '{label}'"></a>"##
+                );
+                // CE's table of contents takes the first link of a heading.
+                output.insert(start + 1, Event::InlineHtml(permalink.into()));
             }
             Event::Text(part) | Event::Code(part) => {
                 if let Some((_, text)) = &mut self.open {
@@ -218,9 +229,12 @@ impl Headings {
     fn slug(&mut self, text: &str) -> String {
         static REJECTED: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"[^\p{L}\p{M}\p{N}\p{Pc} -]").unwrap());
-        let base = REJECTED
+        let mut base = REJECTED
             .replace_all(&text.to_lowercase(), "")
             .replace(' ', "-");
+        if base.is_empty() {
+            base.push_str(EMPTY_SLUG);
+        }
         let mut slug = base.clone();
         while self.used.contains_key(&slug) {
             let count = self.used.entry(base.clone()).or_default();
@@ -356,9 +370,9 @@ mod tests {
              ![bad image](data:image/svg+xml,bad) ![remote](//example.test/a.png)\n\n\
              <script>example()</script>\n\nA <img src=x onerror=example()> B",
         );
-        assert!(output.contains(
-            r##"<h1 id="user-content-example">Example<a class="anchor" href="#example""##
-        ));
+        assert!(
+            output.contains(r##"<h1 id="user-content-example"><a class="anchor" href="#example""##)
+        );
         assert!(output.contains("<pre><code class=\"language-rust\">let sum = 2 + 2;"));
         assert!(output.contains("href=\"./guide.md\""));
         assert!(output.contains("href=\"https://example.test/\""));
@@ -402,8 +416,11 @@ mod tests {
             ("Foo", "foo-2"),
             ("Foo 1", "foo-1-1"),
             ("2026", "2026"),
-            ("!?", ""),
-            ("...", "-1"),
+            ("!?", "heading"),
+            ("🚀", "heading-1"),
+            ("🚀", "heading-2"),
+            ("Heading", "heading-3"),
+            ("Heading 1", "heading-1-1"),
         ] {
             assert_eq!(headings.slug(text), slug, "{text}");
         }
@@ -413,9 +430,15 @@ mod tests {
     fn headings_carry_an_id_and_a_permalink_that_text_cannot_break_out_of() {
         assert_eq!(
             render("Set *up* `x`\nnow\n==="),
-            "<h1 id=\"user-content-set-up-x-now\">Set <em>up</em> <code>x</code>\nnow\
-             <a class=\"anchor\" href=\"#set-up-x-now\" \
-             aria-label=\"Link to heading 'Set up x now'\"></a></h1>\n"
+            "<h1 id=\"user-content-set-up-x-now\"><a class=\"anchor\" href=\"#set-up-x-now\" \
+             aria-label=\"Link to heading 'Set up x now'\"></a>Set <em>up</em> <code>x</code>\nnow</h1>\n"
+        );
+        assert_eq!(
+            render("### [Linked](home)\n\n## 🚀"),
+            "<h3 id=\"user-content-linked\"><a class=\"anchor\" href=\"#linked\" \
+             aria-label=\"Link to heading 'Linked'\"></a><a href=\"home\">Linked</a></h3>\n\
+             <h2 id=\"user-content-heading\"><a class=\"anchor\" href=\"#heading\" \
+             aria-label=\"Link to heading '🚀'\"></a>🚀</h2>\n"
         );
         let output = render("## \"'><b onclick=x>location</b> &quot; onfocus=y {#body .z}");
         assert!(
@@ -446,18 +469,28 @@ mod tests {
     fn repository_links_resolve_against_the_document_and_stay_in_the_project() {
         let blob = "/group/project/-/blob/topic/a%23b";
         for (destination, expected) in [
-            ("guide.md", "/docs/deep/guide.md"),
-            ("./guide.md#install", "/docs/deep/guide.md#install"),
-            ("../main.rs?plain=1#L3", "/docs/main.rs?plain=1#L3"),
-            ("../../README.md", "/README.md"),
-            ("../../../../../../admin", "/admin"),
-            ("%2e%2e/%2E%2E/%2e%2e/admin", "/admin"),
-            ("/LICENSE", "/LICENSE"),
-            ("/../../LICENSE", "/LICENSE"),
-            ("images/", "/docs/deep/images/"),
-            ("..", "/docs/"),
-            ("<two words.md>", "/docs/deep/two%20words.md"),
-            ("два.md", "/docs/deep/%D0%B4%D0%B2%D0%B0.md"),
+            ("guide.md", "/docs/deep/guide.md?ref_type=heads"),
+            (
+                "./guide.md#install",
+                "/docs/deep/guide.md?ref_type=heads#install",
+            ),
+            (
+                "../main.rs?plain=1#L3",
+                "/docs/main.rs?plain=1&amp;ref_type=heads#L3",
+            ),
+            ("../../README.md", "/README.md?ref_type=heads"),
+            ("../../../../../../admin", "/admin?ref_type=heads"),
+            ("%2e%2e/%2E%2E/%2e%2e/admin", "/admin?ref_type=heads"),
+            ("/LICENSE", "/LICENSE?ref_type=heads"),
+            ("/../../LICENSE", "/LICENSE?ref_type=heads"),
+            ("images/", "/docs/deep/images/?ref_type=heads"),
+            ("..", "/docs/?ref_type=heads"),
+            ("<two words.md>", "/docs/deep/two%20words.md?ref_type=heads"),
+            ("два.md", "/docs/deep/%D0%B4%D0%B2%D0%B0.md?ref_type=heads"),
+            (
+                "a.md?ref_type=tags&plain&ref%5Ftype=tags&x=%26#L3",
+                "/docs/deep/a.md?plain&amp;x=%26&amp;ref_type=heads#L3",
+            ),
         ] {
             assert_eq!(
                 in_repository(
@@ -483,6 +516,13 @@ mod tests {
             ),
             "<p><a href=\"/group/project/-/blob/v1/a.md?plain=1&amp;ref_type=heads#L3\">x</a></p>\n"
         );
+        let sha = "a".repeat(40);
+        for reference in ["HEAD", &sha] {
+            assert_eq!(
+                in_repository("[x](a.md?ref_type=tags#L3)", reference, None, "README.md"),
+                format!("<p><a href=\"/group/project/-/blob/{reference}/a.md#L3\">x</a></p>\n")
+            );
+        }
     }
 
     #[test]
