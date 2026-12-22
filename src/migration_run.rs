@@ -7,7 +7,8 @@ mod source;
 mod steps;
 
 use crate::{
-    Command, import_forks::ProjectMap, import_inventory, import_outcomes::Action, run_import,
+    Command, import_accounts, import_forks::ProjectMap, import_inventory, import_outcomes::Action,
+    run_import,
 };
 use anyhow::{Context, Result, bail, ensure};
 use checkpoint::Checkpoints;
@@ -60,20 +61,8 @@ impl Options {
     /// Check everything that needs no database, so that a mistake leaves the target untouched.
     pub(crate) fn approve(&self) -> Result<Source> {
         let source = Source::read(&self.manifest, &self.approved_sha256, &self.snapshot)?;
-        let extra: Vec<_> = self
-            .accepted
-            .iter()
-            .filter(|name| !source.findings.iter().any(|finding| finding.is(name)))
-            .collect();
-        if !extra.is_empty() {
-            let members = grants::source_findings(&source)?;
-            for accepted in extra {
-                ensure!(
-                    members.iter().any(|finding| finding.is(accepted)),
-                    "the approved manifest has no finding {accepted}"
-                );
-            }
-        }
+        // Only the target knows which users of the snapshot it keeps blocked.
+        self.check_member_decisions(&source, |_| true)?;
         if let Some(report) = &self.report {
             ensure!(
                 !report.try_exists()?,
@@ -81,6 +70,46 @@ impl Options {
             );
         }
         Ok(source)
+    }
+
+    /// Check decisions about group members against the accounts that the target keeps blocked.
+    /// This runs before the schema is prepared, so that a mistake still leaves it untouched.
+    pub(crate) async fn check_target(&self, db: &PgPool, source: &Source) -> Result<()> {
+        if self.member_decisions(source).next().is_none() {
+            return Ok(());
+        }
+        let active = import_accounts::active_ids(&source.file(ACCOUNTS)?.path)?;
+        let mut conn = db.acquire().await?;
+        let blocked = import_accounts::attribution_only_ids(&mut conn, &source.instance).await?;
+        self.check_member_decisions(source, |user| {
+            !active.contains(&user) || blocked.contains(&user)
+        })
+    }
+
+    /// Accepted findings that the plan does not list. Only a skipped group member can be one.
+    fn member_decisions<'a>(&'a self, source: &'a Source) -> impl Iterator<Item = &'a String> {
+        self.accepted
+            .iter()
+            .filter(|name| !source.findings.iter().any(|finding| finding.is(name)))
+    }
+
+    fn check_member_decisions(
+        &self,
+        source: &Source,
+        excluded: impl Fn(i64) -> bool,
+    ) -> Result<()> {
+        let mut decisions = self.member_decisions(source).peekable();
+        if decisions.peek().is_none() {
+            return Ok(());
+        }
+        let members = grants::source_findings(source, excluded)?;
+        for accepted in decisions {
+            ensure!(
+                members.iter().any(|finding| finding.is(accepted)),
+                "the approved manifest has no finding {accepted}"
+            );
+        }
+        Ok(())
     }
 }
 
@@ -592,9 +621,9 @@ impl Run<'_> {
         steps::owner(self.source, project, self.group_owner)
     }
 
-    async fn imported_accounts(&self) -> Result<Vec<(i64, String, bool)>> {
+    async fn imported_accounts(&self) -> Result<Vec<(i64, String)>> {
         Ok(sqlx::query_as(
-            "SELECT source_user,username,restricted FROM gitlab_account_imports
+            "SELECT source_user,username FROM gitlab_account_imports
              WHERE source_instance=$1 ORDER BY source_user",
         )
         .bind(&self.source.instance)
@@ -604,20 +633,18 @@ impl Run<'_> {
 
     /// Accounts that may receive access.
     async fn access_map(&self) -> Result<BTreeMap<i64, String>> {
+        let mut conn = self.db.acquire().await?;
+        let blocked =
+            import_accounts::attribution_only_ids(&mut conn, &self.source.instance).await?;
+        drop(conn);
         let accounts = self.imported_accounts().await?.into_iter();
-        Ok(accounts
-            .filter(|(_, _, restricted)| !restricted)
-            .map(|(id, username, _)| (id, username))
-            .collect())
+        Ok(accounts.filter(|(id, _)| !blocked.contains(id)).collect())
     }
 
     /// All authors. The importers that grant access leave the restricted ones out.
     async fn users(&self) -> Result<PathBuf> {
-        let accounts = self.imported_accounts().await?.into_iter();
-        self.write_map(
-            "users.tsv",
-            accounts.map(|(id, username, _)| (id, username)),
-        )
+        let accounts = self.imported_accounts().await?;
+        self.write_map("users.tsv", accounts.into_iter())
     }
 
     fn project_map(&self) -> Result<PathBuf> {

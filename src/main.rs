@@ -514,6 +514,9 @@ async fn run() -> Result<()> {
         );
     let rotation = matches!(&args.command, Command::RotateCiVariableKey { .. });
     let mut lease = backup::lease(&db, maintenance || offline_import || rotation).await?;
+    if let (Command::RunMigration(options), Some(source)) = (&args.command, &migration) {
+        options.check_target(&db, source).await?;
+    }
     schema::prepare(&db, schema_access).await?;
     match args.command {
         Command::CreateUser { username } => access::issue_token(&db, &username, false).await?,

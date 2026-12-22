@@ -1,4 +1,4 @@
-use crate::{access, import_export, sessions, v4::admin_accounts};
+use crate::{access, import_export, schema, sessions, v4::admin_accounts};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -349,6 +349,38 @@ pub(crate) async fn lock(connection: &mut PgConnection) -> Result<()> {
         .execute(connection)
         .await?;
     Ok(())
+}
+
+/// Whether a local account exists only as the author of imported records.
+pub(crate) async fn attribution_only(
+    connection: &mut PgConnection,
+    username: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM gitlab_account_imports WHERE username=$1 AND restricted)",
+    )
+    .bind(username)
+    .fetch_one(connection)
+    .await?)
+}
+
+/// Source users whose local accounts exist only as authors, whatever the current snapshot says.
+/// The target may still have the schema of an older build.
+pub(crate) async fn attribution_only_ids(
+    connection: &mut PgConnection,
+    source_instance: &str,
+) -> Result<BTreeSet<i64>> {
+    if !schema::has_column(connection, "gitlab_account_imports", "restricted").await? {
+        return Ok(BTreeSet::new());
+    }
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT source_user FROM gitlab_account_imports WHERE source_instance=$1 AND username IN (
+            SELECT username FROM gitlab_account_imports WHERE restricted)",
+    )
+    .bind(source_instance)
+    .fetch_all(connection)
+    .await?;
+    Ok(ids.into_iter().collect())
 }
 
 /// The local account of a source user whose credentials are about to be imported.

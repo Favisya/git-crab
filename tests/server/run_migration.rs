@@ -1068,3 +1068,74 @@ fn skipped_group_members_need_individual_decisions_on_every_run() {
                    WHERE n.full_path='crew/core'";
     assert_eq!(sql(&target.db, members), "0");
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables and Git"]
+fn a_member_kept_blocked_on_the_target_can_be_accepted_on_every_run() {
+    let root = tempfile::tempdir().unwrap();
+    let carol = |state: &str| {
+        json!({
+            "id": 30, "username": "carol", "name": "Carol", "state": state, "user_type": 0,
+            "external": false,
+        })
+    };
+    let source = Source::create_with(
+        root.path(),
+        |snapshot| {
+            let accounts = snapshot.join("accounts.ndjson");
+            let rows = fs::read_to_string(&accounts).unwrap() + &format!("{}\n", carol("active"));
+            fs::write(accounts, rows).unwrap();
+            let member = json!({
+                "id": 11, "source_id": 3, "source_type": "Namespace", "user_id": 30,
+                "access_level": 30,
+            });
+            Source::rows(snapshot.join("groups/2/3/members.ndjson"), &[member]);
+            fs::remove_file(snapshot.join("projects/42/tree/merge_requests.ndjson")).unwrap();
+        },
+        |inventory| {
+            for project in inventory {
+                if project["kind"] == "project" {
+                    project["records"] = json!({});
+                    let relations = project["relations"].as_object_mut().unwrap();
+                    relations.remove("merge_requests");
+                    relations.remove("merge_request_links");
+                }
+            }
+        },
+    );
+    let earlier = root.path().join("earlier.ndjson");
+    Source::rows(earlier.clone(), &[carol("blocked")]);
+    let target = |name| {
+        let target = Target::with_bob(&source, root.path(), name);
+        let mut import = target.db.forge();
+        import.args(["import-accounts", "--source-instance", "ce-lab", "--source"]);
+        checked(import.arg(&earlier));
+        target
+    };
+    let decision = ["--accept-finding", "unmapped_group_member:3/11"];
+    let verified = |target: &Target, name: &str| {
+        checked(target.command(name).args(decision));
+        let report = target.report(name);
+        assert_eq!(report["status"], "verified");
+        assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+        assert_eq!(report["findings"][0]["accepted"], true);
+        let access = "SELECT blocked,(SELECT count(*) FROM group_members WHERE username='carol')
+                      FROM accounts WHERE username='carol'";
+        assert_eq!(sql(&target.db, access), "t|0");
+    };
+
+    // The operator follows the report of the first run.
+    let resumed = target("a");
+    let finding = &resumed.completes("first.json")["findings"][0];
+    assert_eq!(finding["code"], "unmapped_group_member");
+    assert_eq!(finding["subject"], "3/11");
+    let action = finding["action"].as_str().unwrap();
+    assert!(
+        action.contains("Source user 30 has no active account"),
+        "{action}"
+    );
+    verified(&resumed, "resume.json");
+
+    // The decision is already known before the first run.
+    verified(&target("b"), "decided.json");
+}

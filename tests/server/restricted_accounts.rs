@@ -51,6 +51,16 @@ impl Lab {
         result
     }
 
+    /// Import a group tree without members for `owner`.
+    fn group(&self, source: &Path, owner: &str) -> Command {
+        let mut command = self.db.forge();
+        command
+            .args(["import-groups", "--owner", owner, "--source-root", "2"])
+            .arg("--source")
+            .arg(source);
+        command
+    }
+
     fn sql(&self, query: &str) -> String {
         let mut psql = Command::new("psql");
         psql.args([
@@ -266,4 +276,37 @@ fn account_replays_respect_local_decisions() {
     let message = refused(&mut lab.accounts(&[account(7, "sam", "blocked", 0)], ""));
     assert!(message.contains("is an administrator"), "{message}");
     assert_eq!(lab.blocked(), "local,security-bot");
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables"]
+fn an_attribution_only_account_cannot_own_a_group() {
+    let temp = tempfile::Builder::new().prefix("gc-").tempdir().unwrap();
+    let lab = Lab::start(temp.path());
+    let accounts = [
+        account(7, "sam", "active", 0),
+        account(8, "sam-old", "blocked", 0),
+    ];
+    let users = temp.path().join("users.tsv");
+    fs::write(&users, checked(&mut lab.accounts(&accounts, ""))).unwrap();
+    let source = temp.path().join("groups");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("_all.ndjson"), "2\n").unwrap();
+    let group = json!({"id": 2, "name": "Team", "path": "team", "parent_id": null});
+    fs::write(source.join("2.json"), group.to_string()).unwrap();
+
+    let traces = "SELECT (SELECT count(*) FROM namespaces WHERE kind='group'),
+                         (SELECT count(*) FROM gitlab_group_imports),
+                         (SELECT count(*) FROM group_members)";
+    let message = "account sam-old exists only as the author of imported records";
+    let refusal = refused(&mut lab.group(&source, "sam-old"));
+    assert!(refusal.contains(message), "{refusal}");
+    let refusal = refused(lab.group(&source, "sam-old").arg("--users").arg(&users));
+    assert!(refusal.contains(message), "{refusal}");
+    assert_eq!(lab.sql(traces), "0|0|0");
+
+    // An active owner succeeds, also when the import is repeated with the memberships.
+    checked(&mut lab.group(&source, "sam"));
+    checked(lab.group(&source, "sam").arg("--users").arg(&users));
+    assert_eq!(lab.sql(traces), "1|1|1");
 }

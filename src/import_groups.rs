@@ -170,7 +170,6 @@ async fn member_batches(
     let Some(path) = &options.users else {
         return Ok(batches);
     };
-    import_accounts::lock(conn).await?;
     let users = import_members::access_mapping(conn, path).await?;
     let mut budget = import_members::Budget::default();
     for &id in groups.keys() {
@@ -235,6 +234,12 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     groups::lock(&mut tx)
         .await
         .map_err(|err| anyhow::anyhow!(err.1))?;
+    import_accounts::lock(&mut tx).await?;
+    ensure!(
+        !import_accounts::attribution_only(&mut tx, &options.owner).await?,
+        "account {} exists only as the author of imported records and cannot own a group",
+        options.owner
+    );
     let mut batches = member_batches(&mut tx, &options, &groups).await?;
     let parent: Option<i64> = if let Some(path) = &options.parent {
         Some(sqlx::query_scalar("SELECT n.id FROM namespaces n JOIN namespace_access a ON a.namespace_id=n.id WHERE n.full_path=$1 AND n.kind='group' AND a.actor=$2 AND a.access_level=50")

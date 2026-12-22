@@ -151,7 +151,7 @@ Maintain one mapping per `(source_instance, source_type, source_id)`. Record the
 
 List a restricted author in `--existing` to choose another name. The import creates that name as a blocked account or uses a local account that is already blocked. It refuses an active one. Accounts are matched by source instance and ID, never by email.
 
-The printed mapping contains restricted authors, so the same `users.tsv` works for issues and merge requests. The member and key importers leave them out. Transfer personal projects of restricted users before the freeze, because `run-migration` refuses such an owner.
+The printed mapping contains restricted authors, so the same `users.tsv` works for issues and merge requests. The member importers leave them out. The group, SSH key and deploy key importers refuse them as owners, also when an imported deploy key is added to another project. Transfer personal projects of restricted users before the freeze, because `run-migration` refuses such an owner.
 
 Repeat the account import from the final snapshot. It blocks each local account whose source account became restricted, ends its browser sessions and stops if the account is an administrator. It never unblocks an account. An administrator does that on the target.
 
@@ -476,7 +476,7 @@ The report also repeats the `findings` of the plan, for example webhooks that ne
 gitcrab run-migration ... --accept-finding fork_parent_outside_plan:alice/demo
 ```
 
-The report also lists skipped direct group memberships. For each one, the subject is `GROUP_ID/MEMBERSHIP_ID` from the source. Review the account mapping for `unmapped_group_member` and the role or eligibility for `restricted_group_member`. GitCrab never upgrades a Guest to a higher role. To accept a specific loss, include its decision on every run, for example `--accept-finding restricted_group_member:3/10`. Accepting a loss grants no access.
+The report also lists skipped direct group memberships. For each one, the subject is `GROUP_ID/MEMBERSHIP_ID` from the source. Review the account of the user for `unmapped_group_member`: the mapping may be missing, or the target keeps the account blocked although the snapshot calls it active. Review the role or eligibility for `restricted_group_member`. GitCrab never upgrades a Guest to a higher role. To accept a specific loss, include its decision on every run, for example `--accept-finding restricted_group_member:3/10`. Accepting a loss grants no access.
 
 The status `verified` requires that no import remains and that you accepted every finding. You can then start the cutover rehearsal. The command never changes visibility, DNS or traffic.
 

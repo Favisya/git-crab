@@ -63,7 +63,10 @@ impl Finding {
         let (code, action) = match unmapped {
             Some(user) => (
                 "unmapped_group_member",
-                format!("Review the missing account mapping for source user {user}"),
+                format!(
+                    "Source user {user} has no active account on the target. Review the account \
+                     before accepting the loss of this membership"
+                ),
             ),
             None => (
                 "restricted_group_member",
