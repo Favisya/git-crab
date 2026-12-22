@@ -137,7 +137,14 @@ fn browser_options(options: impl serde::Serialize) -> WebResult<serde_json::Valu
 // CE converts ArrayBuffers with btoa. Only normalize the encoding of binary
 // fields. webauthn-rs parses and verifies the unchanged credential bytes.
 fn credential<T: serde::de::DeserializeOwned>(input: &str) -> WebResult<T> {
-    let mut data: serde_json::Value = serde_json::from_str(input).map_err(|_| invalid())?;
+    let mut data: serde_json::Value =
+        crate::v4::input::json_object(input.as_bytes()).ok_or_else(invalid)?;
+    if !data
+        .get("response")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        return Err(invalid());
+    }
     for path in [
         "/rawId",
         "/response/clientDataJSON",
@@ -152,7 +159,7 @@ fn credential<T: serde::de::DeserializeOwned>(input: &str) -> WebResult<T> {
             *value = URL_SAFE_NO_PAD.encode(bytes);
         }
     }
-    serde_json::from_value(data).map_err(|_| invalid())
+    T::deserialize(data).map_err(|_| invalid())
 }
 
 fn challenge_cookie(app: &App, mut response: Response, secret: &str) -> Response {
