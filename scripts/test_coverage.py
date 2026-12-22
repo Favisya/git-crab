@@ -1,6 +1,7 @@
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -33,6 +34,22 @@ class CoverageTest(unittest.TestCase):
             self.assertEqual(root.get("lines-covered"), "2")
             self.assertEqual(len(root.findall(".//class")), 2)
             self.assertEqual(root.find('.//class[@filename="src/shared.rs"]/lines/line').get("hits"), "3")
+
+    def test_failure_reports_only_test_names_and_locations(self):
+        with patch.object(coverage.subprocess, "run") as run:
+            run.return_value.returncode = 101
+            run.return_value.stdout = (
+                "test recover::retry ... FAILED\n"
+                "thread 'recover::retry' panicked at tests/server/merge.rs:17:9:\n"
+                "private fixture data\n"
+            )
+            run.return_value.stderr = "private stderr"
+            with self.assertRaises(RuntimeError) as error:
+                coverage.run_tests("PostgreSQL", ["cargo", "test"])
+            message = str(error.exception)
+            self.assertIn("recover::retry", message)
+            self.assertIn("tests/server/merge.rs:17:9", message)
+            self.assertNotIn("private", message)
 
     def test_no_production_files(self):
         with self.assertRaises(ValueError):

@@ -102,7 +102,9 @@ def run_tests(label, command):
     ignored = sum(int(n) for _, n in matches)
     if result.returncode or not passed:
         names = re.findall(r"^test ([\w:]+) \.\.\. FAILED$", result.stdout, re.M)
-        raise RuntimeError(f"{label} failed or ran no tests. Failed tests {names}")
+        sites = re.findall(r"^thread [^\n]*? panicked at ((?:src|tests)/[\w/.-]+\.rs:\d+:\d+):$",
+                           result.stdout, re.M)
+        raise RuntimeError(f"{label} failed or ran no tests. Failed tests {names}. Locations {sites}")
     return f"- {label} passed {passed}, ignored {ignored}"
 
 
