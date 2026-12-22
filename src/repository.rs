@@ -26,74 +26,8 @@ pub struct Repo {
     _permit: Option<OwnedSemaphorePermit>,
 }
 
-// Repo callers may pass paths, revisions and commit messages as data. Never
-// let the first operand select an arbitrary git-<name> executable or global
-// option. Keep the two fixed -c overrides scoped to their intended commands.
-fn repository_args<'a>(args: &'a [&'a str]) -> WebResult<&'a [&'a str]> {
-    let allowed = match args {
-        ["-c", "protocol.file.allow=always", "fetch", ..]
-        | [
-            "config",
-            "--no-includes",
-            "--blob",
-            _,
-            "--null",
-            "--get-regexp",
-            _,
-        ]
-        | [
-            "-c",
-            "core.quotePath=false",
-            "--literal-pathspecs",
-            "blame",
-            ..,
-        ] => true,
-        ["-c", name, "-c", email, "commit-tree", ..] => {
-            name.starts_with("user.name=") && email.starts_with("user.email=")
-        }
-        _ => matches!(
-            args.strip_prefix(&["--literal-pathspecs"]).unwrap_or(args),
-            [
-                "archive"
-                    | "bundle"
-                    | "cat-file"
-                    | "check-attr"
-                    | "check-ref-format"
-                    | "commit-tree"
-                    | "diff"
-                    | "diff-tree"
-                    | "for-each-ref"
-                    | "format-patch"
-                    | "hash-object"
-                    | "log"
-                    | "ls-files"
-                    | "ls-tree"
-                    | "merge-base"
-                    | "merge-tree"
-                    | "mktag"
-                    | "pack-objects"
-                    | "read-tree"
-                    | "receive-pack"
-                    | "rev-list"
-                    | "rev-parse"
-                    | "show"
-                    | "show-ref"
-                    | "symbolic-ref"
-                    | "update-index"
-                    | "update-ref"
-                    | "write-tree",
-                ..
-            ]
-        ),
-    };
-    if !allowed || args.iter().any(|arg| arg.contains('\0')) {
-        return Err(WebError(
-            StatusCode::BAD_REQUEST,
-            "Invalid repository command",
-        ));
-    }
-    Ok(args)
-}
+mod arguments;
+use arguments::repository_args;
 
 impl Repo {
     pub(crate) fn for_import(id: Uuid, path: std::path::PathBuf, owner: String) -> Self {
@@ -601,24 +535,4 @@ pub async fn commits(
         });
     }
     Ok(Json(commits))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::repository_args;
-
-    #[test]
-    fn restricts_git_dispatch_and_keeps_path_operands_literal() {
-        for args in [
-            &[][..],
-            &["unknown"],
-            &["--literal-pathspecs", "unknown"],
-            &["-c", "user.name=example", "log"],
-            &["show", "bad\0path"],
-        ] {
-            assert!(repository_args(args).is_err());
-        }
-        let args = ["--literal-pathspecs", "ls-tree", "HEAD", "--", "-file"];
-        assert_eq!(repository_args(&args).unwrap(), args);
-    }
 }
