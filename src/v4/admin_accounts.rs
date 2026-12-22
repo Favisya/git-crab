@@ -217,7 +217,9 @@ async fn create(
     validate_limit(input.projects_limit)?;
     let password = match input.password {
         Some(value) if !input.force_random_password && !input.reset_password => value,
-        _ if input.force_random_password || input.reset_password => random_credential("fg_").0,
+        _ if input.force_random_password || input.reset_password => {
+            data_encoding::HEXLOWER.encode(&rand::random::<[u8; 32]>())
+        }
         _ => return Err(bad_request("Password is required").into()),
     };
     let minimum: i32 =

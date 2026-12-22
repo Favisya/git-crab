@@ -302,8 +302,13 @@ pub(super) async fn check_position(
         fields.remove("old_line");
         fields.remove("new_line");
     }
-    let pos: Position =
-        serde_json::from_value(raw.clone()).map_err(|_| bad_request("Invalid diff position"))?;
+    if fields
+        .values()
+        .any(|value| value.is_array() || value.is_object())
+    {
+        return Err(bad_request("Invalid diff position"));
+    }
+    let pos = Position::deserialize(&*raw).map_err(|_| bad_request("Invalid diff position"))?;
     pos.validate()
         .map_err(|_| bad_request("Invalid diff position"))?;
     let repo = Repo::authorized(app, ctx.actor.clone(), ctx.project.id, ctx.permission)?;
