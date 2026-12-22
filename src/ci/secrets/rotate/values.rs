@@ -35,8 +35,7 @@ struct Column {
     join: &'static str,
     project: &'static str,
     scope_id: &'static str,
-    // SQL for a variable name or other public binding label, never key material.
-    binding_name: &'static str,
+    key: &'static str,
     environment: &'static str,
     binding: Binding,
 }
@@ -48,7 +47,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "NULL::uuid",
         scope_id: "NULL::bigint",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "NULL::text",
         binding: Binding::Instance,
     },
@@ -58,7 +57,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "NULL::bigint",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "v.environment_scope",
         binding: Binding::Project,
     },
@@ -68,7 +67,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "NULL::uuid",
         scope_id: "v.group_id",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "v.environment_scope",
         binding: Binding::Group,
     },
@@ -78,7 +77,7 @@ const COLUMNS: &[Column] = &[
         join: "LEFT JOIN ci_pipelines p ON p.id=v.pipeline_id",
         project: "p.project_id",
         scope_id: "v.pipeline_id",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "NULL::text",
         binding: Binding::Pipeline,
     },
@@ -88,7 +87,7 @@ const COLUMNS: &[Column] = &[
         join: "JOIN ci_jobs j ON j.id=v.job_id JOIN ci_pipelines p ON p.id=j.pipeline_id",
         project: "p.project_id",
         scope_id: "v.job_id",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "NULL::text",
         binding: Binding::ManualJob,
     },
@@ -98,7 +97,7 @@ const COLUMNS: &[Column] = &[
         join: "JOIN ci_pipelines p ON p.id=v.pipeline_id",
         project: "p.project_id",
         scope_id: "v.id",
-        binding_name: "'job_inputs'::text",
+        key: "'job_inputs'::text",
         environment: "NULL::text",
         binding: Binding::JobInputs,
     },
@@ -108,7 +107,7 @@ const COLUMNS: &[Column] = &[
         join: "JOIN ci_jobs j ON j.id=v.job_id JOIN ci_pipelines p ON p.id=j.pipeline_id",
         project: "p.project_id",
         scope_id: "v.job_id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::JobDotenv,
     },
@@ -118,7 +117,7 @@ const COLUMNS: &[Column] = &[
         join: "LEFT JOIN ci_pipeline_schedules s ON s.id=v.schedule_id",
         project: "s.project_id",
         scope_id: "v.schedule_id",
-        binding_name: "v.key",
+        key: "v.key",
         environment: "NULL::text",
         binding: Binding::Schedule,
     },
@@ -128,7 +127,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::ScheduleInputs,
     },
@@ -138,7 +137,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::Trigger,
     },
@@ -148,7 +147,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::Webhook,
     },
@@ -158,7 +157,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::WebhookSigning,
     },
@@ -168,7 +167,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "coalesce(v.group_id,0)",
-        binding_name: "v.slug",
+        key: "v.slug",
         environment: "NULL::text",
         binding: Binding::Integration,
     },
@@ -178,7 +177,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "NULL::uuid",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::SystemWebhook,
     },
@@ -188,7 +187,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "NULL::uuid",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::SystemWebhookSigning,
     },
@@ -198,7 +197,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "NULL::bigint",
-        binding_name: "'payload'::text",
+        key: "'payload'::text",
         environment: "NULL::text",
         binding: Binding::MergeRequestPipelineRequest,
     },
@@ -208,7 +207,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "v.project_id",
         scope_id: "v.id",
-        binding_name: "v.name",
+        key: "v.name",
         environment: "NULL::text",
         binding: Binding::SecureFile,
     },
@@ -218,7 +217,7 @@ const COLUMNS: &[Column] = &[
         join: "",
         project: "NULL::uuid",
         scope_id: "v.id",
-        binding_name: "''::text",
+        key: "''::text",
         environment: "NULL::text",
         binding: Binding::AccountTotp,
     },
@@ -230,7 +229,7 @@ const SCHEDULE_IMPORT: Column = Column {
     join: "",
     project: "v.target_project",
     scope_id: "v.schedule_id",
-    binding_name: "''::text",
+    key: "''::text",
     environment: "NULL::text",
     binding: Binding::ScheduleImport,
 };
@@ -241,7 +240,7 @@ struct Value {
     uuid: Option<Uuid>,
     project: Option<Uuid>,
     scope_id: Option<i64>,
-    binding_name: String,
+    key: String,
     environment: Option<String>,
     ciphertext: Vec<u8>,
 }
@@ -312,9 +311,9 @@ impl Binding {
             "invalid row ID for ciphertext"
         );
         let (project, scope) = self.scope(value)?;
-        let plaintext = old.open_bytes(project, &value.binding_name, scope, &value.ciphertext)?;
+        let plaintext = old.open_bytes(project, &value.key, scope, &value.ciphertext)?;
         let (_, scope) = self.scope(value)?;
-        new.seal_bytes(project, &value.binding_name, scope, &plaintext)
+        new.seal_bytes(project, &value.key, scope, &plaintext)
     }
 }
 
@@ -325,24 +324,23 @@ pub(super) async fn reencrypt(db: &mut PgConnection, old: &Key, new: &Key) -> Re
     let mut fields = 0;
     for column in COLUMNS.iter().chain(schedule_import.iter()) {
         let row_key = column.binding.row_key();
-        let (id, uuid, after, sort, target) = match row_key {
+        // Each row type selects a fixed pair of identity columns. These are SQL
+        // expressions, separate from the keyset cursor values bound below.
+        let (row_columns, after, sort, target) = match row_key {
             RowKey::Number(field) => (
-                format!("v.{field}"),
-                "NULL::uuid",
+                format!("v.{field} AS id,NULL::uuid AS uuid"),
                 format!("v.{field} IS NOT NULL AND ($2::bigint IS NULL OR v.{field}>$2)"),
                 format!("v.{field}"),
                 format!("{field}=$2"),
             ),
             RowKey::Uuid => (
-                "NULL::bigint".into(),
-                "v.id",
+                "NULL::bigint AS id,v.id AS uuid".into(),
                 "($2::uuid IS NULL OR v.id>$2)".into(),
                 "v.id".into(),
                 "id=$2".into(),
             ),
             RowKey::ProjectNumber => (
-                "v.id".into(),
-                "v.project_id",
+                "v.id AS id,v.project_id AS uuid".into(),
                 "($2::uuid IS NULL OR (v.project_id,v.id)>($2,$3))".into(),
                 "v.project_id,v.id".into(),
                 "project_id=$2 AND id=$3".into(),
@@ -350,11 +348,17 @@ pub(super) async fn reencrypt(db: &mut PgConnection, old: &Key, new: &Key) -> Re
         };
         // SQL fragments come exclusively from the static table above.
         let select = format!(
-            "SELECT {id} AS id,{uuid} AS uuid,{} AS project,{} AS scope_id,{} AS binding_name,{} AS environment,
+            "SELECT {row_columns},{} AS project,{} AS scope_id,{} AS key,{} AS environment,
                     v.{} AS ciphertext FROM {} v {} WHERE {after} AND v.{} IS NOT NULL
              ORDER BY {sort} LIMIT $1",
-            column.project, column.scope_id, column.binding_name, column.environment, column.field,
-            column.table, column.join, column.field,
+            column.project,
+            column.scope_id,
+            column.key,
+            column.environment,
+            column.field,
+            column.table,
+            column.join,
+            column.field,
         );
         let update = format!(
             "UPDATE {} SET {}=$1 WHERE {target}",
