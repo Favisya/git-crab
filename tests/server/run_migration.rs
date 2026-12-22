@@ -242,17 +242,34 @@ impl Source {
                 }));
             }
         }
-        let (bundles, records): (Vec<_>, Vec<_>) = files
-            .into_iter()
-            .partition(|file| file["path"].as_str().unwrap().ends_with(".bundle"));
         let stores: Vec<_> = STORES
             .iter()
             .map(|kind| {
-                let files = match *kind {
-                    "postgresql" => &records,
-                    "gitaly" => &bundles,
-                    _ => return json!({"kind": kind, "location": "none", "state": "empty"}),
-                };
+                let files: Vec<_> = files
+                    .iter()
+                    .filter(|file| {
+                        let path = file["path"].as_str().unwrap();
+                        let store = if path.ends_with(".bundle") {
+                            "gitaly"
+                        } else if path.contains("/uploads/") {
+                            "uploads"
+                        } else if path.contains("/secure/") {
+                            "secure_files"
+                        } else if path.contains("/generic-files/") || path.contains("/npm-files/") {
+                            "packages"
+                        } else if path.contains("/ci-history-files/") {
+                            "ci_traces"
+                        } else if path.contains("/lfs/") {
+                            "lfs"
+                        } else {
+                            "postgresql"
+                        };
+                        store == *kind
+                    })
+                    .collect();
+                if files.is_empty() {
+                    return json!({"kind": kind, "location": "none", "state": "empty"});
+                }
                 json!({
                     "kind": kind, "location": "lab", "state": "captured", "captured_at": TIME,
                     "files": files,
@@ -386,6 +403,42 @@ impl<'a> Target<'a> {
         output
     }
 
+    fn interrupt_issue_import(&self) {
+        sql(
+            &self.db,
+            "CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN PERFORM pg_sleep(60); RETURN NEW; END $$;
+             CREATE TRIGGER hold BEFORE INSERT ON gitlab_issue_imports
+             FOR EACH ROW EXECUTE FUNCTION hold()",
+        );
+        let mut child = self
+            .command("killed.json")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        wait_for(30, "the issue import", || {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "the migration ended early"
+            );
+            let waiting = "SELECT count(*) FROM pg_stat_activity WHERE wait_event='PgSleep'";
+            (sql(&self.db, waiting) == "1").then_some(())
+        });
+        child.kill().unwrap();
+        child.wait().unwrap();
+        sql(
+            &self.db,
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+             WHERE pid<>pg_backend_pid() AND datname=current_database()",
+        );
+        sql(
+            &self.db,
+            "DROP TRIGGER hold ON gitlab_issue_imports; DROP FUNCTION hold()",
+        );
+    }
+
     /// Identities, grants, content and refs. Generated issue and merge request IDs stay out: an
     /// interrupted transaction uses up IDs, and only the source ID and the IID are preserved.
     fn state(&self) -> String {
@@ -475,43 +528,16 @@ fn resumes_an_interrupted_migration_to_the_same_result() {
     assert_eq!(projects[1]["target_path"], json!("crew/core/lib"));
     assert_eq!(projects[1]["remaining"][0]["record_type"], json!("wiki"));
     assert_eq!(projects[0]["remaining"], json!([]));
+    control.refuses(
+        control.command("verify.json").arg("--verify-only"),
+        "remaining work",
+    );
+    assert_eq!(control.report("verify.json")["ready_for_rehearsal"], false);
 
     // Kill the second run inside the first issue import.
     let target = Target::with_bob(&source, root.path(), "b");
     checked(target.db.forge().args(["create-user", "operator"]));
-    sql(
-        &target.db,
-        "CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN PERFORM pg_sleep(60); RETURN NEW; END $$;
-         CREATE TRIGGER hold BEFORE INSERT ON gitlab_issue_imports
-         FOR EACH ROW EXECUTE FUNCTION hold()",
-    );
-    let mut child = target
-        .command("killed.json")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    wait_for(30, "the issue import", || {
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "the migration ended early"
-        );
-        let waiting = "SELECT count(*) FROM pg_stat_activity WHERE wait_event='PgSleep'";
-        (sql(&target.db, waiting) == "1").then_some(())
-    });
-    child.kill().unwrap();
-    child.wait().unwrap();
-    sql(
-        &target.db,
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-         WHERE pid<>pg_backend_pid() AND datname=current_database()",
-    );
-    sql(
-        &target.db,
-        "DROP TRIGGER hold ON gitlab_issue_imports; DROP FUNCTION hold()",
-    );
+    target.interrupt_issue_import();
     assert_eq!(
         sql(&target.db, "SELECT count(*) FROM migration_checkpoints"),
         "8"
@@ -907,7 +933,14 @@ fn stops_on_an_occupied_project_id_and_prints_a_plan_offline() {
             .arg(&source.snapshot),
     );
     let plan: Value = serde_json::from_slice(&plan).unwrap();
-    assert_eq!(plan.as_array().unwrap().len(), 12);
+    let plan = plan.as_array().unwrap();
+    assert_eq!(plan.len(), 12);
+    assert_eq!(plan[3]["target_path"], "crew/core/lib");
+    assert_eq!(plan[3]["depends_on"][0]["subject"]["source_id"], 2);
+    assert_eq!(plan[10]["depends_on"][1]["stage"], "repository");
+    assert_eq!(plan[10]["depends_on"][1]["subject"]["source_id"], 42);
+    assert_eq!(plan[11]["depends_on"][1]["stage"], "fork");
+    assert_eq!(plan[11]["depends_on"][1]["subject"]["source_id"], 44);
 }
 
 /// Replace the values of a complete command, as clap rejects a repeated option.
@@ -1117,6 +1150,9 @@ fn a_member_kept_blocked_on_the_target_can_be_accepted_on_every_run() {
         checked(target.command(name).args(decision));
         let report = target.report(name);
         assert_eq!(report["status"], "verified");
+        let proof = format!("proof-{name}");
+        checked(target.command(&proof).arg("--verify-only").args(decision));
+        assert_eq!(target.report(&proof)["ready_for_rehearsal"], true);
         assert_eq!(report["findings"].as_array().unwrap().len(), 1);
         assert_eq!(report["findings"][0]["accepted"], true);
         let access = "SELECT blocked,(SELECT count(*) FROM group_members WHERE username='carol')
@@ -1139,3 +1175,6 @@ fn a_member_kept_blocked_on_the_target_can_be_accepted_on_every_run() {
     // The decision is already known before the first run.
     verified(&target("b"), "decided.json");
 }
+
+#[path = "run_migration/stores.rs"]
+mod stores;

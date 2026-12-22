@@ -2,7 +2,9 @@
 //! It never changes visibility, DNS or traffic.
 
 mod checkpoint;
+mod data;
 mod grants;
+mod proof;
 mod source;
 mod steps;
 
@@ -45,6 +47,9 @@ pub(crate) struct Options {
     /// Print the steps without opening the target.
     #[arg(long)]
     plan: bool,
+    /// Recheck a finished run without creating any checkpoints or importing missing data.
+    #[arg(long, conflicts_with = "plan")]
+    pub(crate) verify_only: bool,
     /// Finding of the plan or run that you resolved or accept, as CODE:SUBJECT. Repeat for each one.
     #[arg(long = "accept-finding", value_name = "CODE:SUBJECT")]
     accepted: Vec<String>,
@@ -133,6 +138,7 @@ struct StepReport {
 #[derive(Serialize)]
 struct ProjectReport {
     source_project: i64,
+    source_path: String,
     target_path: String,
     verified: bool,
     remaining: Vec<steps::Remaining>,
@@ -149,10 +155,11 @@ struct FindingReport {
 struct Report {
     format_version: u32,
     manifest_sha256: String,
-    /// `verified` allows a cutover rehearsal once nothing remains. This command never starts one.
+    /// An import may be verified but only a separate verification can authorize rehearsal.
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    ready_for_rehearsal: bool,
     steps: Vec<StepReport>,
     projects: Vec<ProjectReport>,
     findings: Vec<FindingReport>,
@@ -160,7 +167,7 @@ struct Report {
 
 /// Print the order of work.
 pub(crate) fn plan(source: &Source) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(&steps::order(source))?);
+    println!("{}", serde_json::to_string_pretty(&steps::plan(source)?)?);
     Ok(())
 }
 
@@ -170,14 +177,25 @@ pub(crate) async fn run(db: &PgPool, options: Options, source: Source) -> Result
         .report
         .as_deref()
         .context("name a new report file")?;
-    fs::create_dir_all(&options.repos)?;
+    if options.verify_only {
+        ensure!(options.repos.is_dir(), "no migration storage to verify");
+    } else {
+        fs::create_dir_all(&options.repos)?;
+    }
     let storage = options.repos.canonicalize()?;
     let scratch = tempfile::tempdir()?;
     let manifest = scratch.path().join("manifest.json");
     fs::write(&manifest, &source.manifest)?;
     let mut run = Run {
-        checkpoints: Checkpoints::open(db, &source.instance, &source.manifest_sha256, &storage)
-            .await?,
+        verify_only: options.verify_only,
+        checkpoints: Checkpoints::open(
+            db,
+            &source.instance,
+            &source.manifest_sha256,
+            &storage,
+            options.verify_only,
+        )
+        .await?,
         db,
         source: &source,
         storage,
@@ -201,10 +219,16 @@ pub(crate) async fn run(db: &PgPool, options: Options, source: Source) -> Result
     content.push(b'\n');
     crate::migration_plan::write_private(report_path, &content)?;
     println!("Migration status: {}", report.status);
-    result
+    result?;
+    ensure!(
+        !options.verify_only || report.ready_for_rehearsal,
+        "migration still has unresolved findings or remaining work"
+    );
+    Ok(())
 }
 
 struct Run<'a> {
+    verify_only: bool,
     db: &'a PgPool,
     source: &'a Source,
     checkpoints: Checkpoints<'a>,
@@ -252,6 +276,20 @@ struct Finished {
 impl Run<'_> {
     async fn execute(&mut self) -> Result<()> {
         self.check_resume().await?;
+        self.check_routes().await?;
+        // Never start writing a partially validated batch. Each importer also
+        // rechecks its inputs immediately before consuming them.
+        for report in &self.progress {
+            if self.checkpoints.get(report.step).is_none() {
+                ensure!(
+                    !self.verify_only,
+                    "missing checkpoint for {} {}",
+                    report.step.subject.key(),
+                    report.step.stage.name()
+                );
+                self.input(report.step)?;
+            }
+        }
         for index in 0..self.progress.len() {
             let step = self.progress[index].step;
             if self.checkpoints.get(step).is_some() {
@@ -274,12 +312,21 @@ impl Run<'_> {
             }
         }
         for project in self.source.projects.values() {
+            self.alias(project, false).await?;
             self.verify(project).await.with_context(|| {
                 format!("verification of project {} failed", project.source_project)
             })?;
             self.verified.insert(project.source_project);
         }
-        self.check_grants().await
+        if self
+            .progress
+            .iter()
+            .any(|row| matches!(row.progress, Progress::Completed))
+        {
+            self.check_results().await?;
+            self.check_grants().await?;
+        }
+        Ok(())
     }
 
     /// Refuse to build on files or rows that changed after their stage finished.
@@ -307,6 +354,7 @@ impl Run<'_> {
                     .as_deref()
                     .context("repository checkpoint has no snapshot digest")?;
                 self.check_repository(project, snapshot).await?;
+                self.alias(project, false).await?;
                 self.check_drift(project).await?;
             }
             let step = Step {
@@ -317,7 +365,36 @@ impl Run<'_> {
                 self.check_fork(project).await?;
             }
         }
+        self.check_results().await?;
         self.check_grants().await
+    }
+
+    async fn check_results(&self) -> Result<()> {
+        for report in &self.progress {
+            let step = report.step;
+            let Some(done) = self.checkpoints.get(step) else {
+                continue;
+            };
+            let current = match (step.subject, step.stage) {
+                (Subject::Instance, Stage::Accounts) => self.accounts_digest().await?,
+                (Subject::Project(id), Stage::Data(data)) => {
+                    self.data_result(self.project(id)?, data).await?
+                }
+                _ => continue,
+            };
+            ensure!(
+                done.result_sha256.as_ref() == Some(&current),
+                "{} {} changed since import",
+                step.subject.key(),
+                step.stage.name()
+            );
+        }
+        Ok(())
+    }
+
+    async fn accounts_digest(&self) -> Result<String> {
+        let users = (self.account_map().await?, self.attribution_only().await?);
+        Ok(crate::migration_plan::sha256(&serde_json::to_vec(&users)?))
     }
 
     async fn check_grants(&mut self) -> Result<()> {
@@ -374,7 +451,7 @@ impl Run<'_> {
         let users = self.users().await?;
         let projects = ProjectMap::read(&self.project_map()?)?;
         let source = import_inventory::strict::Source {
-            directory: &self.source.directory(&steps::tree(id))?.path,
+            directory: &self.project_tree(id)?.path,
             project: id,
             users: &users,
             projects: Some(&projects),
@@ -415,10 +492,17 @@ impl Run<'_> {
             (Subject::Instance, _) => return self.source.accounts(),
             (Subject::Group(id), _) => self.source.directory(&format!("groups/{id}"))?,
             (Subject::Project(id), Stage::Repository) => {
-                self.source.file(&format!("projects/{id}/project.bundle"))?
+                let project = self.project(id)?;
+                let bundle = self.source.file(&format!("projects/{id}/project.bundle"))?;
+                let mut digests = vec![bundle.sha256];
+                for (_, input) in self.protection(project)? {
+                    digests.push(input.sha256);
+                }
+                return Ok(crate::migration_plan::sha256(digests.concat().as_bytes()));
             }
             // The manifest itself describes the fork network.
             (Subject::Project(_), Stage::Fork) => return Ok(self.source.manifest_sha256.clone()),
+            (Subject::Project(id), Stage::Data(data)) => return self.data_digest(id, data),
             (Subject::Project(id), stage) => self.source.file(&steps::relation(id, stage))?,
         };
         Ok(input.sha256)
@@ -429,19 +513,30 @@ impl Run<'_> {
         let result_sha256 = match step.subject {
             Subject::Instance => {
                 self.accounts().await?;
-                None
+                Some(self.accounts_digest().await?)
             }
             Subject::Group(id) => {
                 self.groups(id).await?;
                 None
             }
             Subject::Project(id) if step.stage == Stage::Repository => {
-                Some(self.import_repository(self.project(id)?).await?)
+                let project = self.project(id)?;
+                let digest = self.import_repository(project).await?;
+                self.alias(project, true).await?;
+                Some(digest)
             }
             Subject::Project(id) => {
                 let project = self.project(id)?;
                 let command = match step.stage {
                     Stage::Fork => self.fork(project)?,
+                    Stage::Data(data) => {
+                        self.private_target(project).await?;
+                        self.import_data(project, data).await?;
+                        return Ok(Finished {
+                            input_sha256,
+                            result_sha256: Some(self.data_result(project, data).await?),
+                        });
+                    }
                     stage => self.relation(project, stage).await?,
                 };
                 run_import(self.db, command.parse()?).await?;
@@ -517,9 +612,22 @@ impl Run<'_> {
         Ok(())
     }
 
+    fn protection(&self, project: &Project) -> Result<Vec<(&'static str, source::Input)>> {
+        let mut files = Vec::new();
+        for (kind, file) in steps::PROTECTION {
+            let path = format!("projects/{}/{file}", project.source_project);
+            if self.source.has(&path) {
+                let input = self.source.file(&path)?;
+                self.source.check_rows(project, kind, &input.path)?;
+                files.push((kind, input));
+            }
+        }
+        Ok(files)
+    }
+
     fn repository(&self, project: &Project) -> Result<Arguments> {
         let (owner, name) = project.route()?;
-        Ok(Arguments::new("import-repository")
+        let mut args = Arguments::new("import-repository")
             .option("--owner", owner)
             .option("--name", name)
             .option("--repos", &self.storage)
@@ -527,7 +635,15 @@ impl Run<'_> {
             .option(
                 "--preserve-source-project-id",
                 project.source_project.to_string(),
-            ))
+            );
+        let files = self.protection(project)?;
+        if !files.is_empty() {
+            args = args.option("--source-project", project.source_project.to_string());
+            for (kind, input) in files {
+                args = args.option(&format!("--{}", kind.replace('_', "-")), input.path);
+            }
+        }
+        Ok(args)
     }
 
     /// Preview first, so that the real import is pinned to the refs that were checked.
@@ -590,61 +706,56 @@ impl Run<'_> {
     /// Compare the project with the manifest record by record and require private visibility.
     async fn verify(&self, project: &Project) -> Result<()> {
         let (owner, name) = project.route()?;
-        let visibility: String =
-            sqlx::query_scalar("SELECT visibility FROM projects WHERE api_id=$1")
-                .bind(project.source_project)
-                .fetch_one(self.db)
-                .await?;
-        ensure!(
-            visibility == "private",
-            "the target project is {visibility}; keep it private until cutover"
-        );
         if self.source.planned_parent(project).is_some() {
             self.check_fork(project).await?;
         }
-        let tree = self
-            .source
-            .directory(&steps::tree(project.source_project))?;
-        let command = Arguments::new("audit-project-export")
+        let tree = self.project_tree(project.source_project)?;
+        let mut command = Arguments::new("audit-project-export")
             .option("--owner", owner)
             .option("--name", name)
             .option("--source-project", project.source_project.to_string())
             .option("--source", tree.path)
             .option("--users", self.users().await?)
             .option("--projects", self.project_map()?)
-            .option("--manifest", &self.manifest)
-            .parse()?;
-        run_import(self.db, command).await
+            .option("--manifest", &self.manifest);
+        if let Some(api) = self.project_api(project.source_project)? {
+            command = command.option("--project-api", api);
+        }
+        run_import(self.db, command.parse()?).await
     }
 
     fn owner<'b>(&'b self, project: &'b Project) -> Result<&'b str> {
         steps::owner(self.source, project, self.group_owner)
     }
 
-    async fn imported_accounts(&self) -> Result<Vec<(i64, String)>> {
-        Ok(sqlx::query_as(
+    /// The local account of each source user, including those who receive no access.
+    async fn account_map(&self) -> Result<BTreeMap<i64, String>> {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
             "SELECT source_user,username FROM gitlab_account_imports
              WHERE source_instance=$1 ORDER BY source_user",
         )
         .bind(&self.source.instance)
         .fetch_all(self.db)
-        .await?)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    async fn attribution_only(&self) -> Result<BTreeSet<i64>> {
+        let mut conn = self.db.acquire().await?;
+        import_accounts::attribution_only_ids(&mut conn, &self.source.instance).await
     }
 
     /// Accounts that may receive access.
     async fn access_map(&self) -> Result<BTreeMap<i64, String>> {
-        let mut conn = self.db.acquire().await?;
-        let blocked =
-            import_accounts::attribution_only_ids(&mut conn, &self.source.instance).await?;
-        drop(conn);
-        let accounts = self.imported_accounts().await?.into_iter();
-        Ok(accounts.filter(|(id, _)| !blocked.contains(id)).collect())
+        let blocked = self.attribution_only().await?;
+        let mut accounts = self.account_map().await?;
+        accounts.retain(|id, _| !blocked.contains(id));
+        Ok(accounts)
     }
 
     /// All authors. The importers that grant access leave the restricted ones out.
     async fn users(&self) -> Result<PathBuf> {
-        let accounts = self.imported_accounts().await?;
-        self.write_map("users.tsv", accounts.into_iter())
+        self.write_map("users.tsv", self.account_map().await?.into_iter())
     }
 
     fn project_map(&self) -> Result<PathBuf> {
@@ -671,9 +782,10 @@ impl Run<'_> {
             .values()
             .map(|project| ProjectReport {
                 source_project: project.source_project,
+                source_path: project.path.clone(),
                 target_path: project.target_path.clone(),
                 verified: self.verified.contains(&project.source_project),
-                remaining: steps::remaining(project),
+                remaining: steps::remaining(self.source, project),
             })
             .collect();
         let findings: Vec<_> = self
@@ -699,6 +811,7 @@ impl Run<'_> {
             format_version: 1,
             manifest_sha256: self.source.manifest_sha256.clone(),
             status,
+            ready_for_rehearsal: self.verify_only && status == "verified",
             error: error.map(|error| format!("{error:#}")),
             steps: std::mem::take(&mut self.progress),
             projects,
