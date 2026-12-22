@@ -305,3 +305,26 @@ fn imports_account_snapshot_membership_and_restored_git_access() {
     .to_owned();
     assert_eq!(recovered, tip);
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables"]
+fn equal_source_ids_of_two_instances_stay_distinct() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let postgres = Postgres::start(root);
+    let import = |instance: &str, username: &str| {
+        let snapshot = root.join(format!("{username}.ndjson"));
+        let account = json!({"id": 7, "username": username, "name": username, "state": "active"});
+        fs::write(&snapshot, format!("{account}\n")).unwrap();
+        let mut command = postgres.forge();
+        command
+            .args(["import-accounts", "--source-instance", instance, "--source"])
+            .arg(&snapshot);
+        String::from_utf8(checked(&mut command)).unwrap()
+    };
+    // The second pass replays both receipts.
+    for _ in 0..2 {
+        assert_eq!(import("ce-lab", "first-user"), "7\tfirst-user\n");
+        assert_eq!(import("ce.lab_2", "second-user"), "7\tsecond-user\n");
+    }
+}

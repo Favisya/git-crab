@@ -83,7 +83,7 @@ impl ExportedKey {
 }
 
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
-    import_accounts::validate_source_instance(&options.source_instance)?;
+    import_export::validate_source_instance(&options.source_instance)?;
     ensure!(
         fs::symlink_metadata(&options.source)?.is_file(),
         "expected a regular SSH key snapshot"

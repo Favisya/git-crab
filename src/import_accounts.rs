@@ -304,19 +304,8 @@ pub(crate) fn active_human(state: Option<&str>, user_type: Option<i16>) -> bool 
     state == Some("active") && user_type.is_none_or(|value| value == 0)
 }
 
-pub(crate) fn validate_source_instance(source_instance: &str) -> Result<()> {
-    ensure!(
-        (1..=128).contains(&source_instance.len())
-            && source_instance
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
-        "invalid source-instance identifier"
-    );
-    Ok(())
-}
-
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
-    validate_source_instance(&options.source_instance)?;
+    import_export::validate_source_instance(&options.source_instance)?;
     let rows = load(&options.source)?;
     let mappings = options
         .existing
