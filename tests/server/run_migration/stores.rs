@@ -178,7 +178,8 @@ fn verifies_policy_files_and_ci_before_allowing_a_rehearsal() {
     assert_eq!(
         sql(
             &target.db,
-            "SELECT convert_from(contents,'UTF8') FROM project_upload_chunks WHERE upload_id=20"
+            "SELECT convert_from(contents,'UTF8') FROM project_upload_chunks
+             JOIN gitlab_upload_imports USING (upload_id) WHERE source_upload_id=20"
         ),
         "snapshot"
     );
