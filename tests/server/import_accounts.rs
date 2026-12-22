@@ -146,7 +146,9 @@ fn imports_account_snapshot_membership_and_restored_git_access() {
     assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "0");
     // Concurrent replays serialize and produce identical mappings.
     write_snapshot(&normal);
-    let expected = format!("{account_id}\t{username}\n1008\tlocal-alias\n1009\texternal-user\n");
+    let expected = format!(
+        "{account_id}\t{username}\n1008\tlocal-alias\n1009\texternal-user\n1010\tblocked-user\n1011\tproject-bot\n"
+    );
     let (first, second) = thread::scope(|pool| {
         let first = pool.spawn(|| import(&postgres).output().unwrap());
         let second = pool.spawn(|| import(&postgres).output().unwrap());
@@ -158,7 +160,11 @@ fn imports_account_snapshot_membership_and_restored_git_access() {
         String::from_utf8_lossy(&first.stderr).contains("2 provisioned")
             != String::from_utf8_lossy(&second.stderr).contains("2 provisioned")
     );
-    assert_eq!(sql("SELECT count(*) FROM accounts"), "4");
+    assert_eq!(sql("SELECT count(*) FROM accounts"), "6");
+    assert_eq!(
+        sql("SELECT string_agg(username,',' ORDER BY username) FROM accounts WHERE blocked"),
+        "blocked-user,project-bot"
+    );
     assert_eq!(
         sql("SELECT external IS TRUE FROM accounts WHERE username='external-user'"),
         "t"
@@ -187,7 +193,7 @@ fn imports_account_snapshot_membership_and_restored_git_access() {
         "cannot reassign source account",
     );
     fs::write(&explicit, "1008\tlocal-alias\n").unwrap();
-    assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "3");
+    assert_eq!(sql("SELECT count(*) FROM gitlab_account_imports"), "5");
     // The operator provisions credentials separately after the accounts are associated.
     let token = String::from_utf8(checked(postgres.forge().args(["rotate-token", username])))
         .unwrap()

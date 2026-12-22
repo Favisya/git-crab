@@ -1,4 +1,5 @@
 use super::super::{Key, Scope};
+use crate::schema::has_column;
 use anyhow::{Context, Result, ensure};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -419,17 +420,6 @@ pub(super) async fn reencrypt(db: &mut PgConnection, old: &Key, new: &Key) -> Re
         fields += reencrypt_history_receipts(db, old, new).await?;
     }
     Ok(fields)
-}
-
-async fn has_column(db: &mut PgConnection, table: &str, column: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass($1) AND attname=$2
-         AND attnum>0 AND NOT attisdropped)",
-    )
-    .bind(table)
-    .bind(column)
-    .fetch_one(db)
-    .await?)
 }
 
 #[derive(FromRow)]
