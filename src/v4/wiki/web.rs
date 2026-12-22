@@ -276,6 +276,7 @@ pub(crate) async fn show(
             let mut listing = include_str!("../../../web/wiki/pages.html")
                 .replace("@ACTION@", &action)
                 .replace("@BASE@", &base)
+                .replace("@SCOPE@", s)
                 .replace("@SSH@", &escape(&ssh))
                 .replace("@HTTP@", &escape(&http));
             if has("direction", "desc") {

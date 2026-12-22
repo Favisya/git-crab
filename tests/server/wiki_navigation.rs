@@ -23,6 +23,15 @@ fn rows(list: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+fn slugs(list: &str) -> Vec<String> {
+    rows(list).into_iter().map(|(slug, _)| slug).collect()
+}
+
+fn sort_link(list: &str) -> &str {
+    let button = between(list, "reverse-sort-btn", ">");
+    between(button, r#"href=""#, "\"")
+}
+
 /// The page description that the wiki application receives, or None for any other page.
 fn article(html: &str) -> Option<Value> {
     let (_, tail) = html.split_once(r#" data-page-info=""#)?;
@@ -60,6 +69,43 @@ impl Browser<'_> {
             && article(&html).is_some_and(|info| {
                 info["slug"] == slug && info["content"] == format!("Text of {slug}")
             })
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn sorting_keeps_the_scope_of_a_wiki_page_list() {
+    let temp = tempfile::Builder::new()
+        .prefix("forge-wiki-sort-")
+        .tempdir()
+        .unwrap();
+    let root = temp.path();
+    let postgres = Postgres::start(root);
+    let (_app, base) = serve(postgres.forge(), root);
+    let owner = GitAccount::create(&postgres, root, &base, "owner");
+    let api = Api::new(&base, &owner);
+    let project = api.post("/api/v4/projects", json!({"name": "manual"}));
+    let pages = format!("/api/v4/projects/{}/wikis", project["id"]);
+    for title in ["home", "templates/Outline", "templates/Report"] {
+        api.post(&pages, json!({"title": title, "content": "Text"}));
+    }
+    let browser = Browser { api, root };
+    let templates = ["templates/Outline", "templates/Report"].as_slice();
+    let all = ["home", "templates/Outline", "templates/Report"].as_slice();
+    for (scope, ascending) in [("templates", templates), ("pages", all)] {
+        let address = format!("/owner/manual/-/wikis/{scope}");
+        let descending = ascending.iter().rev().copied().collect::<Vec<_>>();
+        let list = browser.open(&address);
+        assert_eq!(slugs(&list), ascending);
+        let reverse = sort_link(&list);
+        assert_eq!(reverse, format!("{address}?direction=desc"));
+        let list = browser.open(reverse);
+        assert_eq!(slugs(&list), descending);
+        let restore = sort_link(&list);
+        assert_eq!(restore, format!("{address}?direction=asc"));
+        let list = browser.open(restore);
+        assert_eq!(slugs(&list), ascending);
+        assert_eq!(sort_link(&list), reverse);
     }
 }
 
