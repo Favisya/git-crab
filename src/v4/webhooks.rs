@@ -15,10 +15,10 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, SecondsFormat, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::Sha256;
+use sha2_hmac::Sha256;
 use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use std::{
     collections::BTreeMap,
