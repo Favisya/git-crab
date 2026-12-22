@@ -1,4 +1,6 @@
-use crate::{Api, GitAccount, Postgres, TestProcess, checked, request, request_bytes, serve};
+use crate::{
+    Api, GitAccount, Postgres, TestProcess, checked, request, request_bytes, serve, wait_for,
+};
 use flate2::{Compression, write::GzEncoder};
 use serde_json::{Value, json};
 use std::{
@@ -188,7 +190,7 @@ fn graphql(base: &str, account: &GitAccount, query: &str, variables: Value) -> V
     let payload = json!({"query": query, "variables": variables}).to_string();
     let options = ["--header", &account.private, "--json", &payload];
     let (status, body) = request(base, "/api/graphql", &options);
-    assert_eq!(status, 200, "{body}");
+    assert_eq!(status, 200, "unexpected GraphQL status");
     serde_json::from_str(&body).unwrap()
 }
 
@@ -267,14 +269,24 @@ fn create_project(root: &Path, owner: Api, maintainer: &GitAccount, name: &str) 
     }
 }
 
+/// Request a job as a Runner does. The server answers 204 while something else locks the pipeline.
+fn claim(owner: Api, runner: &Value) -> Value {
+    let payload = json!({"token": runner, "system_id": "s_artifact_fixture", "info": {
+        "name": "gitlab-runner", "version": "19.6.0", "platform": "linux", "architecture": "amd64",
+    }});
+    wait_for(10, "a pending job", || {
+        let (status, body) = owner.send("POST", "/api/v4/jobs/request", Some(payload.clone()));
+        if status == 204 {
+            return None;
+        }
+        assert_eq!(status, 201, "unexpected job request status");
+        Some(serde_json::from_str(&body).unwrap())
+    })
+}
+
 /// Take the next job, upload the artifacts it declares and finish it.
 fn run_job(root: &Path, owner: Api, runner: &Value, project: &str) -> (String, Job) {
-    let claimed = owner.post(
-        "/api/v4/jobs/request",
-        json!({"token": runner, "system_id": "s_artifact_fixture", "info": {
-            "name": "gitlab-runner", "version": "19.6.0", "platform": "linux", "architecture": "amd64",
-        }}),
-    );
+    let claimed = claim(owner, runner);
     let name = claimed["job_info"]["name"].as_str().unwrap().to_owned();
     let number = claimed["id"].as_i64().unwrap();
     let header = root.join("job-header");
@@ -292,7 +304,7 @@ fn run_job(root: &Path, owner: Api, runner: &Value, project: &str) -> (String, J
         let content = artifact(kind, &format!("{project}-{name}"));
         let file = root.join(format!("{kind}.{format}"));
         fs::write(&file, &content).unwrap();
-        let (status, body) = request(
+        let (status, _) = request(
             owner.base,
             &format!(
                 "/api/v4/jobs/{number}/artifacts?artifact_type={kind}&artifact_format={format}"
@@ -304,7 +316,7 @@ fn run_job(root: &Path, owner: Api, runner: &Value, project: &str) -> (String, J
                 &format!("file=@{}", file.display()),
             ],
         );
-        assert_eq!(status, 201, "{name} {kind}: {body}");
+        assert_eq!(status, 201, "unexpected {kind} upload status");
         (kind, content)
     })
     .collect();
