@@ -56,6 +56,8 @@ mod fork_review_recovery;
 mod graphql_blobs;
 #[path = "server/graphql_browser.rs"]
 mod graphql_browser;
+#[path = "server/graphql_deployments.rs"]
+mod graphql_deployments;
 #[path = "server/graphql_projects.rs"]
 mod graphql_projects;
 #[path = "server/group_lifecycle.rs"]
