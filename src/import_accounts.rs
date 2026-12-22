@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt::Write,
     fs,
+    io::Write,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -452,7 +452,7 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     );
     let mut tx = db.begin().await?;
     lock(&mut tx).await?;
-    let mut output = String::new();
+    let mut output = Vec::new();
     let mut unnamed = Vec::new();
     let (mut created, mut associated, mut previous, mut restricted) = (0, 0, 0, 0);
     let (mut newly_blocked, mut kept_restricted) = (0, 0);
@@ -525,10 +525,16 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
             .with_context(|| format!("record mapping for source account {id}"))?;
             target.to_owned()
         };
-        writeln!(&mut output, "{id}\t{username}").expect("writing to String cannot fail");
+        // The export contains only IDs and validated account names, including
+        // mappings read back from an earlier import.
+        ensure!(
+            access::valid_name(&username),
+            "invalid mapped username for account {id}"
+        );
+        writeln!(&mut output, "{id}\t{username}")?;
     }
     tx.commit().await?;
-    print!("{output}");
+    std::io::stdout().lock().write_all(&output)?;
     eprintln!(
         "Accounts: {created} provisioned, {associated} associated, {previous} previously imported, \
          {restricted} restricted, {newly_blocked} newly blocked, {kept_restricted} kept restricted."

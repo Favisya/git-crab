@@ -39,7 +39,7 @@ pub(super) fn api(
         options.extend(["-H", "Content-Type: application/json", "--data", data]);
     }
     let (observed, reply) = request(base, route, &options);
-    assert_eq!(observed, status, "{method} {route}");
+    assert_eq!(observed, status, "unexpected {method} status");
     if reply.is_empty() || status >= 400 {
         Value::Null
     } else {

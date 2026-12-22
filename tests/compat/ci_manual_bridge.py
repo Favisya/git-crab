@@ -64,6 +64,7 @@ def exercise(root, env, base, user, token, cleanup, *, strict_enqueue=True):
             bridge, = call('GET', route + '/trigger_jobs')
             if bridge['status'] == bridge_status:
                 return bridge
+            return None
 
         bridge = wait(find_bridge)
         job, = call('GET', route + '/jobs')
