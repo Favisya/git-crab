@@ -152,6 +152,21 @@ def exercise(root, env):
                 languages.get_by_role("combobox", name="Русский").click()
                 languages.get_by_role("option", name="English").click()
                 expect(translated.get_by_label("Username or primary email")).to_be_visible()
+                translated.get_by_role("link", name="Forgot your password?").click()
+                reset_link = "/users/password/edit?reset_password_token=" + "a" * 64
+                for path, page_id, english, russian in (
+                    ("/users/password/new", "passwords:new", "Email", "Электронная почта"),
+                    (reset_link, "passwords:edit", "New password", "Новый пароль"),
+                    ("/users/unlock/new", "devise:unlocks:new", "Email", "Электронная почта"),
+                ):
+                    if path != "/users/password/new":
+                        translated.goto(base + path)
+                    for current, target, label in (("English", "Русский", russian), ("Русский", "English", english)):
+                        languages.get_by_role("combobox", name=current).click()
+                        languages.get_by_role("option", name=target).click()
+                        expect(translated.get_by_label(label, exact=True)).to_be_visible()
+                        expect(translated).to_have_url(base + path)
+                        expect(translated.locator("body")).to_have_attribute("data-page", page_id)
             def signin(secret, login="alice", remember=False):
                 page.goto(base + "/users/sign_in")
                 page.get_by_test_id("username-field").fill(login)
