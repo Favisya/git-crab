@@ -112,7 +112,8 @@ def measure(temp, output):
     llvm = Path(output_of("rustc", "--print", "sysroot")) / "lib/rustlib" / host / "bin"
     # Cargo only applies this wrapper to workspace members, excluding dependencies.
     wrapper = temp / "instrument"
-    wrapper.write_text('#!/bin/sh\nexec "$@" -C instrument-coverage -C llvm-args=-runtime-counter-relocation\n')
+    # dash drops Cargo's CARGO_BIN_EXE_forge-server variable because of the hyphen.
+    wrapper.write_text('#!/usr/bin/env bash\nexec "$@" -C instrument-coverage -C llvm-args=-runtime-counter-relocation\n')
     wrapper.chmod(0o700)
     profiles = temp / "profiles"
     profiles.mkdir()
@@ -127,8 +128,12 @@ def measure(temp, output):
         args = ["--locked", "--all-features", "-p", package, "--manifest-path", manifest]
         production.update(objects(["cargo", "build", *args], package))
         tests.update(objects(["cargo", "test", "--no-run", *args], package))
-        summary.append(run_tests(package, ["cargo", "test", *args]))
-    summary.append(run_tests("PostgreSQL", ["cargo", "test", "--locked", "--test", "server",
+        if package == "forge-server":
+            summary.append(run_tests("Server unit", ["cargo", "test", *args, "--lib", "--bins"]))
+            summary.append(run_tests("CLI", ["cargo", "test", *args, "--test", "server"]))
+        else:
+            summary.append(run_tests(package, ["cargo", "test", *args]))
+    summary.append(run_tests("PostgreSQL", ["cargo", "test", "--locked", "-p", "forge-server", "--test", "server",
                                             "--", "--ignored", "--skip", PAIRED]))
     os.environ["FORGE_BIN"] = str(target / "debug/forge-server")
     if subprocess.run([sys.executable, "tests/smoke.py"], capture_output=True).returncode:
@@ -145,7 +150,7 @@ def measure(temp, output):
 
     def export(binaries):
         first, *rest = sorted(binaries)
-        return read_lcov(output_of(llvm / "llvm-cov", "export", "-format=lcov",
+        return read_lcov(output_of(llvm / "llvm-cov", "export", "-format=lcov", "-skip-branches", "-skip-functions",
                                    f"-instr-profile={merged}", first,
                                    *(f"-object={p}" for p in rest)).splitlines())
 
