@@ -1,4 +1,4 @@
-use crate::{import_accounts, import_export, ssh_keys};
+use crate::{import_export, ssh_keys};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use clap::Args;
@@ -300,7 +300,7 @@ async fn import_grant(
 
 pub async fn run(db: &PgPool, options: DeployKeyOptions) -> Result<()> {
     let instance = &options.source_instance;
-    import_accounts::validate_source_instance(instance)?;
+    import_export::validate_source_instance(instance)?;
     let mut grants = BTreeMap::new();
     import_export::read_rows(&options.target.source, |line, _| {
         let row: Grant = serde_json::from_slice(line)?;

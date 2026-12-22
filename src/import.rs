@@ -454,7 +454,7 @@ async fn execute(db: &PgPool, options: RepositoryOptions) -> Result<Vec<u8>> {
         .zip(preserve_source_project_id)
         .map(|(instance, id)| Identity { instance, id });
     if let Some(identity) = &identity {
-        crate::v4::ci_variables::import::validate_source_instance(&identity.instance)?;
+        crate::import_export::validate_source_instance(&identity.instance)?;
         ensure!(
             dry_run || expect_snapshot.is_some(),
             "preserving the source project ID requires --expect-snapshot from --dry-run"

@@ -1,5 +1,5 @@
 use super::{Variable, validate};
-use crate::{backup, ci::secrets};
+use crate::{backup, ci::secrets, import_export::validate_source_instance};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::Deserialize;
@@ -70,17 +70,6 @@ impl Exported {
             .map_err(|error| anyhow::anyhow!("invalid variable {}: {}", index + 1, error.1))?;
         Ok((row, value))
     }
-}
-
-pub(crate) fn validate_source_instance(source_instance: &str) -> Result<()> {
-    ensure!(
-        (1..=128).contains(&source_instance.len())
-            && source_instance
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
-        "invalid source-instance identifier"
-    );
-    Ok(())
 }
 
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
