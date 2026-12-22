@@ -232,6 +232,8 @@ mod push_receipts;
 mod repository_access;
 #[path = "server/resource_credentials.rs"]
 mod resource_credentials;
+#[path = "server/restricted_accounts.rs"]
+mod restricted_accounts;
 #[path = "server/rich_markdown_viewer.rs"]
 mod rich_markdown_viewer;
 #[path = "server/work_item_routes.rs"]

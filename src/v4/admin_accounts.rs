@@ -3,7 +3,7 @@ mod instance;
 mod token_settings;
 
 pub(super) use instance::{PROJECT_LIMIT, instance_routes};
-pub(crate) use instance::{require_group_creation, require_project_creation};
+pub(crate) use instance::{require_group_creation, require_project_creation, suspend};
 
 use super::{
     Pagination, bad_request,
