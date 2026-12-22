@@ -26,6 +26,9 @@ pub struct Repo {
     _permit: Option<OwnedSemaphorePermit>,
 }
 
+mod arguments;
+use arguments::repository_args;
+
 impl Repo {
     pub(crate) fn for_import(id: Uuid, path: std::path::PathBuf, owner: String) -> Self {
         Self {
@@ -133,7 +136,7 @@ impl Repo {
         let mut child = command
             .arg("--git-dir")
             .arg(&self.path)
-            .args(args)
+            .args(repository_args(args)?)
             .stdin(stdin)
             .stderr(Stdio::null())
             .stdout(Stdio::piped())
@@ -198,7 +201,7 @@ impl Repo {
         let mut child = git()
             .arg("--git-dir")
             .arg(&self.path)
-            .args(args)
+            .args(repository_args(args)?)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .stdout(Stdio::piped())

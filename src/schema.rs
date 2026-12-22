@@ -1,13 +1,11 @@
 //! Decides whether a command may change the target schema before it runs.
 
 use anyhow::{Context, Result, bail, ensure};
-use sqlx::{
-    PgConnection, PgPool,
-    migrate::{Migrate, Migrator},
-};
+use gitcrab_schema::{Migrate, Migrator};
+use sqlx::{PgConnection, PgPool};
 use std::collections::BTreeMap;
 
-static MIGRATOR: Migrator = sqlx::migrate!();
+static MIGRATOR: Migrator = gitcrab_schema::migrator();
 
 /// What a command expects from the schema of its target database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
