@@ -153,7 +153,9 @@ List a restricted author in `--existing` to choose another name. The import crea
 
 The printed mapping contains restricted authors, so the same `users.tsv` works for issues and merge requests. The member importers leave them out. The group, SSH key and deploy key importers refuse them as owners, also when an imported deploy key is added to another project. Transfer personal projects of restricted users before the freeze, because `run-migration` refuses such an owner.
 
-Repeat the account import from the final snapshot. It blocks each local account whose source account became restricted, ends its browser sessions and stops if the account is an administrator. It never unblocks an account. An administrator does that on the target.
+Repeat the account import from the final snapshot. It blocks each local account whose source account became restricted, ends its browser sessions and stops if the account is an administrator. It never unblocks an account. An administrator does that on the target. The summary counts an account as `kept restricted` when the snapshot calls it active but an earlier import restricted it, whether or not an administrator has unblocked it since.
+
+Several source instances can share one local account through `--existing`. If one of them restricts the account, it receives no new memberships, SSH keys or deploy keys from any of them. Its imported records keep their author.
 
 ### Accounts and credentials
 

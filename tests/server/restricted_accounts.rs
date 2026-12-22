@@ -29,12 +29,16 @@ impl Lab {
     }
 
     fn accounts(&self, rows: &[Value], existing: &str) -> Command {
+        self.accounts_of("ce-lab", rows, existing)
+    }
+
+    fn accounts_of(&self, instance: &str, rows: &[Value], existing: &str) -> Command {
         let source = self.rows("accounts.ndjson", rows);
         let mapping = self.root.join("existing.tsv");
         fs::write(&mapping, existing).unwrap();
         let mut command = self.db.forge();
         command
-            .args(["import-accounts", "--source-instance", "ce-lab", "--source"])
+            .args(["import-accounts", "--source-instance", instance, "--source"])
             .arg(source)
             .arg("--existing")
             .arg(mapping);
@@ -49,6 +53,14 @@ impl Lab {
             .args(["--source-project", "8", "--source"])
             .arg(source);
         result
+    }
+
+    fn ssh_keys(&self, instance: &str, keys: &[Value]) -> Command {
+        let mut command = self.db.forge();
+        command
+            .args(["import-ssh-keys", "--source-instance", instance, "--source"])
+            .arg(self.rows("keys.ndjson", keys));
+        command
     }
 
     /// Import a group tree without members for `owner`.
@@ -89,6 +101,45 @@ fn account(id: i64, username: &str, state: &str, user_type: i64) -> Value {
         "external": false, "verified_primary_email": format!("user{id}@example.test"),
         "profile": {"bio": "Private note"},
     })
+}
+
+struct PublicKey {
+    text: String,
+    fingerprint: String,
+}
+
+impl PublicKey {
+    fn generate(root: &Path, name: &str) -> Self {
+        let key = root.join(name);
+        checked(
+            Command::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-C", "", "-f"])
+                .arg(&key),
+        );
+        let print = text(checked(Command::new("ssh-keygen").args(["-lf"]).arg(&key)));
+        let fingerprint = print.split_whitespace().nth(1).unwrap();
+        Self {
+            text: text(fs::read(key.with_extension("pub")).unwrap()),
+            fingerprint: fingerprint.trim_start_matches("SHA256:").to_owned(),
+        }
+    }
+
+    /// The key as an exported personal key of a source user.
+    fn ssh(&self, id: i64, user: i64) -> Value {
+        json!({
+            "id": id, "user_id": user, "state": "active", "title": "Laptop", "key": self.text,
+            "fingerprint_sha256": self.fingerprint, "usage_type": 1, "created_at": TIME,
+            "expires_at": "2999-01-01T00:00:00Z", "isolated_organization": false,
+        })
+    }
+}
+
+/// Run a command that must succeed and return its summary.
+fn summary(command: &mut Command) -> String {
+    let output = command.output().unwrap();
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{message}");
+    message
 }
 
 /// Run a command that must fail and return its message.
@@ -188,35 +239,15 @@ fn restricted_authors_keep_their_history_without_access() {
     }
 
     // Keys do not reach a restricted account.
-    let key = root.join("key");
-    checked(
-        Command::new("ssh-keygen")
-            .args(["-q", "-t", "ed25519", "-N", "", "-C", "", "-f"])
-            .arg(&key),
-    );
-    let public = fs::read_to_string(key.with_extension("pub")).unwrap();
-    let print = text(checked(Command::new("ssh-keygen").args(["-lf"]).arg(&key)));
-    let fingerprint = print
-        .split_whitespace()
-        .nth(1)
-        .unwrap()
-        .trim_start_matches("SHA256:");
-    let ssh = json!({
-        "id": 1, "user_id": 8, "state": "active", "title": "Laptop", "key": public.trim(),
-        "fingerprint_sha256": fingerprint, "usage_type": 1, "created_at": TIME,
-        "expires_at": "2999-01-01T00:00:00Z", "isolated_organization": false,
-    });
+    let key = PublicKey::generate(root, "key");
+    let ssh = key.ssh(1, 8);
     let deploy = json!({
-        "id": 2, "project_id": 8, "user_id": 8, "title": "Deploy", "key": public.trim(),
-        "fingerprint_sha256": fingerprint, "created_at": TIME, "last_used_at": null,
+        "id": 2, "project_id": 8, "user_id": 8, "title": "Deploy", "key": key.text,
+        "fingerprint_sha256": key.fingerprint, "created_at": TIME, "last_used_at": null,
         "expires_at": null, "can_push": true,
     });
-    let mut command = lab.db.forge();
-    command
-        .args(["import-ssh-keys", "--source-instance", "ce-lab", "--source"])
-        .arg(lab.rows("keys.ndjson", &[ssh]));
     let message = "source account 8 is restricted and cannot own credentials";
-    assert!(refused(&mut command).contains(message));
+    assert!(refused(&mut lab.ssh_keys("ce-lab", &[ssh])).contains(message));
     assert_eq!(lab.sql("SELECT count(*) FROM ssh_keys"), "0");
 
     // An account blocked before the cutover loses its access and does not get it back.
@@ -276,6 +307,84 @@ fn account_replays_respect_local_decisions() {
     let message = refused(&mut lab.accounts(&[account(7, "sam", "blocked", 0)], ""));
     assert!(message.contains("is an administrator"), "{message}");
     assert_eq!(lab.blocked(), "local,security-bot");
+
+    // A replay neither reverts a local unblock nor reports the account as blocked.
+    lab.sql("UPDATE accounts SET instance_admin=false WHERE username='sam'");
+    let message = summary(&mut lab.accounts(&[account(7, "sam", "blocked", 0)], ""));
+    assert!(
+        message.contains("1 newly blocked, 0 kept restricted."),
+        "{message}"
+    );
+    assert_eq!(lab.blocked(), "local,sam,security-bot");
+    lab.sql("UPDATE accounts SET blocked=false WHERE username='sam'");
+    let snapshot = [active];
+    for _ in 0..2 {
+        let message = summary(&mut lab.accounts(&snapshot, ""));
+        assert!(
+            message.contains("0 newly blocked, 1 kept restricted."),
+            "{message}"
+        );
+        assert_eq!(lab.blocked(), "local,security-bot");
+    }
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git, ssh-keygen and curl"]
+fn a_restriction_applies_to_every_source_of_a_shared_account() {
+    let temp = tempfile::Builder::new().prefix("gc-").tempdir().unwrap();
+    let root = temp.path();
+    let lab = Lab::start(root);
+    let token = text(checked(lab.db.forge().args(["create-user", "owner"])));
+    let (_app, base) = serve(lab.db.forge(), root);
+    let owner = GitAccount::with_token(root, &base, "owner", &token);
+    let owner = Api::new(&base, &owner);
+    let project = owner.post("/api/v4/projects", json!({"name": "history"}));
+    let issue = format!("/api/v4/projects/{}/issues/18", project["id"]);
+
+    // Two source instances share one local account.
+    checked(&mut lab.accounts(&[account(7, "sam", "active", 0)], ""));
+    let second = || lab.accounts_of("ce-two", &[account(70, "samuel", "active", 0)], "70\tsam\n");
+    let users = root.join("users.tsv");
+    fs::write(&users, checked(&mut second())).unwrap();
+    let keys =
+        [(1, "old"), (2, "new")].map(|(id, name)| PublicKey::generate(root, name).ssh(id, 70));
+    checked(&mut lab.ssh_keys("ce-two", &keys[..1]));
+
+    // The first one restricts it, and an administrator unblocks it on the target.
+    checked(&mut lab.accounts(&[account(7, "sam", "blocked", 0)], ""));
+    lab.sql("UPDATE accounts SET blocked=false WHERE username='sam'");
+    let imported = lab.sql("SELECT count(*) FROM ssh_keys");
+
+    let member = json!({
+        "id": 400, "source_type": "Project", "source_id": 8, "user_id": 70, "access_level": 40,
+    });
+    let members = lab.rows("members.ndjson", &[member]);
+    let issues = lab.rows(
+        "issues.ndjson",
+        &[json!({
+            "id": 70, "iid": 18, "project_id": 8, "author_id": 70, "title": "Old report",
+            "description": "text", "confidential": false, "state": "opened",
+            "created_at": TIME, "updated_at": TIME, "notes": [],
+        })],
+    );
+    for _ in 0..2 {
+        assert_eq!(checked(&mut second()), b"70\tsam\n");
+        for (command, source) in [
+            ("import-project-members", &members),
+            ("import-issues", &issues),
+        ] {
+            checked(lab.relation(command, source).arg("--users").arg(&users));
+        }
+        checked(&mut lab.ssh_keys("ce-two", &keys[..1]));
+        let refusal = refused(&mut lab.ssh_keys("ce-two", &keys));
+        let message = "source account 70 is restricted and cannot own credentials";
+        assert!(refusal.contains(message), "{refusal}");
+
+        let grants = "SELECT count(*) FROM members WHERE username='sam'";
+        assert_eq!(lab.sql(grants), "0");
+        assert_eq!(lab.sql("SELECT count(*) FROM ssh_keys"), imported);
+        assert_eq!(owner.get(&issue)["author"]["username"], "sam");
+    }
 }
 
 #[test]

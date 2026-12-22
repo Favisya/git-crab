@@ -384,28 +384,28 @@ pub(crate) async fn attribution_only_ids(
 }
 
 /// The local account of a source user whose credentials are about to be imported.
+/// A restriction from any source instance applies, as it does to memberships.
 pub(crate) async fn credential_owner(
     connection: &mut PgConnection,
     source_instance: &str,
     source_user: i64,
 ) -> Result<Option<String>> {
-    let account: Option<(String, bool)> = sqlx::query_as(
-        "SELECT username,restricted FROM gitlab_account_imports
+    lock(connection).await?;
+    let account: Option<String> = sqlx::query_scalar(
+        "SELECT username FROM gitlab_account_imports
          WHERE source_instance=$1 AND source_user=$2 FOR SHARE",
     )
     .bind(source_instance)
     .bind(source_user)
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    account
-        .map(|(username, restricted)| {
-            ensure!(
-                !restricted,
-                "source account {source_user} is restricted and cannot own credentials"
-            );
-            Ok(username)
-        })
-        .transpose()
+    if let Some(username) = &account {
+        ensure!(
+            !attribution_only(connection, username).await?,
+            "source account {source_user} is restricted and cannot own credentials"
+        );
+    }
+    Ok(account)
 }
 
 fn load(path: &Path) -> Result<BTreeMap<i64, ExportedAccount>> {
@@ -455,7 +455,7 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     let mut output = String::new();
     let mut unnamed = Vec::new();
     let (mut created, mut associated, mut previous, mut restricted) = (0, 0, 0, 0);
-    let (mut newly_blocked, mut kept_blocked) = (0, 0);
+    let (mut newly_blocked, mut kept_restricted) = (0, 0);
     for (id, account) in rows {
         let active = account.active_human();
         restricted += usize::from(!active);
@@ -478,8 +478,9 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
                     account.require_matching_external(&mut tx, &prior).await?;
                     previous += 1;
                 }
-                // Giving access back is a decision for the target administrator.
-                (true, true) => kept_blocked += 1,
+                // Giving access back is a decision for the target administrator, who may have
+                // unblocked the account already.
+                (true, true) => kept_restricted += 1,
                 (false, false) => {
                     restrict(&mut tx, &options, id, &prior).await?;
                     newly_blocked += 1;
@@ -530,7 +531,7 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     print!("{output}");
     eprintln!(
         "Accounts: {created} provisioned, {associated} associated, {previous} previously imported, \
-         {restricted} restricted, {newly_blocked} newly blocked, {kept_blocked} kept blocked."
+         {restricted} restricted, {newly_blocked} newly blocked, {kept_restricted} kept restricted."
     );
     if !unnamed.is_empty() {
         eprintln!(
