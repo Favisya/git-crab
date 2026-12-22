@@ -781,7 +781,7 @@ async fn run() -> Result<()> {
                 .route("/assets/login/{name}", get(sessions::asset))
                 .route(
                     "/users/passkeys/sign_in",
-                    post(sessions::passkeys::authenticate).get(sessions::passkeys::login_redirect),
+                    post(sessions::passkeys::authenticate).get(sessions::passkeys::login_page),
                 )
                 .route("/-/profile/passkeys/new", get(sessions::passkeys::enroll))
                 .route("/-/profile/passkeys", post(sessions::passkeys::create))
