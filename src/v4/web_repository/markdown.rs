@@ -19,7 +19,7 @@ use url::{ParseError, Position, Url, form_urlencoded};
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
 // A deep path would otherwise turn a small file of short links into a huge page.
 const RESOLVED_LINKS_LIMIT: usize = 8 * 1024 * 1024;
-/// Stands in for the text of a heading that has no characters for a slug.
+/// Stands in for the text of a heading that has no letters or digits.
 const EMPTY_SLUG: &str = "heading";
 
 pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
@@ -232,8 +232,9 @@ impl Headings {
         let mut base = REJECTED
             .replace_all(&text.to_lowercase(), "")
             .replace(' ', "-");
-        if base.is_empty() {
-            base.push_str(EMPTY_SLUG);
+        // An emoji can leave an invisible variation selector behind.
+        if !base.contains(char::is_alphanumeric) {
+            base = EMPTY_SLUG.to_owned();
         }
         let mut slug = base.clone();
         while self.used.contains_key(&slug) {
@@ -419,7 +420,8 @@ mod tests {
             ("!?", "heading"),
             ("🚀", "heading-1"),
             ("🚀", "heading-2"),
-            ("Heading", "heading-3"),
+            ("\u{2764}\u{fe0f}", "heading-3"),
+            ("Heading", "heading-4"),
             ("Heading 1", "heading-1-1"),
         ] {
             assert_eq!(headings.slug(text), slug, "{text}");
