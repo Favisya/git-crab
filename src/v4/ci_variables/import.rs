@@ -84,12 +84,13 @@ pub(crate) fn validate_source_instance(source_instance: &str) -> Result<()> {
 }
 
 pub async fn run(db: &PgPool, options: Options) -> Result<()> {
+    import_from(db, options, std::io::stdin()).await
+}
+
+pub(crate) async fn import_from(db: &PgPool, options: Options, reader: impl Read) -> Result<()> {
     validate_source_instance(&options.source_instance)?;
     let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)?;
+    reader.take(LIMIT + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= LIMIT,
         "CI variable snapshot exceeds 8 MiB"

@@ -296,6 +296,7 @@ impl Command {
         let unless = |read_only: bool| if read_only { RequireCurrent } else { Migrate };
         match self {
             Self::ImportRepository(options) => unless(options.read_only()),
+            Self::RunMigration(options) => unless(options.verify_only),
             Self::ImportProtectedBranches(options) => unless(options.read_only()),
             Self::ImportForks(options) => unless(options.read_only()),
             Self::ImportMergeSettings(options) => unless(options.read_only()),
@@ -340,7 +341,6 @@ impl Command {
             | Self::ImportLabels(_)
             | Self::ImportMilestones(_)
             | Self::ImportIssues(_)
-            | Self::RunMigration(_)
             | Self::Serve { .. } => Migrate,
         }
     }
