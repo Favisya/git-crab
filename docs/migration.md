@@ -131,12 +131,43 @@ The command trusts the declared versions, times and counts. It verifies file siz
 
 Maintain one mapping per `(source_instance, source_type, source_id)`. Record the target ID from the API. For issues and merge requests, also record the source and target project IDs and IIDs. Keep current and previous paths, group ancestry, membership scopes, role levels and expiration dates. Give each source instance a distinct namespace root.
 
-1. Export accounts with [export-accounts.sql](../scripts/export-accounts.sql). Use `import-accounts --source-instance ce-lab` with the resulting NDJSON. Map known accounts with `--existing`. Prepare `users.tsv` with one numeric source user ID and one existing GitCrab username per row, separated by a tab.
+1. Export accounts with [export-accounts.sql](../scripts/export-accounts.sql). Use `import-accounts --source-instance ce-lab` with the resulting NDJSON. Map known accounts with `--existing`. Check how it treats [restricted accounts](#restricted-accounts). Prepare `users.tsv` with one numeric source user ID and one existing GitCrab username per row, separated by a tab.
 2. Choose a local owner. Use `import-groups` with the extracted `tree/groups` directory, `--source-root` and `--users`. Import the repositories, then apply direct project roles with `import-project-members`. Check [membership behavior](../tests/import_members.py) after an interrupted import, a replay and a local revocation.
 3. Use [export-project-identities.sql](../scripts/export-project-identities.sql) and `prepare-export-relation` to recover IDs missing from portable exports of labels, milestones, issues and merge requests. Require an unambiguous match from the same snapshot. Import dependencies before references. Use `audit-project-export` to compare counts with surviving import records. List missing and unsupported objects separately. Before switching, run the [strict check](#check-that-nothing-was-lost).
 4. Verify old and new URLs and Git refs after any transfer through `PUT /api/v4/projects/:id/transfer`. Check group redirects separately. Numeric IDs can already belong to unrelated target projects. Update clients to use the map unless you preserve the source IDs.
 
+### Restricted accounts
+
+`import-accounts` keeps the authors of old issues, comments and pipelines without giving them access.
+
+| Account in the snapshot | Result on the target |
+| --- | --- |
+| Active user | New account without credentials |
+| Active user listed in `--existing` | The named local account |
+| Active external user | As above, with the external flag |
+| Blocked, banned or deactivated user, bot, service account or the ghost user | Blocked account with a display name only |
+| Restricted account whose name GitCrab does not accept, such as `GitLab-Security-Bot` | Reported by ID and left out |
+| Restricted account with the name of a local account | The import stops |
+
+List a restricted author in `--existing` to choose another name. The import creates that name as a blocked account or uses a local account that is already blocked. It refuses an active one. Accounts are matched by source instance and ID, never by email.
+
+The printed mapping contains restricted authors, so the same `users.tsv` works for issues and merge requests. The member and key importers leave them out. Transfer personal projects of restricted users before the freeze, because `run-migration` refuses such an owner.
+
+Repeat the account import from the final snapshot. It blocks each local account whose source account became restricted, ends its browser sessions and stops if the account is an administrator. It never unblocks an account. An administrator does that on the target.
+
 ### Accounts and credentials
+
+Passwords, second factors and tokens stay on the source. Go through this list for the rehearsal and repeat it after the cutover and after each restore. Record names, counts and results only.
+
+| Credential | Action | Must work | Must fail |
+| --- | --- | --- | --- |
+| Password and MFA | Send each active user through a new password and a new second factor | Sign-in with both factors | Sign-in as a restricted author, sign-in without the second factor |
+| SSH keys | Import the public keys and compare usage and expiry | Fetch with a valid key | Expired, signing-only and revoked keys, any key of a restricted author |
+| Personal access tokens | Reissue with the same scopes and an expiry date | A call within the scope | A write with a read-only token, the old token |
+| OAuth applications | Register again and replace the client ID and secret | A new consent | The old secret, a revoked grant |
+| Deploy keys and tokens | Import the keys and issue new tokens | A fetch from the project | A push with a read-only key, another private project |
+| Runners | Register again and remove the old registration | A job with matching tags | The old runner token |
+
 
 - Export public SSH keys with [export-account-ssh-keys.sql](../scripts/export-account-ssh-keys.sql). Pass `-v username=alice` to both account and key export scripts to restrict the sample. Use `import-ssh-keys` with the same `--source-instance`. Compare owner, fingerprint, creation time, use and expiration. Verify that a [valid authentication key](../tests/import_ssh_keys.py) reads the expected refs and that signing-only, expired and revoked keys cannot authenticate. Repeat after restore.
 - Reissue personal access tokens on the target. CE and GitCrab use different stored token representations. Test `api`, `read_api`, `read_repository` and `write_repository` over REST and Git HTTP as the same user. Check denied writes, expired credentials, revocations and access to unrelated private projects.

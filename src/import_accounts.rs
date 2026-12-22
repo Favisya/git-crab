@@ -1,4 +1,4 @@
-use crate::{access, import_export, sessions};
+use crate::{access, import_export, sessions, v4::admin_accounts};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -225,7 +225,9 @@ impl ExportedAccount {
         Ok(())
     }
 
+    /// Create the local account without credentials. A restricted account keeps only its name.
     async fn provision(&self, connection: &mut PgConnection, username: &str) -> Result<()> {
+        let restricted = !self.active_human();
         let name = self
             .name
             .as_deref()
@@ -236,13 +238,17 @@ impl ExportedAccount {
             "invalid display name in source account {}",
             self.id
         );
-        let email = self.verified_primary_email.as_deref();
+        let email = self
+            .verified_primary_email
+            .as_deref()
+            .filter(|_| !restricted);
         ensure!(
             email.is_none_or(sessions::valid_email),
             "invalid verified address in source account {}",
             self.id
         );
-        if let Some(profile) = &self.profile {
+        let profile = self.profile.as_ref().filter(|_| !restricted);
+        if let Some(profile) = profile {
             profile.validate(self.id)?;
         }
         if let Some(email) = email {
@@ -253,8 +259,8 @@ impl ExportedAccount {
         .map_err(|error| anyhow::anyhow!(error.1))?;
         let (_, digest) = access::random_credential("unissued_");
         let inserted = sqlx::query(
-            "INSERT INTO accounts(username, display_name, primary_email, token_digest, profile_details, external)
-             SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS (
+            "INSERT INTO accounts(username, display_name, primary_email, token_digest, profile_details, external, blocked)
+             SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (
                 SELECT FROM account_registrations WHERE username=$1 OR lower(email)=lower($3)
              ) ON CONFLICT DO NOTHING",
         )
@@ -262,8 +268,9 @@ impl ExportedAccount {
         .bind(name)
         .bind(email)
         .bind(digest.as_slice())
-        .bind(self.profile.as_ref().map(Json))
+        .bind(profile.map(Json))
         .bind(self.external)
+        .bind(restricted)
         .execute(connection)
         .await?;
         ensure!(
@@ -273,6 +280,100 @@ impl ExportedAccount {
         );
         Ok(())
     }
+
+    /// Use the local account that the operator chose for this author, or create it.
+    async fn attribute(
+        &self,
+        connection: &mut PgConnection,
+        username: &str,
+        requested: bool,
+    ) -> Result<()> {
+        let local = if requested {
+            blocked(connection, username).await?
+        } else {
+            None
+        };
+        ensure!(
+            local != Some(false),
+            "restricted source account {} is mapped to an active local user; \
+             block that user or choose a new name",
+            self.id
+        );
+        if local.is_none() {
+            self.provision(connection, username).await?;
+        }
+        Ok(())
+    }
+}
+
+async fn blocked(connection: &mut PgConnection, username: &str) -> Result<Option<bool>> {
+    Ok(
+        sqlx::query_scalar("SELECT blocked FROM accounts WHERE username=$1 FOR NO KEY UPDATE")
+            .bind(username)
+            .fetch_optional(connection)
+            .await?,
+    )
+}
+
+/// Block an account that the source restricted after its first import.
+async fn restrict(
+    connection: &mut PgConnection,
+    options: &Options,
+    id: i64,
+    username: &str,
+) -> Result<()> {
+    let admin: bool = sqlx::query_scalar(
+        "SELECT instance_admin FROM accounts WHERE username=$1 FOR NO KEY UPDATE",
+    )
+    .bind(username)
+    .fetch_one(&mut *connection)
+    .await?;
+    ensure!(
+        !admin,
+        "source account {id} is restricted now, but its local account is an administrator"
+    );
+    admin_accounts::suspend(connection, username).await?;
+    sqlx::query(
+        "UPDATE gitlab_account_imports SET restricted=true WHERE source_instance=$1 AND source_user=$2",
+    )
+    .bind(&options.source_instance)
+    .bind(id)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Serialize account imports with the imports that turn a mapping into access.
+pub(crate) async fn lock(connection: &mut PgConnection) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('forge-import-accounts',0))")
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// The local account of a source user whose credentials are about to be imported.
+pub(crate) async fn credential_owner(
+    connection: &mut PgConnection,
+    source_instance: &str,
+    source_user: i64,
+) -> Result<Option<String>> {
+    let account: Option<(String, bool)> = sqlx::query_as(
+        "SELECT username,restricted FROM gitlab_account_imports
+         WHERE source_instance=$1 AND source_user=$2 FOR SHARE",
+    )
+    .bind(source_instance)
+    .bind(source_user)
+    .fetch_optional(connection)
+    .await?;
+    account
+        .map(|(username, restricted)| {
+            ensure!(
+                !restricted,
+                "source account {source_user} is restricted and cannot own credentials"
+            );
+            Ok(username)
+        })
+        .transpose()
 }
 
 fn load(path: &Path) -> Result<BTreeMap<i64, ExportedAccount>> {
@@ -318,47 +419,77 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
         "explicit mapping references an account absent from the snapshot"
     );
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('forge-import-accounts',0))")
-        .execute(&mut *tx)
-        .await?;
+    lock(&mut tx).await?;
     let mut output = String::new();
+    let mut unnamed = Vec::new();
     let (mut created, mut associated, mut previous, mut restricted) = (0, 0, 0, 0);
+    let (mut newly_blocked, mut kept_blocked) = (0, 0);
     for (id, account) in rows {
-        if !account.active_human() {
-            restricted += 1;
-            continue;
-        }
-        let prior: Option<String> = sqlx::query_scalar(
-            "SELECT username FROM gitlab_account_imports WHERE source_instance=$1 AND source_user=$2",
+        let active = account.active_human();
+        restricted += usize::from(!active);
+        let prior: Option<(String, bool)> = sqlx::query_as(
+            "SELECT username,restricted FROM gitlab_account_imports
+             WHERE source_instance=$1 AND source_user=$2 FOR UPDATE",
         )
-        .bind(&options.source_instance).bind(id).fetch_optional(&mut *tx).await?;
+        .bind(&options.source_instance)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let requested = mappings.get(&id);
-        let username = if let Some(prior) = prior {
+        let username = if let Some((prior, was_restricted)) = prior {
             ensure!(
                 requested.is_none_or(|name| *name == prior),
                 "cannot reassign source account {id}"
             );
-            account.require_matching_external(&mut tx, &prior).await?;
-            previous += 1;
+            match (active, was_restricted) {
+                (true, false) => {
+                    account.require_matching_external(&mut tx, &prior).await?;
+                    previous += 1;
+                }
+                // Giving access back is a decision for the target administrator.
+                (true, true) => kept_blocked += 1,
+                (false, false) => {
+                    restrict(&mut tx, &options, id, &prior).await?;
+                    newly_blocked += 1;
+                }
+                (false, true) => {}
+            }
             prior
         } else {
-            let target = requested
-                .or(account.username.as_ref())
-                .with_context(|| format!("source account {id} has no username"))?;
+            let name = requested.or(account.username.as_ref());
+            // CE has system accounts whose names GitCrab does not accept. Most of them wrote nothing.
+            if !active && requested.is_none() && !name.is_some_and(|name| access::valid_name(name))
+            {
+                unnamed.push(id.to_string());
+                continue;
+            }
+            let target = name.with_context(|| format!("source account {id} has no username"))?;
             ensure!(
                 access::valid_name(target),
                 "source account {id} requires an explicit local username mapping"
             );
-            if requested.is_some() {
+            if !active {
+                account
+                    .attribute(&mut tx, target, requested.is_some())
+                    .await?;
+            } else if requested.is_some() {
                 account.require_matching_external(&mut tx, target).await?;
                 associated += 1;
             } else {
                 account.provision(&mut tx, target).await?;
                 created += 1;
             }
-            sqlx::query("INSERT INTO gitlab_account_imports(source_instance,source_user,username) VALUES ($1,$2,$3)")
-                .bind(&options.source_instance).bind(id).bind(target).execute(&mut *tx).await
-                .with_context(|| format!("record mapping for source account {id}"))?;
+            sqlx::query(
+                "INSERT INTO gitlab_account_imports(source_instance,source_user,username,restricted)
+                 VALUES ($1,$2,$3,$4)",
+            )
+            .bind(&options.source_instance)
+            .bind(id)
+            .bind(target)
+            .bind(!active)
+            .execute(&mut *tx)
+            .await
+            .with_context(|| format!("record mapping for source account {id}"))?;
             target.to_owned()
         };
         writeln!(&mut output, "{id}\t{username}").expect("writing to String cannot fail");
@@ -366,7 +497,14 @@ pub async fn run(db: &PgPool, options: Options) -> Result<()> {
     tx.commit().await?;
     print!("{output}");
     eprintln!(
-        "Accounts: {created} provisioned, {associated} associated, {previous} previously imported, {restricted} restricted."
+        "Accounts: {created} provisioned, {associated} associated, {previous} previously imported, \
+         {restricted} restricted, {newly_blocked} newly blocked, {kept_blocked} kept blocked."
     );
+    if !unnamed.is_empty() {
+        eprintln!(
+            "Restricted accounts without a usable name: {}. Map the authors among them with --existing.",
+            unnamed.join(", ")
+        );
+    }
     Ok(())
 }

@@ -1,4 +1,4 @@
-use crate::{import_export, ssh_keys};
+use crate::{import_accounts, import_export, ssh_keys};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use clap::Args;
@@ -217,15 +217,9 @@ async fn import_grant(
         let changed = key.title != receipt.title || key.expires_at != receipt.expires_at;
         (key, changed)
     } else {
-        let username: String = sqlx::query_scalar(
-            "SELECT username FROM gitlab_account_imports
-             WHERE source_instance=$1 AND source_user=$2 FOR KEY SHARE",
-        )
-        .bind(instance)
-        .bind(grant.user_id)
-        .fetch_optional(&mut *db)
-        .await?
-        .with_context(|| format!("import account {} before deploy key {id}", grant.user_id))?;
+        let username = import_accounts::credential_owner(db, instance, grant.user_id)
+            .await?
+            .with_context(|| format!("import account {} before deploy key {id}", grant.user_id))?;
         let key: LocalKey = sqlx::query_as(
             "INSERT INTO ssh_keys(id,username,title,fingerprint,public_key,created_at,last_used_at,expires_at,usage_type,deploy)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,'auth',true)

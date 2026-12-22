@@ -1030,6 +1030,11 @@ fn skipped_group_members_need_individual_decisions_on_every_run() {
                 snapshot.join("groups/2/3/members.ndjson"),
                 &[member(9, 99, 30), member(10, 20, 10)],
             );
+            // The first member is an author whom the source has blocked.
+            let accounts = snapshot.join("accounts.ndjson");
+            let blocked = json!({"id": 99, "username": "gone", "state": "blocked"});
+            let rows = fs::read_to_string(&accounts).unwrap() + &format!("{blocked}\n");
+            fs::write(accounts, rows).unwrap();
         },
         |inventory| {
             for project in inventory {

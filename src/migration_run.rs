@@ -295,7 +295,7 @@ impl Run<'_> {
         let check = grants::Check {
             db: self.db,
             source: self.source,
-            users: &self.account_map().await?,
+            users: &self.access_map().await?,
             group_owner: self.group_owner,
         };
         self.group_findings = check
@@ -434,14 +434,15 @@ impl Run<'_> {
             command = command.option("--existing", existing.path);
         }
         run_import(self.db, command.parse()?).await?;
-        let accounts = self.account_map().await?;
+        // A restricted author cannot own a namespace.
+        let accounts = self.access_map().await?;
         for row in self.source.namespaces.values() {
             let Some(owner) = row.owner_id else { continue };
             let local = accounts.get(&owner);
             ensure!(
                 local.is_some() && local == row.target_path.as_ref(),
-                "the personal namespace of source user {owner} is not mapped to that user's account; \
-                 set its target_path in the inventory"
+                "the personal namespace of source user {owner} is not mapped to that user's active account; \
+                 set its target_path in the inventory or transfer its projects before the freeze"
             );
         }
         Ok(())
@@ -591,19 +592,32 @@ impl Run<'_> {
         steps::owner(self.source, project, self.group_owner)
     }
 
-    async fn account_map(&self) -> Result<BTreeMap<i64, String>> {
-        let rows: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT source_user,username FROM gitlab_account_imports
+    async fn imported_accounts(&self) -> Result<Vec<(i64, String, bool)>> {
+        Ok(sqlx::query_as(
+            "SELECT source_user,username,restricted FROM gitlab_account_imports
              WHERE source_instance=$1 ORDER BY source_user",
         )
         .bind(&self.source.instance)
         .fetch_all(self.db)
-        .await?;
-        Ok(rows.into_iter().collect())
+        .await?)
     }
 
+    /// Accounts that may receive access.
+    async fn access_map(&self) -> Result<BTreeMap<i64, String>> {
+        let accounts = self.imported_accounts().await?.into_iter();
+        Ok(accounts
+            .filter(|(_, _, restricted)| !restricted)
+            .map(|(id, username, _)| (id, username))
+            .collect())
+    }
+
+    /// All authors. The importers that grant access leave the restricted ones out.
     async fn users(&self) -> Result<PathBuf> {
-        self.write_map("users.tsv", self.account_map().await?.into_iter())
+        let accounts = self.imported_accounts().await?.into_iter();
+        self.write_map(
+            "users.tsv",
+            accounts.map(|(id, username, _)| (id, username)),
+        )
     }
 
     fn project_map(&self) -> Result<PathBuf> {
