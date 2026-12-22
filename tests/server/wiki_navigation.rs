@@ -1,8 +1,10 @@
 use super::{
-    Api, GitAccount, Postgres, checked, header_value, request, request_with_headers, serve,
+    Api, GitAccount, Postgres, checked, header_value, request, request_bytes, request_with_headers,
+    serve,
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
+use url::Url;
 
 fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
     let (_, tail) = text
@@ -32,6 +34,11 @@ fn sort_link(list: &str) -> &str {
     between(button, r#"href=""#, "\"")
 }
 
+/// A data attribute of the wiki application.
+fn attribute(html: &str, name: &str) -> String {
+    between(html, &format!(r#" data-{name}=""#), "\"").replace("&amp;", "&")
+}
+
 /// The page description that the wiki application receives, or None for any other page.
 fn article(html: &str) -> Option<Value> {
     let (_, tail) = html.split_once(r#" data-page-info=""#)?;
@@ -58,8 +65,8 @@ impl Browser<'_> {
         let mut all = vec!["--header", &self.api.user.basic];
         all.extend(options);
         let file = self.root.join("response-headers");
-        let (status, headers, body) = request_with_headers(self.api.base, path, &all, &file);
-        assert_eq!(status, expected, "{path}: {body}");
+        let (status, headers, _) = request_with_headers(self.api.base, path, &all, &file);
+        assert_eq!(status, expected, "unexpected redirect status");
         header_value(&headers, "location").unwrap().to_owned()
     }
 
@@ -69,6 +76,30 @@ impl Browser<'_> {
             && article(&html).is_some_and(|info| {
                 info["slug"] == slug && info["content"] == format!("Text of {slug}")
             })
+    }
+
+    /// Attaches a file through the wiki API and returns its path in the wiki and its Markdown.
+    fn attach(&self, pages: &str, name: &str, bytes: &[u8]) -> (String, String) {
+        let file = self.root.join(name);
+        fs::write(&file, bytes).unwrap();
+        let form = format!("file=@{}", file.display());
+        let options = ["--header", &self.api.user.private, "--form", &form];
+        let (status, body) = request(self.api.base, &format!("{pages}/attachments"), &options);
+        assert_eq!(status, 201, "unexpected upload status");
+        let saved: Value = serde_json::from_str(&body).unwrap();
+        (
+            saved["file_path"].as_str().unwrap().to_owned(),
+            saved["link"]["markdown"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    /// The bytes behind a link that a browser follows from `page`, or None if it leads nowhere.
+    fn follow(&self, page: &str, link: &str) -> Option<Vec<u8>> {
+        let target = Url::parse(self.api.base).unwrap().join(page).unwrap();
+        let target = target.join(link).unwrap();
+        let options = ["--header", &self.api.user.basic];
+        let (status, bytes) = request_bytes(self.api.base, target.path(), &options);
+        (status == 200).then_some(bytes)
     }
 }
 
@@ -147,6 +178,9 @@ fn every_listed_wiki_page_opens_when_its_slug_matches_a_route() {
         "templates/history",
         "uploads/notes",
         "<b>/history",
+        "A#B/history",
+        "A%23B/history",
+        "C?D/edit",
         &upload,
     ] {
         let saved = api.post(
@@ -173,10 +207,11 @@ fn every_listed_wiki_page_opens_when_its_slug_matches_a_route() {
 
     let list = browser.open(&format!("{wiki}/pages"));
     let listed = rows(&list);
-    assert_eq!(listed.len(), 17);
+    assert_eq!(listed.len(), 20);
     let broken = listed
         .iter()
         .filter(|(slug, link)| !browser.shows(slug, link))
+        .map(|(slug, _)| slug)
         .collect::<Vec<_>>();
     assert!(broken.is_empty(), "links without their article: {broken:?}");
     let link = |slug: &str| {
@@ -190,15 +225,44 @@ fn every_listed_wiki_page_opens_when_its_slug_matches_a_route() {
     for page in sidebar.as_array().unwrap() {
         assert_eq!(page["path"], link(page["slug"].as_str().unwrap()));
     }
+    let special = ["<b>/history", "A#B/history", "A%23B/history", "C?D/edit"];
+    for slug in special {
+        browser.open(link(slug));
+    }
     let recent = api.get("/api/dashboard/recent");
     let recent = recent.as_array().unwrap();
-    assert!(!recent.is_empty());
-    for item in recent {
-        let (path, suffix) = (item["project_path"].as_str(), item["suffix"].as_str());
-        let visited = format!("/{}{}", path.unwrap(), suffix.unwrap());
-        if !visited.contains('<') {
-            assert!(listed.iter().any(|(_, link)| *link == visited), "{visited}");
-        }
+    let visited = recent
+        .iter()
+        .map(|item| {
+            let (path, suffix) = (item["project_path"].as_str(), item["suffix"].as_str());
+            format!("/{}{}", path.unwrap(), suffix.unwrap())
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        visited
+            .iter()
+            .all(|path| listed.iter().any(|(_, link)| link == path)),
+        "a recent item has another address than the list"
+    );
+    for (slug, path) in special.iter().rev().zip(&visited) {
+        assert!(browser.shows(slug, path), "{slug} opens another article");
+    }
+
+    // The query alias names an article. The view alias names a list or an action.
+    for (slug, query) in [
+        ("home", "wiki=home"),
+        ("pages", "wiki=pages"),
+        ("new", "wiki=new"),
+        ("Manual/history", "wiki=Manual%2Fhistory"),
+        ("A#B/history", "wiki=A%23B%2Fhistory"),
+    ] {
+        let target = browser.location(&format!("/owner/manual?{query}"), &[], 307);
+        assert_eq!(target, link(slug));
+        assert!(browser.shows(slug, &target), "{slug} opens another article");
+    }
+    for (view, route) in [("wiki-pages", "pages"), ("wiki-new", "new")] {
+        let target = browser.location(&format!("/owner/manual?view={view}"), &[], 307);
+        assert_eq!(target, format!("{wiki}/{route}"));
     }
 
     // Ordinary pages and the routes themselves keep their addresses.
@@ -266,10 +330,97 @@ fn every_listed_wiki_page_opens_when_its_slug_matches_a_route() {
     let mut denied = vec!["--header", reader.user.basic.as_str()];
     denied.extend(["--data-urlencode", "_method=delete"]);
     for address in [link("Manual"), directory] {
-        assert_eq!(request(&base, address, &denied).0, 404, "{address}");
+        assert_eq!(request(&base, address, &denied).0, 404);
     }
     assert!(browser.shows("pages", directory));
     let deleted = browser.location(directory, &["--data-urlencode", "_method=delete"], 303);
     assert_eq!(deleted, wiki);
     api.expect("GET", &format!("{pages}/pages"), None, 404);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn attachments_and_page_actions_keep_their_own_addresses() {
+    let temp = tempfile::Builder::new()
+        .prefix("forge-wiki-uploads-")
+        .tempdir()
+        .unwrap();
+    let root = temp.path();
+    let postgres = Postgres::start(root);
+    let (_app, base) = serve(postgres.forge(), root);
+    let owner = GitAccount::create(&postgres, root, &base, "owner");
+    let api = Api::new(&base, &owner);
+    let project = api.post("/api/v4/projects", json!({"name": "manual"}));
+    let pages = format!("/api/v4/projects/{}/wikis", project["id"]);
+    let wiki = "/owner/manual/-/wikis";
+    let browser = Browser { api, root };
+    let image = b"\x89PNG\r\n\x1a\nimage fixture";
+    let (_, notes) = browser.attach(&pages, "notes.txt", b"notes fixture");
+    let (_, picture) = browser.attach(&pages, "picture.png", image);
+    let (attached, _) = browser.attach(&pages, "history", b"history fixture");
+    let text = format!("{notes} {picture}");
+
+    let linked = |address: &str, html: &str| {
+        let html = html.replace("&amp;", "&");
+        let file = browser.follow(address, between(&html, r#"href=""#, "\""));
+        assert_eq!(file.as_deref(), Some(b"notes fixture".as_slice()));
+        let file = browser.follow(address, between(&html, r#"src=""#, "\""));
+        assert_eq!(file.as_deref(), Some(image.as_slice()));
+    };
+    for title in ["home", "pages", "Manual/history", "_sidebar"] {
+        api.post(&pages, json!({"title": title, "content": text}));
+    }
+    for address in ["home", ".page/pages", ".page/Manual/history"] {
+        let address = format!("{wiki}/{address}");
+        let current = browser.open(&address);
+        let sidebar = attribute(&current, "custom-sidebar-content").replace("&quot;", "\"");
+        linked(&address, &sidebar);
+        let slug = article(&current).unwrap()["slug"]
+            .as_str()
+            .unwrap()
+            .replace('/', "%2F");
+        api.put(&format!("{pages}/{slug}"), json!({"content": "Replaced"}));
+        let old = article(&current).unwrap()["last_commit_sha"].clone();
+        let old = format!("{address}?version_id={}", old.as_str().unwrap());
+        let historical = browser.open(&old);
+        for html in [current, historical] {
+            let content = attribute(&html, "content-api");
+            let content = api.get(&format!("{content}&render_html=true"));
+            linked(&address, content["content"].as_str().unwrap());
+        }
+        let content = api.get(&format!("{old}&render_html=true"));
+        linked(&address, content["content"].as_str().unwrap());
+        let preview = browser.api.expect(
+            "POST",
+            "/owner/manual/-/preview_markdown?target_type=Wiki",
+            Some(json!({"text": text})),
+            200,
+        );
+        let preview: Value = serde_json::from_str(&preview).unwrap();
+        linked(&address, preview["body"].as_str().unwrap());
+    }
+
+    // An article can have the directory of an attachment as its slug.
+    let (slug, _) = attached.rsplit_once('/').unwrap();
+    let content = format!("Text of {slug}");
+    api.post(&pages, json!({"title": slug, "content": content}));
+    let address = format!("{wiki}/{slug}");
+    assert!(browser.shows(slug, &address));
+    let history = attribute(&browser.open(&address), "history-url");
+    let table = browser.open(&history);
+    let version = between(&table, r#"data-label="Version"><a href=""#, "\"").replace("&amp;", "&");
+    assert!(browser.shows(slug, &version));
+    let diff = between(&table, r#"class="commit-content"><a title=""#, "</a>");
+    let diff = browser.open(between(diff, r#"href=""#, "\""));
+    assert!(diff.contains(&content));
+    let back = between(&diff, r#"data-testid="page-history-button""#, ">");
+    assert_eq!(between(back, r#"href=""#, "\""), history);
+    let action = |name: &str| format!("{}/{name}", history.strip_suffix("/history").unwrap());
+    assert_eq!(browser.open(&action("raw")), content);
+    assert_eq!(
+        browser.location(&action("edit"), &[], 307),
+        format!("{address}?edit=true")
+    );
+    let file = browser.follow(wiki, &format!("{wiki}/{attached}"));
+    assert_eq!(file.as_deref(), Some(b"history fixture".as_slice()));
 }

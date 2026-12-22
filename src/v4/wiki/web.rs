@@ -34,24 +34,32 @@ pub(in crate::v4) fn empty_state(
     )
 }
 
-pub(crate) fn path(app: &App, owner: &str, name: &str, slug: Option<&str>) -> WebResult<String> {
+fn encoded<'a>(
+    app: &App,
+    project: impl Iterator<Item = &'a str>,
+    slug: Option<&'a str>,
+) -> WebResult<String> {
     Ok(stock_shell::with_path(
         &app.origin,
-        owner
-            .split('/')
-            .chain([name, "-", "wikis"])
+        project
+            .chain(["-", "wikis"])
             .chain(slug.into_iter().flat_map(|s| s.split('/'))),
     )?
     .path()
     .to_owned())
 }
 
-// A page title cannot contain a segment with a leading dot, so no slug starts with this prefix.
+pub(crate) fn path(app: &App, owner: &str, name: &str, slug: Option<&str>) -> WebResult<String> {
+    encoded(app, owner.split('/').chain([name]), slug)
+}
+
+// A page title cannot contain a segment with a leading dot, so no slug starts with these prefixes.
 const ARTICLE: &str = ".page/";
+const ACTION: &str = ".action/";
 
 /// The path of an article below `/-/wikis/`. A title such as `pages` or `Manual/history` is valid,
 /// but its plain path belongs to a list or an action. The prefix always selects the article.
-pub(in crate::v4) fn article_reference(slug: &str) -> String {
+fn article_reference(slug: &str) -> String {
     let reserved = matches!(slug, "pages" | "templates" | "new" | "-/confluence")
         || ["/raw", "/edit", "/history", "/diff"]
             .iter()
@@ -64,8 +72,25 @@ pub(in crate::v4) fn article_reference(slug: &str) -> String {
     }
 }
 
-fn article_path(app: &App, owner: &str, name: &str, slug: &str) -> WebResult<String> {
+pub(crate) fn article_path(app: &App, owner: &str, name: &str, slug: &str) -> WebResult<String> {
     path(app, owner, name, Some(&article_reference(slug)))
+}
+
+/// The part of `article_path` that follows the project path.
+pub(in crate::v4) fn article_suffix(app: &App, slug: &str) -> WebResult<String> {
+    encoded(app, std::iter::empty(), Some(&article_reference(slug)))
+}
+
+/// The path of `history`, `diff`, `raw` or `edit` for an article. The article `uploads/<hash>`
+/// shares its plain action paths with attachments, so the prefix selects the action there.
+fn action_path(app: &App, owner: &str, name: &str, slug: &str, action: &str) -> WebResult<String> {
+    let plain = format!("{slug}/{action}");
+    let prefix = if attachments::is_path(&plain) {
+        ACTION
+    } else {
+        ""
+    };
+    path(app, owner, name, Some(&format!("{prefix}{plain}")))
 }
 
 fn body(page: &Page) -> &str {
@@ -79,9 +104,11 @@ fn body(page: &Page) -> &str {
     }
     &page.content
 }
-pub(super) fn rendered(page: &Page) -> String {
+
+/// Renders a page of the wiki at `base`, the path that attachment links start from.
+pub(super) fn rendered(page: &Page, base: &str) -> String {
     if page.format == "markdown" {
-        markdown::render(body(page))
+        markdown::render_wiki(body(page), base)
     } else {
         format!("<pre>{}</pre>", escape(body(page)))
     }
@@ -106,7 +133,7 @@ pub(in crate::v4) async fn preview(
     project: &str,
     text: &str,
 ) -> WebResult<Response> {
-    let (_, repo) = readable_repository(app, headers, project).await?;
+    let (project, repo) = readable_repository(app, headers, project).await?;
     if repo.permission < Permission::Write {
         return Err(missing());
     }
@@ -116,7 +143,8 @@ pub(in crate::v4) async fn preview(
         &repo.actor,
     )
     .await?;
-    Ok(markdown::preview(text)?.into_response())
+    let base = path(app, &project.owner, &project.name, None)?;
+    Ok(markdown::preview(text, Some(&base))?.into_response())
 }
 
 pub(crate) async fn autocomplete(
@@ -172,8 +200,10 @@ pub(crate) async fn show(
     }
     let base = path(app, owner, name, None)?;
     let article = slug.and_then(|s| s.strip_prefix(ARTICLE));
-    let action = slug.filter(|_| article.is_none());
-    let slug = article.or(slug);
+    let action = slug
+        .filter(|_| article.is_none())
+        .map(|s| s.strip_prefix(ACTION).unwrap_or(s));
+    let slug = article.or(action);
     let query = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
     let has = |param: &str, value: &str| {
         query
@@ -302,11 +332,13 @@ pub(crate) async fn show(
                 .ok_or_else(missing)?;
             type_id = revision.page.page_id.to_string();
             heading = title(&revision.page).to_owned();
-            let url = path(app, owner, name, Some(slug))?;
             let page_url = article_path(app, owner, name, slug)?;
+            let history_url = action_path(app, owner, name, slug, "history")?;
+            let diff_url = action_path(app, owner, name, slug, "diff")?;
             let header = history::Header {
-                url: &url,
                 page_url: &page_url,
+                history_url: &history_url,
+                diff_url: &diff_url,
                 base: &base,
                 http: &http,
                 ssh: &ssh,
@@ -340,9 +372,10 @@ pub(crate) async fn show(
                 ));
             }
             if has("render_html", "true") {
-                return Ok(
-                    Json(json!({"content":row.map(rendered).unwrap_or_default()})).into_response(),
-                );
+                return Ok(Json(
+                    json!({"content":row.map(|page| rendered(page, &base)).unwrap_or_default()}),
+                )
+                .into_response());
             }
             if row.is_none() && !has("view", "create") && !has("edit", "") {
                 if !can_write {
@@ -384,7 +417,7 @@ pub(crate) async fn show(
                 String::new()
             };
             let history_url = if persisted {
-                format!("{}/history", path(app, owner, name, Some(slug))?)
+                action_path(app, owner, name, slug, "history")?
             } else {
                 String::new()
             };
@@ -458,7 +491,11 @@ pub(crate) async fn show(
         format!(
             r#"<div class="wiki-overview js-wiki-overview layout-limited-width"><div id="js-wiki-sidebar" data-has-custom-sidebar="{}" data-custom-sidebar-content="{}" data-can-create="{can_write}" data-view-all-pages-path="{base}/pages" data-edit-sidebar-url="{base}/_sidebar?{edit_sidebar}"></div><div class="wiki-page-details">{content}</div></div>"#,
             sidebar.is_some(),
-            escape(&sidebar.as_ref().map(rendered).unwrap_or_default())
+            escape(
+                &sidebar
+                    .map(|page| rendered(&page, &base))
+                    .unwrap_or_default()
+            )
         )
     } else {
         content

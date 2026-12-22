@@ -2,7 +2,7 @@ use super::super::input::Input;
 use crate::{
     App,
     access::{WebResult, identify_v4, internal, missing},
-    v4::wiki::web::article_reference,
+    v4::wiki::web::article_suffix,
 };
 use axum::{
     Json,
@@ -141,7 +141,7 @@ pub(in crate::v4) async fn items(app: &App, actor: &str) -> WebResult<Vec<Recent
         .bind(actor).fetch_all(&app.db).await.map_err(internal)?;
     for item in items.iter_mut().filter(|i| matches!(i.kind, Kind::Wiki)) {
         if let Some(slug) = item.suffix.strip_prefix(WIKI) {
-            item.suffix = format!("{WIKI}{}", article_reference(slug));
+            item.suffix = article_suffix(app, slug)?;
         }
     }
     Ok(items)
