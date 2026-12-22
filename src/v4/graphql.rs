@@ -202,7 +202,7 @@ async fn execute_request(
         }
         BatchRequest::Batch(requests) => {
             // Execute in wire order so writes and following reads share the same session semantics.
-            let mut responses = Vec::with_capacity(requests.len());
+            let mut responses = Vec::new();
             for request in requests {
                 responses.push(schema.execute(request.data(data.clone())).await);
             }
