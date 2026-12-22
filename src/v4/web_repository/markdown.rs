@@ -1,19 +1,24 @@
 use crate::{
-    access::{WebResult, missing},
+    access::{WebResult, internal, missing},
     lfs::pointers::pointer,
     repository::Repo,
-    v4::files::lookup_blob,
+    v4::{archive::short_reference, files::lookup_blob},
+    web::escape,
 };
 use axum::{
     Json,
     http::header,
     response::{IntoResponse, Response},
 };
-use pulldown_cmark::{Event, Parser, Tag, TagEnd, html::push_html};
+use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd, html::push_html};
+use regex::Regex;
 use serde_json::json;
-use url::{ParseError, Url};
+use std::{collections::HashMap, sync::LazyLock};
+use url::{ParseError, Position, Url};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
+// A deep path would otherwise turn a small file of short links into a huge page.
+const RESOLVED_LINKS_LIMIT: usize = 8 * 1024 * 1024;
 
 pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
     crate::v4::issues::validate_text(text, 65536, false)?;
@@ -66,13 +71,19 @@ pub(super) async fn read_text(
     Ok(String::from_utf8(bytes).ok())
 }
 
-pub(super) async fn page(repo: &Repo, commit: &str, path: &str) -> WebResult<Response> {
+pub(super) async fn page(
+    repo: &Repo,
+    commit: &str,
+    path: &str,
+    project: i64,
+    links: &RepositoryLinks<'_>,
+) -> WebResult<Response> {
     let text = load(repo, commit, path).await?.ok_or_else(missing)?;
     // CE projects/blob/viewers/_markup supplies this wrapper for the blob
     // and repository README. Work-item descriptions own their own .md root.
     let html = format!(
         r#"<div class="file-content js-markup-content md">{}</div>"#,
-        render(&text)
+        render_document(&text, Some(project), None, Some(links))
     );
     Ok((
         [
@@ -93,9 +104,131 @@ fn safe_destination(value: &str) -> bool {
         return false;
     }
     match Url::parse(value) {
-        Ok(url) => matches!(url.scheme(), "http" | "https"),
+        Ok(url) => matches!(url.scheme(), "http" | "https" | "mailto"),
         Err(ParseError::RelativeUrlWithoutBase) => true,
         Err(_) => false,
+    }
+}
+
+/// Resolves relative links of a repository document to the revision it is shown at.
+pub(super) struct RepositoryLinks<'a> {
+    /// The document's URL if the repository root were the root of the site, so `..` stops there.
+    document: Url,
+    blob: String,
+    raw: String,
+    ref_type: Option<&'a str>,
+}
+
+impl<'a> RepositoryLinks<'a> {
+    pub(super) fn new(
+        repo: &Repo,
+        reference: &str,
+        ref_type: Option<&'a str>,
+        path: &str,
+    ) -> WebResult<Self> {
+        let project = repo
+            .project_url
+            .as_ref()
+            .ok_or_else(|| internal("missing repository URL"))?;
+        let root = |kind| -> WebResult<String> {
+            let mut url = project.clone();
+            url.path_segments_mut()
+                .map_err(|_| internal("invalid repository URL"))?
+                .extend(["-", kind])
+                .extend(short_reference(reference).split('/'));
+            Ok(url.path().to_owned())
+        };
+        let mut document = project.clone();
+        document
+            .path_segments_mut()
+            .map_err(|_| internal("invalid repository URL"))?
+            .clear()
+            .extend(path.split('/'));
+        Ok(Self {
+            document,
+            blob: root("blob")?,
+            raw: root("raw")?,
+            ref_type,
+        })
+    }
+
+    /// Directories also get a blob URL, which redirects to the tree.
+    fn resolve(&self, destination: &str, image: bool) -> Option<String> {
+        if destination.is_empty()
+            || destination.starts_with(['#', '?'])
+            || Url::parse(destination).is_ok()
+        {
+            return None;
+        }
+        let mut target = self.document.join(destination).ok()?;
+        if let Some(ref_type) = self.ref_type {
+            target.query_pairs_mut().append_pair("ref_type", ref_type);
+        }
+        let root = if image { &self.raw } else { &self.blob };
+        Some(format!("{root}{}", &target[Position::BeforePath..]))
+    }
+}
+
+/// Gives headings the ids and permalinks that CE's scripts and styles look for.
+#[derive(Default)]
+struct Headings {
+    /// Slugs in use, with the last number appended to each.
+    used: HashMap<String, usize>,
+    /// Output position and text of the heading being read.
+    open: Option<(usize, String)>,
+}
+
+impl Headings {
+    /// Call before `event` is added to `output`.
+    fn observe(&mut self, event: &Event<'_>, output: &mut Vec<Event<'_>>) {
+        match event {
+            Event::Start(Tag::Heading { .. }) => self.open = Some((output.len(), String::new())),
+            Event::End(TagEnd::Heading(_)) => {
+                let Some((start, text)) = self.open.take() else {
+                    return;
+                };
+                let slug = self.slug(&text);
+                if let Event::Start(Tag::Heading { id, .. }) = &mut output[start] {
+                    *id = Some(format!("user-content-{slug}").into());
+                }
+                let label = escape(&text);
+                // A slug has no characters that need escaping in an attribute.
+                output.push(Event::InlineHtml(
+                    format!(
+                        r##"<a class="anchor" href="#{slug}" aria-label="Link to heading '{label}'"></a>"##
+                    )
+                    .into(),
+                ));
+            }
+            Event::Text(part) | Event::Code(part) => {
+                if let Some((_, text)) = &mut self.open {
+                    text.push_str(part);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, text)) = &mut self.open {
+                    text.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// GLFM keeps letters, marks, numbers, connectors, hyphens and spaces, and numbers repeats from 1.
+    fn slug(&mut self, text: &str) -> String {
+        static REJECTED: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"[^\p{L}\p{M}\p{N}\p{Pc} -]").unwrap());
+        let base = REJECTED
+            .replace_all(&text.to_lowercase(), "")
+            .replace(' ', "-");
+        let mut slug = base.clone();
+        while self.used.contains_key(&slug) {
+            let count = self.used.entry(base.clone()).or_default();
+            *count += 1;
+            slug = format!("{base}-{count}");
+        }
+        self.used.insert(slug.clone(), 0);
+        slug
     }
 }
 
@@ -112,10 +245,20 @@ pub(in crate::v4) fn render_tracked(
     project: Option<i64>,
     tracker: Option<&crate::v4::integrations::tracker::Tracker>,
 ) -> String {
+    render_document(source, project, tracker, None)
+}
+
+fn render_document(
+    source: &str,
+    project: Option<i64>,
+    tracker: Option<&crate::v4::integrations::tracker::Tracker>,
+    links: Option<&RepositoryLinks<'_>>,
+) -> String {
+    let mut link_budget = RESOLVED_LINKS_LIMIT;
     let mut destinations = Vec::new();
     let mut code = false;
     let mut remaining = 1000;
-    let events = Parser::new(source).filter_map(|mut event| match event {
+    let mut rewrite = |mut event, image| match event {
         Event::Html(data) | Event::InlineHtml(data) => Some(Event::Text(data)),
         Event::Start(Tag::CodeBlock(_)) => {
             code = true;
@@ -134,10 +277,14 @@ pub(in crate::v4) fn render_tracked(
         }
         Event::Start(
             Tag::Link {
-                ref mut dest_url, ..
+                link_type,
+                ref mut dest_url,
+                ..
             }
             | Tag::Image {
-                ref mut dest_url, ..
+                link_type,
+                ref mut dest_url,
+                ..
             },
         ) => {
             let safe = safe_destination(dest_url);
@@ -153,6 +300,13 @@ pub(in crate::v4) fn render_tracked(
                 && !name.contains('/')
             {
                 *dest_url = format!("/-/project/{id}{dest_url}").into();
+            } else if safe
+                && link_type != LinkType::Email
+                && let Some(url) = links.and_then(|links| links.resolve(dest_url, image))
+                && let Some(left) = link_budget.checked_sub(url.len())
+            {
+                link_budget = left;
+                *dest_url = url.into();
             }
             destinations.push(safe);
             safe.then_some(event)
@@ -161,9 +315,16 @@ pub(in crate::v4) fn render_tracked(
             destinations.pop().unwrap_or(false).then_some(event)
         }
         _ => Some(event),
-    });
+    };
+    let mut headings = Headings::default();
+    let mut events = Vec::new();
+    for event in Parser::new(source) {
+        headings.observe(&event, &mut events);
+        let image = matches!(event, Event::Start(Tag::Image { .. }));
+        events.extend(rewrite(event, image));
+    }
     let mut output = String::new();
-    push_html(&mut output, events);
+    push_html(&mut output, events.into_iter());
     output
 }
 
@@ -195,13 +356,194 @@ mod tests {
              ![bad image](data:image/svg+xml,bad) ![remote](//example.test/a.png)\n\n\
              <script>example()</script>\n\nA <img src=x onerror=example()> B",
         );
-        assert!(output.contains("<h1>Example</h1>"));
+        assert!(output.contains(
+            r##"<h1 id="user-content-example">Example<a class="anchor" href="#example""##
+        ));
         assert!(output.contains("<pre><code class=\"language-rust\">let sum = 2 + 2;"));
         assert!(output.contains("href=\"./guide.md\""));
         assert!(output.contains("href=\"https://example.test/\""));
         assert!(output.contains("&lt;script&gt;"));
         assert!(output.contains("&lt;img"));
-        assert_eq!(output.matches("href=").count(), 2);
+        assert_eq!(output.matches("href=").count(), 3);
         assert!(!output.contains("<img"));
+    }
+
+    #[test]
+    fn heading_slugs_follow_glfm_and_number_repeats() {
+        let mut headings = Headings::default();
+        for (text, slug) in [
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it",
+            ),
+            (
+                "This heading has a :thumbsup: in it",
+                "this-heading-has-a-thumbsup-in-it",
+            ),
+            ("한글: Быстрый СТАРТ", "한글-быстрый-старт"),
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it-1",
+            ),
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it-2",
+            ),
+            (
+                "Has 3.5 in it (and parentheses)",
+                "has-35-in-it-and-parentheses",
+            ),
+            (
+                "Has  multiple spaces and --- hyphens_and_underscores",
+                "has--multiple-spaces-and-----hyphens_and_underscores",
+            ),
+            ("Foo 1", "foo-1"),
+            ("Foo", "foo"),
+            ("Foo", "foo-2"),
+            ("Foo 1", "foo-1-1"),
+            ("2026", "2026"),
+            ("!?", ""),
+            ("...", "-1"),
+        ] {
+            assert_eq!(headings.slug(text), slug, "{text}");
+        }
+    }
+
+    #[test]
+    fn headings_carry_an_id_and_a_permalink_that_text_cannot_break_out_of() {
+        assert_eq!(
+            render("Set *up* `x`\nnow\n==="),
+            "<h1 id=\"user-content-set-up-x-now\">Set <em>up</em> <code>x</code>\nnow\
+             <a class=\"anchor\" href=\"#set-up-x-now\" \
+             aria-label=\"Link to heading 'Set up x now'\"></a></h1>\n"
+        );
+        let output = render("## \"'><b onclick=x>location</b> &quot; onfocus=y {#body .z}");
+        assert!(
+            output.starts_with(r##"<h2 id="user-content-location--onfocusy-body-z">"##),
+            "{output}"
+        );
+        assert!(
+            output.contains(r##"href="#location--onfocusy-body-z""##),
+            "{output}"
+        );
+        assert!(
+            output.contains(
+                r#"aria-label="Link to heading '&quot;&#39;&gt;location &quot; onfocus=y {#body .z}'""#
+            ),
+            "{output}"
+        );
+        assert!(!output.contains("<b"), "{output}");
+    }
+
+    fn in_repository(source: &str, reference: &str, ref_type: Option<&str>, path: &str) -> String {
+        let mut repo = Repo::for_import(uuid::Uuid::nil(), Default::default(), "owner".into());
+        repo.project_url = Some("https://example.test/group/project".parse().unwrap());
+        let links = RepositoryLinks::new(&repo, reference, ref_type, path).unwrap();
+        render_document(source, Some(7), None, Some(&links))
+    }
+
+    #[test]
+    fn repository_links_resolve_against_the_document_and_stay_in_the_project() {
+        let blob = "/group/project/-/blob/topic/a%23b";
+        for (destination, expected) in [
+            ("guide.md", "/docs/deep/guide.md"),
+            ("./guide.md#install", "/docs/deep/guide.md#install"),
+            ("../main.rs?plain=1#L3", "/docs/main.rs?plain=1#L3"),
+            ("../../README.md", "/README.md"),
+            ("../../../../../../admin", "/admin"),
+            ("%2e%2e/%2E%2E/%2e%2e/admin", "/admin"),
+            ("/LICENSE", "/LICENSE"),
+            ("/../../LICENSE", "/LICENSE"),
+            ("images/", "/docs/deep/images/"),
+            ("..", "/docs/"),
+            ("<two words.md>", "/docs/deep/two%20words.md"),
+            ("два.md", "/docs/deep/%D0%B4%D0%B2%D0%B0.md"),
+        ] {
+            assert_eq!(
+                in_repository(
+                    &format!("[x]({destination})"),
+                    "refs/heads/topic/a#b",
+                    None,
+                    "docs/deep/README.md",
+                ),
+                format!("<p><a href=\"{blob}{expected}\">x</a></p>\n"),
+                "{destination}"
+            );
+        }
+        assert_eq!(
+            in_repository("![x](a.png)", "refs/tags/v1", Some("tags"), "README.md"),
+            "<p><img src=\"/group/project/-/raw/v1/a.png?ref_type=tags\" alt=\"x\" /></p>\n"
+        );
+        assert_eq!(
+            in_repository(
+                "[x](a.md?plain=1#L3)",
+                "refs/heads/v1",
+                Some("heads"),
+                "README.md"
+            ),
+            "<p><a href=\"/group/project/-/blob/v1/a.md?plain=1&amp;ref_type=heads#L3\">x</a></p>\n"
+        );
+    }
+
+    #[test]
+    fn repository_links_leave_other_destinations_alone() {
+        for destination in [
+            "https://example.test/a/../b.md",
+            "mailto:team@example.test",
+            "#install",
+            "?plain=1",
+            "",
+        ] {
+            assert_eq!(
+                in_repository(
+                    &format!("[x]({destination})"),
+                    "HEAD",
+                    None,
+                    "docs/README.md"
+                ),
+                format!("<p><a href=\"{destination}\">x</a></p>\n")
+            );
+        }
+        assert_eq!(
+            in_repository("<team@example.test>", "HEAD", None, "README.md"),
+            "<p><a href=\"mailto:team@example.test\">team@example.test</a></p>\n"
+        );
+        for destination in [
+            "javascript:alert(1)",
+            "//example.test/a",
+            "data:text/html,x",
+            "\\\\a",
+        ] {
+            assert_eq!(
+                in_repository(&format!("[x]({destination})"), "HEAD", None, "README.md"),
+                "<p>x</p>\n",
+                "{destination}"
+            );
+        }
+        let upload = format!("/uploads/{}/a.png", "a".repeat(32));
+        assert_eq!(
+            in_repository(&format!("[x]({upload})"), "HEAD", None, "README.md"),
+            format!("<p><a href=\"/-/project/7{upload}\">x</a></p>\n")
+        );
+        assert_eq!(
+            render("[x](guide.md)"),
+            "<p><a href=\"guide.md\">x</a></p>\n"
+        );
+    }
+
+    #[test]
+    fn deep_paths_cannot_inflate_a_page_of_short_links() {
+        let output = in_repository(
+            &"[](a)".repeat(20_000),
+            "HEAD",
+            None,
+            &format!("{}README.md", "directory/".repeat(400)),
+        );
+        assert!(output.contains("directory/a\""));
+        assert!(
+            output.len() < RESOLVED_LINKS_LIMIT + 1024 * 1024,
+            "{}",
+            output.len()
+        );
     }
 }

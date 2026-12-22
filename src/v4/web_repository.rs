@@ -634,7 +634,11 @@ pub(crate) async fn browse(
             return Err(missing());
         }
         match viewer.as_deref() {
-            Some("rich") => return markdown::page(&repo, &sha, path).await,
+            Some("rich") => {
+                let links =
+                    markdown::RepositoryLinks::new(&repo, reference, ref_type.as_deref(), path)?;
+                return markdown::page(&repo, &sha, path, info.api_id, &links).await;
+            }
             Some("simple") => {
                 let source = markdown::read_text(&repo, &sha, path, LIST_LIMIT)
                     .await?

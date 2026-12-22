@@ -1,7 +1,8 @@
-use super::{Postgres, checked, request, serve};
+use super::{Postgres, checked, header_value, request, request_bytes, request_with_headers, serve};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::io::Write;
+use url::{Position, Url};
 
 #[test]
 #[ignore = "requires local PostgreSQL executables, Git and curl"]
@@ -73,8 +74,18 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
         html.starts_with(r#"<div class="file-content js-markup-content md">"#),
         "{html}"
     );
-    assert!(html.contains("<h1>Synthetic heading</h1>"), "{html}");
-    assert!(html.contains("<a href=\"./guide.md\">guide</a>"), "{html}");
+    assert!(
+        html.contains(
+            r##"<h1 id="user-content-synthetic-heading">Synthetic heading<a class="anchor""##
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!(
+            "<a href=\"/{path}/-/blob/main/guide.md?ref_type=heads\">guide</a>"
+        )),
+        "{html}"
+    );
     assert!(
         html.contains("&lt;script&gt;") && html.contains("&lt;img"),
         "{html}"
@@ -83,7 +94,7 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
         !html.contains("<script") && !html.contains("<img"),
         "{html}"
     );
-    assert_eq!(html.matches("href=").count(), 1, "{html}");
+    assert_eq!(html.matches("href=").count(), 2, "{html}");
 
     let id = api(
         &owner,
@@ -161,4 +172,214 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
     api(&owner, "DELETE", &format!("{members}/{id}"), None, 204);
     hidden(&visitor, "heads");
     assert_eq!(request_logs(&visitor).0, 404);
+}
+
+/// The `href` or `src` of the element that ends with `end`.
+fn destination(html: &str, attribute: &str, end: &str) -> String {
+    let before = &html[..html
+        .find(end)
+        .unwrap_or_else(|| panic!("no {end} in {html}"))];
+    let start = before.rfind(&format!("{attribute}=\"")).unwrap() + attribute.len() + 2;
+    let value = &before[start..];
+    value[..value.find('"').unwrap_or(value.len())].replace("&amp;", "&")
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn signed_out_reader_follows_readme_links_from_every_repository_view() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nsynthetic";
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let postgres = Postgres::start(root);
+    let bytes = checked(postgres.forge().args(["create-user", "owner"]));
+    let token = std::str::from_utf8(&bytes).unwrap().trim();
+    let mut headers = tempfile::NamedTempFile::new_in(root).unwrap();
+    writeln!(headers, "PRIVATE-TOKEN: {token}").unwrap();
+    let owner = format!("@{}", headers.path().display());
+    let (_app, base) = serve(postgres.forge(), root);
+    let post = |path: &str, data: Value| {
+        let (status, body) = request(
+            &base,
+            &format!("/api/v4{path}"),
+            &["-H", &owner, "--json", &data.to_string()],
+        );
+        assert_eq!(status, 201, "{path}: {body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let project = post(
+        "/projects",
+        json!({"name":"readme-links", "visibility":"public", "default_branch":"main",
+               "initialize_with_readme":false}),
+    );
+    let scope = format!("/projects/{}", project["id"]);
+    let path = project["path_with_namespace"].as_str().unwrap();
+    let readme = "# Project\n\n[Install](#install) [Again](#install-1) [Translation](README.ru.md)\n\
+                  [Guide](docs/guide.md#usage) [Folder](docs) [License](/LICENSE)\n\
+                  [Above](../../../LICENSE) [Site](https://example.test/a) [Mail](mailto:a@example.test)\n\n\
+                  ![Logo](docs/logo.png)\n\n## Install\n\n## Install\n";
+    let commit = |branch: &str, start: Option<&str>, label: &str| {
+        let action = |file: &str, content: &str| {
+            json!({"action": if start.is_some() { "update" } else { "create" },
+                   "file_path":file, "content":content})
+        };
+        let mut actions = vec![
+            action("README.md", readme),
+            action("README.ru.md", &format!("Translation on {label}\n")),
+            action("LICENSE", &format!("License on {label}\n")),
+            action(
+                "docs/guide.md",
+                &format!(
+                    "# Usage\n\nGuide on {label}. [Home](../README.ru.md) ![Logo](logo.png)\n"
+                ),
+            ),
+        ];
+        if start.is_none() {
+            actions.push(json!({"action":"create", "file_path":"docs/logo.png",
+                                "encoding":"base64", "content":STANDARD.encode(PNG)}));
+        }
+        // An unchanged README would make an empty update.
+        if start.is_some() {
+            actions.remove(0);
+        }
+        let mut body =
+            json!({"branch":branch, "commit_message":"Add documents", "actions":actions});
+        if let Some(start) = start {
+            body["start_branch"] = json!(start);
+        }
+        post(&format!("{scope}/repository/commits"), body);
+    };
+    commit("main", None, "main");
+    commit("topic/docs", Some("main"), "topic");
+
+    // The CE pages take the README address from this query and fetch it as JSON.
+    let rendered = |reference: &str, file: &str| {
+        let query = json!({
+            "query": "query($path: ID!, $ref: String, $file: String!) {
+                project(fullPath: $path) { repository {
+                    blobs(paths: [$file], ref: $ref, refType: HEADS) { nodes { webPath } }
+                } }
+            }",
+            "variables": {"path":path, "ref":reference, "file":file},
+        });
+        let (status, body) = request(&base, "/api/graphql", &["--json", &query.to_string()]);
+        assert_eq!(status, 200, "{body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        let node = &body["data"]["project"]["repository"]["blobs"]["nodes"][0];
+        let web_path = node["webPath"].as_str().unwrap();
+        let (status, body) = request(&base, &format!("{web_path}&format=json&viewer=rich"), &[]);
+        assert_eq!(status, 200, "{body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        body["html"].as_str().unwrap().to_owned()
+    };
+    let resolve = |page: &str, link: &str| {
+        let url = Url::parse(&base).unwrap().join(page).unwrap();
+        url.join(link).unwrap()
+    };
+    let read = |page: &str, link: &str, expected: &str| {
+        let mut url = resolve(page, link);
+        let (status, body) = request(&base, &url[Position::BeforePath..Position::AfterQuery], &[]);
+        assert_eq!(status, 200, "{page} {link}: {body}");
+        url.query_pairs_mut()
+            .append_pair("format", "json")
+            .append_pair("viewer", "simple");
+        let (status, body) = request(&base, &url[Position::BeforePath..Position::AfterQuery], &[]);
+        assert_eq!(status, 200, "{page} {link}: {body}");
+        assert!(body.contains(expected), "{page} {link}: {body}");
+    };
+    let image = |page: &str, link: &str| {
+        let url = resolve(page, link);
+        let (status, bytes) = request_bytes(&base, &url[Position::BeforePath..], &[]);
+        assert_eq!((status, bytes.as_slice()), (200, PNG), "{page} {link}");
+    };
+
+    for (reference, label, pages) in [
+        (
+            "main",
+            "main",
+            vec![
+                format!("/{path}"),
+                format!("/{path}/-/tree/main"),
+                format!("/{path}/-/blob/main/README.md"),
+            ],
+        ),
+        (
+            "topic/docs",
+            "topic",
+            vec![
+                format!("/{path}/-/tree/topic/docs"),
+                format!("/{path}/-/blob/topic/docs/README.md?ref_type=heads"),
+            ],
+        ),
+    ] {
+        let html = rendered(reference, "README.md");
+        let link = |text: &str| destination(&html, "href", &format!("\">{text}</a>"));
+        for page in &pages {
+            let (status, body) = request(&base, page, &[]);
+            assert_eq!(status, 200, "{page}: {body}");
+            read(
+                page,
+                &link("Translation"),
+                &format!("Translation on {label}"),
+            );
+            read(page, &link("Guide"), &format!("Guide on {label}"));
+            read(page, &link("License"), &format!("License on {label}"));
+            read(page, &link("Above"), &format!("License on {label}"));
+            image(page, &destination(&html, "src", "\" alt=\"Logo\""));
+
+            let folder = resolve(page, &link("Folder"));
+            let saved = root.join("folder-headers");
+            let folder = &folder[Position::BeforePath..];
+            let (status, headers, _) = request_with_headers(&base, folder, &[], &saved);
+            assert_eq!(status, 302, "{page} {folder}");
+            let tree = header_value(&headers, "location").unwrap();
+            assert_eq!(
+                tree,
+                format!("/{path}/-/tree/{reference}/docs?ref_type=heads")
+            );
+            assert_eq!(request(&base, tree, &[]).0, 200, "{tree}");
+        }
+        assert!(link("Guide").ends_with("#usage"));
+        assert_eq!(link("Site"), "https://example.test/a");
+        assert_eq!(link("Mail"), "mailto:a@example.test");
+        for (text, slug) in [("Install", "install"), ("Again", "install-1")] {
+            assert_eq!(link(text), format!("#{slug}"));
+            let heading = format!(
+                r##"<h2 id="user-content-{slug}">Install<a class="anchor" href="#{slug}""##
+            );
+            assert_eq!(html.matches(&heading).count(), 1, "{html}");
+        }
+    }
+
+    let html = rendered("topic/docs", "docs/guide.md");
+    for page in [
+        format!("/{path}/-/tree/topic/docs/docs"),
+        format!("/{path}/-/blob/topic/docs/docs/guide.md"),
+    ] {
+        read(
+            &page,
+            &destination(&html, "href", "\">Home</a>"),
+            "Translation on topic",
+        );
+        image(&page, &destination(&html, "src", "\" alt=\"Logo\""));
+    }
+
+    post(
+        &format!("{scope}/wikis"),
+        json!({"title":"home", "content":"# Handbook\n\n## Setup\n\n## Setup\n"}),
+    );
+    let wiki = format!("/api/v4{scope}/wikis/home?render_html=true");
+    let (status, body) = request(&base, &wiki, &[]);
+    assert_eq!(status, 200, "{body}");
+    let page: Value = serde_json::from_str(&body).unwrap();
+    let html = page["content"].as_str().unwrap();
+    for slug in ["handbook", "setup", "setup-1"] {
+        assert!(
+            html.contains(&format!(r##" id="user-content-{slug}">"##)),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!(r##"<a class="anchor" href="#{slug}""##)),
+            "{html}"
+        );
+    }
 }
