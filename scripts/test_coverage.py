@@ -1,4 +1,5 @@
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -7,6 +8,12 @@ import coverage
 
 
 class CoverageTest(unittest.TestCase):
+    def test_package_artifacts_use_the_owning_manifest(self):
+        for name, manifest in coverage.PACKAGES.items():
+            with self.subTest(package=name):
+                package = tomllib.loads((coverage.ROOT / manifest).read_text())["package"]
+                self.assertEqual(package["name"], name)
+
     def test_round_trip_shared_lines(self):
         records = [
             f"SF:{coverage.ROOT}/src/shared.rs", "DA:7,0", "DA:9,0",

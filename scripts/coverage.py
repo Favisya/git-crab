@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = {
     "forge-server": "Cargo.toml",
-    "forge-ce-web": "Cargo.toml",
+    "forge-ce-web": "interop/ce-web/Cargo.toml",
     "forge-gitaly": "interop/gitaly/Cargo.toml",
     "forge-ce-work-items": "interop/ce-work-items/Cargo.toml",
 }
