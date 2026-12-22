@@ -258,16 +258,34 @@ mod time_tracking;
 #[path = "server/webhook_queue.rs"]
 mod webhook_queue;
 
+// Arguments, environment and stderr can all contain fixture credentials.
+#[track_caller]
 fn checked(command: &mut Command) -> Vec<u8> {
     let output = command
         .output()
-        .unwrap_or_else(|error| panic!("{command:?}: {error}"));
+        .unwrap_or_else(|error| panic!("could not start fixture command: {error}"));
     assert!(
         output.status.success(),
-        "{command:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "fixture command failed with {}",
+        output.status
     );
     output.stdout
+}
+
+#[test]
+fn command_failure_keeps_fixture_data_out_of_diagnostics() {
+    let failure = std::panic::catch_unwind(|| {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_forge-server"))
+                .env("FORGE_TEST_ONLY", "fixture-value")
+                .arg("--fixture-argument"),
+        )
+    })
+    .expect_err("unknown flag should fail");
+    let message = failure.downcast_ref::<String>().unwrap();
+    assert!(message.contains("fixture command failed"));
+    assert!(!message.contains("fixture-value"));
+    assert!(!message.contains("fixture-argument"));
 }
 
 fn wait_for<T>(seconds: u64, description: &str, mut observe: impl FnMut() -> Option<T>) -> T {

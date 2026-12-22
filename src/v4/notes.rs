@@ -20,38 +20,15 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-#[derive(Clone, Copy)]
-pub(super) struct Thread {
-    parent: &'static str,
-    public_id: &'static str,
-    table: &'static str,
-    foreign_key: &'static str,
-    kind: &'static str,
-    limit: usize,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Thread {
+    Issue,
+    Discussion,
+    Activity,
+    Review,
 }
-pub(super) const ISSUE: Thread = Thread {
-    parent: "issues",
-    public_id: "id",
-    table: "issue_notes",
-    foreign_key: "issue_id",
-    kind: "Issue",
-    limit: 16384,
-};
-pub(super) const ISSUE_DISCUSSION: Thread = Thread {
-    table: "issue_discussion_notes",
-    ..ISSUE
-};
-pub(super) const ISSUE_ACTIVITY: Thread = Thread {
-    table: "issue_activity",
-    ..ISSUE
-};
-pub(super) const REVIEW: Thread = Thread {
-    parent: "reviews",
-    public_id: "api_id",
-    table: "review_comments",
-    foreign_key: "review_id",
-    kind: "MergeRequest",
-    limit: 4096,
+pub(super) use Thread::{
+    Activity as ISSUE_ACTIVITY, Discussion as ISSUE_DISCUSSION, Issue as ISSUE, Review as REVIEW,
 };
 
 pub(crate) mod webhook;
@@ -69,11 +46,32 @@ pub(super) fn issue_activity() -> axum::routing::MethodRouter<App> {
 
 impl Thread {
     fn is_issue(self) -> bool {
-        self.kind == ISSUE.kind
+        self != REVIEW
+    }
+
+    fn table(self) -> &'static str {
+        match self {
+            ISSUE => "issue_notes",
+            ISSUE_DISCUSSION => "issue_discussion_notes",
+            ISSUE_ACTIVITY => "issue_activity",
+            REVIEW => "review_comments",
+        }
+    }
+
+    fn parent(self) -> &'static str {
+        if self.is_issue() { "issues" } else { "reviews" }
+    }
+
+    fn foreign_key(self) -> &'static str {
+        if self.is_issue() {
+            "issue_id"
+        } else {
+            "review_id"
+        }
     }
 
     async fn reader(self, app: &App, headers: &HeaderMap, id: &str) -> WebResult<Context> {
-        if self.table == ISSUE_ACTIVITY.table {
+        if self == ISSUE_ACTIVITY {
             let actor = super::viewer(app, headers).await?;
             Context::issue_reader_for(app, actor, id).await
         } else if self.is_issue() {
@@ -179,18 +177,18 @@ impl Thread {
     pub(super) fn from(self, show_internal: bool) -> String {
         format!(
             "FROM {} n JOIN {} p ON p.id=n.{} JOIN accounts a ON a.username=n.author WHERE p.project_id=$1 AND p.iid=$2{}",
-            self.table,
-            self.parent,
-            self.foreign_key,
+            self.table(),
+            self.parent(),
+            self.foreign_key(),
             self.visibility_filter(show_internal)
         )
     }
     pub(super) fn columns(self) -> String {
-        let extra = match self.table {
-            "review_comments" => {
+        let extra = match self {
+            REVIEW => {
                 "(SELECT c.attributes FROM review_comment_details c WHERE c.id=n.id)"
             }
-            "issue_activity" => {
+            ISSUE_ACTIVITY => {
                 "jsonb_build_object('system',n.system,'internal',n.internal,'confidential',n.internal,
                     'discussion_id',n.discussion_id,'discussion_root_id',n.discussion_root_id)"
             }
@@ -209,7 +207,7 @@ impl Thread {
         };
         format!(
             "{editor} AS editor,{extra} AS attributes,n.id,n.body,n.author,n.created_at,n.updated_at,a.api_id AS author_id,a.display_name AS author_name,p.{} AS parent_id",
-            self.public_id
+            if self.is_issue() { "id" } else { "api_id" }
         )
     }
 
@@ -218,7 +216,7 @@ impl Thread {
     }
 
     pub(super) fn validate(self, body: &str) -> WebResult<()> {
-        validate_text(body, self.limit, true)
+        validate_text(body, if self.is_issue() { 16384 } else { 4096 }, true)
     }
 
     pub(super) async fn lookup(
@@ -273,7 +271,7 @@ impl Note {
         }
         let mut body = json!({"id":self.id,"body":self.body,"author":author,
                "created_at":self.created_at,"updated_at":self.updated_at,"system":false,
-               "project_id":project,"noteable_id":self.parent_id,"noteable_iid":iid,"noteable_type":thread.kind});
+               "project_id":project,"noteable_id":self.parent_id,"noteable_iid":iid,"noteable_type":if thread.is_issue() { "Issue" } else { "MergeRequest" }});
         body.as_object_mut()
             .unwrap()
             .extend(self.attributes.as_object().cloned().unwrap_or_default());
@@ -331,7 +329,7 @@ async fn list(
     let mut tx = snapshot(&app.db).await?;
     let show_internal = thread.visibility(&mut tx, &ctx, iid).await?;
     let count:i64=sqlx::query_scalar(&format!("SELECT count(n.id) FROM {} p LEFT JOIN {} n ON n.{}=p.id{} WHERE p.project_id=$1 AND p.iid=$2 GROUP BY p.id",
-        thread.parent,thread.table,thread.foreign_key,thread.visibility_filter(show_internal)))
+        thread.parent(),thread.table(),thread.foreign_key(),thread.visibility_filter(show_internal)))
         .bind(ctx.project.id).bind(iid).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
     let notes: Vec<Note> = sqlx::query_as(&format!(
         "{} ORDER BY n.{order} {dir} NULLS {nulls},n.id {dir} LIMIT $3 OFFSET $4",
@@ -544,7 +542,12 @@ pub(super) async fn delete(
     if !ctx.may_edit_note(&note.author) {
         return Err(forbidden());
     }
-    sqlx::query(&format!("DELETE FROM {} WHERE id=$1", thread.table))
+    let statement = match thread {
+        ISSUE => "DELETE FROM issue_notes WHERE id=$1",
+        REVIEW => "DELETE FROM review_comments WHERE id=$1",
+        ISSUE_DISCUSSION | ISSUE_ACTIVITY => return Err(forbidden()),
+    };
+    sqlx::query(statement)
         .bind(nid)
         .execute(&mut *tx)
         .await
