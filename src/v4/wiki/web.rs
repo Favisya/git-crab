@@ -46,6 +46,28 @@ pub(crate) fn path(app: &App, owner: &str, name: &str, slug: Option<&str>) -> We
     .to_owned())
 }
 
+// A page title cannot contain a segment with a leading dot, so no slug starts with this prefix.
+const ARTICLE: &str = ".page/";
+
+/// The path of an article below `/-/wikis/`. A title such as `pages` or `Manual/history` is valid,
+/// but its plain path belongs to a list or an action. The prefix always selects the article.
+pub(in crate::v4) fn article_reference(slug: &str) -> String {
+    let reserved = matches!(slug, "pages" | "templates" | "new" | "-/confluence")
+        || ["/raw", "/edit", "/history", "/diff"]
+            .iter()
+            .any(|action| slug.ends_with(action))
+        || attachments::is_path(slug);
+    if reserved {
+        format!("{ARTICLE}{slug}")
+    } else {
+        slug.to_owned()
+    }
+}
+
+fn article_path(app: &App, owner: &str, name: &str, slug: &str) -> WebResult<String> {
+    path(app, owner, name, Some(&article_reference(slug)))
+}
+
 fn body(page: &Page) -> &str {
     if page.front_matter.as_object().is_some_and(|o| !o.is_empty())
         && let Some((_, body)) = page
@@ -74,10 +96,8 @@ fn title(page: &Page) -> &str {
             &page.title
         })
 }
-fn basic(app: &App, p: &Project, row: &Page) -> WebResult<Value> {
-    Ok(
-        json!({"slug":row.slug,"title":row.title,"format":row.format,"path":path(app,&p.owner,&p.name,Some(&row.slug))?}),
-    )
+fn basic(row: &Page, path: &str) -> Value {
+    json!({"slug":row.slug,"title":row.title,"format":row.format,"path":path})
 }
 
 pub(in crate::v4) async fn preview(
@@ -112,7 +132,12 @@ pub(crate) async fn autocomplete(
     Ok(Json(
         rows.iter()
             .filter(|p| p.slug != "_sidebar")
-            .map(|p| basic(app, &project, p))
+            .map(|p| {
+                Ok(basic(
+                    p,
+                    &article_path(app, &project.owner, &project.name, &p.slug)?,
+                ))
+            })
             .collect::<WebResult<Vec<_>>>()?,
     )
     .into_response())
@@ -146,6 +171,9 @@ pub(crate) async fn show(
         return Ok(Redirect::temporary(&target).into_response());
     }
     let base = path(app, owner, name, None)?;
+    let article = slug.and_then(|s| s.strip_prefix(ARTICLE));
+    let action = slug.filter(|_| article.is_none());
+    let slug = article.or(slug);
     let query = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
     let has = |param: &str, value: &str| {
         query
@@ -156,7 +184,7 @@ pub(crate) async fn show(
         .clone()
         .find(|(k, _)| k == "version_id")
         .map(|(_, sha)| sha);
-    if let Some(raw) = slug.and_then(|s| s.strip_suffix("/raw")) {
+    if let Some(raw) = action.and_then(|s| s.strip_suffix("/raw")) {
         let row = history::Revision::load(&mut db, repo.id, raw, selected.as_deref())
             .await?
             .ok_or_else(missing)?;
@@ -171,8 +199,8 @@ pub(crate) async fn show(
         OR forge_group_archived(namespace_id) FROM projects WHERE id=$1")
         .bind(repo.id).fetch_one(&mut *db).await.map_err(internal)?;
     let can_write = !archived && repo.permission >= Permission::Write;
-    let new = slug == Some("new") || has("new_wiki_page", "1");
-    let edit = slug.and_then(|s| s.strip_suffix("/edit"));
+    let new = action == Some("new") || has("new_wiki_page", "1");
+    let edit = action.and_then(|s| s.strip_suffix("/edit"));
     if !can_write && (new || edit.is_some() || has("edit", "") || has("view", "create")) {
         return Err(WebError(StatusCode::FORBIDDEN, "Write access required"));
     }
@@ -192,10 +220,11 @@ pub(crate) async fn show(
         return Ok(Redirect::temporary(target.as_str()).into_response());
     }
     if let Some(s) = edit {
-        return Ok(
-            Redirect::temporary(&format!("{}?edit=true", path(app, owner, name, Some(s))?))
-                .into_response(),
-        );
+        return Ok(Redirect::temporary(&format!(
+            "{}?edit=true",
+            article_path(app, owner, name, s)?
+        ))
+        .into_response());
     }
     let mut rows = pages(&mut db, repo.id, false).await?;
     if slug.is_none()
@@ -234,7 +263,7 @@ pub(crate) async fn show(
                 can_write.then_some(("Create your first page", href.as_str())),
             )
         }
-        Some(s @ ("pages" | "templates")) => {
+        Some(s @ ("pages" | "templates")) if article.is_none() => {
             page_kind = "projects:wikis:pages";
             entry = "pages.projects.wikis.pages";
             let action = if can_write {
@@ -259,13 +288,13 @@ pub(crate) async fn show(
             for row in rows.iter().filter(|r| {
                 r.slug != "_sidebar" && (s == "pages" || r.slug.starts_with("templates/"))
             }) {
-                let href = path(app, owner, name, Some(&row.slug))?;
+                let href = article_path(app, owner, name, &row.slug)?;
                 listing.push_str(&format!(r#"<li class="!gl-border-b-0"><div class="gl-flex gl-items-center gl-justify-between gl-gap-5"><div class="gl-flex gl-items-baseline gl-gap-5 gl-w-full"><div class="gl-flex gl-items-baseline gl-grow gl-gap-2"><a data-testid="wiki-page-link" data-qa-page-name="{}" href="{href}">{}</a></div></div></div></li>"#,escape(&row.slug),escape(title(row))));
             }
             listing.push_str("</ul>");
             listing
         }
-        Some(s) if s.ends_with("/history") || s.ends_with("/diff") => {
+        Some(s) if article.is_none() && (s.ends_with("/history") || s.ends_with("/diff")) => {
             let (slug, action) = s.rsplit_once('/').ok_or_else(missing)?;
             let revision = history::Revision::load(&mut db, repo.id, slug, selected.as_deref())
                 .await?
@@ -273,8 +302,10 @@ pub(crate) async fn show(
             type_id = revision.page.page_id.to_string();
             heading = title(&revision.page).to_owned();
             let url = path(app, owner, name, Some(slug))?;
+            let page_url = article_path(app, owner, name, slug)?;
             let header = history::Header {
                 url: &url,
+                page_url: &page_url,
                 base: &base,
                 http: &http,
                 ssh: &ssh,
@@ -318,7 +349,7 @@ pub(crate) async fn show(
                 }
                 return Ok(Redirect::temporary(&format!(
                     "{}?view=create",
-                    path(app, owner, name, Some(slug))?
+                    article_path(app, owner, name, slug)?
                 ))
                 .into_response());
             }
@@ -338,7 +369,7 @@ pub(crate) async fn show(
                 type_id = row.page_id.to_string();
             }
             heading = row.map(title).unwrap_or(slug).to_string();
-            let url = path(app, owner, name, Some(slug))?;
+            let url = article_path(app, owner, name, slug)?;
             let api = format!("/api/v4/projects/{}/wikis", p.api_id);
             let content_api = if let Some(revision) = &revision {
                 let endpoint = stock_shell::with_path(
@@ -352,7 +383,7 @@ pub(crate) async fn show(
                 String::new()
             };
             let history_url = if persisted {
-                format!("{url}/history")
+                format!("{}/history", path(app, owner, name, Some(slug))?)
             } else {
                 String::new()
             };
@@ -374,7 +405,8 @@ pub(crate) async fn show(
             let templates = rows
                 .iter()
                 .filter(|r| r.slug.starts_with("templates/"))
-                .map(|r| basic(app, &p, r))
+                // The editor appends /raw to load the text, so this is the path for actions.
+                .map(|r| Ok(basic(r, &path(app, owner, name, Some(&r.slug))?)))
                 .collect::<WebResult<Vec<_>>>()?;
             let mut data = json!({"can-create-new-page":can_write,"show-edit-button":can_write&&persisted&&!historical,"show-restore-version-button":can_write&&historical,"page-persisted":can_write&&persisted&&repo.permission>=Permission::Maintain,
                 "is-container-archived":archived,
@@ -501,12 +533,11 @@ async fn save(
         form.version.as_deref().filter(|v| !v.is_empty()),
     )
     .await?;
-    Ok(Redirect::to(&path(
-        app,
-        owner,
-        name,
-        page.as_ref().map(|p| p.slug.as_str()),
-    )?))
+    let target = match &page {
+        Some(page) => article_path(app, owner, name, &page.slug)?,
+        None => path(app, owner, name, None)?,
+    };
+    Ok(Redirect::to(&target))
 }
 
 pub(crate) async fn create(
@@ -526,5 +557,6 @@ pub(crate) async fn update(
     if kind != "wikis" {
         return Err(missing());
     }
-    save(&app, &headers, &owner, &name, Some(&slug), form).await
+    let slug = slug.strip_prefix(ARTICLE).unwrap_or(&slug);
+    save(&app, &headers, &owner, &name, Some(slug), form).await
 }

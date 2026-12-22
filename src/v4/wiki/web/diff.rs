@@ -101,7 +101,7 @@ pub(super) async fn changes(
             added = added,
             removed = removed,
             bytes = page.content.len(),
-            permalink = format_args!("{url}?version_id={sha}"),
+            permalink = format_args!("{}?version_id={sha}", escape(header.page_url)),
             short = &sha[..8],
         );
     }

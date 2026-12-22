@@ -829,7 +829,7 @@ pub async fn revision(
             result => result,
         };
     }
-    if kind == "wikis" && reference.starts_with("uploads/") {
+    if kind == "wikis" && crate::v4::wiki::attachments::is_path(&reference) {
         return crate::v4::wiki::attachments::download(
             &app,
             &headers,

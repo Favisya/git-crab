@@ -162,6 +162,8 @@ mod transfer_recovery;
 mod transport;
 #[path = "server/verify_backup.rs"]
 mod verify_backup;
+#[path = "server/wiki_navigation.rs"]
+mod wiki_navigation;
 #[path = "server/wiki_recovery.rs"]
 mod wiki_recovery;
 
