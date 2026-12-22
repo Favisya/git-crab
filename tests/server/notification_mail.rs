@@ -252,7 +252,9 @@ mv "$FORGE_TEST_MAIL/$$.tmp" "$FORGE_TEST_MAIL/$$.eml"
         404,
     );
     let now = || chrono::Utc::now().timestamp();
-    assert_eq!(incoming(&base, to, address, "one", &[0; 32], now()), 401);
+    let mut wrong_key = key;
+    wrong_key[0] ^= 1;
+    assert_eq!(incoming(&base, to, address, "one", &wrong_key, now()), 401);
     assert_eq!(incoming(&base, to, address, "one", &key, now() - 400), 401);
     assert_eq!(
         incoming(&base, to, "outsider@example.invalid", "one", &key, now()),

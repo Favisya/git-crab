@@ -78,7 +78,7 @@ fn imports_scoped_webhook_and_preserves_delivery_and_local_changes() {
     let write = |snapshot: &Value| fs::write(&source, format!("{snapshot}\n")).unwrap();
     write(&snapshot);
     let token = "fixture-generated-auth";
-    let signing = [17; 32];
+    let signing = rand::random::<[u8; 32]>();
     let mut mapping = json!([{
         "id": 27, "source_url": source_url, "target_url": &url, "token": token,
         "signing_token": format!("whsec_{}", STANDARD.encode(signing)),

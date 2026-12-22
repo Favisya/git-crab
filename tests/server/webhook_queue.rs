@@ -307,7 +307,7 @@ fn replays_uncommitted_delivery_once_and_resends_recorded_http_failure_on_reques
         201,
     );
     let project_path = format!("/api/v4/projects/{}", project["id"]);
-    let signing_key = [51; 32];
+    let signing_key = rand::random::<[u8; 32]>();
     let hook = api(
         &base,
         &format!("{project_path}/hooks"),
