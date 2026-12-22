@@ -292,7 +292,7 @@ fn snapshot_digest(
     })
 }
 
-async fn verify_objects(repo: &Path, action: &str) -> Result<()> {
+pub(crate) async fn verify_objects(repo: &Path, action: &str) -> Result<()> {
     // Git fsck also accepts objects provided by alternates.
     let alternates = repo.join("objects/info/alternates");
     match fs::symlink_metadata(&alternates) {
