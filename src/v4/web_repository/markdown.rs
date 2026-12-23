@@ -2,23 +2,25 @@ use crate::{
     access::{WebResult, missing},
     lfs::pointers::pointer,
     repository::Repo,
-    v4::files::lookup_blob,
+    v4::{files::lookup_blob, wiki::attachments},
 };
 use axum::{
     Json,
     http::header,
     response::{IntoResponse, Response},
 };
+use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd, html::push_html};
 use serde_json::json;
 use url::{ParseError, Url};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
 
-pub(in crate::v4) fn preview(text: &str) -> WebResult<Json<serde_json::Value>> {
+/// `wiki` is the wiki's path when the text belongs to a wiki page.
+pub(in crate::v4) fn preview(text: &str, wiki: Option<&str>) -> WebResult<Json<serde_json::Value>> {
     crate::v4::issues::validate_text(text, 65536, false)?;
     Ok(Json(json!({
-        "body": render_with_uploads(text, None),
+        "body": render_from(text, wiki.map(Uploads::Wiki), None),
         "references": {"users": [], "suggestions": [], "commands": ""}
     })))
 }
@@ -99,6 +101,34 @@ fn safe_destination(value: &str) -> bool {
     }
 }
 
+/// Where the attachments of a document are served.
+#[derive(Clone, Copy)]
+enum Uploads<'a> {
+    Project(i64),
+    Wiki(&'a str),
+}
+
+impl Uploads<'_> {
+    /// The editor stores relative upload URLs. Serve links via the project's ACL.
+    fn resolve(self, destination: &str) -> Option<String> {
+        match self {
+            Self::Project(id) => {
+                let (secret, name) = destination.strip_prefix("/uploads/")?.split_once('/')?;
+                (secret.len() == 32
+                    && secret.bytes().all(|c| c.is_ascii_hexdigit())
+                    && !name.is_empty()
+                    && !name.contains('/'))
+                .then(|| format!("/-/project/{id}{destination}"))
+            }
+            Self::Wiki(base) => {
+                let path = destination.split(['?', '#']).next()?;
+                let path = percent_decode_str(path).decode_utf8().ok()?;
+                attachments::is_path(&path).then(|| format!("{base}/{destination}"))
+            }
+        }
+    }
+}
+
 pub(in crate::v4) fn render(source: &str) -> String {
     render_with_uploads(source, None)
 }
@@ -107,9 +137,22 @@ pub(in crate::v4) fn render_with_uploads(source: &str, project: Option<i64>) -> 
     render_tracked(source, project, None)
 }
 
+/// Renders a page of the wiki at `base`.
+pub(in crate::v4) fn render_wiki(source: &str, base: &str) -> String {
+    render_from(source, Some(Uploads::Wiki(base)), None)
+}
+
 pub(in crate::v4) fn render_tracked(
     source: &str,
     project: Option<i64>,
+    tracker: Option<&crate::v4::integrations::tracker::Tracker>,
+) -> String {
+    render_from(source, project.map(Uploads::Project), tracker)
+}
+
+fn render_from(
+    source: &str,
+    uploads: Option<Uploads<'_>>,
     tracker: Option<&crate::v4::integrations::tracker::Tracker>,
 ) -> String {
     let mut destinations = Vec::new();
@@ -141,18 +184,8 @@ pub(in crate::v4) fn render_tracked(
             },
         ) => {
             let safe = safe_destination(dest_url);
-            // The editor stores relative upload URLs. Serve links via the project's ACL.
-            if safe
-                && let Some(id) = project
-                && let Some((secret, name)) = dest_url
-                    .strip_prefix("/uploads/")
-                    .and_then(|path| path.split_once('/'))
-                && secret.len() == 32
-                && secret.bytes().all(|c| c.is_ascii_hexdigit())
-                && !name.is_empty()
-                && !name.contains('/')
-            {
-                *dest_url = format!("/-/project/{id}{dest_url}").into();
+            if safe && let Some(url) = uploads.and_then(|uploads| uploads.resolve(dest_url)) {
+                *dest_url = url.into();
             }
             destinations.push(safe);
             safe.then_some(event)
@@ -203,5 +236,26 @@ mod tests {
         assert!(output.contains("&lt;img"));
         assert_eq!(output.matches("href=").count(), 2);
         assert!(!output.contains("<img"));
+    }
+
+    #[test]
+    fn wiki_attachments_start_from_the_wiki_and_other_links_stay_relative() {
+        let hash = "a".repeat(32);
+        for (destination, expected) in [
+            (format!("uploads/{hash}/a.txt"), "/p/-/wikis/"),
+            (format!("uploads/{hash}/a.txt?x=1#top"), "/p/-/wikis/"),
+            (format!("uploads/{hash}/%D0%B4.txt"), "/p/-/wikis/"),
+            (format!("uploads/{hash}/..%2Fadmin"), ""),
+            (format!("uploads/{hash}/.hidden"), ""),
+            (format!("uploads/{hash}/deep/a.txt"), ""),
+            (String::from("uploads/notes"), ""),
+            (format!("/uploads/{hash}/a.txt"), ""),
+            (String::from("home"), ""),
+        ] {
+            assert_eq!(
+                render_wiki(&format!("[x]({destination})"), "/p/-/wikis"),
+                format!("<p><a href=\"{expected}{destination}\">x</a></p>\n")
+            );
+        }
     }
 }

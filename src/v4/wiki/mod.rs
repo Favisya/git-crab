@@ -220,7 +220,7 @@ async fn detail(
     Path((id, slug)): Path<(String, String)>,
     Query(q): Query<View>,
 ) -> WebResult<Json<Value>> {
-    let (_, repo) = readable_repository(&app, &headers, &id).await?;
+    let (project, repo) = readable_repository(&app, &headers, &id).await?;
     let mut db = app.db.acquire().await.map_err(internal)?;
     access(&mut db, repo.id, &repo.actor).await?;
     let version = if let Some(sha) = q.version {
@@ -243,7 +243,8 @@ async fn detail(
         .ok_or_else(missing)?;
     let mut result = row.data(true);
     if q.render_html {
-        result["content"] = json!(web::rendered(&row));
+        let base = web::path(&app, &project.owner, &project.name, None)?;
+        result["content"] = json!(web::rendered(&row, &base));
     }
     Ok(Json(result))
 }
