@@ -178,6 +178,8 @@ mod internal_issue_notes;
 mod issue_discussions;
 #[path = "server/issues_access.rs"]
 mod issues_access;
+#[path = "server/login_language.rs"]
+mod login_language;
 #[path = "server/login_locks.rs"]
 mod login_locks;
 #[path = "server/membership_invitations.rs"]
