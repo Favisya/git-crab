@@ -52,6 +52,8 @@ mod fork_checkpoint;
 mod fork_recovery;
 #[path = "server/fork_review_recovery.rs"]
 mod fork_review_recovery;
+#[path = "server/graphql_artifacts.rs"]
+mod graphql_artifacts;
 #[path = "server/graphql_blobs.rs"]
 mod graphql_blobs;
 #[path = "server/graphql_browser.rs"]
