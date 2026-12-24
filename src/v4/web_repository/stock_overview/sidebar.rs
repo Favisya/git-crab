@@ -152,6 +152,22 @@ pub(super) async fn build(
             }) {
                 let name = with_path(&app.origin, [*path])?;
                 let href = format!("{root}/-/blob{branch}{}", name.path());
+                let label = if file == "LICENSE" {
+                    let source = format!("refs/heads/{}:{path}", project.default_branch);
+                    tokio::time::timeout(
+                        budget,
+                        repo.read(&["cat-file", "blob", &source], 32 * 1024),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .and_then(|bytes| {
+                        crate::v4::templates::bsd_license(std::str::from_utf8(&bytes).ok()?)
+                    })
+                    .unwrap_or(label)
+                } else {
+                    label
+                };
                 let label = match (ci, ru) {
                     (true, true) => "Конфигурация CI/CD",
                     (true, false) => "CI/CD configuration",

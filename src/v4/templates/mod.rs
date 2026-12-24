@@ -107,3 +107,46 @@ pub(super) fn built_in(kind: &str, name: &str) -> Option<&'static str> {
         .find(|t| t.name == name)
         .map(|t| t.content.as_str())
 }
+
+static LICENSES: LazyLock<Vec<serde_json::Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("licenses.json")).expect("valid license catalogue")
+});
+
+pub(in crate::v4) fn bsd_license(text: &str) -> Option<&'static str> {
+    let template = LICENSES.iter().find(|row| row["key"] == "bsd-3-clause")?;
+    let marker = "Redistribution and use in source and binary forms";
+    let (_, expected) = template["content"].as_str()?.split_once(marker)?;
+    let (header, body) = text.split_once(marker)?;
+    // The title and copyright notice vary. Match the complete conditions
+    // and disclaimer, allowing wrapped lines and different spacing.
+    if header.trim().lines().map(str::trim).all(|line| {
+        line.is_empty() || line == "BSD 3-Clause License" || line.starts_with("Copyright ")
+    }) && body.split_whitespace().eq(expected.split_whitespace())
+    {
+        template["name"].as_str()
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn recognizes_bsd_terms_without_relying_on_the_filename() {
+    let bsd = LICENSES
+        .iter()
+        .find(|row| row["key"] == "bsd-3-clause")
+        .unwrap();
+    let text = bsd["content"]
+        .as_str()
+        .unwrap()
+        .split_once("Redistribution")
+        .unwrap()
+        .1;
+    let license = format!("Copyright 2024 Example\n\nRedistribution{text}");
+    assert_eq!(
+        bsd_license(&license),
+        Some(r#"BSD 3-Clause "New" or "Revised" License"#)
+    );
+    assert!(bsd_license(&license.replace("Neither", "Only")).is_none());
+    assert!(bsd_license("An unrelated LICENSE").is_none());
+}
