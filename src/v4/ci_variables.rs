@@ -645,6 +645,8 @@ async fn update(
 ) -> WebResult<Response> {
     let (owner, mut tx) = authorized(&app, &headers, id.as_deref(), kind).await?;
     let mut data = data;
+    // REST identifies variables by the URL key. Only the ID-based web editor can rename them.
+    data.key = None;
     let scope = data
         .filter
         .take()

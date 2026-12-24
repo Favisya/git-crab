@@ -237,3 +237,29 @@ fn duplicate_variables_report_field_errors_at_both_scopes() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn variable_updates_keep_the_route_key_at_both_scopes() {
+    project("", |owner, _, p| {
+        for url in variable_scopes(owner, p) {
+            let path = format!("{url}/QA_COLOR");
+            owner.post(
+                &url,
+                json!({"key":"QA_COLOR","value":"violet","description":"color"}),
+            );
+            owner.put(
+                &path,
+                json!({"value":"green","description":"tone","raw":false}),
+            );
+            assert_eq!(owner.get(&path)["value"], "green");
+            let updated = owner.put(&path, json!({"key":"QA_TINT","value":"blue"}));
+            assert_eq!(updated["key"], "QA_COLOR");
+            assert_eq!(updated["value"], "blue");
+            assert_eq!(updated["description"], "tone");
+            assert_eq!(owner.get(&path), updated);
+            owner.expect("GET", &format!("{url}/QA_TINT"), None, 404);
+            assert_eq!(owner.get(&url), json!([updated]));
+        }
+    });
+}
