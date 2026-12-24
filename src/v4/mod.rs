@@ -15,6 +15,7 @@ mod commit_preview;
 mod commit_signature;
 mod commit_statuses;
 mod compare;
+mod context_commits;
 mod contributors;
 mod coordinator;
 pub(crate) mod dashboard;
@@ -29,6 +30,7 @@ mod discussions;
 mod environment_access;
 mod environments;
 mod resource_credentials;
+pub(crate) mod resource_events;
 pub(crate) use environments::stop_for_deleted_branch;
 mod events;
 pub(crate) mod files;
@@ -121,6 +123,7 @@ pub(crate) use transfer::redirect_browser_alias;
 mod tree;
 pub(crate) mod uploads;
 mod user_keys;
+mod user_projects;
 pub(crate) mod user_status;
 mod web_history;
 pub(crate) mod web_repository;
@@ -165,6 +168,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(notifications::routes())
         .merge(groups::routes())
         .merge(group_planning::routes())
+        .merge(labels::subscriptions::routes())
         .merge(graphql::time_tracking::rest::routes())
         .merge(invitations::routes())
         .merge(project_shares::routes())
@@ -218,6 +222,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(lifecycle::routes())
         .merge(personal::routes())
         .merge(issue_awards::routes())
+        .merge(resource_events::routes())
         .merge(issue_index::routes())
         .merge(work_items::routes())
         .merge(issue_links::routes())
@@ -227,6 +232,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(releases::routes())
         .merge(registry_repositories::routes())
         .merge(user_keys::routes())
+        .merge(user_projects::routes())
         .merge(user_status::routes())
         .route(
             "/notification_settings",
@@ -341,7 +347,8 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/labels",
             get(labels::list)
                 .post(labels::create)
-                .put(labels::edit_collection),
+                .put(labels::edit_collection)
+                .delete(labels::delete_collection),
         )
         .route(
             "/projects/{id}/labels/{label}",
@@ -380,6 +387,10 @@ pub fn routes(app: App) -> Router<App> {
                 .delete(milestones::delete),
         )
         .route(
+            "/projects/{id}/milestones/{num}/promote",
+            axum::routing::post(milestones::promote),
+        )
+        .route(
             "/projects/{id}/milestones/{num}/issues",
             get(issues::in_milestone),
         )
@@ -416,6 +427,10 @@ pub fn routes(app: App) -> Router<App> {
             get(issues::state_events::detail),
         )
         .nest(
+            "/projects/{id}/merge_requests/{iid}/draft_notes",
+            web_repository::stock_merge_request::draft_routes(),
+        )
+        .nest(
             "/projects/{id}/merge_requests/{iid}/notes",
             notes::routes(notes::REVIEW),
         )
@@ -433,7 +448,13 @@ pub fn routes(app: App) -> Router<App> {
         )
         .route(
             "/projects/{id}/merge_requests/{iid}",
-            get(merge_requests::detail).put(merge_requests::edit),
+            get(merge_requests::detail)
+                .put(merge_requests::edit)
+                .delete(merge_requests::delete),
+        )
+        .route(
+            "/projects/{id}/merge_requests/{iid}/merge_ref",
+            get(merge_requests::merge_ref),
         )
         .route(
             "/projects/{id}/merge_requests/{iid}/merge",
@@ -446,6 +467,12 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/merge_requests/{iid}/participants",
             get(reviewers::participants),
+        )
+        .route(
+            "/projects/{id}/merge_requests/{iid}/context_commits",
+            get(context_commits::list)
+                .post(context_commits::write)
+                .delete(context_commits::write),
         )
         .route(
             "/projects/{id}/merge_requests/{iid}/commits",
@@ -474,6 +501,10 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/merge_requests/{iid}/versions/{version}",
             get(review_versions::detail),
+        )
+        .route(
+            "/projects/{id}/merge_requests/{iid}/related_issues",
+            get(merge_requests::related_issues),
         )
         .route(
             "/projects/{id}/merge_requests/{iid}/closes_issues",
@@ -842,7 +873,7 @@ impl Page {
                 .insert(header, value.parse().map_err(internal)?);
         }
         if let Some(total) = total {
-            for (header, value) in [("x-total", total), ("x-total-pages", pages)] {
+            for (header, value) in [("x-total", total), ("x-total-pages", pages.max(1))] {
                 response.headers_mut().insert(header, value.into());
             }
         }

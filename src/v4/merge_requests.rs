@@ -251,20 +251,116 @@ pub(super) async fn detail(
         .await
 }
 
+pub(super) async fn locked_review(
+    app: &App,
+    repo: &Repo,
+    row: &Row,
+    token: &[u8; 32],
+) -> WebResult<(sqlx::Transaction<'static, sqlx::Postgres>, reviews::Review)> {
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock_shared(&mut tx).await?;
+    super::lifecycle::writable(&mut tx, repo.id).await?;
+    sqlx::query("SELECT FROM projects WHERE id=$1 AND ready FOR SHARE")
+        .bind(repo.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    crate::access::lock_token(&mut tx, &repo.actor, token).await?;
+    let role:String=sqlx::query_scalar("SELECT role FROM forge_readable_projects($1)
+        WHERE id=$2 AND forge_repository_code_readable(id,$1) AND forge_merge_requests_available(id,$1)")
+        .bind(&repo.actor).bind(repo.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    if crate::access::Permission::from_role(&role)? < repo.permission {
+        return Err(super::issues::forbidden());
+    }
+    let review = reviews::lock_review(&mut tx, repo.id, row.id).await?;
+    Ok((tx, review))
+}
+
+pub(super) async fn merge_ref(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, iid)): Path<(String, i64)>,
+) -> WebResult<Json<Value>> {
+    let (actor, token) = crate::access::authenticated_v4(&app.db, &headers).await?;
+    let (project, repo) = super::repository_for(&app, actor, &id).await?;
+    let row = find_row(&app, project.id, iid).await?;
+    let status = row.status(&app, &repo).await?;
+    let tips = status
+        .revisions
+        .filter(|_| status.state == "open")
+        .ok_or_else(|| bad_request("Merge request is not open or a branch is missing"))?;
+    let (tx, review) = locked_review(&app, &repo, &row, &token).await?;
+    if row.target_branch != review.target_branch {
+        return Err(bad_request("Target branch changed"));
+    }
+    let id = reviews::preview(&repo, &review, &tips).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(json!({"commit_id":id})))
+}
+
+pub(super) async fn delete(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, iid)): Path<(String, i64)>,
+) -> WebResult<StatusCode> {
+    let (actor, token) = crate::access::authenticated_v4(&app.db, &headers).await?;
+    let (project, repo) = super::repository_for(&app, actor, &id).await?;
+    let row = find_row(&app, project.id, iid).await?;
+    if repo.permission != crate::access::Permission::Manage {
+        return Err(super::issues::forbidden());
+    }
+    // Merge publication takes this same lock before preparing its receipt.
+    let _guard = crate::discussion_policy::guard(&repo.path, true).await?;
+    let (mut tx, _review) = locked_review(&app, &repo, &row, &token).await?;
+    let updated: DateTime<Utc> =
+        sqlx::query_scalar("SELECT updated_at FROM reviews WHERE id=$1 FOR UPDATE")
+            .bind(row.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+    super::require_unmodified_since(&headers, updated)?;
+    sqlx::query("DELETE FROM recently_viewed_items WHERE project_id=$1 AND kind='review' AND target_number=$2")
+        .bind(repo.id).bind(iid).execute(&mut *tx).await.map_err(internal)?;
+    sqlx::query("DELETE FROM reviews WHERE id=$1 AND project_id=$2")
+        .bind(row.id)
+        .bind(repo.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    // The database owns visibility. Release private retention refs only after
+    // commit, so a failed DELETE can never strand a live review without its Git objects.
+    if reviews::release_refs(&repo, row.id).await.is_err() {
+        eprintln!(
+            "Could not release Git refs for removed merge request {}",
+            row.id
+        );
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) async fn pipelines(
     State(app): State<App>,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((id, iid)): Path<(String, i64)>,
-    Query(pagination): Query<Pagination>,
+    Query(mut pagination): Query<Pagination>,
 ) -> WebResult<Response> {
     let (project, repo) = readable_repository(&app, &headers, &id).await?;
     let row = find_row(&app, project.id, iid).await?;
+    pagination.per_page.get_or_insert_with(|| "15".into());
     let page = pagination.validate()?;
+    let response = |rows: Vec<Value>, total: u64| {
+        let pages = total.div_ceil(u64::from(page.size));
+        let current = u64::from(page.number);
+        let previous = (current > 1 && current <= pages).then_some(current - 1);
+        page.response_with_navigation(&app.origin, &uri, rows, total, pages, previous)
+    };
     let actor = crate::access::identify_v4(&app.db, &headers).await?;
     let projects = pipeline_projects(&app, &actor, &project, &row).await?;
     if projects.is_empty() {
-        return page.response(&app.origin, &uri, Vec::<Value>::new(), 0);
+        return response(Vec::new(), 0);
     }
     let project_ids = projects
         .iter()
@@ -296,7 +392,7 @@ pub(super) async fn pipelines(
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    page.response(&app.origin, &uri, rows, total as u64)
+    response(rows, total as u64)
 }
 pub(super) const REVIEW_PIPELINES: &str = "FROM ci_pipelines c JOIN projects p ON p.id=c.project_id
     WHERE c.project_id=ANY($1) AND (c.merge_request_id=$3 OR (
@@ -542,7 +638,10 @@ pub(super) async fn edit(
     Path((id, iid)): Path<(String, i64)>,
     NestedInput(input): NestedInput<Change>,
 ) -> Result<Json<Value>, EditError> {
-    let ((project, repo), edit_digest) = if input.target_branch.is_some() {
+    let ((project, repo), edit_digest) = if input.target_branch.is_some()
+        || input.metadata.requested()
+        || input.milestone_id.is_some()
+    {
         let (actor, digest) = crate::access::authenticated_v4(&app.db, &headers).await?;
         (super::repository_for(&app, actor, &id).await?, Some(digest))
     } else {
@@ -608,6 +707,19 @@ pub(super) async fn edit(
             if input.target_branch.is_some() && input.options.has_blank_title() {
                 return Err(EditError::BlankTitle);
             }
+            let assignments = if input.metadata.requested() || input.milestone_id.is_some() {
+                Some(
+                    super::resource_events::Assignments::load(
+                        &mut tx,
+                        super::metadata::Kind::Review,
+                        repo.id,
+                        iid,
+                    )
+                    .await?,
+                )
+            } else {
+                None
+            };
             if let Some(num) = input.milestone_id {
                 let milestone = super::milestones::resolve(&mut tx, repo.id, num).await?;
                 sqlx::query("UPDATE reviews SET milestone_id=$2 WHERE id=$1")
@@ -621,6 +733,17 @@ pub(super) async fn edit(
                 .metadata
                 .apply(&mut tx, repo.id, iid, &repo.actor)
                 .await?;
+            if let Some(assignments) = assignments {
+                assignments
+                    .record(
+                        &mut tx,
+                        super::metadata::Kind::Review,
+                        repo.id,
+                        iid,
+                        &repo.actor,
+                    )
+                    .await?;
+            }
             let closed_retarget = if let Some(target) = &input.target_branch {
                 if !input.options.requested() {
                     reviews::guard_edit(&mut tx, row.id).await?;
@@ -1175,7 +1298,7 @@ pub(super) async fn global_list(
     };
     q.scope.get_or_insert_with(|| "created_by_me".into());
     q.order_by.get_or_insert_with(|| "created_at".into());
-    collection(app, actor, uri, q, None).await
+    collection(app, actor, uri, q, None, None).await
 }
 
 pub(super) async fn group_list(
@@ -1186,7 +1309,18 @@ pub(super) async fn group_list(
     Query(q): Query<List>,
 ) -> WebResult<Response> {
     let actor = super::viewer(&app, &headers).await?;
-    collection(app, actor, uri, q, Some(id)).await
+    collection(app, actor, uri, q, Some(id), None).await
+}
+
+pub(super) async fn group_milestone(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, num)): Path<(String, i64)>,
+    Query(q): Query<List>,
+) -> WebResult<Response> {
+    let actor = super::viewer(&app, &headers).await?;
+    collection(app, actor, uri, q, Some(id), Some(num)).await
 }
 
 async fn collection(
@@ -1195,21 +1329,27 @@ async fn collection(
     uri: axum::http::Uri,
     q: List,
     group: Option<String>,
+    milestone: Option<i64>,
 ) -> WebResult<Response> {
     let mut tx = super::issues::snapshot(&app.db).await?;
     let group = match group {
         Some(id) => Some(super::groups::planning(&mut tx, &actor, &id).await?.id),
         None => None,
     };
+    if let Some((id, num)) = group.zip(milestone) {
+        super::milestones::scoped_data(&mut tx, super::group_planning::Scope::Group(id), num)
+            .await?;
+    }
     let projects: Vec<Project> = sqlx::query_as(&format!(
         "SELECT {} {} WHERE p.actor=$1 AND ($2::bigint IS NULL OR forge_project_in_group(p.id,$2))
          AND forge_merge_requests_available(p.id,$1) AND forge_repository_code_readable(p.id,$1) AND
-         EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id)",
+         EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id AND ($3::bigint IS NULL OR r.milestone_id=$3))",
         super::PROJECT_FIELDS,
         super::READABLE_PROJECTS,
     ))
     .bind(&actor)
     .bind(group)
+    .bind(milestone)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
@@ -1223,7 +1363,7 @@ async fn collection(
             .map_err(internal)?;
         repos.push((project, repo));
     }
-    list_across(&app, repos, &uri, q, None).await
+    list_across(&app, repos, &uri, q, milestone).await
 }
 
 async fn list_across(
@@ -1606,6 +1746,37 @@ pub(super) async fn related_rows(
     Ok((rows, total as u64))
 }
 
+pub(super) async fn related_issues(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, iid)): Path<(String, i64)>,
+    Query(pagination): Query<Pagination>,
+) -> WebResult<Response> {
+    let page = pagination.validate()?;
+    let (project, repo) = readable_repository(&app, &headers, &id).await?;
+    let review = find_row(&app, project.id, iid).await?;
+    let mut numbers = crate::issue_closures::mentioned(&review.title);
+    numbers.extend(crate::issue_closures::mentioned(&review.description));
+    let linked: Vec<i64> = sqlx::query_scalar(
+        "SELECT i.iid FROM merge_closing_links l JOIN issues i ON i.id=l.issue_id
+         WHERE l.review_id=$1 AND i.project_id=$2",
+    )
+    .bind(review.id)
+    .bind(project.id)
+    .fetch_all(&app.db)
+    .await
+    .map_err(internal)?;
+    numbers.extend(linked);
+    if review.target_branch == project.default_branch && !review.historical {
+        let status = review.status(&app, &repo).await?;
+        numbers.extend(
+            crate::issue_closures::candidates(&repo, "", "", status.revisions.as_ref()).await?,
+        );
+    }
+    issue_page(&app, project, &repo, page, &uri, numbers).await
+}
+
 pub(super) async fn closes(
     State(app): State<App>,
     headers: HeaderMap,
@@ -1648,6 +1819,17 @@ pub(super) async fn closes(
     } else {
         vec![]
     };
+    issue_page(&app, project, &repo, page, &uri, numbers).await
+}
+
+async fn issue_page(
+    app: &App,
+    project: Project,
+    repo: &Repo,
+    page: super::Page,
+    uri: &axum::http::Uri,
+    numbers: Vec<i64>,
+) -> WebResult<Response> {
     let ctx = super::issues::Context {
         project,
         actor: repo.actor.clone(),
@@ -1677,8 +1859,8 @@ pub(super) async fn closes(
     tx.commit().await.map_err(internal)?;
     page.response(
         &app.origin,
-        &uri,
-        rows.iter().map(|r| r.json(&app, &ctx)).collect(),
+        uri,
+        rows.iter().map(|r| r.json(app, &ctx)).collect(),
         total as u64,
     )
 }

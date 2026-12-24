@@ -73,6 +73,15 @@ pub(super) async fn read_text(
     Ok(String::from_utf8(bytes).ok())
 }
 
+pub(in crate::v4) fn png_path(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("png"))
+}
+
+pub(in crate::v4) fn png_header(prefix: &[u8]) -> bool {
+    prefix.starts_with(b"\x89PNG\r\n\x1a\n")
+}
+
 pub(super) async fn page(
     repo: &Repo,
     commit: &str,
@@ -80,13 +89,29 @@ pub(super) async fn page(
     project: i64,
     links: &RepositoryLinks<'_>,
 ) -> WebResult<Response> {
-    let text = load(repo, commit, path).await?.ok_or_else(missing)?;
-    // CE projects/blob/viewers/_markup supplies this wrapper for the blob
-    // and repository README. Work-item descriptions own their own .md root.
-    let html = format!(
-        r#"<div class="file-content js-markup-content md">{}</div>"#,
-        render_document(&text, Some(Uploads::Project(project)), None, Some(links))
-    );
+    let html = if png_path(path) {
+        let entry = lookup_blob(repo, commit, path).await?;
+        if !png_header(&repo.blob_prefix(&entry.id, 8).await?) {
+            return Err(missing());
+        }
+        let raw = links
+            .resolve(links.document.path(), true)
+            .ok_or_else(missing)?;
+        let alt = path.rsplit('/').next().unwrap_or(path);
+        format!(
+            r#"<div class="file-content image_file"><img src="{}" alt="{}"></div>"#,
+            escape(&raw),
+            escape(alt)
+        )
+    } else {
+        let text = load(repo, commit, path).await?.ok_or_else(missing)?;
+        // CE projects/blob/viewers/_markup supplies this wrapper for the blob
+        // and repository README. Work-item descriptions own their own .md root.
+        format!(
+            r#"<div class="file-content js-markup-content md">{}</div>"#,
+            render_document(&text, Some(Uploads::Project(project)), None, Some(links))
+        )
+    };
     Ok((
         [
             (header::CACHE_CONTROL, "no-store"),

@@ -565,17 +565,22 @@ pub(super) async fn list(
     // Apply the path match before paging so count, nodes and cursors describe
     // the same reviews, including when a second filter narrows the result.
     let matching = if let Some(path) = filters.blob_path.take() {
-        Some(
-            blob_merge_requests::matching_ids(
-                request,
-                &repo,
-                filters.state,
-                filters.target_branches.as_deref(),
-                path,
-                filters.created_after,
-            )
-            .await?,
+        match blob_merge_requests::matching_ids(
+            request,
+            &repo,
+            filters.state,
+            filters.target_branches.as_deref(),
+            path,
+            filters.created_after,
         )
+        .await
+        {
+            Ok(ids) => Some(ids),
+            Err(error) => {
+                ctx.add_error(ctx.set_error_path(error.into_server_error(ctx.item.pos)));
+                return Ok(None);
+            }
+        }
     } else {
         None
     };
