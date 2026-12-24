@@ -119,3 +119,34 @@ fn playing_an_inactive_schedule_returns_a_json_acknowledgement() {
         assert_eq!(rows[0]["ref"], "main");
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn lint_returns_error_for_conflicting_ref_selectors() {
+    project(GATE, |owner, _, p| {
+        let path = format!("{p}/ci/lint");
+        let valid = format!("{path}?content_ref=main&dry_run=true&include_jobs=true");
+        let sha = owner.get(&format!("{p}/repository/branches/main"))["commit"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for params in [
+            format!("sha={sha}&content_ref=main"),
+            "ref=main&dry_run_ref=main".into(),
+        ] {
+            let error: Value =
+                serde_json::from_str(&owner.expect("GET", &format!("{path}?{params}"), None, 400))
+                    .unwrap();
+            assert_eq!(error.as_object().unwrap().len(), 1);
+            assert!(
+                error["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("mutually exclusive")
+            );
+            let lint = owner.get(&valid);
+            assert_eq!(lint["valid"], true);
+            assert_eq!(lint["jobs"][0]["name"], "gate");
+        }
+    });
+}
