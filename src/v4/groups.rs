@@ -260,14 +260,30 @@ async fn namespace_exists(
         ),
         None => path,
     };
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM namespaces WHERE lower(full_path)=lower($1))",
+    // Each sibling can reserve a path and a display name. One more
+    // candidate than the number of reserved strings guarantees a free one.
+    let suggestion: Option<String> = sqlx::query_scalar(
+        "WITH occupied AS (
+            SELECT path,parent_id FROM namespaces WHERE full_path=lower($1)
+         ), reserved AS (
+            SELECT DISTINCT lower(value) AS value FROM namespaces n
+            JOIN occupied o ON n.parent_id IS NOT DISTINCT FROM o.parent_id
+            CROSS JOIN LATERAL (VALUES (n.path), (n.name)) AS names(value)
+         ), candidates AS (
+            SELECT i, left(o.path,64-length(i::text)) || i::text AS candidate
+            FROM occupied o CROSS JOIN generate_series(1,(SELECT count(*)+1 FROM reserved)) i
+         )
+         SELECT candidate FROM candidates
+         WHERE NOT EXISTS (SELECT FROM reserved WHERE value=candidate)
+         ORDER BY i LIMIT 1",
     )
     .bind(full_path)
-    .fetch_one(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(internal)?;
-    Ok(Json(json!({"exists":exists})))
+    Ok(Json(
+        json!({"exists":suggestion.is_some(),"suggests":suggestion.into_iter().collect::<Vec<_>>()}),
+    ))
 }
 
 pub(super) async fn lookup(
@@ -374,6 +390,8 @@ async fn lookup_from(
 }
 #[derive(Deserialize)]
 struct Filter {
+    #[serde(default, deserialize_with = "super::boolean")]
+    full_path_search: bool,
     #[serde(flatten)]
     pagination: Pagination,
     search: Option<String>,
@@ -416,9 +434,14 @@ async fn listing(
         Collection::Children => "AND n.parent_id=$2",
         Collection::Descendants => "AND n.id<>$2 AND $2=ANY(n.traversal_ids)",
     };
+    let path = if groups || q.full_path_search {
+        "n.full_path"
+    } else {
+        "n.path"
+    };
     let filter = format!(
         "{source} {scope} AND (NOT $3 OR n.parent_id IS NULL) AND (NOT $4 OR a.access_level=50)
-        AND (strpos(lower(n.full_path),lower($5))>0 OR strpos(lower(n.name),lower($5))>0)
+        AND (strpos(lower({path}),lower($5))>0 OR strpos(lower(n.name),lower($5))>0)
         AND ($6::boolean IS NULL OR (NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id))=$6)
         AND ($7::boolean IS NULL OR forge_group_archived(n.id)=$7)"
     );

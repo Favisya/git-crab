@@ -3,6 +3,7 @@ pub(crate) mod archive;
 pub(crate) mod archived_reviews;
 mod artifact_settings;
 pub(crate) mod boards;
+mod changelog;
 pub(crate) mod ci_catalog;
 mod ci_job_token_scope;
 mod ci_jobs;
@@ -10,6 +11,7 @@ mod ci_lint;
 pub(crate) mod ci_variables;
 pub(crate) mod ci_visibility;
 mod commit_comments;
+mod commit_preview;
 mod commit_signature;
 mod commit_statuses;
 mod compare;
@@ -52,6 +54,7 @@ pub(crate) use job_play::{
 };
 mod json;
 pub(crate) mod labels;
+mod languages;
 pub(crate) mod lifecycle;
 pub(crate) mod members;
 pub(crate) mod merge_request_access;
@@ -231,6 +234,7 @@ pub fn routes(app: App) -> Router<App> {
         )
         .merge(approvals::routes())
         .merge(boards::routes())
+        .route("/merge_requests", get(merge_requests::global_list))
         .route(
             "/groups/{id}/merge_requests",
             get(merge_requests::group_list),
@@ -260,6 +264,10 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/repository/commits/{sha}/signature",
             get(commit_signature::get),
+        )
+        .route(
+            "/projects/{id}/repository/changelog",
+            get(changelog::preview).post(changelog::create),
         )
         .route("/projects/{id}/repository/compare", get(compare::get))
         .route(
@@ -298,6 +306,7 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/fork/{parent}",
             axum::routing::post(forks::link),
         )
+        .route("/projects/{id}/languages", get(languages::list))
         .route("/projects/{id}/forks", get(forks::list))
         .route("/user", get(profiles::current))
         .route("/version", get(instance_metadata::get))
@@ -485,6 +494,10 @@ pub fn routes(app: App) -> Router<App> {
             axum::routing::put(transfer::transfer),
         )
         .route(
+            "/projects/{id}/repository/merged_branches",
+            axum::routing::delete(refs::write::delete_merged),
+        )
+        .route(
             "/projects/{id}/repository/branches",
             get(refs::branches).post(refs::write::create_branch),
         )
@@ -508,6 +521,10 @@ pub fn routes(app: App) -> Router<App> {
             get(files::raw_blob),
         )
         .route("/projects/{id}/repository/tree", get(tree::tree))
+        .route(
+            "/projects/{id}/repository/submodules/{path}",
+            axum::routing::put(files::edit::submodule),
+        )
         .route(
             "/projects/{id}/repository/files/{file}",
             get(files::file)
@@ -538,6 +555,14 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/repository/commits/{sha}/merge_requests",
             get(merge_requests::for_commit),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/cherry_pick",
+            axum::routing::post(commit_preview::cherry_pick),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/revert",
+            axum::routing::post(commit_preview::revert),
         )
         .route("/projects/{id}/repository/commits/{sha}", get(history::one))
         .fallback(|| async { missing().into_response() })
@@ -1108,14 +1133,24 @@ pub(crate) async fn contribution_repository(app: &App, actor: &str, id: i64) -> 
 }
 
 fn open_repository(app: &App, actor: String, project: Project) -> WebResult<(Project, Repo)> {
+    open_in_sequence(app, actor, project, None)
+}
+
+fn open_in_sequence(
+    app: &App,
+    actor: String,
+    project: Project,
+    previous: Option<&Repo>,
+) -> WebResult<(Project, Repo)> {
     if !project.code_visible() {
         return Err(missing());
     }
-    let mut repo = Repo::authorized(
+    let mut repo = Repo::authorized_in_sequence(
         app,
         actor,
         project.id,
         Permission::from_role(&project.role)?.max(Permission::Read),
+        previous,
     )?;
     repo.project_url = Some(
         app.origin

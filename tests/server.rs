@@ -160,6 +160,8 @@ mod portable_resources;
 mod release_recovery;
 #[path = "server/repository_api.rs"]
 mod repository_api;
+#[path = "server/repository_operations.rs"]
+mod repository_operations;
 #[path = "server/restore_interruption.rs"]
 mod restore_interruption;
 #[path = "server/transfer_recovery.rs"]
@@ -198,6 +200,8 @@ mod mfa_session;
 mod milestones;
 #[path = "server/mr_work_item_relations.rs"]
 mod mr_work_item_relations;
+#[path = "server/namespaces.rs"]
+mod namespaces;
 #[path = "server/notification_mail.rs"]
 mod notification_mail;
 #[path = "server/notification_settings.rs"]

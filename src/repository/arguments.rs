@@ -24,7 +24,7 @@ const SWITCHES: &str = "
 --topo-order --verify --write-tree";
 const VALUE_OPTIONS: &str = "
 --abbrev --author --count --diff-merges --disambiguate --dst-prefix --find-renames
---format --grep --max-count --merged --no-walk --points-at --prefix --signature --since
+--format --grep --max-count --merge-base --merged --no-walk --points-at --prefix --signature --since
 --skip --sort --src-prefix --submodule --until";
 
 fn invalid() -> WebError {
