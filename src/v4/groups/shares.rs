@@ -30,6 +30,10 @@ enum Scope {
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(
+            "/groups/{group}/shared_projects/{project}",
+            delete(remove_project),
+        )
+        .route(
             "/projects/{id}/invited_groups",
             get(list).layer(Extension(Collection::ProjectInvitations)),
         )
@@ -260,6 +264,30 @@ async fn unshare(
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
+    if result.rows_affected() == 0 {
+        return Err(missing());
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_project(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, project)): Path<(String, i64)>,
+) -> WebResult<StatusCode> {
+    let (actor, mut tx) = members::transaction(&app, &headers).await?;
+    let group = super::lookup(&mut tx, &actor, &id, true).await?;
+    require_owner(&group)?;
+    let result = sqlx::query(
+        "DELETE FROM project_group_links l USING projects p
+        WHERE l.group_id=$1 AND p.id=l.project_id AND p.api_id=$2",
+    )
+    .bind(group.id)
+    .bind(project)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
     if result.rows_affected() == 0 {
         return Err(missing());
     }

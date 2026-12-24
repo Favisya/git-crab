@@ -281,3 +281,23 @@ fn project_invitations_track_current_direct_links() {
         assert_eq!(list(""), json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn receiving_owner_can_remove_a_shared_project() {
+    with_shares(|base, owner, other, _, target, project| {
+        let path = format!("/api/v4/groups/{target}/shared_projects/{project}");
+        let get = |url: &str| api(base, url, owner, "GET", None, 200);
+        let shared = format!("/api/v4/groups/{target}/projects/shared");
+        invite(base, owner, &format!("projects/{project}"), target);
+        api(base, &path, other, "DELETE", None, 404);
+        assert_eq!(get(&shared)[0]["id"], project);
+        api(base, &path, owner, "DELETE", None, 204);
+        assert_eq!(get(&shared), json!([]));
+        assert_eq!(
+            get(&format!("/api/v4/projects/{project}"))["shared_with_groups"],
+            json!([])
+        );
+        api(base, &path, owner, "DELETE", None, 404);
+    });
+}
