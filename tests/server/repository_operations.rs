@@ -135,3 +135,49 @@ fn changelog_preview_matches_committed_range() {
         assert_eq!(p.get("/repository/branches/main")["commit"]["id"], a);
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn cherry_pick_preview_checks_the_actual_merge_without_moving_the_target() {
+    fixture(|p, a| {
+        let b = feature(p);
+        p.create(
+            "/repository/branches",
+            json!({"branch":"copy","ref":"main"}),
+        );
+        let path = format!("/repository/commits/{b}/cherry_pick");
+        let body = json!({"branch":"copy","dry_run":true});
+        api(
+            p.base,
+            &format!("{}{path}", p.scope),
+            p.other,
+            "POST",
+            Some(body.clone()),
+            404,
+        );
+        assert_eq!(
+            p.call(&path, "POST", Some(body), 200),
+            json!({"dry_run":"success"})
+        );
+        assert_eq!(p.get("/repository/branches/copy")["commit"]["id"], a);
+        p.call(
+            &path,
+            "POST",
+            Some(json!({"branch":"feature","dry_run":true})),
+            400,
+        );
+        let c = p.change(
+            "copy",
+            None,
+            "Diverge",
+            json!({"action":"update","file_path":"docs/qa scenario.txt","content":"three\n"}),
+        );
+        p.call(
+            &path,
+            "POST",
+            Some(json!({"branch":"copy","dry_run":true})),
+            400,
+        );
+        assert_eq!(p.get("/repository/branches/copy")["commit"]["id"], c);
+    })
+}

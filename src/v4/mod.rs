@@ -11,6 +11,7 @@ mod ci_lint;
 pub(crate) mod ci_variables;
 pub(crate) mod ci_visibility;
 mod commit_comments;
+mod commit_preview;
 mod commit_signature;
 mod commit_statuses;
 mod compare;
@@ -545,6 +546,10 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/repository/commits/{sha}/merge_requests",
             get(merge_requests::for_commit),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/cherry_pick",
+            axum::routing::post(commit_preview::cherry_pick),
         )
         .route("/projects/{id}/repository/commits/{sha}", get(history::one))
         .fallback(|| async { missing().into_response() })
