@@ -150,3 +150,32 @@ fn lint_returns_error_for_conflicting_ref_selectors() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn erasing_a_retried_job_checks_the_original_attempt() {
+    project(GATE, |owner, reader, p| {
+        let jobs = owner.get(&format!("{}/jobs", pipeline(owner, p)));
+        let job = format!("{p}/jobs/{}", jobs[0]["id"]);
+        owner.post(&format!("{job}/cancel"), json!({}));
+        let retry = owner.post(&format!("{job}/retry"), json!({}));
+        assert_ne!(retry["id"], jobs[0]["id"]);
+        let erase = format!("{job}/erase");
+        reader.expect("POST", &erase, Some(json!({})), 403);
+        for _ in 0..2 {
+            let error: Value =
+                serde_json::from_str(&owner.expect("POST", &erase, Some(json!({})), 403)).unwrap();
+            assert_eq!(error["message"], "403 Forbidden - Job is not erasable!");
+            let original = owner.get(&job);
+            assert_eq!(original["status"], "canceled");
+            assert_eq!(original["artifacts"], json!([]));
+            assert!(original["erased_at"].is_null());
+        }
+        owner.expect(
+            "POST",
+            &format!("{p}/jobs/999999/erase"),
+            Some(json!({})),
+            404,
+        );
+    });
+}
