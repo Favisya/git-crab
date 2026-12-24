@@ -198,6 +198,13 @@ impl Thread {
             }
             _ => "jsonb_build_object('internal',n.internal,'confidential',n.internal)",
         };
+        let extra = if matches!(self, ISSUE_DISCUSSION | ISSUE_ACTIVITY) {
+            format!(
+                "{extra} || coalesce((SELECT r.attributes FROM issue_note_resolution r WHERE r.id=n.id), '{{}}'::jsonb)"
+            )
+        } else {
+            extra.to_owned()
+        };
         // Discussion and timeline views share the comment ID sequence. Read
         // edited comments in the same visibility snapshot as their authors.
         let editor = if self.is_issue() {

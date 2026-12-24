@@ -57,3 +57,26 @@ fn issue_reply_paths_check_the_thread_and_share_edits_and_deletes() {
         api.expect("DELETE", &url, None, 404);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_discussion_resolution_persists_for_every_reply() {
+    with_project(|api, other, project| {
+        let thread = discussion(api, &issue(api, project));
+        api.post(&format!("{thread}/notes"), json!({"body":"Reply"}));
+        other.expect("PUT", &thread, Some(json!({"resolved":true})), 404);
+        assert_eq!(api.get(&thread)["notes"][0]["resolved"], false);
+        for resolved in [true, false] {
+            let changed = api.put(&thread, json!({"resolved":resolved}));
+            assert_eq!(api.put(&thread, json!({"resolved":resolved})), changed);
+            let fresh = api.get(&thread);
+            assert_eq!(fresh, changed);
+            assert_eq!(fresh["notes"].as_array().unwrap().len(), 2);
+            for note in fresh["notes"].as_array().unwrap() {
+                assert_eq!(note["resolved"], resolved);
+                assert_eq!(note["resolved_at"].is_string(), resolved);
+                assert_eq!(note["resolved_by"]["username"] == "owner", resolved);
+            }
+        }
+    });
+}
