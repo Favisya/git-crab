@@ -150,3 +150,43 @@ fn issue_note_type_and_resolution_match_through_both_paths() {
         }
     });
 }
+
+fn merge_request(api: Api, project: &str, description: &str) -> String {
+    api.post(
+        &format!("{project}/repository/commits"),
+        json!({
+            "branch":"topic","start_branch":"main","commit_message":"Update guide",
+            "actions":[{"action":"create","file_path":"guide","content":"topic"}]
+        }),
+    );
+    let path = format!("{project}/merge_requests");
+    let mr=api.post(&path,json!({"title":"Update guide","source_branch":"topic","target_branch":"main","description":description}));
+    format!("{path}/{}", mr["iid"])
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merge_request_discussion_returns_all_notes_even_at_page_boundary() {
+    with_project(|api, _, project| {
+        let mr = merge_request(api, project, "");
+        let thread = discussion(api, &mr);
+        let path = format!("{thread}/notes");
+        let mut ids = vec![api.get(&thread)["notes"][0]["id"].clone()];
+        for number in 2..=21 {
+            ids.push(api.post(&path, json!({"body":format!("Note {number}")}))["id"].clone());
+            if number >= 20 {
+                let read = api.get(&path);
+                assert_eq!(api.get(&thread)["notes"], read);
+                assert_eq!(
+                    read.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|n| &n["id"])
+                        .collect::<Vec<_>>(),
+                    ids.iter().collect::<Vec<_>>()
+                );
+                assert_eq!(api.get(&format!("{path}?page=2&per_page=1")), read);
+            }
+        }
+    });
+}
