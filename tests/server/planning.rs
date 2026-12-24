@@ -73,3 +73,26 @@ fn work_item_links_follow_the_cursor_in_both_directions() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn work_item_fields_extend_the_four_default_keys() {
+    fixture(|api, _, group, project| {
+        for title in ["Beta", "Alpha"] {
+            api.post(&format!("{project}/issues"), json!({"title":title}));
+        }
+        for scope in [project, group, "/api/v4/namespaces/almanac"] {
+            let path = format!(
+                "{scope}/-/work_items?include_descendants=true&order_by=title&sort=asc&per_page=1"
+            );
+            let mut rows = api.get(&path);
+            assert_eq!(rows[0]["title"], "Alpha");
+            assert_eq!(rows[0].as_object().unwrap().len(), 4);
+            for key in ["id", "global_id", "iid", "title"] {
+                assert!(rows[0].get(key).is_some());
+            }
+            rows[0]["state"] = json!("opened");
+            assert_eq!(api.get(&format!("{path}&fields=state")), rows);
+        }
+    });
+}

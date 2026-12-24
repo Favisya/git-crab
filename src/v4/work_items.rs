@@ -715,9 +715,7 @@ impl Row {
             "confidential":self.confidential,"hidden":false,"user_discussions_count":self.note_count,
             "namespace":{"id":self.project_number,"kind":"project","full_path":self.project_path,"name":self.project_name},
         });
-        if let Some(values) = body.as_object_mut()
-            && !fields.is_empty()
-        {
+        if let Some(values) = body.as_object_mut() {
             values.retain(|name, _| {
                 matches!(name.as_str(), "id" | "iid" | "global_id" | "title")
                     || fields.contains(name)
