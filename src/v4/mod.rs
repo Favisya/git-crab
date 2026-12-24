@@ -418,6 +418,10 @@ pub fn routes(app: App) -> Router<App> {
             get(issues::state_events::detail),
         )
         .nest(
+            "/projects/{id}/merge_requests/{iid}/draft_notes",
+            web_repository::stock_merge_request::draft_routes(),
+        )
+        .nest(
             "/projects/{id}/merge_requests/{iid}/notes",
             notes::routes(notes::REVIEW),
         )

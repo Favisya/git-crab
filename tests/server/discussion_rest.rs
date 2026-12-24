@@ -212,3 +212,38 @@ fn merge_request_comments_and_replies_include_visibility_booleans() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn private_drafts_only_become_notes_on_publication() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let notes = format!("{mr}/notes");
+        let drafts = format!("{mr}/draft_notes");
+        let bulk = format!("{drafts}/bulk_publish");
+        api.expect("POST", &bulk, Some(json!({})), 204);
+        assert_eq!(api.get(&drafts), json!([]));
+        let draft = api.post(&drafts, json!({"note":"First"}));
+        let url = format!("{drafts}/{}", draft["id"]);
+        assert_eq!(api.get(&drafts), json!([draft]));
+        let user = other.get("/api/v4/user");
+        api.post(
+            &format!("{project}/members"),
+            json!({"user_id":user["id"],"access_level":30}),
+        );
+        assert_eq!(other.get(&drafts), json!([]));
+        other.expect("GET", &url, None, 404);
+        other.expect("PUT", &format!("{url}/publish"), None, 404);
+        assert_eq!(api.put(&url, json!({"note":"Updated"}))["note"], "Updated");
+        assert_eq!(api.get(&url)["note"], "Updated");
+        assert_eq!(api.get(&notes), json!([]));
+        api.expect("PUT", &format!("{url}/publish"), None, 204);
+        assert_eq!(api.get(&drafts), json!([]));
+        assert_eq!(api.get(&notes)[0]["body"], "Updated");
+        api.expect("POST", &bulk, Some(json!({})), 204);
+        assert_eq!(api.get(&notes).as_array().unwrap().len(), 1);
+        let id = api.post(&drafts, json!({"note":"Discard"}))["id"].clone();
+        api.expect("DELETE", &format!("{drafts}/{id}"), None, 204);
+        assert_eq!(api.get(&drafts), json!([]));
+    });
+}
