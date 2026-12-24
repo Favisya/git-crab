@@ -203,3 +203,34 @@ fn deleting_a_release_returns_no_deleted_links_and_retains_the_tag() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn release_links_expose_the_direct_url_without_the_input_path() {
+    fixture(|api, _, group, project| {
+        publish(api, project, "v1");
+        let path = format!("{project}/releases/v1");
+        let links = format!("{path}/assets/links");
+        let mut expected = guide(api, &path);
+        let id = expected["id"].clone();
+        assert_eq!(
+            expected,
+            json!({"name":"Guide","id":id,"link_type":"other","url":"https://example.invalid/guide","direct_asset_url":format!("{}/almanac/leaf/-/releases/v1/downloads/docs/guide.txt",api.base)})
+        );
+        let item = format!("{links}/{id}");
+        expected["name"] = json!("Copy");
+        assert_eq!(api.put(&item, json!({"name":"Copy"})), expected);
+        assert_eq!(api.get(&item), expected);
+        assert_eq!(api.get(&links), json!([expected]));
+        for release in [
+            api.put(&path, json!({"name":"Updated"})),
+            api.get(&path),
+            api.get(&format!("{project}/releases"))[0].clone(),
+            api.get(&format!("{group}/releases"))[0].clone(),
+        ] {
+            assert_eq!(release["assets"]["links"], json!([expected]));
+        }
+        let removed: Value = serde_json::from_str(&api.expect("DELETE", &item, None, 200)).unwrap();
+        assert_eq!(removed, expected);
+    });
+}
