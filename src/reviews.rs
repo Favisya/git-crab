@@ -1540,6 +1540,36 @@ async fn write_commit(
         .to_owned())
 }
 
+pub(crate) async fn release_refs(repo: &Repo, id: Uuid) -> WebResult<()> {
+    let refs = repo
+        .read(
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                &format!("refs/forge/merge-previews/{id}"),
+                &format!("refs/forge/closed/{id}"),
+                &format!("refs/forge/merge-generations/{id}"),
+                &format!("refs/forge/merged/{id}/"),
+                &format!("refs/forge/review-diffs/{id}/"),
+                &review_sources::reference(id),
+            ],
+            crate::repository::LIST_LIMIT,
+        )
+        .await?;
+    if refs.is_empty() {
+        return Ok(());
+    }
+    let mut transaction = String::from("start\n");
+    for line in std::str::from_utf8(&refs).map_err(internal)?.lines() {
+        transaction.push_str(&format!("delete {line}\n"));
+    }
+    transaction.push_str("prepare\ncommit\n");
+    if !ref_transaction(repo, &transaction).await? {
+        return Err(conflict());
+    }
+    Ok(())
+}
+
 pub(crate) async fn ref_transaction(repo: &Repo, transaction: &str) -> WebResult<bool> {
     run_ref_transaction(repo, transaction, locked_git(&repo.path)).await
 }

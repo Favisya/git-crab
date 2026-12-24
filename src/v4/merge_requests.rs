@@ -299,6 +299,47 @@ pub(super) async fn merge_ref(
     Ok(Json(json!({"commit_id":id})))
 }
 
+pub(super) async fn delete(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, iid)): Path<(String, i64)>,
+) -> WebResult<StatusCode> {
+    let (actor, token) = crate::access::authenticated_v4(&app.db, &headers).await?;
+    let (project, repo) = super::repository_for(&app, actor, &id).await?;
+    let row = find_row(&app, project.id, iid).await?;
+    if repo.permission != crate::access::Permission::Manage {
+        return Err(super::issues::forbidden());
+    }
+    // Merge publication takes this same lock before preparing its receipt.
+    let _guard = crate::discussion_policy::guard(&repo.path, true).await?;
+    let (mut tx, _review) = locked_review(&app, &repo, &row, &token).await?;
+    let updated: DateTime<Utc> =
+        sqlx::query_scalar("SELECT updated_at FROM reviews WHERE id=$1 FOR UPDATE")
+            .bind(row.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+    super::require_unmodified_since(&headers, updated)?;
+    sqlx::query("DELETE FROM recently_viewed_items WHERE project_id=$1 AND kind='review' AND target_number=$2")
+        .bind(repo.id).bind(iid).execute(&mut *tx).await.map_err(internal)?;
+    sqlx::query("DELETE FROM reviews WHERE id=$1 AND project_id=$2")
+        .bind(row.id)
+        .bind(repo.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    // The database owns visibility. Release private retention refs only after
+    // commit, so a failed DELETE can never strand a live review without its Git objects.
+    if reviews::release_refs(&repo, row.id).await.is_err() {
+        eprintln!(
+            "Could not release Git refs for removed merge request {}",
+            row.id
+        );
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) async fn pipelines(
     State(app): State<App>,
     headers: HeaderMap,

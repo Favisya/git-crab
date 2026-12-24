@@ -441,7 +441,9 @@ pub fn routes(app: App) -> Router<App> {
         )
         .route(
             "/projects/{id}/merge_requests/{iid}",
-            get(merge_requests::detail).put(merge_requests::edit),
+            get(merge_requests::detail)
+                .put(merge_requests::edit)
+                .delete(merge_requests::delete),
         )
         .route(
             "/projects/{id}/merge_requests/{iid}/merge_ref",

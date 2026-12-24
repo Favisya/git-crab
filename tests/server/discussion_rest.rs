@@ -391,3 +391,29 @@ fn prospective_merge_is_a_readable_two_parent_commit_and_leaves_branches_alone()
         );
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn owner_can_delete_a_merge_request_without_deleting_the_branch() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let user = other.get("/api/v4/user");
+        api.post(
+            &format!("{project}/members"),
+            json!({"user_id":user["id"],"access_level":40}),
+        );
+        let thread = discussion(api, &mr);
+        api.post(&format!("{thread}/notes"), json!({"body":"Review"}));
+        api.get(&format!("{mr}/merge_ref"));
+        other.expect("DELETE", &mr, None, 403);
+        assert_eq!(api.get(&mr)["state"], "opened");
+        api.expect("DELETE", &mr, None, 204);
+        api.expect("GET", &mr, None, 404);
+        api.expect("DELETE", &mr, None, 404);
+        assert_eq!(api.get(&format!("{project}/merge_requests")), json!([]));
+        assert_eq!(
+            api.get(&format!("{project}/repository/branches/topic"))["name"],
+            "topic"
+        );
+    });
+}
