@@ -162,3 +162,32 @@ fn starrers_show_active_stars_only_to_project_readers() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn fetch_statistics_count_http_clones_once() {
+    with_project(
+        json!({"visibility":"public","initialize_with_readme":true}),
+        |base, owner, _, project| {
+            let route = format!("/api/v4/projects/{}/statistics", project["id"]);
+            let stats = || api(base, &route, owner, "GET", None, 200);
+            assert_eq!(request(base, &route, &[]).0, 401);
+            assert_eq!(stats(), json!({"fetches":{"total":0,"days":[]}}));
+            let root = tempfile::tempdir().unwrap();
+            let url = format!(
+                "{base}/{}.git",
+                project["path_with_namespace"].as_str().unwrap()
+            );
+            super::checked(
+                std::process::Command::new("git")
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .current_dir(root.path())
+                    .args(["-c", "protocol.version=2", "clone", &url, "clone"]),
+            );
+            let after = stats();
+            assert_eq!(after["fetches"]["total"], 1);
+            assert_eq!(after["fetches"]["days"][0]["count"], 1);
+        },
+    )
+}

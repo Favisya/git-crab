@@ -19,6 +19,7 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/projects/{id}/starrers", get(starrers))
+        .route("/projects/{id}/statistics", get(fetch_statistics))
         .route("/projects/{id}/star", post(star).layer(Extension(true)))
         .route("/projects/{id}/unstar", post(star).layer(Extension(false)))
 }
@@ -370,4 +371,27 @@ async fn starrers(
         })
         .collect();
     page.response(&app.origin, &uri, rows, total as u64)
+}
+
+async fn fetch_statistics(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> WebResult<Json<Value>> {
+    let (project, _repo) = super::repository(&app, &headers, &id).await?;
+    let days: Vec<(chrono::NaiveDate, i64)> = sqlx::query_as(
+        "SELECT day,fetches FROM project_daily_fetches WHERE project_id=$1
+         AND day BETWEEN (now() AT TIME ZONE 'UTC')::date-29 AND (now() AT TIME ZONE 'UTC')::date
+         ORDER BY day DESC",
+    )
+    .bind(project.id)
+    .fetch_all(&app.db)
+    .await
+    .map_err(internal)?;
+    let total: i64 = days.iter().map(|(_, n)| n).sum();
+    let rows = days
+        .into_iter()
+        .map(|(date, count)| json!({"date":date,"count":count}))
+        .collect::<Vec<_>>();
+    Ok(Json(json!({"fetches":{"total":total,"days":rows}})))
 }
