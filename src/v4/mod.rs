@@ -121,6 +121,7 @@ pub(crate) use transfer::redirect_browser_alias;
 mod tree;
 pub(crate) mod uploads;
 mod user_keys;
+mod user_projects;
 pub(crate) mod user_status;
 mod web_history;
 pub(crate) mod web_repository;
@@ -227,6 +228,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(releases::routes())
         .merge(registry_repositories::routes())
         .merge(user_keys::routes())
+        .merge(user_projects::routes())
         .merge(user_status::routes())
         .route(
             "/notification_settings",

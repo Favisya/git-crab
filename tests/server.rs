@@ -180,6 +180,8 @@ mod wiki_recovery;
 #[path = "server/registry_repositories.rs"]
 mod registry_repositories;
 
+#[path = "server/discovery.rs"]
+mod discovery;
 #[path = "server/internal_issue_notes.rs"]
 mod internal_issue_notes;
 #[path = "server/issue_discussions.rs"]
