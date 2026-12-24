@@ -215,3 +215,45 @@ fn project_ancestors_only_include_shares_on_request() {
         assert_eq!(all[1]["id"], target);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn group_invitations_cap_member_grants_and_revoke_them_on_both_sides() {
+    with_shares(|base, owner, other, source, target, project| {
+        let get = |path: &str| api(base, path, owner, "GET", None, 200);
+        let user = api(base, "/api/v4/user", other, "GET", None, 200);
+        api(
+            base,
+            &format!("/api/v4/groups/{target}/members"),
+            owner,
+            "POST",
+            Some(json!({"user_id":user["id"],"access_level":30})),
+            201,
+        );
+        let invited = format!("/api/v4/groups/{source}/invited_groups");
+        let received = format!("/api/v4/groups/{target}/groups/shared");
+        let project_path = format!("/api/v4/projects/{project}");
+        assert_eq!(get(&invited), json!([]));
+        assert_eq!(get(&received), json!([]));
+        api(base, &project_path, other, "GET", None, 404);
+        invite(base, owner, &format!("groups/{source}"), target);
+        assert_eq!(get(&invited)[0]["id"], target);
+        assert_eq!(get(&received)[0]["id"], source);
+        assert_eq!(
+            get(&format!("/api/v4/groups/{source}"))["shared_with_groups"][0]["group_access_level"],
+            20
+        );
+        api(base, &project_path, other, "GET", None, 200);
+        let source_path = format!("/api/v4/groups/{source}");
+        assert_eq!(
+            api(base, &source_path, other, "GET", None, 200)["access_level"],
+            20
+        );
+        let delete = format!("{source_path}/share/{target}");
+        api(base, &delete, other, "DELETE", None, 403);
+        api(base, &delete, owner, "DELETE", None, 204);
+        assert_eq!(get(&invited), json!([]));
+        assert_eq!(get(&received), json!([]));
+        api(base, &project_path, other, "GET", None, 404);
+    });
+}

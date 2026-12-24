@@ -1,4 +1,6 @@
-use super::{Pagination, issues};
+use super::{Namespace, Pagination, VISIBLE_GROUPS, issues, require_owner};
+use crate::access::{WebError, missing};
+use crate::v4::{bad_request, input::Input, members};
 use crate::{
     App,
     access::{Permission, WebResult, identify_v4, internal},
@@ -11,6 +13,12 @@ use axum::{
     response::Response,
     routing::get,
 };
+use axum::{
+    Json,
+    http::StatusCode,
+    routing::{delete, post},
+};
+use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Clone, Copy)]
@@ -21,6 +29,16 @@ enum Scope {
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .route("/groups/{group}/share", post(share))
+        .route("/groups/{group}/share/{destination}", delete(unshare))
+        .route(
+            "/groups/{group}/invited_groups",
+            get(list).layer(Extension(Collection::Invitations)),
+        )
+        .route(
+            "/groups/{group}/groups/shared",
+            get(list).layer(Extension(Collection::Received)),
+        )
         .route(
             "/projects/{id}/groups",
             get(list).layer(Extension(Collection::Ancestors)),
@@ -70,6 +88,8 @@ async fn requests(
 #[derive(Clone, Copy)]
 enum Collection {
     Ancestors,
+    Invitations,
+    Received,
 }
 
 const ANCESTOR: &str =
@@ -90,13 +110,31 @@ async fn list(
     let actor = v4::viewer(&app, &headers).await?;
     let page = query.pagination.validate()?;
     let mut tx = issues::snapshot(&app.db).await?;
-    let project = v4::find_from_connection(&mut *tx, &actor, &id, v4::VISIBLE_PROJECTS).await?;
-    let scope = project.api_id;
-    let relation = match collection {
-        Collection::Ancestors if query.with_shared.unwrap_or(false) => {
-            format!("{ANCESTOR} OR {INVITED}")
+    let (scope, relation) = match collection {
+        Collection::Invitations | Collection::Received => {
+            let group = super::lookup_from(&mut tx, &actor, &id, true, VISIBLE_GROUPS).await?;
+            let direction = if matches!(collection, Collection::Invitations) {
+                "l.source_id=$2 AND l.invited_id=n.id"
+            } else {
+                "l.invited_id=$2 AND l.source_id=n.id"
+            };
+            (
+                group.id,
+                format!(
+                    "EXISTS(SELECT FROM group_group_links l WHERE {direction} AND forge_membership_active(l.expires_at))"
+                ),
+            )
         }
-        Collection::Ancestors => ANCESTOR.to_owned(),
+        Collection::Ancestors => {
+            let project =
+                v4::find_from_connection(&mut *tx, &actor, &id, v4::VISIBLE_PROJECTS).await?;
+            let relation = if query.with_shared.unwrap_or(false) {
+                format!("{ANCESTOR} OR {INVITED}")
+            } else {
+                ANCESTOR.to_owned()
+            };
+            (project.api_id, relation)
+        }
     };
     let filter = format!(
         "{} AND n.kind='group' AND ({relation})
@@ -125,4 +163,99 @@ async fn list(
     .map_err(internal)?;
     let items = rows.iter().map(|n| n.json(&app)).collect();
     page.response(&app.origin, &uri, items, total as u64)
+}
+
+pub(super) async fn detail(
+    app: &App,
+    conn: &mut sqlx::PgConnection,
+    actor: &str,
+    ns: &Namespace,
+) -> WebResult<Json<Value>> {
+    let mut group = ns.json(app);
+    let links:Vec<Value>=sqlx::query_scalar(&format!(
+        "SELECT jsonb_build_object('group_id',n.id,'group_name',n.name,'group_full_path',n.full_path,
+             'group_access_level',l.group_access,'expires_at',l.expires_at)
+         FROM group_group_links l JOIN namespaces n ON n.id=l.invited_id
+         WHERE l.source_id=$2 AND forge_membership_active(l.expires_at)
+           AND EXISTS(SELECT 1 {VISIBLE_GROUPS} AND n.id=l.invited_id) ORDER BY l.id"
+    )).bind(actor).bind(ns.id).fetch_all(conn).await.map_err(internal)?;
+    group["shared_with_groups"] = Value::Array(links);
+    Ok(Json(group))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Share {
+    group_id: i64,
+    group_access: i32,
+    expires_at: Option<chrono::NaiveDate>,
+}
+
+async fn share(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Input(input): Input<Share>,
+) -> WebResult<(StatusCode, Json<Value>)> {
+    let (actor, mut tx) = members::transaction(&app, &headers).await?;
+    let source = super::lookup(&mut tx, &actor, &id, true).await?;
+    require_owner(&source)?;
+    if source.archived || source.pending_deletion {
+        return Err(issues::forbidden());
+    }
+    if input.group_access != 50 {
+        crate::projects::Role::from_level(input.group_access)?;
+    }
+    crate::membership::validate_expiry(&mut tx, Some(input.expires_at)).await?;
+    let target = super::lookup_from(
+        &mut tx,
+        &actor,
+        &input.group_id.to_string(),
+        true,
+        VISIBLE_GROUPS,
+    )
+    .await?;
+    if target.id == source.id || target.archived || target.pending_deletion {
+        return Err(bad_request("Invalid group to invite"));
+    }
+    sqlx::query("DELETE FROM group_group_links WHERE source_id=$1 AND invited_id=$2 AND NOT forge_membership_active(expires_at)")
+        .bind(source.id).bind(target.id).execute(&mut *tx).await.map_err(internal)?;
+    let result = sqlx::query(
+        "INSERT INTO group_group_links(source_id,invited_id,group_access,expires_at)
+        VALUES($1,$2,$3,$4) ON CONFLICT(source_id,invited_id) DO NOTHING",
+    )
+    .bind(source.id)
+    .bind(target.id)
+    .bind(input.group_access)
+    .bind(input.expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    if result.rows_affected() == 0 {
+        return Err(WebError(StatusCode::CONFLICT, "Group already invited"));
+    }
+    let body = detail(&app, &mut tx, &actor, &source).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok((StatusCode::CREATED, body))
+}
+
+async fn unshare(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, target)): Path<(String, i64)>,
+) -> WebResult<StatusCode> {
+    let (actor, mut tx) = members::transaction(&app, &headers).await?;
+    let source = super::lookup(&mut tx, &actor, &id, true).await?;
+    require_owner(&source)?;
+    let result = sqlx::query("DELETE FROM group_group_links WHERE source_id=$1 AND invited_id=$2")
+        .bind(source.id)
+        .bind(target)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    if result.rows_affected() == 0 {
+        return Err(missing());
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -509,18 +509,19 @@ async fn detail(
 ) -> WebResult<Json<Value>> {
     let groups = matches!(k, Collection::Groups);
     let actor = viewer(&app, &headers, groups).await?;
-    let mut conn = app.db.acquire().await.map_err(internal)?;
-    Ok(Json(
-        lookup_from(
-            &mut conn,
-            &actor,
-            &id,
-            groups,
-            if groups { VISIBLE_GROUPS } else { FROM },
-        )
-        .await?
-        .json(&app),
-    ))
+    let mut tx = issues::snapshot(&app.db).await?;
+    let ns = lookup_from(
+        &mut tx,
+        &actor,
+        &id,
+        groups,
+        if groups { VISIBLE_GROUPS } else { FROM },
+    )
+    .await?;
+    if groups {
+        return shares::detail(&app, &mut tx, &actor, &ns).await;
+    }
+    Ok(Json(ns.json(&app)))
 }
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
