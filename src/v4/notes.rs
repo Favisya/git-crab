@@ -198,9 +198,9 @@ impl Thread {
             }
             _ => "jsonb_build_object('internal',n.internal,'confidential',n.internal)",
         };
-        let extra = if matches!(self, ISSUE_DISCUSSION | ISSUE_ACTIVITY) {
+        let extra = if self.is_issue() {
             format!(
-                "{extra} || coalesce((SELECT r.attributes FROM issue_note_resolution r WHERE r.id=n.id), '{{}}'::jsonb)"
+                "{extra} || coalesce((SELECT r.attributes FROM issue_note_resolution r WHERE r.id=n.id), jsonb_build_object('type',NULL,'resolvable',false))"
             )
         } else {
             extra.to_owned()

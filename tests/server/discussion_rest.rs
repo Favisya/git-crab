@@ -106,3 +106,47 @@ fn snippet_comments_and_discussions_share_visibility_and_storage() {
         assert_eq!(groups[1]["individual_note"], false);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_note_type_and_resolution_match_through_both_paths() {
+    with_project(|api, _, project| {
+        let issue = issue(api, project);
+        let thread = discussion(api, &issue);
+        let notes = format!("{issue}/notes");
+        let reply = api.post(&format!("{thread}/notes"), json!({"body":"Reply"}));
+        let url = format!("{notes}/{}", reply["id"]);
+        for resolved in [false, true] {
+            if resolved {
+                api.put(&thread, json!({"resolved":true}));
+            }
+            let direct = api.get(&url);
+            assert_eq!(direct["type"], "DiscussionNote");
+            assert_eq!(direct["resolvable"], true);
+            assert_eq!(direct["resolved"], resolved);
+            let nested = api.get(&format!("{thread}/notes"));
+            assert_eq!(nested[1]["id"], reply["id"]);
+            for key in [
+                "type",
+                "resolvable",
+                "resolved",
+                "resolved_by",
+                "resolved_at",
+            ] {
+                assert_eq!(direct[key], nested[1][key]);
+            }
+        }
+        let plain = api.post(&notes, json!({"body":"Separate"}));
+        let url = format!("{notes}/{}", plain["id"]);
+        for note in [
+            plain,
+            api.get(&url),
+            api.put(&url, json!({"body":"Edited"})),
+            api.get(&notes)[0].clone(),
+        ] {
+            assert_eq!(note["resolvable"], false);
+            assert!(note["type"].is_null());
+            assert!(note.get("resolved").is_none());
+        }
+    });
+}

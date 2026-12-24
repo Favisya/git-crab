@@ -18,7 +18,7 @@ use axum::{
 };
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::PgConnection;
 
 pub(super) fn routes() -> Router<App> {
@@ -61,18 +61,6 @@ pub(super) struct DiscussionNote {
     pub(super) value: Value,
     #[serde(skip)]
     pub(super) editor: Option<Value>,
-}
-
-fn thread_note(note: &Note, ctx: &Context, iid: i64, individual: bool) -> Value {
-    let mut value = note.json(ISSUE, ctx.project.api_id, iid);
-    value["type"] = json!((!individual).then_some("DiscussionNote"));
-    value["resolvable"] = json!(!individual);
-    if !individual && value.get("resolved").is_none() {
-        value["resolved"] = json!(false);
-        value["resolved_by"] = Value::Null;
-        value["resolved_at"] = Value::Null;
-    }
-    value
 }
 
 #[derive(Clone, Copy)]
@@ -139,7 +127,7 @@ async fn read_groups(
     let mut groups: Vec<Discussion> = Vec::new();
     let mut used = 0;
     while let Some(row) = rows.try_next().await.map_err(internal)? {
-        let mut note = thread_note(&row.note, ctx, iid, row.individual_note);
+        let mut note = row.note.json(ISSUE, ctx.project.api_id, iid);
         if let Some(edit) = row.edit {
             note["edit"] = edit;
         }
@@ -376,7 +364,7 @@ async fn reply(
     tx.commit().await.map_err(internal)?;
     Ok((
         StatusCode::CREATED,
-        Json(thread_note(&note, &ctx, iid, false)),
+        Json(note.json(ISSUE, ctx.project.api_id, iid)),
     ))
 }
 
