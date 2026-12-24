@@ -181,3 +181,31 @@ fn cherry_pick_preview_checks_the_actual_merge_without_moving_the_target() {
         assert_eq!(p.get("/repository/branches/copy")["commit"]["id"], c);
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn revert_preview_applies_the_inverse_change_only_in_staging() {
+    fixture(|p, _| {
+        let b = feature(p);
+        let path = format!("/repository/commits/{b}/revert");
+        let body = json!({"branch":"feature","dry_run":true});
+        assert_eq!(
+            p.call(&path, "POST", Some(body), 200),
+            json!({"dry_run":"success"})
+        );
+        assert_eq!(p.get("/repository/branches/feature")["commit"]["id"], b);
+        p.call(
+            &path,
+            "POST",
+            Some(json!({"branch":"main","dry_run":true})),
+            400,
+        );
+        p.call(
+            &path,
+            "POST",
+            Some(json!({"branch":"feature","dry_run":false})),
+            400,
+        );
+        assert_eq!(p.get("/repository/branches/feature")["commit"]["id"], b);
+    })
+}

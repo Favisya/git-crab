@@ -32,10 +32,30 @@ pub(super) async fn cherry_pick(
     Input(input): Input<Preview>,
 ) -> WebResult<Response> {
     let (_, repo, _) = write::writable(&app, &headers, &id).await?;
-    preview(&repo, &sha, input).await
+    preview(&repo, &sha, input, Direction::Pick).await
 }
 
-async fn preview(repo: &Repo, sha: &str, input: Preview) -> WebResult<Response> {
+pub(super) async fn revert(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, sha)): Path<(String, String)>,
+    Input(input): Input<Preview>,
+) -> WebResult<Response> {
+    let (_, repo, _) = write::writable(&app, &headers, &id).await?;
+    preview(&repo, &sha, input, Direction::Revert).await
+}
+
+enum Direction {
+    Pick,
+    Revert,
+}
+
+async fn preview(
+    repo: &Repo,
+    sha: &str,
+    input: Preview,
+    direction: Direction,
+) -> WebResult<Response> {
     if !input.dry_run {
         return Err(bad_request("Only dry_run=true is supported"));
     }
@@ -59,7 +79,10 @@ async fn preview(repo: &Repo, sha: &str, input: Preview) -> WebResult<Response> 
         Some(parent) => parent,
         None => oid(&stage.read(&["write-tree"], 128).await?)?.to_owned(),
     };
-    let (base, incoming, verb) = (&parent, &source, "cherry-pick");
+    let (base, incoming, verb, preposition) = match direction {
+        Direction::Pick => (&parent, &source, "cherry-pick", "into"),
+        Direction::Revert => (&source, &parent, "revert", "in"),
+    };
     let (status, out) = stage
         .run(
             git(),
@@ -88,7 +111,7 @@ async fn preview(repo: &Repo, sha: &str, input: Preview) -> WebResult<Response> 
         }
         (
             "empty",
-            format!("Commit {verb} failed: There is nothing to {verb} into {branch}."),
+            format!("Commit {verb} failed: There is nothing to {verb} {preposition} {branch}."),
         )
     } else {
         return Err(bad_request("Cannot preview this change"));

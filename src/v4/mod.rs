@@ -551,6 +551,10 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/repository/commits/{sha}/cherry_pick",
             axum::routing::post(commit_preview::cherry_pick),
         )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/revert",
+            axum::routing::post(commit_preview::revert),
+        )
         .route("/projects/{id}/repository/commits/{sha}", get(history::one))
         .fallback(|| async { missing().into_response() })
         .layer(axum::middleware::from_fn_with_state(
