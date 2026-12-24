@@ -171,7 +171,7 @@ pub(in crate::v4) async fn change(
         file_path: path.clone(),
         file: edit.file,
     }];
-    publish(&app, &headers, &id, edit.commit, actions).await?;
+    publish(&app, &headers, &id, edit.commit, actions, None).await?;
     if method == Method::DELETE {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
@@ -206,7 +206,7 @@ pub(in crate::v4) async fn publish_batch(
     if input.actions.is_empty() || input.actions.len() > 128 {
         return Err(bad_request("Expected 1 to 128 file actions"));
     }
-    publish(app, headers, id, input.commit, input.actions).await
+    publish(app, headers, id, input.commit, input.actions, None).await
 }
 
 async fn publish(
@@ -215,6 +215,7 @@ async fn publish(
     id: &str,
     edit: CommitInput,
     actions: Vec<Action>,
+    expected_head: Option<&str>,
 ) -> WebResult<(Repo, String)> {
     let (_, repo, token) = write::writable(app, headers, id).await?;
     edit.validate()?;
@@ -223,6 +224,9 @@ async fn publish(
         .output(&["show-ref", "--verify", "--hash", "--", &full], 128)
         .await?;
     let old = current.as_deref().map(oid).transpose()?;
+    if expected_head.is_some() && old != expected_head {
+        return Err(bad_request("Branch changed while generating the changelog"));
+    }
     let start = edit.start_branch.as_deref().unwrap_or(&edit.branch);
     let parent = if start == edit.branch {
         if old.is_none()
@@ -444,6 +448,38 @@ pub(in crate::v4) async fn web_change(
     project: &str,
     change: WebChange<'_>,
 ) -> WebResult<()> {
+    let operation = if change.content.is_some() {
+        Operation::Create
+    } else {
+        Operation::Delete
+    };
+    publish_change(app, headers, project, change, operation, None).await
+}
+
+pub(in crate::v4) async fn save_changelog(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    change: WebChange<'_>,
+    head: &str,
+    exists: bool,
+) -> WebResult<()> {
+    let operation = if exists {
+        Operation::Update
+    } else {
+        Operation::Create
+    };
+    publish_change(app, headers, id, change, operation, Some(head)).await
+}
+
+async fn publish_change(
+    app: &App,
+    headers: &HeaderMap,
+    project: &str,
+    change: WebChange<'_>,
+    operation: Operation,
+    expected_head: Option<&str>,
+) -> WebResult<()> {
     let edit = CommitInput {
         branch: change.branch.to_owned(),
         start_branch: Some(change.start.to_owned()),
@@ -452,11 +488,7 @@ pub(in crate::v4) async fn web_change(
         author_email: None,
     };
     let action = Action {
-        action: if change.content.is_some() {
-            Operation::Create
-        } else {
-            Operation::Delete
-        },
+        action: operation,
         file_path: change.path,
         file: Content {
             last_commit_id: change.expected,
@@ -465,6 +497,6 @@ pub(in crate::v4) async fn web_change(
             execute_filemode: None,
         },
     };
-    publish(app, headers, project, edit, vec![action]).await?;
+    publish(app, headers, project, edit, vec![action], expected_head).await?;
     Ok(())
 }

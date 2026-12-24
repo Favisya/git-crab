@@ -3,6 +3,7 @@ pub(crate) mod archive;
 pub(crate) mod archived_reviews;
 mod artifact_settings;
 pub(crate) mod boards;
+mod changelog;
 pub(crate) mod ci_catalog;
 mod ci_job_token_scope;
 mod ci_jobs;
@@ -261,6 +262,10 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/repository/commits/{sha}/signature",
             get(commit_signature::get),
+        )
+        .route(
+            "/projects/{id}/repository/changelog",
+            get(changelog::preview).post(changelog::create),
         )
         .route("/projects/{id}/repository/compare", get(compare::get))
         .route(

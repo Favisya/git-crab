@@ -92,3 +92,46 @@ fn languages_use_default_branch_and_exclude_plain_text() {
         assert_eq!(p.get("/languages"), json!({"Rust":100.0}));
     })
 }
+
+fn feature(p: &Project<'_>) -> String {
+    p.change(
+        "feature",
+        Some("main"),
+        "Update guide\n\nChangelog: added",
+        json!({"action":"update","file_path":"docs/qa scenario.txt","content":"one\ntwo\n"}),
+    )
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn changelog_preview_matches_committed_range() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    fixture(|p, a| {
+        let b = feature(p);
+        let path = "/repository/changelog";
+        let preview = p.get(&format!(
+            "{path}?version=1.0.0&from={a}&to={b}&date=2024-01-01T10:00:00Z"
+        ));
+        let notes = preview["notes"].as_str().unwrap();
+        assert!(
+            notes.starts_with("## 1.0.0 (2024-01-01)\n\n### added (1 change)\n\n- [Update guide](")
+        );
+        assert!(notes.ends_with(&format!("/-/commit/{b})\n")));
+        let body = json!({"branch":"feature","from":a,"to":b,"version":"1.0.0","date":"2024-01-01T10:00:00Z"});
+        api(
+            p.base,
+            &format!("{}{path}", p.scope),
+            p.other,
+            "POST",
+            Some(body.clone()),
+            404,
+        );
+        p.call(path, "POST", Some(body), 200);
+        let file = p.get("/repository/files/CHANGELOG.md?ref=feature");
+        assert_eq!(
+            STANDARD.decode(file["content"].as_str().unwrap()).unwrap(),
+            notes.as_bytes()
+        );
+        assert_eq!(p.get("/repository/branches/main")["commit"]["id"], a);
+    })
+}
