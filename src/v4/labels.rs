@@ -1,3 +1,5 @@
+pub(super) mod subscriptions;
+
 use super::{
     Pagination, bad_request,
     input::Input,
@@ -75,12 +77,13 @@ struct Label {
     opened: i64,
     closed: i64,
     open_reviews: i64,
+    subscribed: bool,
 }
 impl Label {
     fn json(&self, counts: bool) -> Value {
         let mut body = json!({"id":self.id,"name":self.name,"description":self.description,"color":self.color,
             "text_color":text_color(&self.color),
-            "archived":self.archived,"priority":self.priority,"is_project_label":self.group_id.is_none()});
+            "archived":self.archived,"subscribed":self.subscribed,"priority":self.priority,"is_project_label":self.group_id.is_none()});
         if counts {
             body["open_issues_count"] = self.opened.into();
             body["closed_issues_count"] = self.closed.into();
@@ -89,7 +92,9 @@ impl Label {
         body
     }
 }
-const SELECT: &str = "SELECT l.*,counts.opened,counts.closed,mrs.open_reviews FROM project_labels l
+const SELECT: &str = "SELECT l.*,counts.opened,counts.closed,mrs.open_reviews,
+    EXISTS(SELECT FROM label_subscriptions s WHERE s.label_id=l.id AND s.username=$3
+        AND (s.project_id IS NULL OR s.project_id=$2)) AS subscribed FROM project_labels l
     CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE NOT i.is_closed) AS opened,
     count(*) FILTER (WHERE i.is_closed) AS closed FROM issue_labels x
     JOIN LATERAL forge_readable_issues($3,x.project_id) i ON i.iid=x.issue_iid
@@ -364,7 +369,14 @@ async fn change(
         .bind(current.id).bind(input.new_name.as_deref().map(name).transpose()?)
         .bind(input.color.as_deref().map(color).transpose()?).bind(input.description).bind(input.archived)
         .bind(input.priority.is_some()).bind(input.priority.flatten()).execute(&mut *tx).await.map_err(db_error)?;
-    let result = lookup(&mut tx, ctx.project.id, &current.id.to_string(), None, None).await?;
+    let result = lookup(
+        &mut tx,
+        ctx.project.id,
+        &current.id.to_string(),
+        None,
+        Some(&ctx.actor),
+    )
+    .await?;
     tx.commit().await.map_err(internal)?;
     Ok(Json(result.json(false)))
 }

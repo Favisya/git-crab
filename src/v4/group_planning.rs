@@ -67,7 +67,8 @@ pub(super) async fn writer(
     id: &str,
     minimum: i32,
 ) -> WebResult<(groups::Namespace, Transaction<'static, Postgres>)> {
-    writer_for(app, headers, id, minimum, forbidden()).await
+    let (group, tx, _) = writer_for(app, headers, id, minimum, forbidden()).await?;
+    Ok((group, tx))
 }
 
 async fn writer_for(
@@ -76,7 +77,7 @@ async fn writer_for(
     id: &str,
     minimum: i32,
     denied: WebError,
-) -> WebResult<(groups::Namespace, Transaction<'static, Postgres>)> {
+) -> WebResult<(groups::Namespace, Transaction<'static, Postgres>, String)> {
     let (actor, token) = authenticated_v4(&app.db, headers).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     groups::lock_shared(&mut tx).await?;
@@ -90,7 +91,7 @@ async fn writer_for(
         .await
         .map_err(internal)?;
     lock_token(&mut tx, &actor, &token).await?;
-    Ok((group, tx))
+    Ok((group, tx, actor))
 }
 
 #[derive(Deserialize)]
@@ -121,6 +122,7 @@ struct Label {
     color: String,
     description: String,
     archived: bool,
+    subscribed: bool,
 }
 
 impl Label {
@@ -129,7 +131,7 @@ impl Label {
             "id":self.id,"name":self.name,"color":self.color,"description":self.description,
             "description_html":crate::v4::labels::description_html(&self.description),
             "text_color":super::boards::lists::text_color(&self.color),"archived":self.archived,
-            "subscribed":false
+            "subscribed":self.subscribed
         })
     }
 }
@@ -158,7 +160,8 @@ async fn group_labels(
         .await
         .map_err(internal)?;
     let rows: Vec<Label> = sqlx::query_as(&format!(
-        "SELECT l.id,l.name,l.color,l.description,l.archived {FILTER}
+        "SELECT l.id,l.name,l.color,l.description,l.archived,
+          EXISTS(SELECT FROM label_subscriptions s WHERE s.label_id=l.id AND s.username=$7 AND s.project_id IS NULL) AS subscribed {FILTER}
          ORDER BY l.name COLLATE \"C\",l.id LIMIT $5 OFFSET $6"
     ))
     .bind(group.id)
@@ -167,6 +170,7 @@ async fn group_labels(
     .bind(query.archived)
     .bind(i64::from(page.size))
     .bind(page.offset() as i64)
+    .bind(&actor)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
@@ -179,7 +183,7 @@ async fn group_labels(
     )
 }
 
-async fn get_label(
+pub(super) async fn get_label(
     State(app): State<App>,
     headers: HeaderMap,
     Path((id, label)): Path<(String, String)>,
@@ -188,13 +192,15 @@ async fn get_label(
     let mut tx = snapshot(&app.db).await?;
     let group = groups::planning(&mut tx, &actor, &id).await?;
     let row: Label = sqlx::query_as(
-        "SELECT l.id,l.name,l.color,l.description,l.archived FROM project_labels l
+        "SELECT l.id,l.name,l.color,l.description,l.archived,
+           EXISTS(SELECT FROM label_subscriptions s WHERE s.label_id=l.id AND s.username=$4 AND s.project_id IS NULL) AS subscribed FROM project_labels l
          JOIN namespaces n ON n.id=$1 AND n.traversal_ids @> ARRAY[l.group_id]
          WHERE l.id=$2 OR l.name=$3 ORDER BY (l.id=$2) DESC NULLS LAST,(l.group_id=$1) DESC,l.id LIMIT 1",
     )
     .bind(group.id)
     .bind(label.parse::<i64>().ok())
     .bind(label)
+    .bind(&actor)
     .fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
     tx.commit().await.map_err(internal)?;
     Ok(Json(row.json()))
@@ -216,7 +222,7 @@ pub(super) async fn save_label(
     label: Option<&str>,
     fields: LabelFields,
 ) -> WebResult<Value> {
-    let (group, mut tx) = writer(app, headers, id, 30).await?;
+    let (group, mut tx, actor) = writer_for(app, headers, id, 30, forbidden()).await?;
     let name = fields
         .new_name
         .as_deref()
@@ -232,13 +238,14 @@ pub(super) async fn save_label(
                description=coalesce($6,description),archived=coalesce($7,archived)
              WHERE group_id=$1 AND id=(SELECT id FROM project_labels WHERE group_id=$1 AND (id=$2 OR name=$3)
                                       ORDER BY (id=$2) DESC NULLS LAST,id LIMIT 1)
-             RETURNING id,name,color,description,archived")
+             RETURNING id,name,color,description,archived,
+             EXISTS(SELECT FROM label_subscriptions s WHERE s.label_id=project_labels.id AND s.username=$8 AND s.project_id IS NULL) AS subscribed")
             .bind(group.id).bind(label.parse::<i64>().ok()).bind(label).bind(name).bind(color)
-            .bind(fields.description).bind(fields.archived)
+            .bind(fields.description).bind(fields.archived).bind(&actor)
             .fetch_optional(&mut *tx).await.map_err(labels::db_error)?.ok_or_else(missing)?
     } else {
         sqlx::query_as("INSERT INTO project_labels(group_id,name,color,description,archived)
-               VALUES($1,$2,$3,coalesce($4,''),coalesce($5,false)) RETURNING id,name,color,description,archived")
+               VALUES($1,$2,$3,coalesce($4,''),coalesce($5,false)) RETURNING id,name,color,description,archived,false AS subscribed")
             .bind(group.id).bind(name.ok_or_else(||bad_request("Missing label name"))?)
             .bind(color.ok_or_else(||bad_request("Missing label color"))?)
             .bind(fields.description).bind(fields.archived).fetch_one(&mut *tx).await.map_err(labels::db_error)?
@@ -381,7 +388,7 @@ async fn create_milestone(
     Path(id): Path<String>,
     Input(fields): Input<milestones::Fields>,
 ) -> super::input::WriteResult<(StatusCode, Json<Value>)> {
-    let (group, mut tx) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
+    let (group, mut tx, _) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
     let row = milestones::save_in(&mut tx, Scope::Group(group.id), None, fields).await?;
     tx.commit().await.map_err(internal)?;
     Ok((
@@ -396,7 +403,7 @@ async fn update_milestone(
     Path((id, milestone)): Path<(String, i64)>,
     Input(fields): Input<milestones::Fields>,
 ) -> super::input::WriteResult<Json<Value>> {
-    let (group, mut tx) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
+    let (group, mut tx, _) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
     let row = milestones::save_in(&mut tx, Scope::Group(group.id), Some(milestone), fields).await?;
     tx.commit().await.map_err(internal)?;
     Ok(Json(milestones::body_at(&app, &group.full_path, row)))
@@ -407,7 +414,7 @@ pub(super) async fn delete_milestone(
     headers: HeaderMap,
     Path((id, milestone)): Path<(String, i64)>,
 ) -> WebResult<StatusCode> {
-    let (group, mut tx) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
+    let (group, mut tx, _) = writer_for(&app, &headers, &id, 15, milestones::forbidden()).await?;
     let changed = sqlx::query("DELETE FROM project_milestones WHERE group_id=$1 AND id=$2")
         .bind(group.id)
         .bind(milestone)

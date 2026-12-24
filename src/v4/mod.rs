@@ -168,6 +168,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(notifications::routes())
         .merge(groups::routes())
         .merge(group_planning::routes())
+        .merge(labels::subscriptions::routes())
         .merge(graphql::time_tracking::rest::routes())
         .merge(invitations::routes())
         .merge(project_shares::routes())

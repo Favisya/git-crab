@@ -234,3 +234,45 @@ fn release_links_expose_the_direct_url_without_the_input_path() {
         assert_eq!(removed, expected);
     });
 }
+
+fn label(api: Api<'_>, scope: &str, name: &str) -> Value {
+    api.post(
+        &format!("{scope}/labels"),
+        json!({"name":name,"color":"#113366","description":"Example"}),
+    )
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn label_subscriptions_persist_per_viewer_and_return_not_modified_on_retry() {
+    fixture(|api, outsider, group, project| {
+        for (scope, name) in [(project, "projectWatch"), (group, "groupWatch")] {
+            let item = label(api, scope, name);
+            let path = format!("{scope}/labels/{}", item["id"]);
+            outsider.expect("POST", &format!("{path}/subscribe"), Some(json!({})), 404);
+            for (action, want) in [("subscribe", true), ("unsubscribe", false)] {
+                let url = format!("{path}/{action}");
+                assert_eq!(api.post(&url, json!({}))["subscribed"], want);
+                assert_eq!(api.get(&path)["subscribed"], want);
+                assert_eq!(
+                    api.get(&format!("{scope}/labels?search={name}"))[0]["subscribed"],
+                    want
+                );
+                assert!(api.expect("POST", &url, Some(json!({})), 304).is_empty());
+            }
+        }
+        api.post(
+            &format!("{group}/members"),
+            json!({"username":"outsider","access_level":20}),
+        );
+        api.post(&format!("{group}/labels/groupWatch/subscribe"), json!({}));
+        assert_eq!(
+            api.get(&format!("{project}/labels/groupWatch"))["subscribed"],
+            true
+        );
+        assert_eq!(
+            outsider.get(&format!("{project}/labels/groupWatch"))["subscribed"],
+            false
+        );
+    });
+}
