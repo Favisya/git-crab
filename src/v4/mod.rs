@@ -271,6 +271,22 @@ pub fn routes(app: App) -> Router<App> {
             get(commit_comments::list).post(commit_comments::create),
         )
         .route(
+            "/projects/{id}/repository/commits/{sha}/discussions",
+            get(commit_comments::threads::list).post(commit_comments::threads::create),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/discussions/{thread}",
+            get(commit_comments::threads::get),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/discussions/{thread}/notes",
+            axum::routing::post(commit_comments::threads::reply),
+        )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/discussions/{thread}/notes/{note}",
+            axum::routing::put(commit_comments::threads::edit),
+        )
+        .route(
             "/projects/{id}/repository/commits/{sha}/diff",
             get(review_changes::commit_diff),
         )

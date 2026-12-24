@@ -38,6 +38,8 @@ mod ci_key_rotation;
 mod ci_spec_include;
 #[path = "server/ci_visibility.rs"]
 mod ci_visibility;
+#[path = "server/commit_api.rs"]
+mod commit_api;
 #[path = "server/commit_statuses.rs"]
 mod commit_statuses;
 #[path = "server/compare_export.rs"]
