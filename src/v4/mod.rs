@@ -444,6 +444,10 @@ pub fn routes(app: App) -> Router<App> {
             get(merge_requests::detail).put(merge_requests::edit),
         )
         .route(
+            "/projects/{id}/merge_requests/{iid}/merge_ref",
+            get(merge_requests::merge_ref),
+        )
+        .route(
             "/projects/{id}/merge_requests/{iid}/merge",
             axum::routing::put(merge_requests::merge),
         )

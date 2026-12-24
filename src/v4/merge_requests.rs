@@ -251,6 +251,54 @@ pub(super) async fn detail(
         .await
 }
 
+async fn locked_review(
+    app: &App,
+    repo: &Repo,
+    row: &Row,
+    token: &[u8; 32],
+) -> WebResult<(sqlx::Transaction<'static, sqlx::Postgres>, reviews::Review)> {
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    super::groups::lock_shared(&mut tx).await?;
+    super::lifecycle::writable(&mut tx, repo.id).await?;
+    sqlx::query("SELECT FROM projects WHERE id=$1 AND ready FOR SHARE")
+        .bind(repo.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    crate::access::lock_token(&mut tx, &repo.actor, token).await?;
+    let role:String=sqlx::query_scalar("SELECT role FROM forge_readable_projects($1)
+        WHERE id=$2 AND forge_repository_code_readable(id,$1) AND forge_merge_requests_available(id,$1)")
+        .bind(&repo.actor).bind(repo.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(missing)?;
+    if crate::access::Permission::from_role(&role)? < repo.permission {
+        return Err(super::issues::forbidden());
+    }
+    let review = reviews::lock_review(&mut tx, repo.id, row.id).await?;
+    Ok((tx, review))
+}
+
+pub(super) async fn merge_ref(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, iid)): Path<(String, i64)>,
+) -> WebResult<Json<Value>> {
+    let (actor, token) = crate::access::authenticated_v4(&app.db, &headers).await?;
+    let (project, repo) = super::repository_for(&app, actor, &id).await?;
+    let row = find_row(&app, project.id, iid).await?;
+    let status = row.status(&app, &repo).await?;
+    let tips = status
+        .revisions
+        .filter(|_| status.state == "open")
+        .ok_or_else(|| bad_request("Merge request is not open or a branch is missing"))?;
+    let (tx, review) = locked_review(&app, &repo, &row, &token).await?;
+    if row.target_branch != review.target_branch {
+        return Err(bad_request("Target branch changed"));
+    }
+    let id = reviews::preview(&repo, &review, &tips).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(json!({"commit_id":id})))
+}
+
 pub(super) async fn pipelines(
     State(app): State<App>,
     headers: HeaderMap,

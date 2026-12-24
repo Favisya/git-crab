@@ -358,3 +358,36 @@ fn review_history_records_actual_changes_in_order() {
         assert_eq!(states[1]["state"], "reopened");
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn prospective_merge_is_a_readable_two_parent_commit_and_leaves_branches_alone() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let commit = |key: &str| api.get(&format!("{project}/repository/commits/{key}"));
+        let base = commit("main")["id"].clone();
+        let topic = commit("topic")["id"].clone();
+        let preview = format!("{mr}/merge_ref");
+        other.expect("GET", &preview, None, 404);
+        let first = api.get(&preview);
+        assert_eq!(api.get(&preview), first);
+        let merged = commit(first["commit_id"].as_str().unwrap());
+        assert_eq!(merged["parent_ids"], json!([base, topic]));
+        assert_eq!(api.get(&mr)["state"], "opened");
+        assert_eq!(commit("main")["id"], base);
+        assert_eq!(commit("topic")["id"], topic);
+        api.post(
+            &format!("{project}/repository/commits"),
+            json!({
+                "branch":"topic","commit_message":"Second",
+                "actions":[{"action":"update","file_path":"guide","content":"new"}]
+            }),
+        );
+        let next = api.get(&preview);
+        assert_ne!(first, next);
+        assert_eq!(
+            commit(next["commit_id"].as_str().unwrap())["parent_ids"],
+            json!([base, commit("topic")["id"]])
+        );
+    });
+}

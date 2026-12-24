@@ -1470,6 +1470,47 @@ async fn clean_merge_tree(repo: &Repo, tips: &Revisions) -> WebResult<String> {
     };
     Ok(tree)
 }
+// Keep previews in the server-owned namespace. A read must never move a
+// branch, publish a merge receipt, or trigger the push hooks.
+pub(crate) async fn preview(repo: &Repo, review: &Review, tips: &Revisions) -> WebResult<String> {
+    let id = review.id;
+    let reference = format!("refs/forge/merge-previews/{id}");
+    let target = format!("refs/heads/{}", review.target_branch);
+    let source = review.source_ref();
+    let Revisions { base, head } = tips;
+    let cached = if let Some(sha) = object(repo, &reference).await? {
+        let parents = repo
+            .read(&["show", "-s", "--format=%P", &sha, "--"], 256)
+            .await?;
+        (parents == format!("{base} {head}\n").as_bytes()).then_some(sha)
+    } else {
+        None
+    };
+    let (sha, action) = if let Some(sha) = cached {
+        (sha, "verify")
+    } else {
+        let tree = clean_merge_tree(repo, tips)
+            .await
+            .map_err(|error| match error {
+                WebError(StatusCode::CONFLICT, message) => {
+                    WebError(StatusCode::BAD_REQUEST, message)
+                }
+                other => other,
+            })?;
+        (
+            write_commit(repo, &tree, &[base, head], None, &review.title).await?,
+            "update",
+        )
+    };
+    let transaction = format!(
+        "start\nverify refs/forge/closed/{id}\nverify refs/forge/merged/{id}/head\nverify {target} {base}\nverify {source} {head}\n{action} {reference} {sha}\nprepare\ncommit\n"
+    );
+    if !ref_transaction(repo, &transaction).await? {
+        return Err(conflict());
+    }
+    Ok(sha)
+}
+
 async fn write_commit(
     repo: &Repo,
     tree: &str,
