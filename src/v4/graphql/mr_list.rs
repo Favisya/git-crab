@@ -580,7 +580,7 @@ pub(super) async fn list(
         None
     };
     let mut filters = filters.list(&request.actor)?;
-    filters.graphql.blob_reviews = matching;
+    filters.graphql.matching_reviews = matching;
     let window = Window::new(paging)?;
     if filters.state.as_deref() == Some("locked") {
         return Ok(Some(MergeRequestConnection {

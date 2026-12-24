@@ -93,3 +93,64 @@ fn commit_discussions_include_flat_comments_and_keep_replies_together() {
         assert_eq!(get(&format!("{url}?per_page=1&page=2")), json!([updated]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn commit_merge_requests_distinguish_missing_unlinked_and_introduced_commits() {
+    fixture(|base, scope, sha, owner, other| {
+        let url =
+            |reference: &str| format!("{scope}/repository/commits/{reference}/merge_requests");
+        let get = |reference: &str| api(base, &url(reference), owner, "GET", None, 200);
+        assert_eq!(get(sha), json!([]));
+        api(base, &url(&"0".repeat(40)), owner, "GET", None, 404);
+        api(base, &url(sha), other, "GET", None, 404);
+        let second = api(
+            base,
+            &format!("{scope}/repository/commits"),
+            owner,
+            "POST",
+            Some(json!({
+                "branch":"feature", "commit_message":"Update guide",
+                "actions":[{"action":"update","file_path":"docs/qa scenario.txt","content":"two\n"}]
+            })),
+            201,
+        );
+        let mr = api(
+            base,
+            &format!("{scope}/merge_requests"),
+            owner,
+            "POST",
+            Some(json!({
+                "title":"Review guide","source_branch":"feature","target_branch":"main"
+            })),
+            201,
+        );
+        for reference in [sha, second["id"].as_str().unwrap()] {
+            let found = get(reference);
+            assert_eq!(found.as_array().unwrap().len(), 1);
+            assert_eq!(found[0]["iid"], mr["iid"]);
+            assert_eq!(found[0]["title"], "Review guide");
+        }
+        assert_eq!(get("main"), json!([]));
+        assert_eq!(
+            api(
+                base,
+                &format!("{}?state=merged", url(sha)),
+                owner,
+                "GET",
+                None,
+                200
+            ),
+            json!([])
+        );
+        api(
+            base,
+            scope,
+            owner,
+            "PUT",
+            Some(json!({"merge_requests_access_level":"disabled"})),
+            200,
+        );
+        api(base, &url(sha), owner, "GET", None, 403);
+    });
+}

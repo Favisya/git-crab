@@ -535,6 +535,10 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/repository/commits/{sha}/refs",
             get(history::containing),
         )
+        .route(
+            "/projects/{id}/repository/commits/{sha}/merge_requests",
+            get(merge_requests::for_commit),
+        )
         .route("/projects/{id}/repository/commits/{sha}", get(history::one))
         .fallback(|| async { missing().into_response() })
         .layer(axum::middleware::from_fn_with_state(

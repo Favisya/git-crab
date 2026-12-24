@@ -848,7 +848,7 @@ pub(super) struct List {
 
 #[derive(Default)]
 pub(super) struct ListOptions {
-    pub(super) blob_reviews: Option<Vec<Uuid>>,
+    pub(super) matching_reviews: Option<Vec<Uuid>>,
     pub(super) source_branches: Option<Vec<String>>,
     pub(super) target_branches: Option<Vec<String>>,
     pub(super) labels: Option<Vec<String>>,
@@ -1061,6 +1061,82 @@ pub(super) async fn list(
     let (project, repo) = readable_repository(&app, &headers, &id).await?;
     list_for(&app, project, repo, &uri, q, None).await
 }
+pub(super) async fn for_commit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, reference)): Path<(String, String)>,
+    Query(mut q): Query<List>,
+) -> WebResult<Response> {
+    let (project, repo) = readable_repository(&app, &headers, &id).await?;
+    let sha = super::tree::resolve(&repo, Some(&reference)).await?;
+    crate::push_events::drain(&app, repo.id)
+        .await
+        .map_err(internal)?;
+    q.graphql.matching_reviews = Some(commit_reviews(&app, &repo, &sha).await?);
+    list_across(&app, vec![(project, repo)], &uri, q, None).await
+}
+
+async fn commit_reviews(app: &App, repo: &Repo, sha: &str) -> WebResult<Vec<Uuid>> {
+    // One ancestry walk for all proposals. A source containing the commit is
+    // insufficient if the target already contained it at review time.
+    let output = repo
+        .read(
+            &[
+                "for-each-ref",
+                "--contains",
+                sha,
+                "--format=%(objectname) %(refname)",
+                "refs/forge/review-diffs/",
+                "refs/forge/merged/",
+                "refs/forge/proposals/",
+                "refs/heads/",
+            ],
+            LIST_LIMIT,
+        )
+        .await?;
+    let refs = std::str::from_utf8(&output)
+        .map_err(internal)?
+        .lines()
+        .filter_map(|line| line.split_once(' ').map(|(oid, name)| (name, oid)))
+        .collect::<HashMap<_, _>>();
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT r.id,
+            CASE WHEN d.event_id IS NOT NULL THEN 'refs/forge/review-diffs/'||r.id||'/'||d.event_id||'/head'
+                 WHEN s.review_id IS NOT NULL THEN 'refs/forge/proposals/'||r.id
+                 ELSE 'refs/heads/'||r.source_branch END,
+            CASE WHEN d.event_id IS NOT NULL THEN 'refs/forge/review-diffs/'||r.id||'/'||d.event_id||'/start'
+                 ELSE 'refs/heads/'||r.target_branch END,
+            h.review_id IS NOT NULL
+         FROM reviews r LEFT JOIN review_sources s ON s.review_id=r.id
+         LEFT JOIN gitlab_review_history h ON h.review_id=r.id
+         LEFT JOIN LATERAL (
+             SELECT event_id FROM review_diff_versions WHERE review_id=r.id
+             ORDER BY created_at DESC,id DESC LIMIT 1
+         ) d ON true
+         WHERE r.project_id=$1 AND (h.review_id IS NULL OR $2::text IN (h.head_sha,h.merge_sha,h.squash_sha)
+              OR h.commits @> jsonb_build_array(jsonb_build_object('id',$2::text)))",
+    ).bind(repo.id).bind(sha).fetch_all(&app.db).await.map_err(internal)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, head, start, historical)| {
+            let receipt = |kind: &str| format!("refs/forge/merged/{id}/{kind}");
+            let matches = if historical {
+                true
+            } else if refs.contains_key(receipt("head").as_str()) {
+                !refs.contains_key(receipt("base").as_str())
+            } else {
+                refs.contains_key(head.as_str()) && !refs.contains_key(start.as_str())
+            };
+            (matches
+                || ["commit", "squash"]
+                    .iter()
+                    .any(|kind| refs.get(receipt(kind).as_str()) == Some(&sha)))
+            .then_some(id)
+        })
+        .collect())
+}
+
 pub(super) async fn in_milestone(
     State(app): State<App>,
     headers: HeaderMap,
@@ -1327,7 +1403,7 @@ pub(super) async fn load_list(
         .bind(q.graphql.created_after)
         .bind(&q.graphql.reaction)
         .bind(actor)
-        .bind(&q.graphql.blob_reviews)
+        .bind(&q.graphql.matching_reviews)
         .fetch_one(&mut *tx)
         .await
         .map_err(internal)?;
@@ -1397,7 +1473,7 @@ pub(super) async fn load_list(
         .bind(q.graphql.created_after)
         .bind(&q.graphql.reaction)
         .bind(actor)
-        .bind(&q.graphql.blob_reviews)
+        .bind(&q.graphql.matching_reviews)
         .bind(limit)
         .bind(offset);
     if q.order_by.as_deref() == Some("closed_at") {
