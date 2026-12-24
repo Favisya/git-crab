@@ -1,0 +1,59 @@
+use super::{Api, GitAccount, Postgres, serve};
+use serde_json::{Value, json};
+
+fn with_project(run: impl FnOnce(Api, Api, &str)) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Postgres::start(dir.path());
+    let (_server, base) = serve(db.forge(), dir.path());
+    let owner = GitAccount::create(&db, dir.path(), &base, "owner");
+    let other = GitAccount::create(&db, dir.path(), &base, "other");
+    let api = Api::new(&base, &owner);
+    let project = api.post("/api/v4/projects", json!({
+        "name":"thread-fixture", "visibility":"private", "initialize_with_readme":true, "default_branch":"main"
+    }));
+    run(
+        api,
+        Api::new(&base, &other),
+        &format!("/api/v4/projects/{}", project["id"]),
+    );
+}
+
+fn issue(api: Api, project: &str) -> String {
+    let issues = format!("{project}/issues");
+    let issue = api.post(&issues, json!({"title":"Question"}));
+    format!("{issues}/{}", issue["iid"])
+}
+
+fn discussion(api: Api, parent: &str) -> String {
+    let path = format!("{parent}/discussions");
+    let created = api.post(&path, json!({"body":"First"}));
+    format!("{path}/{}", created["id"].as_str().unwrap())
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_reply_paths_check_the_thread_and_share_edits_and_deletes() {
+    with_project(|api, other, project| {
+        let issue = issue(api, project);
+        let thread = discussion(api, &issue);
+        let notes = format!("{thread}/notes");
+        let reply: Value = api.post(&notes, json!({"body":"Reply"}));
+        let id = &reply["id"];
+        let url = format!("{notes}/{id}");
+        let direct = format!("{issue}/notes/{id}");
+        assert_eq!(api.get(&url)["body"], "Reply");
+        other.expect("DELETE", &url, None, 404);
+        let wrong = format!("{}/notes/{id}", discussion(api, &issue));
+        api.expect("PUT", &wrong, Some(json!({"body":"Wrong"})), 404);
+        assert_eq!(api.get(&direct)["body"], "Reply");
+        assert_eq!(api.put(&url, json!({"body":"Edited"}))["body"], "Edited");
+        assert_eq!(api.get(&notes)[1]["body"], "Edited");
+        assert_eq!(api.get(&direct)["body"], "Edited");
+        api.expect("DELETE", &url, None, 204);
+        assert_eq!(api.get(&notes).as_array().unwrap().len(), 1);
+        for path in [&url, &direct] {
+            api.expect("GET", path, None, 404);
+        }
+        api.expect("DELETE", &url, None, 404);
+    });
+}

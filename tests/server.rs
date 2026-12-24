@@ -46,6 +46,8 @@ mod commit_statuses;
 mod compare_export;
 #[path = "server/deploy_keys.rs"]
 mod deploy_keys;
+#[path = "server/discussion_rest.rs"]
+mod discussion_rest;
 #[path = "server/external_accounts.rs"]
 mod external_accounts;
 #[path = "server/fork_checkpoint.rs"]

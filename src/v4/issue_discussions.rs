@@ -26,6 +26,7 @@ pub(super) fn routes() -> Router<App> {
         .route("/", get(list).post(create))
         .route("/{discussion}", get(one))
         .route("/{discussion}/notes", get(list_notes).post(reply))
+        .route("/{discussion}/notes/{note}", super::notes::issue_reply())
 }
 
 #[derive(Deserialize)]

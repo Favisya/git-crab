@@ -40,6 +40,10 @@ pub(super) fn routes(thread: Thread) -> Router<App> {
         .layer(Extension(thread))
 }
 
+pub(super) fn issue_reply() -> axum::routing::MethodRouter<App> {
+    get(one).put(edit).delete(remove).layer(Extension(ISSUE))
+}
+
 pub(super) fn issue_activity() -> axum::routing::MethodRouter<App> {
     get(list).layer(Extension(ISSUE_ACTIVITY))
 }
@@ -349,20 +353,61 @@ async fn list(
         .collect();
     page.response(&app.origin, &uri, items, count as u64)
 }
+#[derive(Deserialize)]
+pub(super) struct NotePath {
+    id: String,
+    iid: i64,
+    note: i64,
+    discussion: Option<String>,
+}
+
+impl NotePath {
+    pub(super) fn direct(id: String, iid: i64, note: i64) -> Self {
+        Self {
+            id,
+            iid,
+            note,
+            discussion: None,
+        }
+    }
+
+    // Writes hold the parent issue lock and reads use the same snapshot as the note.
+    async fn lookup(
+        &self,
+        db: &mut PgConnection,
+        ctx: &Context,
+        thread: Thread,
+        show_internal: bool,
+    ) -> WebResult<Note> {
+        let note = thread
+            .lookup(db, ctx.project.id, self.iid, self.note, show_internal)
+            .await?;
+        if let Some(discussion) = &self.discussion {
+            sqlx::query("SELECT FROM issue_discussion_notes WHERE id=$1 AND discussion_id=$2")
+                .bind(self.note)
+                .bind(discussion)
+                .fetch_optional(db)
+                .await
+                .map_err(internal)?
+                .ok_or_else(item_missing)?;
+        }
+        Ok(note)
+    }
+}
+
 async fn one(
     State(app): State<App>,
     Extension(thread): Extension<Thread>,
     headers: HeaderMap,
-    Path((id, iid, nid)): Path<(String, i64, i64)>,
+    Path(path): Path<NotePath>,
 ) -> WebResult<Json<Value>> {
-    let ctx = thread.reader(&app, &headers, &id).await?;
+    let ctx = thread.reader(&app, &headers, &path.id).await?;
     let mut tx = snapshot(&app.db).await?;
-    let show_internal = thread.visibility(&mut tx, &ctx, iid).await?;
+    let show_internal = thread.visibility(&mut tx, &ctx, path.iid).await?;
     Ok(Json(
-        thread
-            .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
+        path.lookup(&mut tx, &ctx, thread, show_internal)
             .await?
-            .rest(&app, thread, ctx.project.api_id, iid),
+            .rest(&app, thread, ctx.project.api_id, path.iid),
     ))
 }
 async fn create(
@@ -435,7 +480,7 @@ async fn edit(
     State(app): State<App>,
     Extension(thread): Extension<Thread>,
     headers: HeaderMap,
-    Path((id, iid, nid)): Path<(String, i64, i64)>,
+    Path(path): Path<NotePath>,
     super::input::Input(input): super::input::Input<NoteInput>,
 ) -> super::input::WriteResult<Json<Value>> {
     let body = input
@@ -445,33 +490,24 @@ async fn edit(
     if body.is_some_and(|text| text.trim().is_empty()) {
         return Err(parameter_error("body is empty").into());
     }
-    let (ctx, note) = update(
-        &app,
-        &headers,
-        thread,
-        (&id, iid, nid),
-        body,
-        input.internal,
-    )
-    .await?;
-    Ok(Json(note.rest(&app, thread, ctx.project.api_id, iid)))
+    let (ctx, note) = update(&app, &headers, thread, &path, body, input.internal).await?;
+    Ok(Json(note.rest(&app, thread, ctx.project.api_id, path.iid)))
 }
 
 pub(super) async fn update(
     app: &App,
     headers: &HeaderMap,
     thread: Thread,
-    (project, iid, nid): (&str, i64, i64),
+    path: &NotePath,
     body: Option<&str>,
     internal_note: Option<bool>,
 ) -> WebResult<(Context, Note)> {
-    let (ctx, mut tx, show_internal) = thread.writer(app, headers, project, iid, false).await?;
+    let (iid, nid) = (path.iid, path.note);
+    let (ctx, mut tx, show_internal) = thread.writer(app, headers, &path.id, iid, false).await?;
     if internal_note == Some(true) && !thread.is_issue() {
         return Err(bad_request("Internal notes are unsupported"));
     }
-    let note = thread
-        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
-        .await?;
+    let note = path.lookup(&mut tx, &ctx, thread, show_internal).await?;
     if !ctx.may_edit_note(&note.author) {
         return Err(forbidden());
     }
@@ -505,9 +541,7 @@ pub(super) async fn update(
         .map_err(internal)?
         .rows_affected()
         != 0;
-    let note = thread
-        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
-        .await?;
+    let note = path.lookup(&mut tx, &ctx, thread, show_internal).await?;
     if changed {
         let editor = Some(ctx.actor.as_str());
         if thread.is_issue() {
@@ -523,9 +557,9 @@ async fn remove(
     State(app): State<App>,
     Extension(thread): Extension<Thread>,
     headers: HeaderMap,
-    Path((id, iid, nid)): Path<(String, i64, i64)>,
+    Path(path): Path<NotePath>,
 ) -> WebResult<StatusCode> {
-    delete(&app, &headers, thread, (&id, iid, nid)).await?;
+    delete(&app, &headers, thread, &path).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -533,12 +567,11 @@ pub(super) async fn delete(
     app: &App,
     headers: &HeaderMap,
     thread: Thread,
-    (project, iid, nid): (&str, i64, i64),
+    path: &NotePath,
 ) -> WebResult<()> {
-    let (ctx, mut tx, show_internal) = thread.writer(app, headers, project, iid, false).await?;
-    let note = thread
-        .lookup(&mut tx, ctx.project.id, iid, nid, show_internal)
-        .await?;
+    let (iid, nid) = (path.iid, path.note);
+    let (ctx, mut tx, show_internal) = thread.writer(app, headers, &path.id, iid, false).await?;
+    let note = path.lookup(&mut tx, &ctx, thread, show_internal).await?;
     if !ctx.may_edit_note(&note.author) {
         return Err(forbidden());
     }
