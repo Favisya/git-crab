@@ -237,6 +237,19 @@ def exercise(root):
             page.get_by_test_id("simple-blob-viewer-button").click()
             expect(page.locator("main")).to_contain_text("**example**")
 
+            # A tag and branch share an encoded name but point to different commits.
+            page.goto(tree.replace("heads", "tags"))
+            page.get_by_role("button", name="Find file", exact=True).click()
+            finder = page.get_by_role("dialog")
+            finder.get_by_role("searchbox").fill("~line")
+            result = finder.get_by_role("link").filter(has_text=name).first
+            expect(result).to_be_visible()
+            assert f"/-/blob/{old}/" in result.get_attribute("href")
+            result.click()
+            expect(page.locator("#blob-content pre code")).to_have_text("old")
+            page.reload()
+            expect(page.locator("#blob-content pre code")).to_have_text("old")
+
             page.goto(url + "/-/blob/binary-side/binary.dat")
             expect(page.get_by_role("link", name="Download (14 B)")).to_have_attribute("href", "/owner/repository-browser/-/raw/binary-side/binary.dat")
             page.goto(url + "/-/blob/large-directory/large.txt")

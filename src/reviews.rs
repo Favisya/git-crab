@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 pub(crate) const CONTENT_CONFLICT: &str =
     "Merge conflict; resolve it on the source branch and push the resolution";
-const CLOSED_AT_PREFIX: &str = "forge-closed-at:";
+pub(crate) const CLOSED_AT_PREFIX: &str = "forge-closed-at:";
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Review {

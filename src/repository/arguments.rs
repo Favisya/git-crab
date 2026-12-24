@@ -37,6 +37,9 @@ pub(super) fn repository_args<'a>(args: &[&'a str]) -> WebResult<Vec<&'a str>> {
     }
     let mut argv = Vec::with_capacity(args.len());
     let rest = match args {
+        ["cat-file", "--batch=%(objecttype) %(objectsize)"] => {
+            return Ok(vec!["cat-file", "--batch=%(objecttype) %(objectsize)"]);
+        }
         ["-c", "protocol.file.allow=always", "fetch", rest @ ..] => {
             argv.extend(["-c", "protocol.file.allow=always", "fetch"]);
             rest
@@ -157,6 +160,7 @@ mod tests {
                 "-file",
             ],
             &["rev-parse", "--verify", "--end-of-options", "HEAD"],
+            &["cat-file", "--batch=%(objecttype) %(objectsize)"],
         ] {
             assert_eq!(repository_args(args).unwrap(), args);
         }

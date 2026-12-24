@@ -549,9 +549,11 @@ pub async fn review_index(
     if current != owner {
         return Ok(review_redirect(&current, &name, "", &uri));
     }
-    crate::v4::web_repository::stock_lists::merge_requests(&app, &headers, &actor, &owner, &name)
-        .await?
-        .ok_or_else(missing)
+    crate::v4::web_repository::stock_lists::merge_requests(
+        &app, &headers, &actor, &owner, &name, &uri,
+    )
+    .await?
+    .ok_or_else(missing)
 }
 
 fn review_redirect(current: &str, name: &str, suffix: &str, uri: &Uri) -> Response {
