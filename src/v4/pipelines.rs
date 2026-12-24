@@ -6,7 +6,7 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{OriginalUri, Path, Query, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
     response::Response,
     routing::get,
 };
@@ -30,7 +30,10 @@ pub(super) fn routes() -> Router<App> {
             "/projects/{id}/pipelines/{number}/variables",
             get(super::pipeline_variables::list),
         )
-        .route("/projects/{id}/pipelines/{number}", get(detail))
+        .route(
+            "/projects/{id}/pipelines/{number}",
+            get(detail).delete(remove),
+        )
         .route(
             "/projects/{id}/pipelines/{number}/test_report",
             get(test_reports::detail),
@@ -293,6 +296,30 @@ async fn list(
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     page.response(&app.origin, &uri, rows, total as u64)
+}
+
+async fn remove(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, number)): Path<(String, i64)>,
+) -> WebResult<StatusCode> {
+    let (project, repo, token) = super::refs::write::writable(&app, &headers, &id).await?;
+    let (_guard, mut tx, permission) =
+        super::pipeline_create::management_lease(&app, &repo, &token).await?;
+    if permission != Permission::Manage {
+        return Err(issues::forbidden());
+    }
+    super::ci_visibility::existing_reader(&mut *tx, &project).await?;
+    // The foreign keys cascade through jobs and artifacts, leaving child pipelines intact.
+    sqlx::query("DELETE FROM ci_pipelines WHERE id=$1 AND project_id=$2 RETURNING id")
+        .bind(number)
+        .bind(project.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn detail(
