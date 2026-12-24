@@ -238,11 +238,9 @@ impl SnippetNode {
         let paths = paths
             .filter(|paths| !paths.is_empty())
             .unwrap_or_else(|| self.snippet.file_paths.clone());
-        let nodes: Vec<_> = self
-            .snippet
-            .file_paths
+        let nodes: Vec<_> = paths
             .iter()
-            .filter(|path| paths.contains(path))
+            .filter(|path| self.snippet.file_paths.contains(path))
             .map(|path| SnippetBlob {
                 repo_id: self.snippet.repo_id,
                 head: self.snippet.head.clone(),
