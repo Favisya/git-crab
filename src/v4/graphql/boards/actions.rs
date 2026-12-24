@@ -325,9 +325,11 @@ pub(in crate::v4::graphql) async fn update_list(
     };
     let mut tx = if let Some(position) = input.position {
         let (_, mut tx) = target.write(req).await.map_err(graphql_error)?;
+        // CE succeeds if either the personal preference or position is updated.
         if !lists::reorder(&mut tx, target.board, id, i64::from(position))
             .await
             .map_err(graphql_error)?
+            && input.collapsed.is_none()
         {
             payload.errors.push("List could not be moved!");
             return Ok(payload);

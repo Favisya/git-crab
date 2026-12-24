@@ -480,3 +480,50 @@ fn project_label_responses_render_the_description_and_subscription() {
         assert_eq!(updated["subscribed"], true);
     });
 }
+
+fn board_with_lists(api: Api<'_>, project: &str) -> (String, Value, Value) {
+    let board = api.post(&format!("{project}/boards"), json!({"name":"Design"}));
+    let lists = format!("{project}/boards/{}/lists", board["id"]);
+    let add = |name| api.post(&lists, json!({"label_id":label(api,project,name)["id"]}));
+    let maple = add("Maple");
+    let notebook = add("Notebook");
+    (lists, maple, notebook)
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn expand_board_list_at_the_same_position() {
+    fixture(|api, _, _, project| {
+        let (lists, maple, notebook) = board_with_lists(api, project);
+        api.put(
+            &format!("{lists}/{}", notebook["id"]),
+            json!({"position":0}),
+        );
+        let board = lists.split('/').nth_back(1).unwrap();
+        let id = format!("gid://gitlab/List/{}", maple["id"]);
+        for flag in [true, false] {
+            let response = graphql(
+                api,
+                "mutation($id: ListID!, $flag:Boolean) {updateBoardList(input:{listId:$id,position:0,collapsed:$flag}){errors list{title position collapsed}}}",
+                json!({"id":id,"flag":flag}),
+            );
+            let expected = json!({"title":"Maple","position":0,"collapsed":flag});
+            assert_eq!(
+                response["data"]["updateBoardList"],
+                json!({"errors":[],"list":expected}),
+                "{response}"
+            );
+            let saved = graphql(
+                api,
+                r#"query($id:ListID!,$board:BoardID!){project(fullPath:"almanac/leaf"){board(id:$board){lists(id:$id){nodes{title position collapsed}}}}}"#,
+                json!({"board":format!("gid://gitlab/Board/{board}"),"id":id}),
+            );
+            assert_eq!(
+                saved["data"]["project"]["board"]["lists"]["nodes"],
+                json!([expected]),
+                "{saved}"
+            );
+            assert_eq!(api.get(&lists)[0]["id"], maple["id"]);
+        }
+    });
+}
