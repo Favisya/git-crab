@@ -190,3 +190,25 @@ fn merge_request_discussion_returns_all_notes_even_at_page_boundary() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merge_request_comments_and_replies_include_visibility_booleans() {
+    with_project(|api, _, project| {
+        let mr = merge_request(api, project, "");
+        let first = api.post(&format!("{mr}/notes"), json!({"body":"Separate"}));
+        let url = format!("{mr}/notes/{}", first["id"]);
+        let thread = discussion(api, &mr);
+        for note in [
+            first,
+            api.get(&url),
+            api.put(&url, json!({"body":"Updated"})),
+            api.get(&url),
+            api.post(&format!("{thread}/notes"), json!({"body":"Reply"})),
+            api.get(&thread)["notes"][1].clone(),
+        ] {
+            assert_eq!(note["internal"], false);
+            assert_eq!(note["confidential"], false);
+        }
+    });
+}

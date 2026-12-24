@@ -281,7 +281,7 @@ impl Note {
             author["name"] = json!(name);
         }
         let mut body = json!({"id":self.id,"body":self.body,"author":author,
-               "created_at":self.created_at,"updated_at":self.updated_at,"system":false,
+               "created_at":self.created_at,"updated_at":self.updated_at,"system":false,"internal":false,"confidential":false,"type":null,
                "project_id":project,"noteable_id":self.parent_id,"noteable_iid":iid,"noteable_type":if thread.is_issue() { "Issue" } else { "MergeRequest" }});
         body.as_object_mut()
             .unwrap()
