@@ -1,0 +1,94 @@
+use super::{
+    Postgres,
+    deploy_keys::{api, auth_for},
+    serve,
+};
+use serde_json::{Value, json};
+use tempfile::NamedTempFile;
+
+struct Project<'a> {
+    base: &'a str,
+    scope: String,
+    owner: &'a NamedTempFile,
+    other: &'a NamedTempFile,
+}
+
+impl Project<'_> {
+    fn call(&self, path: &str, method: &str, data: Option<Value>, status: u16) -> Value {
+        api(
+            self.base,
+            &format!("{}{path}", self.scope),
+            self.owner,
+            method,
+            data,
+            status,
+        )
+    }
+    fn get(&self, path: &str) -> Value {
+        self.call(path, "GET", None, 200)
+    }
+    fn create(&self, path: &str, data: Value) -> Value {
+        self.call(path, "POST", Some(data), 201)
+    }
+    fn change(&self, branch: &str, start: Option<&str>, message: &str, action: Value) -> String {
+        let mut data = json!({"branch":branch,"commit_message":message,"actions":[action]});
+        if let Some(start) = start {
+            data["start_branch"] = json!(start);
+        }
+        self.create("/repository/commits", data)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+fn fixture(check: impl FnOnce(&Project<'_>, &str)) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Postgres::start(dir.path());
+    let owner = auth_for(&db, "owner");
+    let other = auth_for(&db, "outsider");
+    let (_app, base) = serve(db.forge(), dir.path());
+    let project = api(
+        &base,
+        "/api/v4/projects",
+        &owner,
+        "POST",
+        Some(json!({"name":"repository-ops","visibility":"private","default_branch":"main"})),
+        201,
+    );
+    let p = Project {
+        base: &base,
+        scope: format!("/api/v4/projects/{}", project["id"]),
+        owner: &owner,
+        other: &other,
+    };
+    let first = p.change(
+        "main",
+        None,
+        "Add guide",
+        json!({"action":"create","file_path":"docs/qa scenario.txt","content":"one\n"}),
+    );
+    check(&p, &first);
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn languages_use_default_branch_and_exclude_plain_text() {
+    fixture(|p, _| {
+        assert_eq!(p.get("/languages"), json!({}));
+        api(
+            p.base,
+            &format!("{}/languages", p.scope),
+            p.other,
+            "GET",
+            None,
+            404,
+        );
+        let source =
+            json!({"action":"create","file_path":"src/lib.rs","content":"pub fn main() {}\n"});
+        p.change("topic", Some("main"), "Add Rust", source.clone());
+        assert_eq!(p.get("/languages"), json!({}));
+        p.change("main", None, "Add Rust", source);
+        assert_eq!(p.get("/languages"), json!({"Rust":100.0}));
+    })
+}

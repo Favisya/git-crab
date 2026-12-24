@@ -160,6 +160,8 @@ mod portable_resources;
 mod release_recovery;
 #[path = "server/repository_api.rs"]
 mod repository_api;
+#[path = "server/repository_operations.rs"]
+mod repository_operations;
 #[path = "server/restore_interruption.rs"]
 mod restore_interruption;
 #[path = "server/transfer_recovery.rs"]

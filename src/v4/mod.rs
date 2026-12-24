@@ -52,6 +52,7 @@ pub(crate) use job_play::{
 };
 mod json;
 pub(crate) mod labels;
+mod languages;
 pub(crate) mod lifecycle;
 pub(crate) mod members;
 pub(crate) mod merge_request_access;
@@ -298,6 +299,7 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/fork/{parent}",
             axum::routing::post(forks::link),
         )
+        .route("/projects/{id}/languages", get(languages::list))
         .route("/projects/{id}/forks", get(forks::list))
         .route("/user", get(profiles::current))
         .route("/version", get(instance_metadata::get))
