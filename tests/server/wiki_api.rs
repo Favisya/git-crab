@@ -135,3 +135,47 @@ fn editing_a_wiki_comment_exposes_the_editor_and_preserves_the_author() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_wiki_pages_stop_at_the_last_nonempty_page() {
+    wiki(|owner, _, project| {
+        let pages = format!("/api/v4/projects/{}/wikis", project["id"]);
+        let list = |first: i32, after: Value| {
+            graphql(
+                owner,
+                r#"query listProjectWikiPages($fullPath: ID!, $first: Int, $after: String) {
+            project(fullPath: $fullPath) { id wikiPages(first: $first, after: $after) {
+                nodes { id title slug webUrl } pageInfo { endCursor }
+            } }
+        }"#,
+                json!({"fullPath":project["path_with_namespace"],"first":first,"after":after}),
+            )["project"]["wikiPages"]
+                .clone()
+        };
+        assert_eq!(
+            list(3, Value::Null),
+            json!({"nodes":[],"pageInfo":{"endCursor":null}})
+        );
+        let create = |title: &str| {
+            let row = owner.post(&pages, json!({"title":title,"content":"Text"}));
+            json!({"title":title,"slug":title,"id":format!("gid://gitlab/WikiPage::Meta/{}",row["wiki_page_meta_id"]),
+            "webUrl":format!("{}/-/wikis/{title}",project["web_url"].as_str().unwrap())})
+        };
+        let home = create("Home");
+        assert_eq!(
+            list(3, Value::Null),
+            json!({"nodes":[home],"pageInfo":{"endCursor":null}})
+        );
+        let about = create("About");
+        assert_eq!(
+            list(1, Value::Null),
+            json!({"nodes":[about],"pageInfo":{"endCursor":"MQ=="}})
+        );
+        assert_eq!(
+            list(1, json!("MQ==")),
+            json!({"nodes":[home],"pageInfo":{"endCursor":null}})
+        );
+        assert_eq!(list(0, Value::Null)["nodes"], json!([]));
+    });
+}
