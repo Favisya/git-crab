@@ -178,6 +178,7 @@ pub async fn settle(app: &App, repo: &Repo, review: Uuid) -> WebResult<()> {
                 ON CONFLICT(review_id,action) DO NOTHING RETURNING actor")
                 .bind(winner).bind(review).fetch_optional(&mut *tx).await.map_err(internal)?;
             if let Some(actor) = actor {
+                crate::v4::resource_events::review_state(&mut tx, review, &actor, "merged").await?;
                 crate::reviews::webhook::enqueue(
                     app,
                     &mut tx,

@@ -542,7 +542,10 @@ pub(super) async fn edit(
     Path((id, iid)): Path<(String, i64)>,
     NestedInput(input): NestedInput<Change>,
 ) -> Result<Json<Value>, EditError> {
-    let ((project, repo), edit_digest) = if input.target_branch.is_some() {
+    let ((project, repo), edit_digest) = if input.target_branch.is_some()
+        || input.metadata.requested()
+        || input.milestone_id.is_some()
+    {
         let (actor, digest) = crate::access::authenticated_v4(&app.db, &headers).await?;
         (super::repository_for(&app, actor, &id).await?, Some(digest))
     } else {
@@ -608,6 +611,19 @@ pub(super) async fn edit(
             if input.target_branch.is_some() && input.options.has_blank_title() {
                 return Err(EditError::BlankTitle);
             }
+            let assignments = if input.metadata.requested() || input.milestone_id.is_some() {
+                Some(
+                    super::resource_events::Assignments::load(
+                        &mut tx,
+                        super::metadata::Kind::Review,
+                        repo.id,
+                        iid,
+                    )
+                    .await?,
+                )
+            } else {
+                None
+            };
             if let Some(num) = input.milestone_id {
                 let milestone = super::milestones::resolve(&mut tx, repo.id, num).await?;
                 sqlx::query("UPDATE reviews SET milestone_id=$2 WHERE id=$1")
@@ -621,6 +637,17 @@ pub(super) async fn edit(
                 .metadata
                 .apply(&mut tx, repo.id, iid, &repo.actor)
                 .await?;
+            if let Some(assignments) = assignments {
+                assignments
+                    .record(
+                        &mut tx,
+                        super::metadata::Kind::Review,
+                        repo.id,
+                        iid,
+                        &repo.actor,
+                    )
+                    .await?;
+            }
             let closed_retarget = if let Some(target) = &input.target_branch {
                 if !input.options.requested() {
                     reviews::guard_edit(&mut tx, row.id).await?;

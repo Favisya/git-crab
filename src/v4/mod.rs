@@ -29,6 +29,7 @@ mod discussions;
 mod environment_access;
 mod environments;
 mod resource_credentials;
+pub(crate) mod resource_events;
 pub(crate) use environments::stop_for_deleted_branch;
 mod events;
 pub(crate) mod files;
@@ -219,6 +220,7 @@ pub fn routes(app: App) -> Router<App> {
         .merge(lifecycle::routes())
         .merge(personal::routes())
         .merge(issue_awards::routes())
+        .merge(resource_events::routes())
         .merge(issue_index::routes())
         .merge(work_items::routes())
         .merge(issue_links::routes())

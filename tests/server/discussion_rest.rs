@@ -309,3 +309,52 @@ fn merge_request_mentions_link_issues_both_ways_and_follow_edits() {
         assert_eq!(api.get(&path), json!([]));
     });
 }
+
+fn events(api: Api, parent: &str, resource: &str, kind: &str) -> Vec<Value> {
+    let path = format!("{parent}/resource_{kind}_events");
+    let list = api.get(&path);
+    assert_eq!(api.get(&path), list);
+    let id = api.get(parent)["id"].clone();
+    let rows = list.as_array().unwrap().clone();
+    for row in &rows {
+        assert_eq!(row["resource_id"], id);
+        assert_eq!(row["resource_type"], resource);
+        assert_eq!(row["user"]["username"], "owner");
+        assert_eq!(api.get(&format!("{path}/{}", row["id"])), *row);
+    }
+    rows
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn review_history_records_actual_changes_in_order() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let label = api.post(
+            &format!("{project}/labels"),
+            json!({"name":"Review","color":"#223355"}),
+        );
+        let milestone = api.post(&format!("{project}/milestones"), json!({"title":"Beta"}));
+        for change in [
+            json!({"labels":"Review"}),
+            json!({"milestone_id":milestone["id"]}),
+            json!({"state_event":"close"}),
+            json!({"state_event":"reopen"}),
+        ] {
+            api.put(&mr, change.clone());
+            api.put(&mr, change);
+        }
+        let history = |kind| events(api, &mr, "MergeRequest", kind);
+        for (kind, item) in [("label", label), ("milestone", milestone)] {
+            let rows = history(kind);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0][kind]["id"], item["id"]);
+            assert_eq!(rows[0]["action"], "add");
+            other.expect("GET", &format!("{mr}/resource_{kind}_events"), None, 404);
+        }
+        let states = history("state");
+        assert_eq!(states.len(), 2);
+        assert_eq!(states[0]["state"], "closed");
+        assert_eq!(states[1]["state"], "reopened");
+    });
+}

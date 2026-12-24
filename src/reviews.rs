@@ -580,6 +580,17 @@ async fn insert_record(
         .await
         .map_err(internal)?;
     q.metadata.apply(conn, repo.id, iid, &repo.actor).await?;
+    if q.metadata.requested() || milestone.is_some() {
+        crate::v4::resource_events::Assignments::default()
+            .record(
+                conn,
+                crate::v4::metadata::Kind::Review,
+                repo.id,
+                iid,
+                &repo.actor,
+            )
+            .await?;
+    }
     crate::v4::notifications::created(
         conn,
         repo.id,
@@ -1991,6 +2002,11 @@ pub async fn edit_for(app: &App, repo: &Repo, id: Uuid, input: Edit) -> WebResul
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
+    let state = match input.state_event {
+        StateEvent::Close => "closed",
+        StateEvent::Reopen => "reopened",
+    };
+    crate::v4::resource_events::review_state(&mut tx, id, &repo.actor, state).await?;
     crate::v4::notifications::state_change(
         &mut tx,
         repo.id,

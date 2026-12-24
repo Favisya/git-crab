@@ -53,6 +53,16 @@ pub(super) fn description_html(description: &str) -> String {
     rendered
 }
 
+pub(super) fn text_color(color: &str) -> &'static str {
+    let rgb = u32::from_str_radix(&color[1..], 16).expect("database color constraint");
+    let contrast = 299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
+    if contrast >= 128000 {
+        "#333333"
+    } else {
+        "#FFFFFF"
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Label {
     id: i64,
@@ -68,10 +78,8 @@ struct Label {
 }
 impl Label {
     fn json(&self, counts: bool) -> Value {
-        let rgb = u32::from_str_radix(&self.color[1..], 16).expect("database color constraint");
-        let contrast = 299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
         let mut body = json!({"id":self.id,"name":self.name,"description":self.description,"color":self.color,
-            "text_color":if contrast>=128000 {"#333333"} else {"#FFFFFF"},
+            "text_color":text_color(&self.color),
             "archived":self.archived,"priority":self.priority,"is_project_label":self.group_id.is_none()});
         if counts {
             body["open_issues_count"] = self.opened.into();
