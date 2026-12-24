@@ -3,21 +3,15 @@
 use super::super::awards::AwardEmoji;
 use super::*;
 use crate::{
-    access::{WebError, WebResult, authenticated_v4, lock_token, missing},
-    v4::{issue_awards, lifecycle, wiki as pages},
+    access::{WebError, WebResult, missing},
+    v4::{
+        issue_awards,
+        wiki::notes::{Scope, Thread},
+    },
 };
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use uuid::Uuid;
-
-struct Scope {
-    tx: sqlx::Transaction<'static, sqlx::Postgres>,
-    project: Uuid,
-    page: i64,
-    level: i32,
-    writable: bool,
-    path: String,
-}
 
 #[derive(sqlx::FromRow)]
 struct AwardRow {
@@ -26,14 +20,6 @@ struct AwardRow {
     api_id: i64,
     username: String,
     display_name: String,
-}
-
-#[derive(sqlx::FromRow)]
-struct Thread {
-    discussion_id: Uuid,
-    internal: bool,
-    resolved_at: Option<DateTime<Utc>>,
-    resolved_by: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -55,52 +41,7 @@ struct Row {
 
 impl Scope {
     async fn open(req: &ApiRequest, page: i64, write: bool) -> WebResult<Self> {
-        let auth = if write {
-            Some(authenticated_v4(&req.app.db, &req.headers).await?)
-        } else {
-            None
-        };
-        let mut tx = req.app.db.begin().await.map_err(internal)?;
-        if let Some((actor, token)) = auth {
-            if actor != req.actor {
-                return Err(missing());
-            }
-            lock_token(&mut tx, &actor, &token).await?;
-            sqlx::query("SELECT pg_advisory_xact_lock($1::bigint)")
-                .bind(page)
-                .execute(&mut *tx)
-                .await
-                .map_err(internal)?;
-        }
-        let (project, owner, name, slug, level): (Uuid, String, String, String, i32) =
-            sqlx::query_as(
-                "SELECT e.project_id, p.owner, p.name, e.slug,
-                        coalesce(greatest(p.direct_level,p.group_level),0)::int
-                 FROM (SELECT project_id,slug,removed FROM wiki_edits
-                       WHERE page_id=$1 ORDER BY seq DESC,removed ASC LIMIT 1) e
-                 JOIN forge_readable_projects($2) p ON p.id=e.project_id
-                 WHERE NOT e.removed AND forge_repository_code_readable(e.project_id,$2)",
-            )
-            .bind(page)
-            .bind(&req.actor)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(internal)?
-            .ok_or_else(missing)?;
-        pages::access(&mut tx, project, &req.actor).await?;
-        let writable = !req.actor.is_empty() && lifecycle::is_writable(&mut tx, project).await?;
-        if write && !writable {
-            return Err(missing());
-        }
-        let path = pages::web::path(&req.app, &owner, &name, Some(&slug))?;
-        Ok(Self {
-            tx,
-            project,
-            page,
-            level,
-            writable,
-            path,
-        })
+        Self::load(&req.app, &req.headers, &req.actor, page, write).await
     }
 
     fn discussion(&self, req: &ApiRequest, row: &Row) -> WorkItemDiscussion {
@@ -326,22 +267,10 @@ pub(super) async fn create(
     if thread.internal && scope.level < 20 {
         return Err(Error::new(DENIED));
     }
-    let id = sqlx::query_scalar(
-        "INSERT INTO wiki_notes(project_id,page_id,discussion_id,author,body,internal,resolved_at,resolved_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-    )
-    .bind(scope.project)
-    .bind(page)
-    .bind(thread.discussion_id)
-    .bind(&req.actor)
-    .bind(&input.body)
-    .bind(thread.internal)
-    .bind(thread.resolved_at)
-    .bind(thread.resolved_by)
-    .fetch_one(&mut *scope.tx)
-    .await
-    .map_err(internal)
-    .map_err(graphql_error)?;
+    let id = scope
+        .insert(&req.actor, &input.body, &thread)
+        .await
+        .map_err(graphql_error)?;
     Ok(CreateNotePayload {
         note: Some(scope.saved(req, id, thread.discussion_id).await?),
         quick_actions_status: None,
@@ -368,21 +297,10 @@ pub(super) async fn update(
         .validate(&input.body)
         .map_err(graphql_error)?;
     let mut scope = Scope::open(req, page, true).await.map_err(graphql_error)?;
-    let thread = sqlx::query_scalar(
-        "UPDATE wiki_notes SET body=$1,updated_at=now()
-         WHERE id=$2 AND page_id=$3 AND (author=$4 OR $5>=40) AND (NOT internal OR $5>=20)
-         RETURNING discussion_id",
-    )
-    .bind(&input.body)
-    .bind(input.id.0)
-    .bind(page)
-    .bind(&req.actor)
-    .bind(scope.level)
-    .fetch_optional(&mut *scope.tx)
-    .await
-    .map_err(internal)
-    .map_err(graphql_error)?
-    .ok_or_else(|| Error::new(DENIED))?;
+    let thread = scope
+        .edit(input.id.0, &req.actor, &input.body)
+        .await
+        .map_err(graphql_error)?;
     Ok(UpdateNotePayload {
         note: Some(scope.saved(req, input.id.0, thread).await?),
         quick_actions_status: None,
@@ -397,21 +315,10 @@ pub(super) async fn destroy(
     input: DestroyNoteInput,
 ) -> Result<DestroyNotePayload> {
     let mut scope = Scope::open(req, page, true).await.map_err(graphql_error)?;
-    let deleted = sqlx::query(
-        "DELETE FROM wiki_notes WHERE id=$1 AND page_id=$2
-         AND (author=$3 OR $4>=40) AND (NOT internal OR $4>=20)",
-    )
-    .bind(input.id.0)
-    .bind(page)
-    .bind(&req.actor)
-    .bind(scope.level)
-    .execute(&mut *scope.tx)
-    .await
-    .map_err(internal)
-    .map_err(graphql_error)?;
-    if deleted.rows_affected() == 0 {
-        return Err(Error::new(DENIED));
-    }
+    scope
+        .delete(input.id.0, &req.actor)
+        .await
+        .map_err(graphql_error)?;
     scope
         .tx
         .commit()

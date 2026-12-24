@@ -1,0 +1,100 @@
+use super::{Api, GitAccount, Postgres, serve};
+use serde_json::{Value, json};
+
+fn wiki(check: impl FnOnce(Api<'_>, Api<'_>, Value)) {
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let (_app, base) = serve(db.forge(), root.path());
+    let owner = GitAccount::create(&db, root.path(), &base, "owner");
+    let member = GitAccount::create(&db, root.path(), &base, "member");
+    let owner = Api::new(&base, &owner);
+    let member = Api::new(&base, &member);
+    let project = owner.post(
+        "/api/v4/projects",
+        json!({"name":"manual","initialize_with_readme":true}),
+    );
+    owner.post(
+        &format!("/api/v4/projects/{}/members", project["id"]),
+        json!({"user_id":member.get("/api/v4/user")["id"],"access_level":20}),
+    );
+    check(owner, member, project);
+}
+
+fn graphql(api: Api<'_>, query: &str, variables: Value) -> Value {
+    let response: Value = serde_json::from_str(&api.expect(
+        "POST",
+        "/api/graphql",
+        Some(json!({"query":query,"variables":variables})),
+        200,
+    ))
+    .unwrap();
+    assert!(response["errors"].is_null(), "{response}");
+    response["data"].clone()
+}
+
+fn home(api: Api<'_>, project: &Value) -> Value {
+    graphql(api,r#"query wikiPageQuery($projectId:ProjectID) {
+        wikiPage(projectId:$projectId,slug:"Home"){id discussions {nodes {notes {nodes {id body author {username} lastEditedAt lastEditedBy {username}}}}}}
+    }"#,json!({"projectId":format!("gid://gitlab/Project/{}",project["id"])}))["wikiPage"].clone()
+}
+
+fn comment(api: Api<'_>, page: &Value) -> Value {
+    graphql(api,r#"mutation createWikiPageNote($input: CreateNoteInput!) {
+        createNote(input:$input){note {id body author {username} lastEditedAt lastEditedBy {username}} errors}
+    }"#,json!({"input":{"noteableId":page["id"],"body":"Wiki note"}}))["createNote"]["note"].clone()
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn rest_wiki_notes_share_threads_and_permissions_with_graphql() {
+    wiki(|owner, member, project| {
+        let p = format!("/api/v4/projects/{}", project["id"]);
+        let page = owner.post(
+            &format!("{p}/wikis"),
+            json!({"title":"Home","content":"Text"}),
+        );
+        let meta = &page["wiki_page_meta_id"];
+        let notes = format!("{p}/wiki_pages/{meta}/notes");
+        assert_eq!(owner.get(&notes), json!([]));
+        let other = owner.post("/api/v4/projects", json!({"name":"other"}));
+        owner.expect(
+            "GET",
+            &format!("/api/v4/projects/{}/wiki_pages/{meta}/notes", other["id"]),
+            None,
+            404,
+        );
+        let rest = owner.post(&notes, json!({"body":"Wiki note"}));
+        assert_eq!(rest["noteable_id"], *meta);
+        assert!(rest["type"].is_null());
+        assert_eq!(rest["resolvable"], false);
+        assert_eq!(owner.get(&notes), json!([rest]));
+        for from_graphql in [false, true] {
+            let page = home(owner, &project);
+            let id = if from_graphql {
+                let note = comment(owner, &page);
+                note["id"]
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("gid://gitlab/Note/")
+                    .unwrap()
+                    .to_owned()
+            } else {
+                rest["id"].to_string()
+            };
+            let path = format!("{notes}/{id}");
+            member.expect("PUT", &path, Some(json!({"body":"Denied"})), 403);
+            member.expect("DELETE", &path, None, 403);
+            assert_eq!(owner.get(&path)["body"], "Wiki note");
+            owner.put(&path, json!({"body":"Revised note"}));
+            assert_eq!(owner.get(&path)["body"], "Revised note");
+            let page = home(owner, &project);
+            let note = &page["discussions"]["nodes"][0]["notes"]["nodes"][0];
+            assert_eq!(note["id"], format!("gid://gitlab/Note/{id}"));
+            assert_eq!(note["body"], "Revised note");
+            owner.expect("DELETE", &path, None, 204);
+            owner.expect("GET", &path, None, 404);
+            assert_eq!(owner.get(&notes), json!([]));
+            assert_eq!(home(owner, &project)["discussions"]["nodes"], json!([]));
+        }
+    });
+}

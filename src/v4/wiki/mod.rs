@@ -1,5 +1,6 @@
 pub(crate) mod attachments;
 pub(crate) mod import;
+pub(super) mod notes;
 pub(crate) mod receive;
 mod search;
 pub(crate) mod storage;
@@ -38,6 +39,7 @@ impl Level {
 }
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .merge(notes::routes())
         .route("/projects/{id}/search", get(search::find))
         .route("/projects/{id}/-/search", get(search::find))
         .route("/projects/{id}/wikis", get(list).post(create))
