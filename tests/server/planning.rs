@@ -453,3 +453,30 @@ fn promote_project_milestones_with_their_dates_and_assignments() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_label_responses_render_the_description_and_subscription() {
+    fixture(|api, _, _, project| {
+        let created = label(api, project, "Ink");
+        let path = format!("{project}/labels/{}", created["id"]);
+        for item in [
+            created,
+            api.get(&format!("{project}/labels?search=Ink"))[0].clone(),
+            api.get(&path),
+            api.put(&path, json!({"color":"#234567"})),
+            api.get(&path),
+        ] {
+            assert_eq!(item.as_object().unwrap().len(), 10);
+            assert_eq!(item["description_html"], "Example");
+            assert_eq!(item["subscribed"], false);
+        }
+        api.post(&format!("{path}/subscribe"), json!({}));
+        let updated = api.put(
+            &format!("{project}/labels"),
+            json!({"name":"Ink","new_name":"InkEdit","description":"**Notes**"}),
+        );
+        assert_eq!(updated["description_html"], "<strong>Notes</strong>");
+        assert_eq!(updated["subscribed"], true);
+    });
+}

@@ -83,6 +83,7 @@ impl Label {
     fn json(&self, counts: bool) -> Value {
         let mut body = json!({"id":self.id,"name":self.name,"description":self.description,"color":self.color,
             "text_color":text_color(&self.color),
+            "description_html":description_html(&self.description),
             "archived":self.archived,"subscribed":self.subscribed,"priority":self.priority,"is_project_label":self.group_id.is_none()});
         if counts {
             body["open_issues_count"] = self.opened.into();
