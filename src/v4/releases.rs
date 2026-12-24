@@ -930,9 +930,6 @@ pub(super) async fn remove_release(
         .await
         .map_err(WriteFailure::http)?;
     let release = lookup(&mut tx, writer.repo.id, tag, true).await?;
-    let response = release
-        .detail(app, &writer.project, &writer.repo, &mut tx)
-        .await?;
     sqlx::query("INSERT INTO release_pin_journal(release_id,project_id) VALUES($1,$2)")
         .bind(release.id)
         .bind(writer.repo.id)
@@ -944,6 +941,9 @@ pub(super) async fn remove_release(
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
+    let response = release
+        .detail(app, &writer.project, &writer.repo, &mut tx)
+        .await?;
     webhook::emit(
         app,
         &mut tx,

@@ -175,3 +175,31 @@ fn latest_release_redirects_asset_lists_and_links() {
         assert_eq!(check("v1", ""), json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn deleting_a_release_returns_no_deleted_links_and_retains_the_tag() {
+    fixture(|api, _, _, project| {
+        for tag in ["v2", "v1"] {
+            publish(api, project, tag);
+            let path = format!("{project}/releases/{tag}");
+            let link = guide(api, &path);
+            if tag == "v1" {
+                api.expect(
+                    "DELETE",
+                    &format!("{path}/assets/links/{}", link["id"]),
+                    None,
+                    200,
+                );
+            }
+            let removed: Value =
+                serde_json::from_str(&api.expect("DELETE", &path, None, 200)).unwrap();
+            assert_eq!(removed["tag_name"], tag);
+            assert_eq!(removed["assets"]["links"], json!([]));
+            assert_eq!(
+                api.get(&format!("{project}/repository/tags/{tag}"))["name"],
+                tag
+            );
+        }
+    });
+}
