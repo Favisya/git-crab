@@ -87,10 +87,10 @@ impl CommitReferences {
             limit,
         )
     }
-    async fn tipping_branches(&self) -> CommitReferenceNames {
-        self.names(false, Some(true), None)
+    async fn tipping_branches(&self, #[graphql(default = 100)] limit: i32) -> CommitReferenceNames {
+        self.names(false, Some(true), Some(limit))
     }
-    async fn tipping_tags(&self) -> CommitReferenceNames {
-        self.names(true, Some(true), None)
+    async fn tipping_tags(&self, #[graphql(default = 100)] limit: i32) -> CommitReferenceNames {
+        self.names(true, Some(true), Some(limit))
     }
 }

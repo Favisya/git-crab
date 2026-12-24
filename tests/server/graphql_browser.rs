@@ -311,3 +311,63 @@ fn png_rich_viewer_requires_a_png_header_and_has_a_raw_image() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires PostgreSQL, Git and curl or a disposable CE with two users"]
+fn commit_reference_limits_apply_to_branches_and_tags() {
+    with_project(
+        json!({"visibility":"public","initialize_with_readme":true,"default_branch":"main"}),
+        |base, owner, _, p| {
+            let route = format!("/api/v4/projects/{}/repository", p["id"]);
+            let sha = api(
+                base,
+                &format!("{route}/branches/main"),
+                owner,
+                "GET",
+                None,
+                200,
+            )["commit"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            for name in ["a", "b"] {
+                api(
+                    base,
+                    &format!("{route}/tags"),
+                    owner,
+                    "POST",
+                    Some(json!({"tag_name":name,"ref":"main"})),
+                    201,
+                );
+                api(
+                    base,
+                    &format!("{route}/branches"),
+                    owner,
+                    "POST",
+                    Some(json!({"branch":name,"ref":"main"})),
+                    201,
+                );
+            }
+            let query = |field: &str, limit: i32| {
+                project_query(
+                    base,
+                    owner,
+                    p,
+                    &format!(
+                        r#"commitReferences(commitSha:"{sha}"){{{field}(limit:{limit}){{names}}}}"#
+                    ),
+                )
+            };
+            for field in ["tippingBranches", "tippingTags"] {
+                let reply = query(field, 1);
+                assert_eq!(
+                    reply["data"]["project"]["commitReferences"][field]["names"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    1
+                );
+            }
+        },
+    )
+}
