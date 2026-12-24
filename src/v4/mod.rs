@@ -234,6 +234,7 @@ pub fn routes(app: App) -> Router<App> {
         )
         .merge(approvals::routes())
         .merge(boards::routes())
+        .route("/merge_requests", get(merge_requests::global_list))
         .route(
             "/groups/{id}/merge_requests",
             get(merge_requests::group_list),
@@ -1132,14 +1133,24 @@ pub(crate) async fn contribution_repository(app: &App, actor: &str, id: i64) -> 
 }
 
 fn open_repository(app: &App, actor: String, project: Project) -> WebResult<(Project, Repo)> {
+    open_in_sequence(app, actor, project, None)
+}
+
+fn open_in_sequence(
+    app: &App,
+    actor: String,
+    project: Project,
+    previous: Option<&Repo>,
+) -> WebResult<(Project, Repo)> {
     if !project.code_visible() {
         return Err(missing());
     }
-    let mut repo = Repo::authorized(
+    let mut repo = Repo::authorized_in_sequence(
         app,
         actor,
         project.id,
         Permission::from_role(&project.role)?.max(Permission::Read),
+        previous,
     )?;
     repo.project_url = Some(
         app.origin

@@ -823,6 +823,7 @@ pub(super) async fn merge(
 
 #[derive(Default, Deserialize)]
 pub(super) struct List {
+    pub(super) scope: Option<String>,
     #[serde(default, deserialize_with = "super::optional_boolean")]
     pub(super) draft: Option<bool>,
     wip: Option<String>,
@@ -1161,6 +1162,22 @@ async fn list_for(
     list_across(app, vec![(project, repo)], uri, q, fixed).await
 }
 
+pub(super) async fn global_list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Query(mut q): Query<List>,
+) -> WebResult<Response> {
+    let actor = if q.scope.as_deref() == Some("all") {
+        super::viewer(&app, &headers).await?
+    } else {
+        super::identify_v4(&app.db, &headers).await?
+    };
+    q.scope.get_or_insert_with(|| "created_by_me".into());
+    q.order_by.get_or_insert_with(|| "created_at".into());
+    collection(app, actor, uri, q, None).await
+}
+
 pub(super) async fn group_list(
     State(app): State<App>,
     headers: HeaderMap,
@@ -1169,24 +1186,38 @@ pub(super) async fn group_list(
     Query(q): Query<List>,
 ) -> WebResult<Response> {
     let actor = super::viewer(&app, &headers).await?;
+    collection(app, actor, uri, q, Some(id)).await
+}
+
+async fn collection(
+    app: App,
+    actor: String,
+    uri: axum::http::Uri,
+    q: List,
+    group: Option<String>,
+) -> WebResult<Response> {
     let mut tx = super::issues::snapshot(&app.db).await?;
-    let group = super::groups::planning(&mut tx, &actor, &id).await?;
+    let group = match group {
+        Some(id) => Some(super::groups::planning(&mut tx, &actor, &id).await?.id),
+        None => None,
+    };
     let projects: Vec<Project> = sqlx::query_as(&format!(
-        "SELECT {} {} WHERE p.actor=$1 AND forge_project_in_group(p.id,$2)
+        "SELECT {} {} WHERE p.actor=$1 AND ($2::bigint IS NULL OR forge_project_in_group(p.id,$2))
          AND forge_merge_requests_available(p.id,$1) AND forge_repository_code_readable(p.id,$1) AND
          EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id)",
         super::PROJECT_FIELDS,
         super::READABLE_PROJECTS,
     ))
     .bind(&actor)
-    .bind(group.id)
+    .bind(group)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     let mut repos = Vec::with_capacity(projects.len());
     for project in projects {
-        let (project, repo) = super::open_repository(&app, actor.clone(), project)?;
+        let previous = repos.last().map(|(_, repo)| repo);
+        let (project, repo) = super::open_in_sequence(&app, actor.clone(), project, previous)?;
         crate::push_events::drain(&app, repo.id)
             .await
             .map_err(internal)?;
@@ -1354,7 +1385,13 @@ pub(super) async fn load_list(
     }
     let (reviewed, reviewer) =
         super::metadata::account_id_filter(q.reviewer_id.as_deref(), "Invalid reviewer ID")?;
-    let filter="WHERE r.project_id=ANY($1) AND ($2='all' OR (r.id=ANY($3))<>($2='opened'))
+    let scope = match q.scope.as_deref().unwrap_or("all") {
+        "all" => "",
+        "created_by_me" | "authored_by_me" => "AND r.author=$24",
+        "assigned_to_me" => "AND r.assignee_name=$24",
+        _ => return Err(bad_request("Invalid merge request scope")),
+    };
+    let filter=format!("WHERE r.project_id=ANY($1) {scope} AND ($2='all' OR (r.id=ANY($3))<>($2='opened'))
         AND ($4='' OR ($20 AND strpos(lower(r.title),lower($4))>0)
                    OR ($21 AND strpos(lower(r.description),lower($4))>0))
         AND ($5::bigint IS NULL OR ($5=-1 AND r.milestone_id IS NOT NULL) OR coalesce(r.milestone_id,0)=$5)
@@ -1373,7 +1410,7 @@ pub(super) async fn load_list(
         AND ($25::uuid[] IS NULL OR r.id=ANY($25))
         AND ($23::text IS NULL OR EXISTS(
             SELECT 1 FROM review_awards a WHERE a.review_id=r.api_id AND a.username=$24 AND a.name=$23
-        ))";
+        ))");
     let mut tx = super::issues::snapshot(&app.db).await?;
     if let Some((num, project)) = fixed.zip(project_ids.first()) {
         super::milestones::data(&mut tx, *project, num).await?;

@@ -335,3 +335,78 @@ fn merged_cleanup_preserves_protected_unmerged_and_default_branches() {
         );
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn global_mr_search_filters_before_pagination_and_respects_visibility() {
+    fixture(|p, _| {
+        feature(p);
+        let mr=p.create(
+            "/merge_requests",
+            json!({"source_branch":"feature","target_branch":"main","title":"Sample merge request"}),
+        );
+        let path = "/api/v4/merge_requests?scope=all&search=sample&per_page=1";
+        let result = api(p.base, path, p.owner, "GET", None, 200);
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result[0]["iid"], mr["iid"]);
+        assert_eq!(result[0]["project_id"], mr["project_id"]);
+        assert_eq!(api(p.base, path, p.other, "GET", None, 200), json!([]));
+        for query in [
+            "scope=all&search=absent",
+            "scope=assigned_to_me",
+            "scope=all&page=2&per_page=1",
+        ] {
+            assert_eq!(
+                api(
+                    p.base,
+                    &format!("/api/v4/merge_requests?{query}"),
+                    p.owner,
+                    "GET",
+                    None,
+                    200
+                ),
+                json!([])
+            );
+        }
+        assert_eq!(
+            api(p.base, "/api/v4/merge_requests", p.owner, "GET", None, 200)[0]["id"],
+            mr["id"]
+        );
+
+        // The server allows only eight simultaneous repository operations.
+        // A serial search must also work across more than eight projects.
+        for index in 0..8 {
+            let item = api(
+                p.base,
+                "/api/v4/projects",
+                p.owner,
+                "POST",
+                Some(json!({
+                    "name":format!("extra-{index}"),"visibility":"private","default_branch":"main",
+                    "initialize_with_readme":true
+                })),
+                201,
+            );
+            let extra = Project {
+                scope: format!("/api/v4/projects/{}", item["id"]),
+                ..*p
+            };
+            extra.change(
+                "extra",
+                Some("main"),
+                "Extra",
+                json!({
+                    "action":"create","file_path":"extra.txt","content":"extra"
+                }),
+            );
+            extra.create(
+                "/merge_requests",
+                json!({
+                    "source_branch":"extra","target_branch":"main","title":"Other"
+                }),
+            );
+        }
+        let matches = api(p.base, path, p.owner, "GET", None, 200);
+        assert_eq!(matches[0]["project_id"], mr["project_id"]);
+    })
+}
