@@ -83,6 +83,23 @@ def exercise(root):
                 assert not result.get("errors"), (label, result.get("errors"))
                 expect(page.get_by_role("link", name="Review alpha", exact=True)).to_be_visible()
                 expect(rows.first).to_be_visible()
+            # Pick a sort that reverses creation order and revisit without a query string.
+            if "Title" in selector.inner_text():
+                selector.click()
+                with page.expect_response(lambda r: r.url.endswith("/api/graphql") and
+                                          r.request.post_data_json.get("operationName") == "setSortPreference"):
+                    page.get_by_role("option", name="Created date", exact=True).click()
+            selector.click()
+            with page.expect_response(lambda r: r.url.endswith("/api/graphql") and
+                                      r.request.post_data_json.get("operationName") == "setSortPreference" and
+                                      r.request.post_data_json["variables"]["input"]["mergeRequestsSort"] == "TITLE_DESC") as saved:
+                page.get_by_role("option", name="Title", exact=True).click()
+            result = saved.value.json()
+            assert not result.get("errors") and not result["data"]["userPreferencesUpdate"]["errors"]
+            page.goto(url)
+            expect(selector).to_contain_text("Title")
+            expect(page.get_by_role("link", name=re.compile(r"^Review "))).to_have_text(
+                ["Review zulu", "Review alpha"])
             browser.close()
 
 
