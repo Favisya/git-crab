@@ -76,16 +76,27 @@ pub(super) enum Sort {
 }
 
 impl Sort {
-    fn sql(self) -> Result<(&'static str, &'static str)> {
-        Ok(match self {
+    fn sql(self) -> (&'static str, &'static str) {
+        match self {
             Self::TitleAsc => ("title", "asc"),
             Self::TitleDesc => ("title", "desc"),
             Self::LegacyUpdatedAsc | Self::UpdatedAsc => ("updated_at", "asc"),
             Self::LegacyUpdatedDesc | Self::UpdatedDesc => ("updated_at", "desc"),
             Self::LegacyCreatedAsc | Self::CreatedAsc => ("created_at", "asc"),
             Self::LegacyCreatedDesc | Self::CreatedDesc => ("created_at", "desc"),
-            _ => return Err(Error::new("This merge request sort is unavailable")),
-        })
+            Self::MergedAtAsc => ("merged_at", "asc"),
+            Self::MergedAtDesc => ("merged_at", "desc"),
+            Self::ClosedAtAsc => ("closed_at", "asc"),
+            Self::ClosedAtDesc => ("closed_at", "desc"),
+            Self::PopularityAsc => ("popularity", "asc"),
+            Self::PopularityDesc => ("popularity", "desc"),
+            Self::PriorityAsc => ("priority", "asc"),
+            Self::PriorityDesc => ("priority", "desc"),
+            Self::LabelPriorityAsc => ("label_priority", "asc"),
+            Self::LabelPriorityDesc => ("label_priority", "desc"),
+            Self::MilestoneDueAsc => ("milestone_due", "asc"),
+            Self::MilestoneDueDesc => ("milestone_due", "desc"),
+        }
     }
 }
 
@@ -253,7 +264,7 @@ impl Filters {
             ));
         }
         let mut list = merge_requests::List::default();
-        let (order, direction) = self.sort.unwrap_or(Sort::CreatedDesc).sql()?;
+        let (order, direction) = self.sort.unwrap_or(Sort::CreatedDesc).sql();
         list.order_by = Some(order.into());
         list.sort = Some(direction.into());
         list.state = self.state.map(|state| {

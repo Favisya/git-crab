@@ -65,6 +65,24 @@ def exercise(root):
                 assert tab.goto(copied).status == 200
                 check(tab, closed)
                 tab.close()
+            page.goto(url)
+            selector = page.get_by_role("combobox", name="Sort by:")
+            selector.click()
+            options = [option.inner_text().strip() for option in page.get_by_role("option").all()]
+            assert len(options) >= 8
+            page.keyboard.press("Escape")
+            assert "Popularity" in options
+            for label in options:
+                if label == "Created date":
+                    continue
+                selector.click()
+                with page.expect_response(lambda r: r.url.endswith("/api/graphql") and
+                                          r.request.post_data_json.get("operationName") == "getProjectMergeRequests") as response:
+                    page.get_by_role("option", name=label, exact=True).click()
+                result = response.value.json()
+                assert not result.get("errors"), (label, result.get("errors"))
+                expect(page.get_by_role("link", name="Review alpha", exact=True)).to_be_visible()
+                expect(rows.first).to_be_visible()
             browser.close()
 
 
