@@ -493,6 +493,10 @@ pub fn routes(app: App) -> Router<App> {
             axum::routing::put(transfer::transfer),
         )
         .route(
+            "/projects/{id}/repository/merged_branches",
+            axum::routing::delete(refs::write::delete_merged),
+        )
+        .route(
             "/projects/{id}/repository/branches",
             get(refs::branches).post(refs::write::create_branch),
         )

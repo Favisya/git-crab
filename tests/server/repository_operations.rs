@@ -288,3 +288,50 @@ fn submodule_update_is_visible_in_a_fresh_git_fetch() {
         );
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merged_cleanup_preserves_protected_unmerged_and_default_branches() {
+    fixture(|p, a| {
+        let feature = feature(p);
+        for name in ["copy", "keep", "busy"] {
+            p.create("/repository/branches", json!({"branch":name,"ref":"main"}));
+        }
+        p.create(
+            "/protected_branches",
+            json!({"name":"keep","push_access_level":0,"merge_access_level":0}),
+        );
+        p.create(
+            "/merge_requests",
+            json!({
+                "source_branch":"feature","target_branch":"busy","title":"Keep the target"
+            }),
+        );
+        let path = "/repository/merged_branches";
+        p.call(path, "DELETE", None, 202);
+        assert_eq!(p.get("/repository/branches/copy")["commit"]["id"], a);
+        let head = p.change(
+            "main",
+            None,
+            "Add readme",
+            json!({"action":"create","file_path":"README.md","content":"Hello\n"}),
+        );
+        api(
+            p.base,
+            &format!("{}{path}", p.scope),
+            p.other,
+            "DELETE",
+            None,
+            404,
+        );
+        p.call(path, "DELETE", None, 202);
+        p.call("/repository/branches/copy", "GET", None, 404);
+        assert_eq!(p.get("/repository/branches/main")["commit"]["id"], head);
+        assert_eq!(p.get("/repository/branches/busy")["commit"]["id"], a);
+        assert_eq!(p.get("/repository/branches/keep")["commit"]["id"], a);
+        assert_eq!(
+            p.get("/repository/branches/feature")["commit"]["id"],
+            feature
+        );
+    })
+}
