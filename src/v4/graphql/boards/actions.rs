@@ -188,15 +188,12 @@ pub(in crate::v4::graphql) async fn destroy_board(
         return Err(Error::new(DENIED));
     }
     let (scope, mut tx) = target.write(req).await.map_err(graphql_error)?;
-    let row = storage::find(&mut tx, scope, target.board)
-        .await
-        .map_err(graphql_error)?;
     storage::delete(&mut tx, scope, target.board)
         .await
         .map_err(graphql_error)?;
     tx.commit().await.map_err(internal).map_err(graphql_error)?;
     Ok(BoardPayload {
-        board: row.map(BoardObject::new),
+        board: None,
         errors: vec![],
         client_mutation_id: input.client_mutation_id,
     })

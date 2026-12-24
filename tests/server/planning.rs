@@ -559,3 +559,28 @@ fn recreate_board_lists_with_generic_and_project_label_ids() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn destroying_a_board_returns_null_and_keeps_its_sibling() {
+    fixture(|api, outsider, _, project| {
+        let path = format!("{project}/boards");
+        let first = api.post(&path, json!({"name":"Design"}));
+        let second = api.post(&path, json!({"name":"Revision"}));
+        let mutation = "mutation($id:BoardID!){destroyBoard(input:{id:$id}){board{id}}}";
+        let vars = json!({"id":format!("gid://gitlab/Board/{}",second["id"])});
+        assert!(
+            graphql(outsider, mutation, vars.clone())
+                .get("errors")
+                .is_some()
+        );
+        assert_eq!(api.get(&path).as_array().unwrap().len(), 2);
+        assert_eq!(
+            graphql(api, mutation, vars),
+            json!({"data":{"destroyBoard":{"board":null}}})
+        );
+        let remaining = api.get(&path);
+        assert_eq!(remaining.as_array().unwrap().len(), 1);
+        assert_eq!(remaining[0]["id"], first["id"]);
+    });
+}
