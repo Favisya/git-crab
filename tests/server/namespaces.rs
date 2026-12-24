@@ -63,3 +63,42 @@ fn ancestor_search_is_opt_in_for_both_results_and_totals() {
         search("scopedqa123", "&full_path_search=true", &[parent, child]);
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn existence_suggests_only_available_sibling_paths() {
+    fixture(|base, owner, parent, _| {
+        let check = |path: &str| {
+            api(
+                base,
+                &format!("/api/v4/namespaces/{path}"),
+                owner,
+                "GET",
+                None,
+                200,
+            )
+        };
+        let free = json!({"exists":false,"suggests":[]});
+        assert_eq!(
+            check("scopedqa123/exists"),
+            json!({"exists":true,"suggests":["scopedqa1231"]})
+        );
+        assert_eq!(check("scopedqa123-free/exists"), free);
+        assert_eq!(check("crab-child/exists"), free);
+        assert_eq!(
+            check(&format!("crab-child-free/exists?parent_id={parent}")),
+            free
+        );
+        let child = format!("crab-child/exists?parent_id={parent}");
+        group(base, owner, "crab-child1", None);
+        assert_eq!(
+            check(&child),
+            json!({"exists":true,"suggests":["crab-child1"]})
+        );
+        group(base, owner, "crab-child1", Some(parent));
+        assert_eq!(
+            check(&child),
+            json!({"exists":true,"suggests":["crab-child2"]})
+        );
+    })
+}
