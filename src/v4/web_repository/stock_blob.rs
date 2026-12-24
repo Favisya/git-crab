@@ -207,7 +207,9 @@ pub(super) async fn page(
         )
     };
     if matches!(view, View::Blob(_)) {
-        tags.push_str(r#"<script defer src="/assets/shell/blob_history.js"></script>"#);
+        tags.push_str(&format!(
+            r#"<script defer src="/assets/shell/blob_history.js" data-project-root="{project_root}"></script>"#
+        ));
     }
     let body = format!(
         r#"<div class="gl-flex navigation-root">
