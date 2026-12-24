@@ -269,7 +269,8 @@ pub(super) async fn related(
         }
     }
     drop(links);
-    let mut ms=sqlx::query_as::<_,(Uuid,Value)>("SELECT rm.release_id,m.data FROM release_milestones rm JOIN milestone_details m ON m.id=rm.milestone_id WHERE rm.release_id=ANY($1) ORDER BY m.data->>'due_date',m.id")
+    let mut ms=sqlx::query_as::<_,(Uuid,Value)>("SELECT rm.release_id,m.data FROM release_milestones rm JOIN milestone_details m ON m.id=rm.milestone_id WHERE rm.release_id=ANY($1)
+        AND forge_planning_scope(rm.project_id,m.project_id,m.group_id) ORDER BY m.data->>'due_date',m.id")
         .bind(&ids).fetch(&mut *db);
     while let Some((id, value)) = ms.try_next().await.map_err(internal)? {
         size += value.to_string().len();

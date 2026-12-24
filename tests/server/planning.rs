@@ -414,3 +414,42 @@ fn group_milestones_list_visible_issues_and_merge_requests() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn promote_project_milestones_with_their_dates_and_assignments() {
+    fixture(|api, outsider, group, project| {
+        let path = format!("{project}/milestones");
+        let target = format!("{group}/milestones");
+        let milestone=api.post(&path,json!({"title":"Shared","description":"Notes","start_date":"2027-04-01","due_date":"2027-04-07"}));
+        let issue = api.post(
+            &format!("{project}/issues"),
+            json!({"title":"Paper","milestone_id":milestone["id"]}),
+        );
+        api.post(
+            &format!("{project}/releases"),
+            json!({"tag_name":"v1","ref":"main","milestones":["Shared"]}),
+        );
+        let promote = format!("{path}/{}/promote", milestone["id"]);
+        outsider.expect("POST", &promote, Some(json!({})), 404);
+        assert_eq!(api.get(&path)[0]["title"], "Shared");
+        assert_eq!(api.get(&target), json!([]));
+        api.expect("POST", &promote, Some(json!({})), 200);
+        api.expect("POST", &promote, Some(json!({})), 404);
+        for _ in 0..2 {
+            assert_eq!(api.get(&path), json!([]));
+            let promoted = &api.get(&target)[0];
+            for key in ["title", "description", "start_date", "due_date"] {
+                assert_eq!(promoted[key], milestone[key]);
+            }
+            assert_eq!(
+                api.get(&format!("{project}/issues/{}", issue["iid"]))["milestone"]["id"],
+                promoted["id"]
+            );
+            assert_eq!(
+                api.get(&format!("{project}/releases/v1"))["milestones"][0]["id"],
+                promoted["id"]
+            );
+        }
+    });
+}

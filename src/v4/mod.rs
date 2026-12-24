@@ -387,6 +387,10 @@ pub fn routes(app: App) -> Router<App> {
                 .delete(milestones::delete),
         )
         .route(
+            "/projects/{id}/milestones/{num}/promote",
+            axum::routing::post(milestones::promote),
+        )
+        .route(
             "/projects/{id}/milestones/{num}/issues",
             get(issues::in_milestone),
         )
