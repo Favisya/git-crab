@@ -1,0 +1,75 @@
+use super::{Api, GitAccount, Postgres, header_value, request_with_headers, serve};
+use serde_json::{Value, json};
+
+fn fixture(test: impl FnOnce(Api<'_>, Api<'_>, &str, &str)) {
+    let root = tempfile::tempdir().unwrap();
+    let db = Postgres::start(root.path());
+    let (_app, base) = serve(db.forge(), root.path());
+    let owner = GitAccount::create(&db, root.path(), &base, "owner");
+    let outsider = GitAccount::create(&db, root.path(), &base, "outsider");
+    let api = Api::new(&base, &owner);
+    let group = api.post(
+        "/api/v4/groups",
+        json!({"name":"Almanac","path":"almanac","visibility":"private"}),
+    );
+    let project = api.post("/api/v4/projects",json!({"name":"leaf","namespace_id":group["id"],"visibility":"private","initialize_with_readme":true,"default_branch":"main"}));
+    test(
+        api,
+        Api::new(&base, &outsider),
+        &format!("/api/v4/groups/{}", group["id"]),
+        &format!("/api/v4/projects/{}", project["id"]),
+    );
+}
+
+fn read(api: Api<'_>, path: &str, status: u16) -> (String, String) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let (actual, headers, body) = request_with_headers(
+        api.base,
+        path,
+        &["--header", &api.user.private],
+        file.path(),
+    );
+    assert_eq!(actual, status, "GET {path}: {body}");
+    (headers, body)
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn work_item_links_follow_the_cursor_in_both_directions() {
+    fixture(|api, outsider, group, project| {
+        for title in ["Zebra", "Amber", "North"] {
+            api.post(&format!("{project}/issues"), json!({"title":title}));
+        }
+        api.put(
+            &format!("{project}/issues/2"),
+            json!({"state_event":"close"}),
+        );
+        for scope in [project, group, "/api/v4/namespaces/almanac"] {
+            let path = format!(
+                "{scope}/-/work_items?include_descendants=true&order_by=title&sort=asc&per_page=2"
+            );
+            outsider.expect("GET", &path, None, 404);
+            let (headers, body) = read(api, &path, 200);
+            let first: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(first[0]["title"], "Amber");
+            assert_eq!(first[1]["title"], "North");
+            let cursor = header_value(&headers, "x-next-cursor").unwrap();
+            let link = header_value(&headers, "link").unwrap();
+            let url = link
+                .strip_prefix('<')
+                .unwrap()
+                .strip_suffix(">; rel=\"next\"")
+                .unwrap();
+            assert!(url.ends_with(&format!("cursor={cursor}")));
+            let (last, body) = read(api, url.strip_prefix(api.base).unwrap(), 200);
+            let rows: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(rows.as_array().unwrap().len(), 1);
+            assert_eq!(rows[0]["title"], "Zebra");
+            assert_eq!(header_value(&last, "link"), None);
+            let previous = header_value(&last, "x-prev-cursor").unwrap();
+            let (back, body) = read(api, &format!("{path}&cursor={previous}"), 200);
+            assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), first);
+            assert_eq!(header_value(&back, "link"), Some(link));
+        }
+    });
+}

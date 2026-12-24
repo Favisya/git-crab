@@ -224,6 +224,8 @@ mod package_settings;
 mod paired;
 #[path = "server/personal_access_tokens.rs"]
 mod personal_access_tokens;
+#[path = "server/planning.rs"]
+mod planning;
 #[path = "server/preserve_project_id.rs"]
 mod preserve_project_id;
 #[path = "server/profile_public_email.rs"]
