@@ -93,12 +93,7 @@ pub(super) async fn page(
     let lang = match view {
         View::Project(locale) | View::Tree(locale) | View::Blob(locale) => locale,
     };
-    let ref_type = ref_type.or_else(|| {
-        reference
-            .strip_prefix("refs/heads/")
-            .map(|_| "heads")
-            .or_else(|| reference.strip_prefix("refs/tags/").map(|_| "tags"))
-    });
+    let ref_type = ref_type.or_else(|| super::reference_type(reference));
     let reference = reference
         .strip_prefix("refs/heads/")
         .or_else(|| reference.strip_prefix("refs/tags/"))
