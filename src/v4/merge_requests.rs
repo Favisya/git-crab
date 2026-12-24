@@ -345,10 +345,11 @@ pub(super) async fn pipelines(
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((id, iid)): Path<(String, i64)>,
-    Query(pagination): Query<Pagination>,
+    Query(mut pagination): Query<Pagination>,
 ) -> WebResult<Response> {
     let (project, repo) = readable_repository(&app, &headers, &id).await?;
     let row = find_row(&app, project.id, iid).await?;
+    pagination.per_page.get_or_insert_with(|| "15".into());
     let page = pagination.validate()?;
     let actor = crate::access::identify_v4(&app.db, &headers).await?;
     let projects = pipeline_projects(&app, &actor, &project, &row).await?;

@@ -359,5 +359,21 @@ fn merge_request_pipeline_responses_include_status_and_nullable_timing() {
                 }
             }
         }
+        let headers = tempfile::NamedTempFile::new().unwrap();
+        let fetch = |query: &str| {
+            let (status, response, body) = super::request_with_headers(
+                owner.base,
+                &format!("{list}{query}"),
+                &["--header", &owner.user.private],
+                headers.path(),
+            );
+            assert_eq!(status, 200);
+            (response, serde_json::from_str::<Vec<Value>>(&body).unwrap())
+        };
+        for (query, size, count) in [("", "15", 3), ("?per_page=1&page=1", "1", 1), ("", "15", 3)] {
+            let (response, rows) = fetch(query);
+            assert_eq!(super::header_value(&response, "x-per-page"), Some(size));
+            assert_eq!(rows.len(), count);
+        }
     });
 }
