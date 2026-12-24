@@ -191,3 +191,27 @@ fn fetch_statistics_count_http_clones_once() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn license_templates_paginate_and_fill_the_holder() {
+    with_project(json!({}), |base, _, _, _| {
+        let first = anonymous(base, "/api/v4/templates/licenses?per_page=3&page=1");
+        let second = anonymous(base, "/api/v4/templates/licenses?per_page=3&page=2");
+        assert_eq!(first.as_array().unwrap().len(), 3);
+        assert_eq!(second.as_array().unwrap().len(), 3);
+        assert_ne!(first[0]["key"], second[0]["key"]);
+        let mit = anonymous(
+            base,
+            "/api/v4/templates/licenses/mit?fullname=Example%20Team",
+        );
+        assert_eq!(mit["name"], "MIT License");
+        assert!(mit["content"].as_str().unwrap().contains("Example Team"));
+        assert!(
+            mit["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("commercial-use"))
+        );
+    })
+}

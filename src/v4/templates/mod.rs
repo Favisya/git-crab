@@ -29,7 +29,9 @@ static DOCKER: LazyLock<Vec<Template>> = LazyLock::new(|| parse(include_str!("do
 static IGNORE: LazyLock<Vec<Template>> = LazyLock::new(|| parse(include_str!("gitignores.json")));
 
 pub(super) fn routes() -> Router<App> {
-    let mut routes = Router::new();
+    let mut routes = Router::new()
+        .route("/templates/licenses", get(licenses))
+        .route("/templates/licenses/{key}", get(license));
     for kind in ["gitlab_ci_ymls", "dockerfiles", "gitignores"] {
         routes = routes
             .route(
@@ -149,4 +151,87 @@ fn recognizes_bsd_terms_without_relying_on_the_filename() {
     );
     assert!(bsd_license(&license.replace("Neither", "Only")).is_none());
     assert!(bsd_license("An unrelated LICENSE").is_none());
+}
+
+#[derive(Deserialize)]
+struct LicenseSearch {
+    #[serde(flatten)]
+    pagination: Pagination,
+    #[serde(default, deserialize_with = "super::optional_boolean")]
+    popular: Option<bool>,
+}
+
+async fn licenses(
+    State(app): State<App>,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<LicenseSearch>,
+) -> WebResult<Response> {
+    let page = q.pagination.validate()?;
+    let rows = LICENSES
+        .iter()
+        .filter(|license| {
+            q.popular
+                .is_none_or(|popular| license["popular"] == popular)
+        })
+        .collect::<Vec<_>>();
+    let total = rows.len() as u64;
+    page.response(&app.origin, &uri, page.slice(rows), total)
+}
+
+#[derive(Deserialize)]
+struct LicenseOptions {
+    fullname: Option<String>,
+    project: Option<String>,
+}
+
+async fn license(
+    State(app): State<App>,
+    headers: axum::http::HeaderMap,
+    Path(key): Path<String>,
+    Query(q): Query<LicenseOptions>,
+) -> WebResult<Json<serde_json::Value>> {
+    let mut entry = LICENSES
+        .iter()
+        .find(|row| row["key"] == key)
+        .cloned()
+        .ok_or_else(missing)?;
+    let viewer = super::viewer(&app, &headers).await?;
+    let fullname = match q.fullname.filter(|v| !v.is_empty()) {
+        None if !viewer.is_empty() => sqlx::query_scalar(
+            "SELECT coalesce(display_name,username) FROM accounts WHERE username=$1",
+        )
+        .bind(&viewer)
+        .fetch_optional(&app.db)
+        .await
+        .map_err(crate::access::internal)?,
+        value => value,
+    };
+    let year = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+        .format("%Y")
+        .to_string();
+    let mut content = entry["content"].as_str().ok_or_else(missing)?.to_owned();
+    for field in ["[year]", "<year>", "[yyyy]", "{year}"] {
+        content = content.replace(field, &year);
+    }
+    if let Some(project) = q.project.filter(|v| !v.is_empty()) {
+        for field in [
+            "[project]",
+            "[description]",
+            "<one line to give the program's name and a brief idea of what it does.>",
+            "<one line to give the library's name and a brief idea of what it does.>",
+        ] {
+            content = content.replace(field, &project);
+        }
+    }
+    if let Some(name) = fullname {
+        for field in [
+            "[fullname]",
+            "<name of author>",
+            "[name of copyright owner]",
+        ] {
+            content = content.replace(field, &name);
+        }
+    }
+    entry["content"] = json!(content);
+    Ok(Json(entry))
 }
