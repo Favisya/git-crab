@@ -483,6 +483,11 @@ impl Query {
         &self,
         ctx: &Context<'_>,
         membership: Option<bool>,
+        #[graphql(
+            name = "trending",
+            deprecation = "Trending projects were removed in GitLab 19.0"
+        )]
+        _trending: Option<bool>,
         search: Option<String>,
         search_namespaces: Option<bool>,
         topics: Option<Vec<String>>,
