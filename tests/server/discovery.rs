@@ -128,3 +128,37 @@ fn contributions_respect_issue_visibility() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn starrers_show_active_stars_only_to_project_readers() {
+    with_project(
+        json!({"visibility":"private"}),
+        |base, owner, peer, project| {
+            let scope = format!("/api/v4/projects/{}", project["id"]);
+            let users = || api(base, &format!("{scope}/starrers"), owner, "GET", None, 200);
+            assert_eq!(users(), json!([]));
+            api(
+                base,
+                &format!("{scope}/star"),
+                owner,
+                "POST",
+                Some(json!({})),
+                201,
+            );
+            api(base, &format!("{scope}/starrers"), peer, "GET", None, 404);
+            let rows = users();
+            assert_eq!(rows[0]["user"]["id"], me(base, owner)["id"]);
+            assert!(rows[0]["starred_since"].is_string());
+            api(
+                base,
+                &format!("{scope}/unstar"),
+                owner,
+                "POST",
+                Some(json!({})),
+                201,
+            );
+            assert_eq!(users(), json!([]));
+        },
+    )
+}
