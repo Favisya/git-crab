@@ -102,3 +102,48 @@ fn existence_suggests_only_available_sibling_paths() {
         );
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn empty_member_and_invitation_lists_have_a_first_page() {
+    fixture(|base, owner, parent, _| {
+        let project = api(
+            base,
+            "/api/v4/projects",
+            owner,
+            "POST",
+            Some(json!({"name":"example","namespace_id":parent})),
+            201,
+        );
+        for scope in [
+            format!("groups/{parent}"),
+            format!("projects/{}", project["id"]),
+        ] {
+            for (query, total) in [
+                ("members?query=absent", 0),
+                ("invitations", 0),
+                ("members/all?per_page=1", 1),
+            ] {
+                let file = NamedTempFile::new().unwrap();
+                let (status, headers, body) = request_with_headers(
+                    base,
+                    &format!("/api/v4/{scope}/{query}"),
+                    &["-H", &format!("@{}", owner.path().display())],
+                    file.path(),
+                );
+                assert_eq!(status, 200);
+                assert_eq!(
+                    serde_json::from_str::<Vec<Value>>(&body).unwrap().len(),
+                    total
+                );
+                let headers = headers.to_ascii_lowercase();
+                assert!(headers.lines().any(|line| line == "x-total-pages: 1"));
+                assert!(
+                    headers
+                        .lines()
+                        .any(|line| line == format!("x-total: {total}"))
+                );
+            }
+        }
+    })
+}

@@ -842,7 +842,7 @@ impl Page {
                 .insert(header, value.parse().map_err(internal)?);
         }
         if let Some(total) = total {
-            for (header, value) in [("x-total", total), ("x-total-pages", pages)] {
+            for (header, value) in [("x-total", total), ("x-total-pages", pages.max(1))] {
                 response.headers_mut().insert(header, value.into());
             }
         }
