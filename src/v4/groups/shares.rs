@@ -29,6 +29,10 @@ enum Scope {
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/projects/{id}/invited_groups",
+            get(list).layer(Extension(Collection::ProjectInvitations)),
+        )
         .route("/groups/{group}/share", post(share))
         .route("/groups/{group}/share/{destination}", delete(unshare))
         .route(
@@ -88,6 +92,7 @@ async fn requests(
 #[derive(Clone, Copy)]
 enum Collection {
     Ancestors,
+    ProjectInvitations,
     Invitations,
     Received,
 }
@@ -125,10 +130,12 @@ async fn list(
                 ),
             )
         }
-        Collection::Ancestors => {
+        Collection::Ancestors | Collection::ProjectInvitations => {
             let project =
                 v4::find_from_connection(&mut *tx, &actor, &id, v4::VISIBLE_PROJECTS).await?;
-            let relation = if query.with_shared.unwrap_or(false) {
+            let relation = if matches!(collection, Collection::ProjectInvitations) {
+                INVITED.to_owned()
+            } else if query.with_shared.unwrap_or(false) {
                 format!("{ANCESTOR} OR {INVITED}")
             } else {
                 ANCESTOR.to_owned()

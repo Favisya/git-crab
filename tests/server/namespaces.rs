@@ -257,3 +257,27 @@ fn group_invitations_cap_member_grants_and_revoke_them_on_both_sides() {
         api(base, &project_path, other, "GET", None, 404);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_invitations_track_current_direct_links() {
+    with_shares(|base, owner, other, _, target, project| {
+        let path = format!("/api/v4/projects/{project}/invited_groups");
+        let list = |filter: &str| api(base, &format!("{path}{filter}"), owner, "GET", None, 200);
+        api(base, &path, other, "GET", None, 404);
+        assert_eq!(list(""), json!([]));
+        invite(base, owner, &format!("projects/{project}"), target);
+        assert_eq!(list("")[0]["id"], target);
+        assert_eq!(list("?search=target-team")[0]["id"], target);
+        assert_eq!(list("?search=source-team"), json!([]));
+        api(
+            base,
+            &format!("/api/v4/projects/{project}/share/{target}"),
+            owner,
+            "DELETE",
+            None,
+            204,
+        );
+        assert_eq!(list(""), json!([]));
+    });
+}
