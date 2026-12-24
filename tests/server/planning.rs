@@ -334,3 +334,48 @@ fn label_collections_update_and_delete_by_name() {
         }
     });
 }
+
+fn graphql(api: Api<'_>, query: &str, variables: Value) -> Value {
+    let payload = json!({"query":query,"variables":variables});
+    let (status, body) = super::request(
+        api.base,
+        "/api/graphql",
+        &["--header", &api.user.bearer, "--json", &payload.to_string()],
+    );
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn work_item_updates_assign_and_clear_project_and_group_milestones() {
+    fixture(|api, outsider, group, project| {
+        let query = "mutation($input: WorkItemUpdateInput!) { workItemUpdate(input:$input) { errors workItem { features { milestone { milestone { id title } } } } } }";
+        for (scope, title) in [(project, "Project"), (group, "Group")] {
+            let milestone = api.post(&format!("{scope}/milestones"), json!({"title":title}));
+            let issue = api.post(&format!("{project}/issues"), json!({"title":"Editing"}));
+            let path = format!("{project}/issues/{}", issue["iid"]);
+            let gid = format!("gid://gitlab/Milestone/{}", milestone["id"]);
+            let mut vars = json!({"input":{"id":format!("gid://gitlab/WorkItem/{}",issue["id"]),"milestoneWidget":{"milestoneId":gid}}});
+            let denied = graphql(outsider, query, vars.clone());
+            assert!(denied.get("errors").is_some());
+            assert!(api.get(&path)["milestone"].is_null());
+            for _ in 0..2 {
+                let reply = graphql(api, query, vars.clone());
+                let result = &reply["data"]["workItemUpdate"];
+                assert_eq!(result["errors"], json!([]), "{reply}");
+                assert_eq!(
+                    result["workItem"]["features"]["milestone"]["milestone"],
+                    json!({"id":gid,"title":title})
+                );
+                assert_eq!(api.get(&path)["milestone"]["id"], milestone["id"]);
+            }
+            vars["input"]["milestoneWidget"]["milestoneId"] = Value::Null;
+            assert_eq!(
+                graphql(api, query, vars)["data"]["workItemUpdate"]["errors"],
+                json!([])
+            );
+            assert!(api.get(&path)["milestone"].is_null());
+        }
+    });
+}

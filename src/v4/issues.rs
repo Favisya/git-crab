@@ -638,7 +638,7 @@ pub(super) struct Edit {
     metadata: super::labels::Changes,
     #[serde(flatten)]
     assignment: super::members::Assignment,
-    milestone_id: Option<i64>,
+    pub(super) milestone_id: Option<i64>,
     #[serde(default, deserialize_with = "super::present")]
     pub(super) start_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "super::present")]
