@@ -276,3 +276,38 @@ fn label_subscriptions_persist_per_viewer_and_return_not_modified_on_retry() {
         );
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn promote_project_labels_by_id_and_by_collection_name() {
+    fixture(|api, outsider, group, project| {
+        api.post(
+            &format!("{project}/members"),
+            json!({"username":"outsider","access_level":40}),
+        );
+        for (name, legacy) in [("Movecurrent", false), ("Movelegacy", true)] {
+            let item = label(api, project, name);
+            let visible = |scope: &str| {
+                api.get(&format!(
+                    "{scope}/labels?include_ancestor_groups=false&search={name}"
+                ))
+            };
+            let (path, input) = if legacy {
+                (format!("{project}/labels/promote"), json!({"name":name}))
+            } else {
+                (
+                    format!("{project}/labels/{}/promote", item["id"]),
+                    json!({}),
+                )
+            };
+            outsider.expect("PUT", &path, Some(input.clone()), 403);
+            assert_eq!(visible(project)[0]["name"], name);
+            assert_eq!(visible(group), json!([]));
+            let promoted = api.put(&path, input.clone());
+            assert_eq!(promoted["name"], name);
+            assert_eq!(visible(project), json!([]));
+            assert_eq!(visible(group), json!([promoted]));
+            api.expect("PUT", &path, Some(input), 404);
+        }
+    });
+}

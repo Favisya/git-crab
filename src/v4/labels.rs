@@ -444,6 +444,14 @@ pub(super) async fn edit(
     Path((id, key)): Path<(String, String)>,
     Input(input): Input<Edit>,
 ) -> WebResult<Json<Value>> {
+    // The deprecated collection PUT /labels/promote overlaps this route.
+    // Keep GET and DELETE available for labels actually named "promote".
+    if key == "promote" {
+        let name = input
+            .name
+            .ok_or_else(|| bad_request("Missing label name"))?;
+        return super::group_planning::promote_label(State(app), headers, Path((id, name))).await;
+    }
     change(&app, &headers, &id, &key, input).await
 }
 pub(super) async fn edit_collection(

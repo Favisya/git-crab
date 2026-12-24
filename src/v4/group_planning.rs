@@ -44,6 +44,10 @@ impl Scope {
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/projects/{id}/labels/{label}/promote",
+            axum::routing::put(promote_label),
+        )
         .route("/groups/{id}/labels", get(group_labels).post(create_label))
         .route(
             "/groups/{id}/labels/{label}",
@@ -92,6 +96,59 @@ async fn writer_for(
         .map_err(internal)?;
     lock_token(&mut tx, &actor, &token).await?;
     Ok((group, tx, actor))
+}
+
+// Promotion changes the owner of the record. Check the parent group's
+// planning role independently of any project-only access.
+pub(super) async fn promotion(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+) -> WebResult<(super::Project, Transaction<'static, Postgres>)> {
+    let (actor, token) = authenticated_v4(&app.db, headers).await?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
+    groups::lock_shared(&mut tx).await?;
+    let project =
+        super::find_from_connection(&mut *tx, &actor, id, super::PROJECT_MEMBERSHIP).await?;
+    if project.namespace_kind != "group" {
+        return Err(bad_request("Project does not belong to a group"));
+    }
+    if project.group_level.unwrap_or_default() < 15 {
+        return Err(forbidden());
+    }
+    let group = groups::planning(&mut tx, &actor, &project.namespace_id.to_string()).await?;
+    if group.access_level < 15 || group.archived || group.pending_deletion {
+        return Err(forbidden());
+    }
+    labels::lock(&mut tx, project.id).await?;
+    super::lifecycle::writable(&mut tx, project.id).await?;
+    lock_token(&mut tx, &actor, &token).await?;
+    Ok((project, tx))
+}
+
+pub(super) async fn promote_label(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+) -> WebResult<Json<Value>> {
+    let (project, mut tx) = promotion(&app, &headers, &id).await?;
+    // Keep the label ID and existing issue, merge request and board associations.
+    let row: Label = sqlx::query_as(
+        "UPDATE project_labels SET project_id=NULL,group_id=$4
+         WHERE project_id=$1 AND id=(SELECT id FROM project_labels
+           WHERE project_id=$1 AND (id=$2 OR name=$3) ORDER BY (id=$2) DESC NULLS LAST,id LIMIT 1)
+         RETURNING id,name,color,description,archived,false AS subscribed",
+    )
+    .bind(project.id)
+    .bind(key.parse::<i64>().ok())
+    .bind(key)
+    .bind(project.namespace_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(labels::db_error)?
+    .ok_or_else(missing)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(row.json()))
 }
 
 #[derive(Deserialize)]
