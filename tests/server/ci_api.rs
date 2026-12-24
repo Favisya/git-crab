@@ -82,3 +82,40 @@ fn metadata_updates_the_same_pipeline_on_list_and_detail() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn playing_an_inactive_schedule_returns_a_json_acknowledgement() {
+    project(GATE, |owner, _, p| {
+        let collection = format!("{p}/pipeline_schedules");
+        let schedule=owner.post(&collection,json!({"description":"Daily","ref":"refs/heads/main","cron":"0 8 * * *","active":false}));
+        let url = format!("{collection}/{}", schedule["id"]);
+        owner.put(
+            &url,
+            json!({"description":"Weekly","cron":"0 10 * * 1","cron_timezone":"Asia/Tokyo"}),
+        );
+        let history = format!("{url}/pipelines");
+        assert_eq!(owner.get(&history), json!([]));
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (status, headers, body) = super::request_with_headers(
+            owner.base,
+            &format!("{url}/play"),
+            &["--header", &owner.user.private, "--json", "{}"],
+            file.path(),
+        );
+        assert_eq!(status, 201);
+        assert_eq!(
+            super::header_value(&headers, "content-type"),
+            Some("application/json")
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"message":"201 Created"})
+        );
+        assert_eq!(owner.get(&url)["active"], false);
+        let rows = owner.get(&history);
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["source"], "schedule");
+        assert_eq!(rows[0]["ref"], "main");
+    });
+}
