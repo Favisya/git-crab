@@ -485,8 +485,8 @@ pub(crate) async fn compare_export(
     }
     let (_, repo) = open_repository(app, actor, project)?;
     let tips = Revisions {
-        base: tree::resolve(&repo, Some(from)).await?,
-        head: tree::resolve(&repo, Some(to)).await?,
+        base: super::compare::resolve_revision(&repo, from).await?,
+        head: super::compare::resolve_revision(&repo, to).await?,
     };
     let ancestor;
     let base = if straight {
