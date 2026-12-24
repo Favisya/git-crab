@@ -144,3 +144,34 @@ fn group_releases_track_readable_project_releases() {
         );
     });
 }
+
+fn guide(api: Api<'_>, release: &str) -> Value {
+    api.post(&format!("{release}/assets/links"),json!({"name":"Guide","url":"https://example.invalid/guide","direct_asset_path":"/docs/guide.txt","link_type":"other"}))
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn latest_release_redirects_asset_lists_and_links() {
+    fixture(|api, outsider, _, project| {
+        let path = format!("{project}/releases");
+        publish(api, project, "v1");
+        publish(api, project, "v2");
+        let link = guide(api, &format!("{path}/v2"));
+        let latest = format!("{path}/permalink/latest/assets/links");
+        let check = |tag: &str, suffix: &str| {
+            let (headers, _) = read(api, &format!("{latest}{suffix}"), 302);
+            let target = format!("{path}/{tag}/assets/links{suffix}");
+            assert_eq!(
+                header_value(&headers, "location").unwrap(),
+                format!("{}{target}", api.base)
+            );
+            api.get(&target)
+        };
+        outsider.expect("GET", &latest, None, 404);
+        assert_eq!(check("v2", "")[0], link);
+        assert_eq!(check("v2", "?per_page=7")[0], link);
+        assert_eq!(check("v2", &format!("/{}", link["id"])), link);
+        api.expect("DELETE", &format!("{path}/v2"), None, 200);
+        assert_eq!(check("v1", ""), json!([]));
+    });
+}

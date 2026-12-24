@@ -40,6 +40,14 @@ pub(super) fn routes() -> Router<App> {
             get(one).put(edit).delete(remove),
         )
         .route("/projects/{id}/releases/permalink/latest", get(latest))
+        .route(
+            "/projects/{id}/releases/permalink/latest/assets/links",
+            get(latest),
+        )
+        .route(
+            "/projects/{id}/releases/permalink/latest/assets/links/{link}",
+            get(latest),
+        )
 }
 
 const FIELDS: &str = "r.id,r.api_id,r.tag_name,r.name,r.description,r.author,a.api_id AS author_id,r.created_at,r.released_at,r.commit_sha";
@@ -209,10 +217,17 @@ async fn one(
     tx.commit().await.map_err(internal)?;
     Ok(Json(result))
 }
+
+#[derive(Deserialize)]
+struct LatestPath {
+    id: String,
+    link: Option<String>,
+}
+
 async fn latest(
     State(app): State<App>,
     headers: HeaderMap,
-    Path(id): Path<String>,
+    Path(LatestPath { id, link }): Path<LatestPath>,
     OriginalUri(uri): OriginalUri,
 ) -> WebResult<Response> {
     let (project, _) = readable_release_repository(&app, &headers, &id).await?;
@@ -229,6 +244,12 @@ async fn latest(
             "releases",
             &tag,
         ]);
+    if link.is_some() || uri.path().ends_with("/assets/links") {
+        url.path_segments_mut()
+            .map_err(|_| internal("invalid origin"))?
+            .extend(["assets", "links"])
+            .extend(link);
+    }
     append_latest_query(&mut url, &uri);
     Ok((StatusCode::FOUND, [(header::LOCATION, url.as_str())]).into_response())
 }
@@ -247,8 +268,12 @@ async fn latest_tag(db: &sqlx::PgPool, project: Uuid) -> WebResult<String> {
 fn forwarded_query_pairs(
     uri: &axum::http::Uri,
 ) -> impl Iterator<Item = (Cow<'_, str>, Cow<'_, str>)> {
-    url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
-        .filter(|(key, _)| !matches!(key.as_ref(), "order_by" | "private_token" | "access_token"))
+    url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).filter(|(key, _)| {
+        !matches!(
+            key.as_ref(),
+            "order_by" | "private_token" | "access_token" | "job_token"
+        )
+    })
 }
 
 fn append_latest_query(url: &mut url::Url, uri: &axum::http::Uri) {
