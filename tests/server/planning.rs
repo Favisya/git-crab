@@ -527,3 +527,35 @@ fn expand_board_list_at_the_same_position() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn recreate_board_lists_with_generic_and_project_label_ids() {
+    fixture(|api, _, _, project| {
+        let (lists, maple, notebook) = board_with_lists(api, project);
+        let board = lists.split('/').nth_back(1).unwrap();
+        let mut list = maple["id"].clone();
+        for model in ["Label", "ProjectLabel"] {
+            let removed = graphql(
+                api,
+                "mutation($id:ListID!){destroyBoardList(input:{listId:$id}){errors}}",
+                json!({"id":format!("gid://gitlab/List/{list}")}),
+            );
+            assert_eq!(removed["data"]["destroyBoardList"]["errors"], json!([]));
+            let reply = graphql(
+                api,
+                "mutation($boardId:BoardID!,$labelId:LabelID){boardListCreate(input:{boardId:$boardId,labelId:$labelId,position:0}){errors list{title position}}}",
+                json!({"boardId":format!("gid://gitlab/Board/{board}"),"labelId":format!("gid://gitlab/{model}/{}",maple["label"]["id"])}),
+            );
+            assert_eq!(
+                reply["data"]["boardListCreate"],
+                json!({"list":{"title":"Maple","position":0},"errors":[]}),
+                "{reply}"
+            );
+            let saved = api.get(&lists);
+            assert_eq!(saved[0]["label"]["name"], "Maple");
+            assert_eq!(saved[1]["id"], notebook["id"]);
+            list = saved[0]["id"].clone();
+        }
+    });
+}
