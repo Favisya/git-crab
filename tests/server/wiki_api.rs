@@ -179,3 +179,60 @@ fn project_wiki_pages_stop_at_the_last_nonempty_page() {
         assert_eq!(list(0, Value::Null)["nodes"], json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn git_wiki_paths_keep_spaces_until_an_api_edit_normalizes_them() {
+    wiki(|owner, _, project| {
+        let pages = format!("/api/v4/projects/{}/wikis", project["id"]);
+        owner.post(&pages, json!({"title":"Home","content":"Text"}));
+        let root = tempfile::tempdir().unwrap();
+        let clone = root.path().join("wiki");
+        super::checked(
+            owner
+                .user
+                .git(root.path())
+                .arg("clone")
+                .arg(format!("{}/owner/manual.wiki.git", owner.base))
+                .arg(&clone),
+        );
+        let git = |args: &[&str]| super::checked(owner.user.git(&clone).args(args));
+        let slug = "a wiki page with spaces in the path";
+        let file = clone.join(format!("{slug}.md"));
+        let escaped = slug.replace(' ', "%20");
+        let normalized = slug.replace(' ', "-");
+        for text in ["Initial version", "Text on spaced wiki page"] {
+            std::fs::write(&file, text).unwrap();
+            git(&["add", "."]);
+            git(&["commit", "-m", "Edit page with spaces"]);
+            git(&["push", "origin", "HEAD:main"]);
+            let rows = owner.get(&format!("{pages}?with_content=true"));
+            assert!(
+                rows.as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["slug"] == slug && row["content"] == text)
+            );
+            assert_eq!(owner.get(&format!("{pages}/{escaped}"))["content"], text);
+            owner.expect("GET", &format!("{pages}/{normalized}"), None, 404);
+            let html = owner.expect(
+                "GET",
+                &format!("/owner/manual/-/wikis/{escaped}"),
+                None,
+                200,
+            );
+            assert!(html.contains(text));
+        }
+        let saved = owner.put(
+            &format!("{pages}/{escaped}"),
+            json!({"content":"Rewritten"}),
+        );
+        assert_eq!(saved["slug"], normalized);
+        git(&["pull", "--ff-only"]);
+        assert!(!file.exists());
+        assert_eq!(
+            std::fs::read_to_string(clone.join(format!("{normalized}.md"))).unwrap(),
+            "Rewritten"
+        );
+    });
+}

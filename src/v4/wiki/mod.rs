@@ -455,7 +455,12 @@ async fn change(
             let prev = old
                 .as_ref()
                 .ok_or_else(|| bad_request("Missing wiki title"))?;
-            (prev.slug.clone(), prev.title.clone())
+            if prev.slug.contains(' ') {
+                // CE canonicalizes a literal Git file name on the first API edit.
+                title_path(&prev.title, Some(prev))?
+            } else {
+                (prev.slug.clone(), prev.title.clone())
+            }
         };
         if old.as_ref().is_none_or(|p| p.slug != slug)
             && page(&mut tx, repo.id, &slug, None).await?.is_some()
