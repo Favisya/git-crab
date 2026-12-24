@@ -48,7 +48,13 @@ pub(super) fn routes() -> Router<App> {
             "/projects/{id}/labels/{label}/promote",
             axum::routing::put(promote_label),
         )
-        .route("/groups/{id}/labels", get(group_labels).post(create_label))
+        .route(
+            "/groups/{id}/labels",
+            get(group_labels)
+                .post(create_label)
+                .put(update_collection)
+                .delete(delete_collection),
+        )
         .route(
             "/groups/{id}/labels/{label}",
             get(get_label).put(update_label).delete(delete_label),
@@ -321,6 +327,40 @@ async fn create_label(
         StatusCode::CREATED,
         Json(save_label(&app, &headers, &id, None, fields).await?),
     ))
+}
+
+#[derive(Deserialize)]
+struct CollectionEdit {
+    label_id: Option<i64>,
+    #[serde(flatten)]
+    fields: LabelFields,
+}
+
+async fn update_collection(
+    app: State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Input(mut input): Input<CollectionEdit>,
+) -> WebResult<Json<Value>> {
+    let key = labels::collection_key(input.fields.name.take(), input.label_id)?;
+    if input.fields.new_name.is_none()
+        && input.fields.color.is_none()
+        && input.fields.description.is_none()
+        && input.fields.archived.is_none()
+    {
+        return Err(bad_request("No label attributes were supplied"));
+    }
+    update_label(app, headers, Path((id, key)), Input(input.fields)).await
+}
+
+async fn delete_collection(
+    app: State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Input(input): Input<labels::LabelKey>,
+) -> WebResult<StatusCode> {
+    let key = labels::collection_key(input.name, input.label_id)?;
+    delete_label(app, headers, Path((id, key))).await
 }
 
 async fn update_label(

@@ -460,12 +460,32 @@ pub(super) async fn edit_collection(
     Path(id): Path<String>,
     Input(input): Input<Edit>,
 ) -> WebResult<Json<Value>> {
-    let key = match (input.name.as_ref(), input.label_id) {
-        (Some(key), None) => key.clone(),
-        (None, Some(num)) => num.to_string(),
-        _ => return Err(bad_request("Supply name or label_id")),
-    };
+    let key = collection_key(input.name.clone(), input.label_id)?;
     change(&app, &headers, &id, &key, input).await
+}
+
+pub(super) fn collection_key(name: Option<String>, label_id: Option<i64>) -> WebResult<String> {
+    match (name, label_id) {
+        (Some(name), None) => Ok(name),
+        (None, Some(id)) => Ok(id.to_string()),
+        _ => Err(bad_request("Supply name or label_id")),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct LabelKey {
+    pub(super) name: Option<String>,
+    pub(super) label_id: Option<i64>,
+}
+
+pub(super) async fn delete_collection(
+    app: State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Input(input): Input<LabelKey>,
+) -> WebResult<StatusCode> {
+    let key = collection_key(input.name, input.label_id)?;
+    delete(app, headers, Path((id, key))).await
 }
 
 pub(super) async fn delete(
@@ -473,11 +493,8 @@ pub(super) async fn delete(
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> WebResult<StatusCode> {
-    let ctx = Context::load(&app, &headers, &id).await?;
-    ctx.require_writer()?;
-    let mut tx = app.db.begin().await.map_err(internal)?;
-    lock(&mut tx, ctx.project.id).await?;
-    let record = lookup(&mut tx, ctx.project.id, &key, None, None).await?;
+    let (project, mut tx) = writer(&app, &headers, &id).await?;
+    let record = lookup(&mut tx, project, &key, None, None).await?;
     sqlx::query("DELETE FROM project_labels WHERE id=$1")
         .bind(record.id)
         .execute(&mut *tx)

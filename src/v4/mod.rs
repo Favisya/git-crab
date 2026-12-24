@@ -347,7 +347,8 @@ pub fn routes(app: App) -> Router<App> {
             "/projects/{id}/labels",
             get(labels::list)
                 .post(labels::create)
-                .put(labels::edit_collection),
+                .put(labels::edit_collection)
+                .delete(labels::delete_collection),
         )
         .route(
             "/projects/{id}/labels/{label}",

@@ -311,3 +311,26 @@ fn promote_project_labels_by_id_and_by_collection_name() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn label_collections_update_and_delete_by_name() {
+    fixture(|api, outsider, group, project| {
+        for scope in [group, project] {
+            let item = label(api, scope, "Old");
+            let collection = format!("{scope}/labels");
+            let path = format!("{collection}/{}", item["id"]);
+            let update = json!({"name":"Old","new_name":"Renamed","color":"#336699"});
+            let edited = api.put(&collection, update);
+            assert_eq!(edited["name"], "Renamed");
+            assert_eq!(edited["color"], "#336699");
+            assert_eq!(api.get(&path), edited);
+            let name = Some(json!({"name":"Renamed"}));
+            outsider.expect("DELETE", &collection, name.clone(), 404);
+            assert_eq!(api.get(&path), edited);
+            api.expect("DELETE", &collection, name.clone(), 204);
+            api.expect("GET", &path, None, 404);
+            api.expect("DELETE", &collection, name, 404);
+        }
+    });
+}
