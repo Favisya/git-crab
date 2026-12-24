@@ -517,6 +517,10 @@ pub fn routes(app: App) -> Router<App> {
         )
         .route("/projects/{id}/repository/tree", get(tree::tree))
         .route(
+            "/projects/{id}/repository/submodules/{path}",
+            axum::routing::put(files::edit::submodule),
+        )
+        .route(
             "/projects/{id}/repository/files/{file}",
             get(files::file)
                 .post(files::edit::change)

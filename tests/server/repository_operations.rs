@@ -209,3 +209,82 @@ fn revert_preview_applies_the_inverse_change_only_in_staging() {
         assert_eq!(p.get("/repository/branches/feature")["commit"]["id"], b);
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn submodule_update_is_visible_in_a_fresh_git_fetch() {
+    use std::{fs, process::Command};
+    fixture(|p, a| {
+        let b = feature(p);
+        let work = tempfile::tempdir().unwrap();
+        let header = fs::read_to_string(p.owner.path()).unwrap();
+        let git = |args: &[&str]| {
+            String::from_utf8(super::checked(
+                Command::new("git")
+                    .current_dir(work.path())
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .env("GIT_CONFIG_COUNT", "1")
+                    .env("GIT_CONFIG_KEY_0", "http.extraHeader")
+                    .env("GIT_CONFIG_VALUE_0", header.trim())
+                    .args([
+                        "-c",
+                        "user.name=Tester",
+                        "-c",
+                        "user.email=test@example.invalid",
+                    ])
+                    .args(args),
+            ))
+            .unwrap()
+        };
+        let url = format!("{}/owner/repository-ops.git", p.base);
+        git(&["clone", &url, "."]);
+        git(&["checkout", "-b", "component-test"]);
+        fs::write(
+            work.path().join(".gitmodules"),
+            format!("[submodule \"library\"]\n\tpath = library\n\turl = {url}\n"),
+        )
+        .unwrap();
+        git(&["add", ".gitmodules"]);
+        git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            a,
+            "library",
+        ]);
+        git(&["commit", "-m", "Add submodule"]);
+        git(&["push", "origin", "component-test"]);
+        let body =
+            json!({"branch":"component-test","commit_sha":b,"commit_message":"Update library"});
+        p.call(
+            "/repository/submodules/docs%2Fqa%20scenario.txt",
+            "PUT",
+            Some(body.clone()),
+            400,
+        );
+        let response = p.call("/repository/submodules/library", "PUT", Some(body), 200);
+        assert_eq!(response["title"], "Update library");
+        git(&[
+            "fetch",
+            "--no-recurse-submodules",
+            "origin",
+            "component-test",
+        ]);
+        assert_eq!(
+            git(&["ls-tree", "FETCH_HEAD", "library"]),
+            format!("160000 commit {b}\tlibrary\n")
+        );
+        let tree = p.get("/repository/tree?ref=component-test");
+        assert!(
+            tree.as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["name"] == "library"
+                    && entry["id"] == b
+                    && entry["mode"] == "160000")
+        );
+    })
+}

@@ -48,6 +48,8 @@ enum Operation {
     Create,
     Update,
     Delete,
+    #[serde(skip)]
+    UpdateGitlink,
 }
 #[derive(Deserialize)]
 struct Action {
@@ -190,11 +192,57 @@ pub(in crate::v4) async fn batch(
     crate::v4::input::NestedInput(input): crate::v4::input::NestedInput<Batch>,
 ) -> WebResult<Response> {
     let (repo, sha) = publish_batch(&app, &headers, &id, input).await?;
+    commit_response(repo, sha, StatusCode::CREATED).await
+}
+
+#[derive(Deserialize)]
+pub(in crate::v4) struct Submodule {
+    branch: String,
+    commit_sha: String,
+    commit_message: Option<String>,
+    author_name: Option<String>,
+    author_email: Option<String>,
+}
+
+pub(in crate::v4) async fn submodule(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, path)): Path<(String, String)>,
+    crate::v4::input::Input(input): crate::v4::input::Input<Submodule>,
+) -> WebResult<Response> {
+    let sha = input.commit_sha.to_ascii_lowercase();
+    if sha.len() != 40 || !sha.bytes().all(|c| c.is_ascii_hexdigit()) || sha == write::ZERO {
+        return Err(bad_request("Invalid submodule commit SHA"));
+    }
+    let edit = CommitInput {
+        branch: input.branch,
+        start_branch: None,
+        commit_message: input
+            .commit_message
+            .unwrap_or_else(|| format!("Update {path} to {sha}")),
+        author_name: input.author_name,
+        author_email: input.author_email,
+    };
+    let actions = vec![Action {
+        action: Operation::UpdateGitlink,
+        file_path: path,
+        file: Content {
+            content: Some(sha),
+            encoding: None,
+            last_commit_id: None,
+            execute_filemode: None,
+        },
+    }];
+    let (repo, sha) = publish(&app, &headers, &id, edit, actions, None).await?;
+    commit_response(repo, sha, StatusCode::OK).await
+}
+
+async fn commit_response(repo: Repo, sha: String, status: StatusCode) -> WebResult<Response> {
     let commit = crate::v4::refs::commits(&repo, std::slice::from_ref(&sha))
         .await?
         .remove(&sha)
         .ok_or_else(|| internal("missing new commit"))?;
-    Ok((StatusCode::CREATED, Json(commit)).into_response())
+    Ok((status, Json(commit)).into_response())
 }
 
 pub(in crate::v4) async fn publish_batch(
@@ -257,7 +305,7 @@ async fn publish(
     for action in actions {
         let method = match action.action {
             Operation::Create => Method::POST,
-            Operation::Update => Method::PUT,
+            Operation::Update | Operation::UpdateGitlink => Method::PUT,
             Operation::Delete => Method::DELETE,
         };
         let path = action.file_path;
@@ -294,6 +342,26 @@ async fn publish(
         }
         if method != Method::POST && previous.is_empty() {
             return Err(bad_request("File does not exist"));
+        }
+        if matches!(action.action, Operation::UpdateGitlink) {
+            if !previous.starts_with(b"160000 ") {
+                return Err(bad_request("Expected a submodule"));
+            }
+            // A gitlink may point into a different repository. Never fetch
+            // the submodule or materialize its target as a blob here.
+            let target = std::str::from_utf8(&content).map_err(internal)?;
+            if previous.get(7..47) == Some(content.as_slice()) {
+                return Err(bad_request("Submodule is already at this commit"));
+            }
+            stage_command(
+                &stage,
+                git(),
+                &["update-index", "--cacheinfo", "160000", target, &path],
+                Stdio::null(),
+                128,
+            )
+            .await?;
+            continue;
         }
         if !previous.is_empty()
             && !previous.starts_with(b"100644 ")
