@@ -187,3 +187,31 @@ fn access_request_queues_resolve_an_authorized_source() {
         }
     });
 }
+
+fn invite(base: &str, owner: &NamedTempFile, scope: &str, target: i64) {
+    api(
+        base,
+        &format!("/api/v4/{scope}/share"),
+        owner,
+        "POST",
+        Some(json!({"group_id":target,"group_access":20})),
+        201,
+    );
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_ancestors_only_include_shares_on_request() {
+    with_shares(|base, owner, other, source, target, project| {
+        let path = format!("/api/v4/projects/{project}/groups");
+        let groups = |filter: &str| api(base, &format!("{path}{filter}"), owner, "GET", None, 200);
+        api(base, &path, other, "GET", None, 404);
+        assert_eq!(groups("")[0]["id"], source);
+        assert_eq!(groups("?search=absent"), json!([]));
+        invite(base, owner, &format!("projects/{project}"), target);
+        assert_eq!(groups("").as_array().unwrap().len(), 1);
+        let all = groups("?with_shared=true");
+        assert_eq!(all.as_array().unwrap().len(), 2);
+        assert_eq!(all[1]["id"], target);
+    });
+}
