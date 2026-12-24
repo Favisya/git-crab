@@ -14,13 +14,19 @@ use axum::{
 #[derive(Clone, Copy)]
 enum Collection {
     Personal,
+    Starred,
 }
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().route(
-        "/users/{id}/projects",
-        get(list).layer(Extension(Collection::Personal)),
-    )
+    Router::new()
+        .route(
+            "/users/{id}/starred_projects",
+            get(list).layer(Extension(Collection::Starred)),
+        )
+        .route(
+            "/users/{id}/projects",
+            get(list).layer(Extension(Collection::Personal)),
+        )
 }
 
 async fn list(
@@ -44,6 +50,9 @@ async fn list(
     }
     let scope = match kind {
         Collection::Personal => "p.owner=$2 AND n.kind='user'",
+        Collection::Starred => {
+            "EXISTS(SELECT FROM project_stars s WHERE s.project_id=p.id AND s.username=$2)"
+        }
     };
     let filter=format!("FROM forge_visible_projects($1) p JOIN namespaces n ON n.id=p.namespace_id
         WHERE {scope} AND ($3='' OR strpos(lower(p.name),lower($3))>0 OR strpos(lower(p.display_name),lower($3))>0)");

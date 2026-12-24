@@ -41,3 +41,45 @@ fn personal_projects_by_id_or_username_respect_visibility() {
         },
     );
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn starred_projects_follow_star_and_unstar() {
+    with_project(json!({"visibility":"public"}), |base, owner, _, project| {
+        let user = me(base, owner);
+        let scope = format!("/api/v4/projects/{}", project["id"]);
+        let saved = |key: &str| {
+            anonymous(
+                base,
+                &format!(
+                    "/api/v4/users/{key}/starred_projects?search={}",
+                    project["name"].as_str().unwrap()
+                ),
+            )
+        };
+        let id = user["id"].to_string();
+        assert_eq!(saved(&id), json!([]));
+        api(
+            base,
+            &format!("{scope}/star"),
+            owner,
+            "POST",
+            Some(json!({})),
+            201,
+        );
+        assert_eq!(saved(&id)[0]["id"], project["id"]);
+        assert_eq!(
+            saved(user["username"].as_str().unwrap())[0]["id"],
+            project["id"]
+        );
+        api(
+            base,
+            &format!("{scope}/unstar"),
+            owner,
+            "POST",
+            Some(json!({})),
+            201,
+        );
+        assert_eq!(saved(&id), json!([]));
+    })
+}
