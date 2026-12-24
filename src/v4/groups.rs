@@ -374,6 +374,8 @@ async fn lookup_from(
 }
 #[derive(Deserialize)]
 struct Filter {
+    #[serde(default, deserialize_with = "super::boolean")]
+    full_path_search: bool,
     #[serde(flatten)]
     pagination: Pagination,
     search: Option<String>,
@@ -416,9 +418,14 @@ async fn listing(
         Collection::Children => "AND n.parent_id=$2",
         Collection::Descendants => "AND n.id<>$2 AND $2=ANY(n.traversal_ids)",
     };
+    let path = if groups || q.full_path_search {
+        "n.full_path"
+    } else {
+        "n.path"
+    };
     let filter = format!(
         "{source} {scope} AND (NOT $3 OR n.parent_id IS NULL) AND (NOT $4 OR a.access_level=50)
-        AND (strpos(lower(n.full_path),lower($5))>0 OR strpos(lower(n.name),lower($5))>0)
+        AND (strpos(lower({path}),lower($5))>0 OR strpos(lower(n.name),lower($5))>0)
         AND ($6::boolean IS NULL OR (NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id))=$6)
         AND ($7::boolean IS NULL OR forge_group_archived(n.id)=$7)"
     );

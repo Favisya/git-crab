@@ -200,6 +200,8 @@ mod mfa_session;
 mod milestones;
 #[path = "server/mr_work_item_relations.rs"]
 mod mr_work_item_relations;
+#[path = "server/namespaces.rs"]
+mod namespaces;
 #[path = "server/notification_mail.rs"]
 mod notification_mail;
 #[path = "server/notification_settings.rs"]
