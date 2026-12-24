@@ -179,3 +179,32 @@ fn erasing_a_retried_job_checks_the_original_attempt() {
         );
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn retrying_a_pipeline_does_not_play_its_manual_gate() {
+    project(GATE, |owner, _, p| {
+        let url = pipeline(owner, p);
+        let jobs = format!("{url}/jobs");
+        let original = owner.get(&jobs)[0]["id"].clone();
+        owner.expect("POST", &format!("{url}/cancel"), Some(json!({})), 200);
+        assert_eq!(owner.get(&jobs)[0]["status"], "canceled");
+        owner.post(&format!("{url}/retry"), json!({}));
+        for _ in 0..2 {
+            assert_eq!(owner.get(&url)["status"], "manual");
+            assert_eq!(owner.get(&jobs)[0]["status"], "manual");
+        }
+        let attempts = owner.get(&format!("{jobs}?include_retried=true"));
+        assert_eq!(attempts.as_array().unwrap().len(), 2);
+        assert_ne!(attempts[0]["id"], original);
+        assert_eq!(attempts[1]["id"], original);
+        assert_eq!(attempts[1]["status"], "canceled");
+        let other = pipeline(owner, p);
+        let job = format!("{p}/jobs/{}", owner.get(&format!("{other}/jobs"))[0]["id"]);
+        owner.post(&format!("{job}/cancel"), json!({}));
+        assert_eq!(
+            owner.post(&format!("{job}/retry"), json!({}))["status"],
+            "pending"
+        );
+    });
+}
