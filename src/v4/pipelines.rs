@@ -8,7 +8,7 @@ use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    routing::get,
+    routing::{get, put},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,7 @@ pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/projects/{id}/pipelines", get(list))
         .route("/projects/{id}/pipelines/latest", get(latest))
+        .route("/projects/{id}/pipelines/{number}/metadata", put(metadata))
         .route(
             "/projects/{id}/pipelines/{number}/variables",
             get(super::pipeline_variables::list),
@@ -222,7 +223,7 @@ pub(crate) async fn web_page(
 }
 
 pub(super) const PIPELINE:&str="jsonb_build_object('id',c.id,'iid',c.iid,'project_id',p.api_id,'sha',c.sha,'ref',coalesce(c.merge_request_ref,c.branch),
-    'status',c.status,'source',c.source,'created_at',c.created_at,'updated_at',c.updated_at,'name',NULL,
+    'status',c.status,'source',c.source,'created_at',c.created_at,'updated_at',c.updated_at,'name',c.name,
     'web_url',$1||p.owner||'/'||p.name||'/-/pipelines/'||c.id)";
 
 pub(super) async fn last_for_commit(app: &App, project: uuid::Uuid, sha: &str) -> WebResult<Value> {
@@ -296,6 +297,41 @@ async fn list(
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     page.response(&app.origin, &uri, rows, total as u64)
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    name: String,
+}
+
+async fn metadata(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, number)): Path<(String, i64)>,
+    super::input::Input(data): super::input::Input<Metadata>,
+) -> WebResult<Json<Value>> {
+    let name = data.name.trim();
+    if !(1..=255).contains(&name.chars().count()) || name.contains('\0') {
+        return Err(bad_request(
+            "Pipeline name must contain 1 to 255 characters",
+        ));
+    }
+    let mut locked = super::pipeline_cancel::lock(
+        &app,
+        &id,
+        &headers,
+        super::pipeline_cancel::Target::Pipeline(number),
+        false,
+    )
+    .await?;
+    sqlx::query("UPDATE ci_pipelines SET name=$2 WHERE id=$1")
+        .bind(number)
+        .bind(name)
+        .execute(&mut *locked.tx)
+        .await
+        .map_err(internal)?;
+    locked.tx.commit().await.map_err(internal)?;
+    by_id(&app, locked.project, number).await
 }
 
 async fn remove(

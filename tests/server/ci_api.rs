@@ -59,3 +59,26 @@ fn deleting_a_pipeline_removes_attempts_and_filtered_results() {
         assert_eq!(owner.get(&list), json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn metadata_updates_the_same_pipeline_on_list_and_detail() {
+    project(GATE, |owner, reader, p| {
+        let url = pipeline(owner, p);
+        let before = owner.get(&url);
+        let metadata = format!("{url}/metadata");
+        let body = json!({"name":" Review "});
+        reader.expect("PUT", &metadata, Some(body.clone()), 403);
+        assert!(owner.get(&url)["name"].is_null());
+        let updated = owner.put(&metadata, body);
+        for name in [String::from(" "), "x".repeat(256)] {
+            owner.expect("PUT", &metadata, Some(json!({"name":name})), 400);
+        }
+        let list = owner.get(&format!("{p}/pipelines?source=api&ref=main&per_page=5"));
+        for item in [&updated, &owner.get(&url), &list[0]] {
+            assert_eq!(item["name"], "Review");
+            assert_eq!(item["id"], before["id"]);
+            assert_eq!(item["sha"], before["sha"]);
+        }
+    });
+}
