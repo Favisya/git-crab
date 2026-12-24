@@ -358,7 +358,25 @@ fn commit_reference_limits_apply_to_branches_and_tags() {
                     ),
                 )
             };
-            for field in ["tippingBranches", "tippingTags"] {
+            for field in [
+                "tippingBranches",
+                "tippingTags",
+                "containingBranches",
+                "containingTags",
+            ] {
+                for invalid in [0, 1001] {
+                    let reply = query(field, invalid);
+                    assert_eq!(
+                        reply["errors"][0]["path"],
+                        json!(["project", "commitReferences", field])
+                    );
+                    assert!(
+                        reply["errors"][0]["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains("1..1000")
+                    );
+                }
                 let reply = query(field, 1);
                 assert_eq!(
                     reply["data"]["project"]["commitReferences"][field]["names"]
