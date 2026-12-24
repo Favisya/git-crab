@@ -251,7 +251,7 @@ pub(super) async fn detail(
         .await
 }
 
-async fn locked_review(
+pub(super) async fn locked_review(
     app: &App,
     repo: &Repo,
     row: &Row,

@@ -15,6 +15,7 @@ mod commit_preview;
 mod commit_signature;
 mod commit_statuses;
 mod compare;
+mod context_commits;
 mod contributors;
 mod coordinator;
 pub(crate) mod dashboard;
@@ -460,6 +461,12 @@ pub fn routes(app: App) -> Router<App> {
         .route(
             "/projects/{id}/merge_requests/{iid}/participants",
             get(reviewers::participants),
+        )
+        .route(
+            "/projects/{id}/merge_requests/{iid}/context_commits",
+            get(context_commits::list)
+                .post(context_commits::write)
+                .delete(context_commits::write),
         )
         .route(
             "/projects/{id}/merge_requests/{iid}/commits",

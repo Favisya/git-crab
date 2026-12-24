@@ -417,3 +417,32 @@ fn owner_can_delete_a_merge_request_without_deleting_the_branch() {
         );
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn context_commits_are_ordered_and_can_be_removed_idempotently() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let commit =
+            |key: &str| api.get(&format!("{project}/repository/commits/{key}"))["id"].clone();
+        let base = commit("main");
+        let head = commit("topic");
+        let url = format!("{mr}/context_commits");
+        let input = json!({"commits":[base,head]});
+        assert_eq!(api.get(&url), json!([]));
+        api.expect("DELETE", &url, Some(input.clone()), 204);
+        other.expect("POST", &url, Some(input.clone()), 404);
+        api.expect("POST", &url, Some(json!({"commits":[base,"invalid"]})), 400);
+        assert_eq!(api.get(&url), json!([]));
+        let created = api.post(&url, input.clone());
+        assert_eq!(created[0]["id"], base);
+        assert_eq!(created[1]["id"], head);
+        api.expect("POST", &url, Some(input.clone()), 400);
+        let saved = api.get(&url);
+        assert_eq!(saved[0]["id"], base);
+        assert_eq!(saved[1]["id"], head);
+        assert_eq!(api.get(&format!("{url}?per_page=1&page=2"))[0]["id"], head);
+        api.expect("DELETE", &url, Some(input), 204);
+        assert_eq!(api.get(&url), json!([]));
+    });
+}
