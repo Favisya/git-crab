@@ -208,3 +208,32 @@ fn retrying_a_pipeline_does_not_play_its_manual_gate() {
         );
     });
 }
+
+fn variable_scopes(owner: Api<'_>, project: &str) -> [String; 2] {
+    let group = owner.post(
+        "/api/v4/groups",
+        json!({"name":"fixtures","path":"fixtures"}),
+    );
+    [
+        format!("{project}/variables"),
+        format!("/api/v4/groups/{}/variables", group["id"]),
+    ]
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn duplicate_variables_report_field_errors_at_both_scopes() {
+    project("", |owner, _, p| {
+        for url in variable_scopes(owner, p) {
+            let input = json!({"key":"QA_COLOR","value":"violet","description":"color"});
+            let original = owner.post(&url, input.clone());
+            let response = owner.expect("POST", &url, Some(input), 400);
+            let error: Value = serde_json::from_str(&response).unwrap();
+            assert_eq!(
+                error["message"],
+                json!({"key":["(QA_COLOR) has already been taken"]})
+            );
+            assert_eq!(owner.get(&format!("{url}/QA_COLOR")), original);
+        }
+    });
+}
