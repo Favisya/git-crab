@@ -162,3 +162,60 @@ fn exercise(base: &str, owner: &NamedTempFile, project: &Value) {
     }
     println!("Checked {} page queries", seen.len());
 }
+
+fn project_query(base: &str, owner: &NamedTempFile, project: &Value, selection: &str) -> Value {
+    api(
+        base,
+        "/api/graphql",
+        owner,
+        "POST",
+        Some(json!({
+            "query":format!("query($path: ID!) {{ project(fullPath: $path) {{ {selection} }} }}"),
+            "variables":{"path":project["path_with_namespace"]}
+        })),
+        200,
+    )
+}
+
+#[test]
+#[ignore = "requires PostgreSQL, Git and curl or a disposable CE with two users"]
+fn commit_descriptions_distinguish_missing_bodies() {
+    with_project(
+        json!({"visibility":"public","default_branch":"main"}),
+        |base, owner, _, p| {
+            let route = format!("/api/v4/projects/{}/repository/commits", p["id"]);
+            for (action, message) in [
+                ("create", "Guide"),
+                ("update", "Details\n\nBody text"),
+                ("update", "Short"),
+            ] {
+                api(
+                    base,
+                    &route,
+                    owner,
+                    "POST",
+                    Some(json!({
+                        "branch":"main","commit_message":message,"actions":[{"action":action,"file_path":"README.md","content":message}]
+                    })),
+                    201,
+                );
+            }
+            let reply = project_query(
+                base,
+                owner,
+                p,
+                r#"repository {
+            commits(ref:"main",first:5) {nodes{description}}
+            lastCommit(ref:"main",path:"README.md") {description}
+        }"#,
+            );
+            assert!(reply.get("errors").is_none());
+            let repo = &reply["data"]["project"]["repository"];
+            assert_eq!(
+                repo["commits"]["nodes"],
+                json!([{"description":null},{"description":"\nBody text"},{"description":null}])
+            );
+            assert_eq!(repo["lastCommit"], json!({"description":null}));
+        },
+    )
+}
