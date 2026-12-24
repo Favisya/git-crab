@@ -96,3 +96,51 @@ fn work_item_fields_extend_the_four_default_keys() {
         }
     });
 }
+
+fn publish(api: Api<'_>, project: &str, tag: &str) -> Value {
+    api.post(
+        &format!("{project}/releases"),
+        json!({"tag_name":tag,"ref":"main","name":"Version one","description":"First release"}),
+    )
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn group_releases_track_readable_project_releases() {
+    fixture(|api, outsider, group, project| {
+        let path = format!("{group}/releases");
+        let check = |tags: &[&str]| {
+            let (headers, body) = read(api, &path, 200);
+            assert_eq!(
+                header_value(&headers, "x-total").unwrap(),
+                tags.len().to_string()
+            );
+            let rows: Vec<Value> = serde_json::from_str(&body).unwrap();
+            assert_eq!(
+                rows.iter()
+                    .map(|r| r["tag_name"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                tags
+            );
+        };
+        check(&[]);
+        publish(api, project, "v1.0.1");
+        let item = format!("{project}/releases/v1.0.1");
+        assert_eq!(api.get(&item)["name"], "Version one");
+        outsider.expect("GET", &path, None, 404);
+        check(&["v1.0.1"]);
+        assert_eq!(
+            api.get(&format!("{path}?simple=true"))[0]
+                .as_object()
+                .unwrap()
+                .len(),
+            6
+        );
+        api.expect("DELETE", &item, None, 200);
+        check(&[]);
+        assert_eq!(
+            api.get(&format!("{project}/repository/tags/v1.0.1"))["name"],
+            "v1.0.1"
+        );
+    });
+}

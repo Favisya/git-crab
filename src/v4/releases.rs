@@ -33,6 +33,7 @@ pub(crate) use web_assets::routes as web_asset_routes;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .merge(assets::routes())
+        .route("/groups/{id}/releases", get(group_list))
         .route("/projects/{id}/releases", get(list).post(create))
         .route(
             "/projects/{id}/releases/{tag}",
@@ -255,6 +256,101 @@ fn append_latest_query(url: &mut url::Url, uri: &axum::http::Uri) {
         url.query_pairs_mut().append_pair(&key, &value);
     }
 }
+#[derive(Deserialize)]
+struct GroupQuery {
+    #[serde(flatten)]
+    page: Pagination,
+    sort: Option<String>,
+    #[serde(default, deserialize_with = "super::boolean")]
+    simple: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct GroupRelease {
+    project_number: i64,
+    #[sqlx(flatten)]
+    release: Release,
+}
+
+async fn group_list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path(id): Path<String>,
+    Query(query): Query<GroupQuery>,
+) -> WebResult<Response> {
+    let actor = viewer(&app, &headers).await?;
+    let page = query.page.validate()?;
+    let direction = match query.sort.as_deref() {
+        None | Some("desc") => "DESC",
+        Some("asc") => "ASC",
+        _ => return Err(bad_request("Use asc or desc")),
+    };
+    let mut tx = issues::snapshot(&app.db).await?;
+    let group = super::groups::planning(&mut tx, &actor, &id).await?;
+    // Apply the same restrictions as readable_release_repository before counting or paging.
+    let scope = format!(
+        "{FROM} JOIN forge_visible_projects($1) p ON p.id=r.project_id
+        JOIN projects x ON x.id=p.id WHERE forge_project_in_group(p.id,$2)
+        AND forge_repository_code_readable(p.id,$1)
+        AND (x.releases_access_level='enabled' OR
+          (x.releases_access_level='private' AND greatest(p.direct_level,p.group_level)>=10))"
+    );
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {scope}"))
+        .bind(&actor)
+        .bind(group.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let rows: Vec<GroupRelease> = sqlx::query_as(&format!(
+        "SELECT {FIELDS},p.api_id AS project_number {scope}
+         ORDER BY r.released_at {direction},r.api_id {direction} LIMIT $3 OFFSET $4"
+    ))
+    .bind(&actor)
+    .bind(group.id)
+    .bind(i64::from(page.size))
+    .bind(page.offset() as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let mut result = vec![Value::Null; rows.len()];
+    let mut projects: HashMap<i64, Vec<(usize, Release)>> = HashMap::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let r = row.release;
+        if query.simple {
+            result[index] = json!({"name":r.name,"tag_name":r.tag_name,"description":r.description,
+                "created_at":r.created_at,"released_at":r.released_at,"upcoming_release":r.released_at>Utc::now()});
+        } else {
+            projects
+                .entry(row.project_number)
+                .or_default()
+                .push((index, r));
+        }
+    }
+    // Batch Git and asset reads by repository, preserving the global release order.
+    for (number, rows) in projects {
+        let project =
+            super::find_from_connection(&mut *tx, &actor, &number.to_string(), VISIBLE_PROJECTS)
+                .await?;
+        let (project, repo) = open_repository(&app, actor.clone(), project)?;
+        let (indexes, releases): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        let mut related = assets::related(&app, &project, &mut tx, &releases).await?;
+        let ids: Vec<_> = releases.iter().map(|r| r.commit_sha.clone()).collect();
+        let commits = refs::commits(&repo, &ids).await?;
+        for (index, r) in indexes.into_iter().zip(releases) {
+            let view = r.view(
+                &app,
+                &project,
+                &commits,
+                related.remove(&r.id).unwrap_or_default(),
+            )?;
+            result[index] = serde_json::to_value(view).map_err(internal)?;
+        }
+    }
+    tx.commit().await.map_err(internal)?;
+    page.response(&app.origin, &uri, result, total as u64)
+}
+
 #[derive(Deserialize)]
 struct QueryList {
     #[serde(flatten)]
