@@ -250,8 +250,12 @@ impl SnippetNode {
                 bytes: OnceCell::new(),
             })
             .collect();
+        // Distinct file names can normalize to the same UTF-8 path. CE
+        // preserves repeated nodes but flags the ambiguity for the UI.
+        let mut seen = std::collections::HashSet::new();
         SnippetBlobConnection {
-            has_unretrievable_blobs: nodes.len() != paths.len(),
+            has_unretrievable_blobs: nodes.len() != paths.len()
+                || paths.iter().any(|path| !seen.insert(path)),
             nodes,
         }
     }

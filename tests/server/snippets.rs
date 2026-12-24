@@ -544,6 +544,18 @@ fn personal_snippet_batches_lists_and_deletion_use_the_same_permissions() {
         .map(|n| n["path"].as_str().unwrap())
         .collect();
     assert_eq!(paths, ["remove.txt", "keep.txt", "remove.txt"]);
+    let repeated = snippet_content(
+        &base,
+        Some(&owner),
+        &gid,
+        None,
+        &["keep.txt", "keep.txt"],
+        false,
+    );
+    let blobs = &repeated["nodes"][0]["blobs"];
+    assert_eq!(blobs["hasUnretrievableBlobs"], true);
+    assert_eq!(blobs["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(blobs["nodes"][0], blobs["nodes"][1]);
     assert_eq!(
         public["files"]
             .as_array()
