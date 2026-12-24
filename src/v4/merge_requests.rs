@@ -351,10 +351,16 @@ pub(super) async fn pipelines(
     let row = find_row(&app, project.id, iid).await?;
     pagination.per_page.get_or_insert_with(|| "15".into());
     let page = pagination.validate()?;
+    let response = |rows: Vec<Value>, total: u64| {
+        let pages = total.div_ceil(u64::from(page.size));
+        let current = u64::from(page.number);
+        let previous = (current > 1 && current <= pages).then_some(current - 1);
+        page.response_with_navigation(&app.origin, &uri, rows, total, pages, previous)
+    };
     let actor = crate::access::identify_v4(&app.db, &headers).await?;
     let projects = pipeline_projects(&app, &actor, &project, &row).await?;
     if projects.is_empty() {
-        return page.response(&app.origin, &uri, Vec::<Value>::new(), 0);
+        return response(Vec::new(), 0);
     }
     let project_ids = projects
         .iter()
@@ -386,7 +392,7 @@ pub(super) async fn pipelines(
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    page.response(&app.origin, &uri, rows, total as u64)
+    response(rows, total as u64)
 }
 pub(super) const REVIEW_PIPELINES: &str = "FROM ci_pipelines c JOIN projects p ON p.id=c.project_id
     WHERE c.project_id=ANY($1) AND (c.merge_request_id=$3 OR (

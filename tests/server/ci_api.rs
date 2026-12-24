@@ -375,5 +375,16 @@ fn merge_request_pipeline_responses_include_status_and_nullable_timing() {
             assert_eq!(super::header_value(&response, "x-per-page"), Some(size));
             assert_eq!(rows.len(), count);
         }
+        for (page, prev) in [(1, ""), (2, "1"), (3, "2"), (4, "")] {
+            let (response, rows) = fetch(&format!("?per_page=1&page={page}"));
+            assert_eq!(super::header_value(&response, "x-total-pages"), Some("3"));
+            assert_eq!(super::header_value(&response, "x-prev-page"), Some(prev));
+            let links = super::header_value(&response, "link").unwrap();
+            assert_eq!(links.contains(r#"rel="prev""#), !prev.is_empty());
+            assert!(links.contains(r#"rel="first""#));
+            assert!(links.contains(r#"rel="last""#));
+            assert_eq!(links.contains(r#"rel="next""#), page < 3);
+            assert_eq!(rows.len(), usize::from(page <= 3));
+        }
     });
 }
