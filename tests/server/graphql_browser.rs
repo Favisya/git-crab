@@ -234,3 +234,38 @@ fn commit_descriptions_distinguish_missing_bodies() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires PostgreSQL, Git and curl or a disposable CE with two users"]
+fn branch_picker_pages_match_patterns_and_prefer_default() {
+    with_project(
+        json!({"visibility":"public","initialize_with_readme":true,"default_branch":"main"}),
+        |base, owner, _, p| {
+            let route = format!("/api/v4/projects/{}/repository/branches", p["id"]);
+            for name in ["archive", "topic/alpha", "topic/zeta"] {
+                api(
+                    base,
+                    &route,
+                    owner,
+                    "POST",
+                    Some(json!({"branch":name,"ref":"main"})),
+                    201,
+                );
+            }
+            let names = |pattern: &str, limit: i32, offset: i32| {
+                let query = format!(
+                    r#"repository{{branchNames(searchPattern:"{pattern}",limit:{limit},offset:{offset})}}"#
+                );
+                project_query(base,owner,p,&query)["data"]["project"]["repository"]["branchNames"].clone()
+            };
+            assert_eq!(names("topic/*", 1, 0), json!(["topic/alpha"]));
+            assert_eq!(names("topic/*", 1, 1), json!(["topic/zeta"]));
+            assert_eq!(
+                names("*", 100, 0),
+                json!(["main", "archive", "topic/alpha", "topic/zeta"])
+            );
+            assert_eq!(names("*alpha*", 100, 0), json!(["topic/alpha"]));
+            assert_eq!(names("topic", 100, 0), json!([]));
+        },
+    )
+}
