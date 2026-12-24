@@ -83,6 +83,21 @@ fn exercise(base: &str, owner: &NamedTempFile, project: &Value) {
             "title":"Fixture review","sourceBranch":"topic"}]})
     );
     assert_eq!(by_file("README.md"), json!({"count":0,"nodes":[]}));
+    let invalid = project_query(
+        base,
+        owner,
+        project,
+        r#"id mergeRequests(state:opened,targetBranches:["main"],blobPath:"example.txt",createdAfter:"2021-01-01T00:00:00Z"){count}"#,
+    );
+    assert_eq!(
+        invalid["errors"][0]["path"],
+        json!(["project", "mergeRequests"])
+    );
+    assert!(invalid["data"]["project"]["id"].is_string());
+    assert_eq!(
+        invalid["data"]["project"].get("mergeRequests"),
+        Some(&Value::Null)
+    );
     let values = json!({
         "fullPath":full_path,"projectFullPath":full_path,"projectPath":full_path,"namespace":full_path,
         "iid":issue["iid"].to_string(),"search":"","ref":"main","path":"","blobPath":"README.md",
