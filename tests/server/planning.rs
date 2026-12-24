@@ -584,3 +584,28 @@ fn destroying_a_board_returns_null_and_keeps_its_sibling() {
         assert_eq!(remaining[0]["id"], first["id"]);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn deleted_board_and_list_reads_return_the_ce_json_error() {
+    fixture(|api, _, _, project| {
+        let (lists, _, notebook) = board_with_lists(api, project);
+        for path in [
+            format!("{lists}/{}", notebook["id"]),
+            lists.strip_suffix("/lists").unwrap().to_owned(),
+        ] {
+            api.get(&path);
+            api.expect("DELETE", &path, None, 204);
+            let (headers, body) = read(api, &path, 404);
+            assert!(
+                header_value(&headers, "content-type")
+                    .unwrap()
+                    .starts_with("application/json")
+            );
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({"message":"404 Not found"})
+            );
+        }
+    });
+}
