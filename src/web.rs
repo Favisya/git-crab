@@ -1084,6 +1084,10 @@ async fn wiki_page(
 
 pub async fn shell_asset(Path(asset): Path<String>) -> Response {
     let (kind, body): (&str, &'static [u8]) = match asset.as_str() {
+        "blob_history.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../web/shell/blob_history.js"),
+        ),
         "brand.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../web/shell/brand.js"),

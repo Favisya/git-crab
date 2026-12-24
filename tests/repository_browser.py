@@ -215,6 +215,19 @@ def exercise(root):
             expect(page).to_have_url(blob)
             expect(page.get_by_test_id("file-title-content")).to_have_text(name)
             expect(page.locator("#blob-content pre code")).to_have_text("<example> & value\nsecond line\n")
+            # A reload replaces the tree router with a standalone blob document.
+            for reload_blob in (False, True):
+                if reload_blob:
+                    page.reload()
+                    expect(page.locator("#blob-content pre code")).to_contain_text("second line")
+                page.evaluate("history.back()")
+                expect(page).to_have_url(tree)
+                row = table.get_by_test_id("file-name-link").filter(has_text=name)
+                expect(row).to_be_visible()
+                expect(page.locator("#blob-content pre code")).to_have_count(0)
+                row.click()
+                expect(page).to_have_url(blob)
+                expect(page.get_by_test_id("file-title-content")).to_have_text(name)
             page.get_by_test_id("blame-button").click()
             expect(page.locator("main")).to_contain_text("File Owner")
             page.get_by_role("button", name="Find file", exact=True).click()
