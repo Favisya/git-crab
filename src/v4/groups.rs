@@ -2,6 +2,7 @@ mod archive;
 mod lifecycle;
 pub(crate) mod mfa;
 mod settings;
+mod shares;
 mod transfer;
 use super::{Pagination, Project, VISIBLE_PROJECTS, bad_request, issues, project_page_sql};
 use crate::{
@@ -64,6 +65,7 @@ struct AllMembers(bool);
 struct SharedOnly(bool);
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .merge(shares::routes())
         .route(
             "/groups",
             get(list).post(create).layer(Extension(Collection::Groups)),

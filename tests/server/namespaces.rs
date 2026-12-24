@@ -147,3 +147,43 @@ fn empty_member_and_invitation_lists_have_a_first_page() {
         }
     })
 }
+
+fn with_shares(check: impl FnOnce(&str, &NamedTempFile, &NamedTempFile, i64, i64, i64)) {
+    let dir = tempfile::tempdir().unwrap();
+    let pg = Postgres::start(dir.path());
+    let owner = auth_for(&pg, "owner");
+    let other = auth_for(&pg, "outsider");
+    let (_app, base) = serve(pg.forge(), dir.path());
+    let source = group(&base, &owner, "source-team", None);
+    let target = group(&base, &owner, "target-team", None);
+    let project = api(
+        &base,
+        "/api/v4/projects",
+        &owner,
+        "POST",
+        Some(json!({"name":"book","namespace_id":source,"visibility":"private"})),
+        201,
+    );
+    check(
+        &base,
+        &owner,
+        &other,
+        source,
+        target,
+        project["id"].as_i64().unwrap(),
+    );
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn access_request_queues_resolve_an_authorized_source() {
+    with_shares(|base, owner, other, source, _, project| {
+        for scope in [format!("groups/{source}"), format!("projects/{project}")] {
+            let route = format!("/api/v4/{scope}/access_requests");
+            api(base, &route, other, "GET", None, 404);
+            for _ in 0..2 {
+                assert_eq!(api(base, &route, owner, "GET", None, 200), json!([]));
+            }
+        }
+    });
+}
