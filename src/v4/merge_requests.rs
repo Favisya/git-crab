@@ -1606,6 +1606,37 @@ pub(super) async fn related_rows(
     Ok((rows, total as u64))
 }
 
+pub(super) async fn related_issues(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, iid)): Path<(String, i64)>,
+    Query(pagination): Query<Pagination>,
+) -> WebResult<Response> {
+    let page = pagination.validate()?;
+    let (project, repo) = readable_repository(&app, &headers, &id).await?;
+    let review = find_row(&app, project.id, iid).await?;
+    let mut numbers = crate::issue_closures::mentioned(&review.title);
+    numbers.extend(crate::issue_closures::mentioned(&review.description));
+    let linked: Vec<i64> = sqlx::query_scalar(
+        "SELECT i.iid FROM merge_closing_links l JOIN issues i ON i.id=l.issue_id
+         WHERE l.review_id=$1 AND i.project_id=$2",
+    )
+    .bind(review.id)
+    .bind(project.id)
+    .fetch_all(&app.db)
+    .await
+    .map_err(internal)?;
+    numbers.extend(linked);
+    if review.target_branch == project.default_branch && !review.historical {
+        let status = review.status(&app, &repo).await?;
+        numbers.extend(
+            crate::issue_closures::candidates(&repo, "", "", status.revisions.as_ref()).await?,
+        );
+    }
+    issue_page(&app, project, &repo, page, &uri, numbers).await
+}
+
 pub(super) async fn closes(
     State(app): State<App>,
     headers: HeaderMap,
@@ -1648,6 +1679,17 @@ pub(super) async fn closes(
     } else {
         vec![]
     };
+    issue_page(&app, project, &repo, page, &uri, numbers).await
+}
+
+async fn issue_page(
+    app: &App,
+    project: Project,
+    repo: &Repo,
+    page: super::Page,
+    uri: &axum::http::Uri,
+    numbers: Vec<i64>,
+) -> WebResult<Response> {
     let ctx = super::issues::Context {
         project,
         actor: repo.actor.clone(),
@@ -1677,8 +1719,8 @@ pub(super) async fn closes(
     tx.commit().await.map_err(internal)?;
     page.response(
         &app.origin,
-        &uri,
-        rows.iter().map(|r| r.json(&app, &ctx)).collect(),
+        uri,
+        rows.iter().map(|r| r.json(app, &ctx)).collect(),
         total as u64,
     )
 }

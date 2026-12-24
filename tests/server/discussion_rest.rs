@@ -273,3 +273,39 @@ fn merge_request_note_reactions_are_separate_from_parent_reactions() {
         assert_eq!(api.get(&parent).as_array().unwrap().len(), 1);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merge_request_mentions_link_issues_both_ways_and_follow_edits() {
+    with_project(|api, other, project| {
+        let issue = issue(api, project);
+        let number = api.get(&issue)["iid"].clone();
+        let hidden = api.post(
+            &format!("{project}/issues"),
+            json!({"title":"Confidential","confidential":true}),
+        );
+        let mr = merge_request(
+            api,
+            project,
+            &format!("See #{number} and #{}", hidden["iid"]),
+        );
+        let path = format!("{mr}/related_issues");
+        let linked = api.get(&path);
+        let links = |items: &Value| {
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["iid"].clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(links(&linked), vec![number.clone(), hidden["iid"].clone()]);
+        assert_eq!(
+            links(&api.get(&format!("{issue}/related_merge_requests"))),
+            vec![api.get(&mr)["iid"].clone()]
+        );
+        other.expect("GET", &path, None, 404);
+        api.put(&mr, json!({"description":format!("Example `#{number}`")}));
+        assert_eq!(api.get(&path), json!([]));
+    });
+}

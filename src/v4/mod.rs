@@ -482,6 +482,10 @@ pub fn routes(app: App) -> Router<App> {
             get(review_versions::detail),
         )
         .route(
+            "/projects/{id}/merge_requests/{iid}/related_issues",
+            get(merge_requests::related_issues),
+        )
+        .route(
             "/projects/{id}/merge_requests/{iid}/closes_issues",
             get(merge_requests::closes),
         )
