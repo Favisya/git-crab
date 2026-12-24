@@ -15,10 +15,15 @@ use axum::{
 enum Collection {
     Personal,
     Starred,
+    Contributed,
 }
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/users/{id}/contributed_projects",
+            get(list).layer(Extension(Collection::Contributed)),
+        )
         .route(
             "/users/{id}/starred_projects",
             get(list).layer(Extension(Collection::Starred)),
@@ -49,6 +54,14 @@ async fn list(
         return page.response(&app.origin, &uri, Vec::<serde_json::Value>::new(), 0);
     }
     let scope = match kind {
+        Collection::Contributed => {
+            "n.kind='group' AND (
+            EXISTS(SELECT FROM forge_readable_issues($1,p.id) i WHERE i.author=$2)
+            OR (forge_repository_code_readable(p.id,$1) AND (
+                EXISTS(SELECT FROM push_events e WHERE e.project_id=p.id AND e.actor=$2)
+                OR (forge_merge_requests_available(p.id,$1) AND EXISTS(
+                    SELECT FROM reviews r WHERE r.project_id=p.id AND r.author=$2)))))"
+        }
         Collection::Personal => "p.owner=$2 AND n.kind='user'",
         Collection::Starred => {
             "EXISTS(SELECT FROM project_stars s WHERE s.project_id=p.id AND s.username=$2)"

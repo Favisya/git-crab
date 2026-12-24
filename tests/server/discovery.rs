@@ -83,3 +83,48 @@ fn starred_projects_follow_star_and_unstar() {
         assert_eq!(saved(&id), json!([]));
     })
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn contributions_respect_issue_visibility() {
+    with_project(
+        json!({"visibility":"public"}),
+        |base, owner, _, personal| {
+            let user = me(base, owner);
+            let group = api(
+                base,
+                "/api/v4/groups",
+                owner,
+                "POST",
+                Some(json!({"name":"contrib","path":"contrib","visibility":"public"})),
+                201,
+            );
+            let project = api(
+                base,
+                "/api/v4/projects",
+                owner,
+                "POST",
+                Some(json!({"name":"book","namespace_id":group["id"],"visibility":"public"})),
+                201,
+            );
+            let issue = |p: &Value, secret| {
+                api(
+                    base,
+                    &format!("/api/v4/projects/{}/issues", p["id"]),
+                    owner,
+                    "POST",
+                    Some(json!({"title":"Copper sample","confidential":secret})),
+                    201,
+                )
+            };
+            let path = format!("/api/v4/users/{}/contributed_projects", user["id"]);
+            issue(personal, false);
+            issue(&project, true);
+            assert_eq!(anonymous(base, &path), json!([]));
+            issue(&project, false);
+            let rows = anonymous(base, &path);
+            assert_eq!(rows.as_array().unwrap().len(), 1);
+            assert_eq!(rows[0]["id"], project["id"]);
+        },
+    )
+}
