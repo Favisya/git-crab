@@ -371,11 +371,47 @@ async fn detail(
 }
 
 pub(super) async fn by_id(app: &App, project: uuid::Uuid, number: i64) -> WebResult<Json<Value>> {
-    let row = sqlx::query_scalar(&format!("SELECT {PIPELINE} || jsonb_build_object('before_sha',coalesce(c.before_sha,repeat('0',40)),
-        'config_error',c.config_error,'tag',c.tag,'user',jsonb_build_object('id',u.api_id,'username',u.username,'name',u.username))
+    // Count overlapping job intervals only once, as in the GraphQL pipeline header.
+    let mut row:Value = sqlx::query_scalar(&format!("SELECT {PIPELINE} || jsonb_build_object(
+        'before_sha',coalesce(c.before_sha,repeat('0',40)), 'config_error',c.config_error,
+        'yaml_errors',c.config_error,'tag',c.tag,'archived',false,'coverage',NULL,'committed_at',NULL,
+        'started_at',timing.started_at,'finished_at',timing.finished_at,
+        'queued_duration',nullif(floor(extract(epoch FROM (coalesce(timing.started_at,timing.finished_at)-c.created_at))),0),
+        'duration',(SELECT floor(sum(extract(epoch FROM upper(period)-lower(period)))) FROM unnest(timing.periods) period),
+        'user',jsonb_build_object('id',u.api_id,'username',u.username,'name',u.username))
         FROM ci_pipelines c JOIN projects p ON p.id=c.project_id JOIN accounts u ON u.username=c.actor
-        WHERE c.id=$2 AND p.id=$3")).bind(app.origin.as_str()).bind(number).bind(project)
+        CROSS JOIN LATERAL (
+            SELECT min(j.started_at) AS started_at,
+                CASE WHEN c.status IN ('success','failed','skipped','canceled')
+                    THEN coalesce(max(j.finished_at),c.updated_at) END AS finished_at,
+                range_agg(tstzrange(j.started_at,coalesce(j.finished_at,now()),'[)')) FILTER (
+                    WHERE j.started_at IS NOT NULL AND coalesce(j.finished_at,now())>j.started_at
+                    AND j.bridge_includes IS NULL) AS periods
+            FROM ci_jobs j WHERE j.pipeline_id=c.id AND NOT j.retried
+        ) timing WHERE c.id=$2 AND p.id=$3"))
+        .bind(app.origin.as_str()).bind(number).bind(project)
         .fetch_optional(&app.db).await.map_err(internal)?.ok_or_else(missing)?;
+    let path = format!(
+        "/{}",
+        row["web_url"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_start_matches(app.origin.as_str())
+    );
+    let status = row["status"].as_str().unwrap_or_default();
+    let mut details = super::web_repository::stock_job::detailed_status(status, &path);
+    details["illustration"] = Value::Null;
+    details["has_details"] = Value::Bool(false);
+    if let Some((text, label)) = match status {
+        "manual" => Some(("Blocked", "waiting for manual action")),
+        "scheduled" => Some(("Delayed", "waiting for delayed job")),
+        _ => None,
+    } {
+        details["text"] = text.into();
+        details["label"] = label.into();
+        details["tooltip"] = label.into();
+    }
+    row["detailed_status"] = details;
     Ok(Json(row))
 }
 

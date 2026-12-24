@@ -306,3 +306,58 @@ fn resource_groups_are_shared_by_gates_and_serialize_runner_claims() {
         assert_eq!(owner.post(path, claim())["id"], later);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merge_request_pipeline_responses_include_status_and_nullable_timing() {
+    let config = r#"gate:
+  script: echo example
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: false
+"#;
+    project(config, |owner, _, p| {
+        owner.post(
+            &format!("{p}/repository/branches"),
+            json!({"branch":"topic","ref":"main"}),
+        );
+        let commit = owner.post(
+            &format!("{p}/repository/commits"),
+            json!({"branch":"topic","commit_message":"Topic","actions":[
+            {"action":"create","file_path":"sample.txt","content":"Text"}]}),
+        );
+        let mr = owner.post(
+            &format!("{p}/merge_requests"),
+            json!({"source_branch":"topic","target_branch":"main","title":"Topic"}),
+        );
+        let list = format!("{p}/merge_requests/{}/pipelines", mr["iid"]);
+        super::wait_for(15, "the automatic merge request pipeline", || {
+            (owner.get(&list).as_array().unwrap().len() == 1).then_some(())
+        });
+        for _ in 0..2 {
+            let pipeline: Value =
+                serde_json::from_str(&owner.expect("POST", &list, Some(json!({})), 200)).unwrap();
+            let url = format!("{p}/pipelines/{}", pipeline["id"]);
+            for row in [&pipeline, &owner.get(&url), &owner.get(&url)] {
+                assert_eq!(row["id"], pipeline["id"]);
+                assert_eq!(row["sha"], commit["id"]);
+                assert_eq!(row["source"], "merge_request_event");
+                assert_eq!(row["ref"], "refs/merge-requests/1/head");
+                assert_eq!(row["archived"], false);
+                assert_eq!(row["detailed_status"]["group"], "manual");
+                for key in [
+                    "yaml_errors",
+                    "queued_duration",
+                    "duration",
+                    "finished_at",
+                    "started_at",
+                    "coverage",
+                    "committed_at",
+                ] {
+                    assert_eq!(row.get(key), Some(&Value::Null), "{key}");
+                }
+            }
+        }
+    });
+}
