@@ -80,3 +80,29 @@ fn issue_discussion_resolution_persists_for_every_reply() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn snippet_comments_and_discussions_share_visibility_and_storage() {
+    with_project(|api, other, project| {
+        let snippet=api.post(&format!("{project}/snippets"), json!({
+            "title":"Recipe","visibility":"private","files":[{"file_path":"note.txt","content":"Simple text\n"}]
+        }));
+        let path = format!("{project}/snippets/{}", snippet["id"]);
+        let notes = format!("{path}/notes");
+        let threads = format!("{path}/discussions");
+        other.expect("POST", &notes, Some(json!({"body":"Denied"})), 404);
+        other.expect("GET", &threads, None, 404);
+        assert_eq!(api.get(&notes), json!([]));
+        let note = api.post(&notes, json!({"body":"Separate"}));
+        let thread = api.post(&threads, json!({"body":"First"}));
+        let comments = api.get(&notes);
+        assert_eq!(comments[0]["id"], thread["notes"][0]["id"]);
+        assert_eq!(comments[1]["id"], note["id"]);
+        let groups = api.get(&threads);
+        assert_eq!(groups[0]["individual_note"], true);
+        assert_eq!(groups[0]["notes"][0]["id"], note["id"]);
+        assert_eq!(groups[1]["id"], thread["id"]);
+        assert_eq!(groups[1]["individual_note"], false);
+    });
+}
