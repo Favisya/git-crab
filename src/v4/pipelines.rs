@@ -14,6 +14,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod resource_groups;
 pub(in crate::v4) mod test_reports;
 
 pub(super) const SAME_PROJECT_CHILD_PIPELINE: &str = "
@@ -24,6 +25,7 @@ pub(super) const SAME_PROJECT_CHILD_PIPELINE: &str = "
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .merge(resource_groups::routes())
         .route("/projects/{id}/pipelines", get(list))
         .route("/projects/{id}/pipelines/latest", get(latest))
         .route("/projects/{id}/pipelines/{number}/metadata", put(metadata))

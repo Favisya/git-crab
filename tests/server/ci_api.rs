@@ -263,3 +263,46 @@ fn variable_updates_keep_the_route_key_at_both_scopes() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn resource_groups_are_shared_by_gates_and_serialize_runner_claims() {
+    project("", |owner, reader, p| {
+        let groups = format!("{p}/resource_groups");
+        let group = format!("{groups}/serial");
+        assert_eq!(owner.get(&groups), json!([]));
+        reader.expect("GET", &groups, None, 403);
+        commit_config(owner, p, &format!("{GATE}  resource_group: serial\n"));
+        let first = pipeline(owner, p);
+        let original = owner.get(&group);
+        assert_eq!(original["key"], "serial");
+        assert_eq!(original["process_mode"], "unordered");
+        assert_eq!(owner.get(&groups), json!([original]));
+        let mode = json!({"process_mode":"oldest_first"});
+        reader.expect("PUT", &group, Some(mode.clone()), 403);
+        assert_eq!(owner.get(&group), original);
+        let updated = owner.put(&group, mode);
+        assert_eq!(updated["process_mode"], "oldest_first");
+        owner.expect("PUT", &group, Some(json!({"process_mode":"bogus"})), 400);
+        let second = pipeline(owner, p);
+        for _ in 0..2 {
+            assert_eq!(owner.get(&group), updated);
+            assert_eq!(owner.get(&groups), json!([updated]));
+        }
+
+        let play = |url: &str| {
+            let id = owner.get(&format!("{url}/jobs"))[0]["id"].clone();
+            owner.expect("POST", &format!("{p}/jobs/{id}/play"), Some(json!({})), 200);
+            id
+        };
+        let later = play(&second);
+        let earlier = play(&first);
+        let runner=owner.post("/api/v4/user/runners",json!({"runner_type":"project_type","project_id":owner.get(p)["id"],"run_untagged":true}));
+        let claim = || json!({"token":runner["token"],"system_id":"s_serial_test"});
+        let path = "/api/v4/jobs/request";
+        assert_eq!(owner.post(path, claim())["id"], earlier);
+        owner.expect("POST", path, Some(claim()), 204);
+        owner.post(&format!("{p}/jobs/{earlier}/cancel"), json!({}));
+        assert_eq!(owner.post(path, claim())["id"], later);
+    });
+}
