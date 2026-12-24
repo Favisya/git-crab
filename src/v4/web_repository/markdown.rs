@@ -1,3 +1,4 @@
+use crate::web::escape;
 use crate::{
     access::{WebResult, missing},
     lfs::pointers::pointer,
@@ -11,7 +12,9 @@ use axum::{
 };
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd, html::push_html};
+use regex::Regex;
 use serde_json::json;
+use std::{collections::HashMap, sync::LazyLock};
 use url::{ParseError, Url};
 
 const MARKDOWN_LIMIT: u64 = 512 * 1024;
@@ -101,6 +104,75 @@ fn safe_destination(value: &str) -> bool {
     }
 }
 
+/// Stands in for the text of a heading that has no letters or digits.
+const EMPTY_SLUG: &str = "heading";
+
+/// Gives headings the ids and permalinks that CE's scripts and styles look for.
+#[derive(Default)]
+struct Headings {
+    /// Slugs in use, with the last number appended to each.
+    used: HashMap<String, usize>,
+    /// Output position and text of the heading being read.
+    open: Option<(usize, String)>,
+}
+
+impl Headings {
+    /// Call before `event` is added to `output`.
+    fn observe(&mut self, event: &Event<'_>, output: &mut Vec<Event<'_>>) {
+        match event {
+            Event::Start(Tag::Heading { .. }) => self.open = Some((output.len(), String::new())),
+            Event::End(TagEnd::Heading(_)) => {
+                let Some((start, text)) = self.open.take() else {
+                    return;
+                };
+                let slug = self.slug(&text);
+                if let Event::Start(Tag::Heading { id, .. }) = &mut output[start] {
+                    *id = Some(format!("user-content-{slug}").into());
+                }
+                let label = escape(&text);
+                // A slug has no characters that need escaping in an attribute.
+                let permalink = format!(
+                    r##"<a class="anchor" href="#{slug}" aria-label="Link to heading '{label}'"></a>"##
+                );
+                // CE's table of contents takes the first link of a heading.
+                output.insert(start + 1, Event::InlineHtml(permalink.into()));
+            }
+            Event::Text(part) | Event::Code(part) => {
+                if let Some((_, text)) = &mut self.open {
+                    text.push_str(part);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, text)) = &mut self.open {
+                    text.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// GLFM keeps letters, marks, numbers, connectors, hyphens and spaces, and numbers repeats from 1.
+    fn slug(&mut self, text: &str) -> String {
+        static REJECTED: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"[^\p{L}\p{M}\p{N}\p{Pc} -]").unwrap());
+        let mut base = REJECTED
+            .replace_all(&text.to_lowercase(), "")
+            .replace(' ', "-");
+        // An emoji can leave an invisible variation selector behind.
+        if !base.contains(char::is_alphanumeric) {
+            base = EMPTY_SLUG.to_owned();
+        }
+        let mut slug = base.clone();
+        while self.used.contains_key(&slug) {
+            let count = self.used.entry(base.clone()).or_default();
+            *count += 1;
+            slug = format!("{base}-{count}");
+        }
+        self.used.insert(slug.clone(), 0);
+        slug
+    }
+}
+
 /// Where the attachments of a document are served.
 #[derive(Clone, Copy)]
 enum Uploads<'a> {
@@ -158,7 +230,7 @@ fn render_from(
     let mut destinations = Vec::new();
     let mut code = false;
     let mut remaining = 1000;
-    let events = Parser::new(source).filter_map(|mut event| match event {
+    let mut rewrite = |mut event| match event {
         Event::Html(data) | Event::InlineHtml(data) => Some(Event::Text(data)),
         Event::Start(Tag::CodeBlock(_)) => {
             code = true;
@@ -194,9 +266,15 @@ fn render_from(
             destinations.pop().unwrap_or(false).then_some(event)
         }
         _ => Some(event),
-    });
+    };
+    let mut headings = Headings::default();
+    let mut events = Vec::new();
+    for event in Parser::new(source) {
+        headings.observe(&event, &mut events);
+        events.extend(rewrite(event));
+    }
     let mut output = String::new();
-    push_html(&mut output, events);
+    push_html(&mut output, events.into_iter());
     output
 }
 
@@ -228,14 +306,93 @@ mod tests {
              ![bad image](data:image/svg+xml,bad) ![remote](//example.test/a.png)\n\n\
              <script>example()</script>\n\nA <img src=x onerror=example()> B",
         );
-        assert!(output.contains("<h1>Example</h1>"));
+        assert!(
+            output.contains(r##"<h1 id="user-content-example"><a class="anchor" href="#example""##)
+        );
         assert!(output.contains("<pre><code class=\"language-rust\">let sum = 2 + 2;"));
         assert!(output.contains("href=\"./guide.md\""));
         assert!(output.contains("href=\"https://example.test/\""));
         assert!(output.contains("&lt;script&gt;"));
         assert!(output.contains("&lt;img"));
-        assert_eq!(output.matches("href=").count(), 2);
+        assert_eq!(output.matches("href=").count(), 3);
         assert!(!output.contains("<img"));
+    }
+
+    #[test]
+    fn heading_slugs_follow_glfm_and_number_repeats() {
+        let mut headings = Headings::default();
+        for (text, slug) in [
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it",
+            ),
+            (
+                "This heading has a :thumbsup: in it",
+                "this-heading-has-a-thumbsup-in-it",
+            ),
+            ("한글: Быстрый СТАРТ", "한글-быстрый-старт"),
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it-1",
+            ),
+            (
+                "This heading has spaces in it",
+                "this-heading-has-spaces-in-it-2",
+            ),
+            (
+                "Has 3.5 in it (and parentheses)",
+                "has-35-in-it-and-parentheses",
+            ),
+            (
+                "Has  multiple spaces and --- hyphens_and_underscores",
+                "has--multiple-spaces-and-----hyphens_and_underscores",
+            ),
+            ("Foo 1", "foo-1"),
+            ("Foo", "foo"),
+            ("Foo", "foo-2"),
+            ("Foo 1", "foo-1-1"),
+            ("2026", "2026"),
+            ("!?", "heading"),
+            ("🚀", "heading-1"),
+            ("🚀", "heading-2"),
+            ("\u{2764}\u{fe0f}", "heading-3"),
+            ("Heading", "heading-4"),
+            ("Heading 1", "heading-1-1"),
+        ] {
+            assert_eq!(headings.slug(text), slug, "{text}");
+        }
+    }
+
+    #[test]
+    fn headings_carry_an_id_and_a_permalink_that_text_cannot_break_out_of() {
+        assert_eq!(
+            render("Set *up* `x`\nnow\n==="),
+            "<h1 id=\"user-content-set-up-x-now\"><a class=\"anchor\" href=\"#set-up-x-now\" \
+             aria-label=\"Link to heading 'Set up x now'\"></a>Set <em>up</em> <code>x</code>\nnow</h1>\n"
+        );
+        assert_eq!(
+            render("### [Linked](home)\n\n## 🚀"),
+            "<h3 id=\"user-content-linked\"><a class=\"anchor\" href=\"#linked\" \
+             aria-label=\"Link to heading 'Linked'\"></a><a href=\"home\">Linked</a></h3>\n\
+             <h2 id=\"user-content-heading\"><a class=\"anchor\" href=\"#heading\" \
+             aria-label=\"Link to heading '🚀'\"></a>🚀</h2>\n"
+        );
+        let output = render("## \"'><b onclick=x>location</b> &quot; onfocus=y {#body .z}");
+        assert!(
+            output.starts_with(r##"<h2 id="user-content-location--onfocusy-body-z">"##),
+            "{output}"
+        );
+        assert!(
+            output.contains(r##"href="#location--onfocusy-body-z""##),
+            "{output}"
+        );
+        assert!(
+            output.contains(
+                r#"aria-label="Link to heading '&quot;&#39;&gt;location &quot; onfocus=y {#body .z}'""#
+            ),
+            "{output}"
+        );
+        assert!(!output.contains("<b"), "{output}");
     }
 
     #[test]

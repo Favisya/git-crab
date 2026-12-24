@@ -73,7 +73,10 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
         html.starts_with(r#"<div class="file-content js-markup-content md">"#),
         "{html}"
     );
-    assert!(html.contains("<h1>Synthetic heading</h1>"), "{html}");
+    assert!(
+        html.contains(r##"<h1 id="user-content-synthetic-heading"><a class="anchor""##),
+        "missing heading permalink"
+    );
     assert!(html.contains("<a href=\"./guide.md\">guide</a>"), "{html}");
     assert!(
         html.contains("&lt;script&gt;") && html.contains("&lt;img"),
@@ -83,7 +86,7 @@ fn private_rich_markdown_respects_code_access_and_ref_type() {
         !html.contains("<script") && !html.contains("<img"),
         "{html}"
     );
-    assert_eq!(html.matches("href=").count(), 1, "{html}");
+    assert_eq!(html.matches("href=").count(), 2, "{html}");
 
     let id = api(
         &owner,
