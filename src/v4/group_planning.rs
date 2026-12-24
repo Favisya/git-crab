@@ -60,6 +60,10 @@ pub(super) fn routes() -> Router<App> {
             get(get_label).put(update_label).delete(delete_label),
         )
         .route(
+            "/groups/{id}/milestones/{num}/merge_requests",
+            get(super::merge_requests::group_milestone),
+        )
+        .route(
             "/groups/{id}/milestones",
             get(group_milestones).post(create_milestone),
         )

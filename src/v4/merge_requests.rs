@@ -1291,7 +1291,7 @@ pub(super) async fn global_list(
     };
     q.scope.get_or_insert_with(|| "created_by_me".into());
     q.order_by.get_or_insert_with(|| "created_at".into());
-    collection(app, actor, uri, q, None).await
+    collection(app, actor, uri, q, None, None).await
 }
 
 pub(super) async fn group_list(
@@ -1302,7 +1302,18 @@ pub(super) async fn group_list(
     Query(q): Query<List>,
 ) -> WebResult<Response> {
     let actor = super::viewer(&app, &headers).await?;
-    collection(app, actor, uri, q, Some(id)).await
+    collection(app, actor, uri, q, Some(id), None).await
+}
+
+pub(super) async fn group_milestone(
+    State(app): State<App>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Path((id, num)): Path<(String, i64)>,
+    Query(q): Query<List>,
+) -> WebResult<Response> {
+    let actor = super::viewer(&app, &headers).await?;
+    collection(app, actor, uri, q, Some(id), Some(num)).await
 }
 
 async fn collection(
@@ -1311,21 +1322,27 @@ async fn collection(
     uri: axum::http::Uri,
     q: List,
     group: Option<String>,
+    milestone: Option<i64>,
 ) -> WebResult<Response> {
     let mut tx = super::issues::snapshot(&app.db).await?;
     let group = match group {
         Some(id) => Some(super::groups::planning(&mut tx, &actor, &id).await?.id),
         None => None,
     };
+    if let Some((id, num)) = group.zip(milestone) {
+        super::milestones::scoped_data(&mut tx, super::group_planning::Scope::Group(id), num)
+            .await?;
+    }
     let projects: Vec<Project> = sqlx::query_as(&format!(
         "SELECT {} {} WHERE p.actor=$1 AND ($2::bigint IS NULL OR forge_project_in_group(p.id,$2))
          AND forge_merge_requests_available(p.id,$1) AND forge_repository_code_readable(p.id,$1) AND
-         EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id)",
+         EXISTS(SELECT FROM reviews r WHERE r.project_id=p.id AND ($3::bigint IS NULL OR r.milestone_id=$3))",
         super::PROJECT_FIELDS,
         super::READABLE_PROJECTS,
     ))
     .bind(&actor)
     .bind(group)
+    .bind(milestone)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
@@ -1339,7 +1356,7 @@ async fn collection(
             .map_err(internal)?;
         repos.push((project, repo));
     }
-    list_across(&app, repos, &uri, q, None).await
+    list_across(&app, repos, &uri, q, milestone).await
 }
 
 async fn list_across(

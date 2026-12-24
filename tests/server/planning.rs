@@ -379,3 +379,38 @@ fn work_item_updates_assign_and_clear_project_and_group_milestones() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn group_milestones_list_visible_issues_and_merge_requests() {
+    fixture(|api, outsider, group, project| {
+        let milestone = api.post(&format!("{group}/milestones"), json!({"title":"Group"}));
+        let base = format!("{group}/milestones/{}", milestone["id"]);
+        for suffix in ["issues", "merge_requests"] {
+            let path = format!("{base}/{suffix}");
+            outsider.expect("GET", &path, None, 404);
+            assert_eq!(api.get(&path), json!([]));
+        }
+        api.post(&format!("{project}/repository/commits"),json!({"branch":"topic","start_branch":"main","commit_message":"Cover","actions":[{"action":"create","file_path":"cover.txt","content":"Cover"}]}));
+        for (suffix, fields) in [
+            ("issues", json!({"title":"Paper"})),
+            (
+                "merge_requests",
+                json!({"title":"Cover","source_branch":"topic","target_branch":"main"}),
+            ),
+        ] {
+            let item = api.post(&format!("{project}/{suffix}"), fields);
+            let path = format!("{project}/{suffix}/{}", item["iid"]);
+            api.put(&path, json!({"milestone_id":milestone["id"]}));
+            let detail = api.get(&path);
+            assert_eq!(detail["milestone"]["id"], milestone["id"]);
+            for _ in 0..2 {
+                let rows = api.get(&format!("{base}/{suffix}"));
+                assert_eq!(rows.as_array().unwrap().len(), 1);
+                for key in ["project_id", "title", "state"] {
+                    assert_eq!(rows[0][key], detail[key]);
+                }
+            }
+        }
+    });
+}
