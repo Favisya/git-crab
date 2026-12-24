@@ -301,3 +301,29 @@ fn receiving_owner_can_remove_a_shared_project() {
         api(base, &path, owner, "DELETE", None, 404);
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn project_share_destinations_filter_unavailable_and_linked_groups() {
+    with_shares(|base, owner, other, _, target, project| {
+        group(base, other, "private-team", None);
+        let path = format!("/api/v4/projects/{project}/share_locations");
+        let list = |search: &str| {
+            api(
+                base,
+                &format!("{path}?search={search}"),
+                owner,
+                "GET",
+                None,
+                200,
+            )
+        };
+        api(base, &path, other, "GET", None, 404);
+        assert_eq!(list("target-team")[0]["id"], target);
+        for search in ["absent", "source-team", "private-team"] {
+            assert_eq!(list(search), json!([]));
+        }
+        invite(base, owner, &format!("projects/{project}"), target);
+        assert_eq!(list("target-team"), json!([]));
+    });
+}

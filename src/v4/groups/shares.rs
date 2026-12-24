@@ -30,6 +30,10 @@ enum Scope {
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(
+            "/projects/{id}/share_locations",
+            get(list).layer(Extension(Collection::Destinations)),
+        )
+        .route(
             "/groups/{group}/shared_projects/{project}",
             delete(remove_project),
         )
@@ -97,6 +101,7 @@ async fn requests(
 enum Collection {
     Ancestors,
     ProjectInvitations,
+    Destinations,
     Invitations,
     Received,
 }
@@ -131,6 +136,19 @@ async fn list(
                 group.id,
                 format!(
                     "EXISTS(SELECT FROM group_group_links l WHERE {direction} AND forge_membership_active(l.expires_at))"
+                ),
+            )
+        }
+        Collection::Destinations => {
+            let project =
+                v4::find_from_connection(&mut *tx, &actor, &id, v4::READABLE_PROJECTS).await?;
+            if Permission::from_role(&project.role)? < Permission::Maintain {
+                return Err(issues::forbidden());
+            }
+            (
+                project.api_id,
+                format!(
+                    "a.access_level>=10 AND NOT forge_group_archived(n.id) AND NOT forge_group_pending_deletion(n.id) AND NOT {ANCESTOR} AND NOT {INVITED}"
                 ),
             )
         }
