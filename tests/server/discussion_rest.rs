@@ -446,3 +446,67 @@ fn context_commits_are_ordered_and_can_be_removed_idempotently() {
         assert_eq!(api.get(&url), json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn issue_resource_history_preserves_add_remove_and_restricts_confidential_items() {
+    with_project(|api, other, project| {
+        let path = issue(api, project);
+        let label = api.post(
+            &format!("{project}/labels"),
+            json!({"name":"Design","description":"Notes","color":"#113366"}),
+        );
+        let milestone = api.post(&format!("{project}/milestones"), json!({"title":"Beta"}));
+        for (kind, item, add, remove) in [
+            (
+                "label",
+                &label,
+                json!({"labels":"Design"}),
+                json!({"labels":""}),
+            ),
+            (
+                "milestone",
+                &milestone,
+                json!({"milestone_id":milestone["id"]}),
+                json!({"milestone_id":0}),
+            ),
+        ] {
+            assert!(events(api, &path, "Issue", kind).is_empty());
+            api.put(&path, add.clone());
+            api.put(&path, add);
+            let added = events(api, &path, "Issue", kind);
+            assert_eq!(added.len(), 1);
+            assert_eq!(added[0]["action"], "add");
+            assert_eq!(added[0][kind]["id"], item["id"]);
+            api.put(&path, remove);
+            let removed = events(api, &path, "Issue", kind);
+            assert_eq!(removed.len(), 2);
+            assert_eq!(removed[0], added[0]);
+            assert_eq!(removed[1]["action"], "remove");
+            assert_eq!(removed[1][kind]["id"], item["id"]);
+            if kind == "milestone" {
+                assert_eq!(removed[1]["state"], "opened");
+            }
+        }
+        let hidden = api.post(
+            &format!("{project}/issues"),
+            json!({"title":"Restricted","confidential":true,"labels":"Design"}),
+        );
+        let list = format!("{project}/issues/{}/resource_label_events", hidden["iid"]);
+        let id = api.get(&list)[0]["id"].clone();
+        assert!(id.is_number());
+        api.expect(
+            "GET",
+            &format!("{path}/resource_label_events/{id}"),
+            None,
+            404,
+        );
+        let user = other.get("/api/v4/user");
+        api.post(
+            &format!("{project}/members"),
+            json!({"user_id":user["id"],"access_level":10}),
+        );
+        other.expect("GET", &list, None, 404);
+        other.expect("GET", &format!("{list}/{id}"), None, 404);
+    });
+}

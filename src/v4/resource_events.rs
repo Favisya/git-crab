@@ -60,6 +60,16 @@ impl Assignments {
         if self.labels == after.labels && self.milestone == after.milestone {
             return Ok(());
         }
+        // A milestone event captures the state of the issue or review when it
+        // was assigned, independently of the milestone's own active/closed state.
+        let state = match kind {
+            Kind::Issue => {
+                "(SELECT CASE WHEN is_closed THEN 'closed' ELSE 'opened' END FROM issues WHERE id=$1)"
+            }
+            Kind::Review => {
+                "coalesce((SELECT CASE action WHEN 'reopened' THEN 'opened' ELSE action END FROM resource_events WHERE review_id=$1 AND kind='state' ORDER BY id DESC LIMIT 1),'opened')"
+            }
+        };
         let prefix = kind.prefix();
         sqlx::query(&format!(
             "INSERT INTO resource_events({prefix}_id,author,kind,action,label_id,milestone_id,milestone_state)
@@ -69,7 +79,7 @@ impl Assignments {
                 SELECT 'add',un.label_id FROM unnest($4::bigint[]) un(label_id) WHERE label_id<>ALL($3)
              ) labels
              UNION ALL
-             SELECT $1,$2,'milestone',changes.action,NULL,m.id,m.state
+             SELECT $1,$2,'milestone',changes.action,NULL,m.id,{state}
              FROM (VALUES ('remove',$5::bigint),('add',$6::bigint)) changes(action,id)
              JOIN project_milestones m ON m.id=changes.id WHERE $5 IS DISTINCT FROM $6"
         )).bind(after.id).bind(actor).bind(self.labels).bind(after.labels).bind(self.milestone).bind(after.milestone)
@@ -102,9 +112,15 @@ struct Feed(Kind, &'static str);
 
 pub(super) fn routes() -> Router<App> {
     let mut router = Router::new();
-    for kind in ["label", "milestone", "state"] {
-        let root = format!("/projects/{{id}}/merge_requests/{{iid}}/resource_{kind}_events");
-        let feed = Extension(Feed(Kind::Review, kind));
+    for (segment, parent, kind) in [
+        ("issues", Kind::Issue, "label"),
+        ("issues", Kind::Issue, "milestone"),
+        ("merge_requests", Kind::Review, "label"),
+        ("merge_requests", Kind::Review, "milestone"),
+        ("merge_requests", Kind::Review, "state"),
+    ] {
+        let root = format!("/projects/{{id}}/{segment}/{{iid}}/resource_{kind}_events");
+        let feed = Extension(Feed(parent, kind));
         router = router
             .route(&root, get(read).layer(feed))
             .route(&format!("{root}/{{event}}"), get(read).layer(feed));
@@ -174,19 +190,26 @@ async fn read(
     Query(query): Query<Pagination>,
 ) -> WebResult<Response> {
     let page = query.validate()?;
-    let ctx = Context::reader(&app, &headers, &path.id).await?;
+    let actor = super::viewer(&app, &headers).await?;
+    let ctx = match feed.0 {
+        Kind::Issue => Context::issue_reader_for(&app, actor, &path.id).await?,
+        Kind::Review => Context::reader_for(&app, actor, &path.id).await?,
+    };
     let mut tx = issues::snapshot(&app.db).await?;
-    let resource: i64 = sqlx::query_scalar(
-        "SELECT r.api_id FROM reviews r JOIN forge_readable_projects($1) p ON p.id=r.project_id
+    let resource: i64 = match feed.0 {
+        Kind::Issue => ctx.readable_issue_id(&mut tx, path.iid).await?,
+        Kind::Review => sqlx::query_scalar(
+            "SELECT r.api_id FROM reviews r JOIN forge_readable_projects($1) p ON p.id=r.project_id
          WHERE r.project_id=$2 AND r.iid=$3 AND forge_merge_requests_available(p.id,$1)",
-    )
-    .bind(&ctx.actor)
-    .bind(ctx.project.id)
-    .bind(path.iid)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(internal)?
-    .ok_or_else(missing)?;
+        )
+        .bind(&ctx.actor)
+        .bind(ctx.project.id)
+        .bind(path.iid)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?
+        .ok_or_else(missing)?,
+    };
     let filter = format!("e.{}_id=$1 AND e.kind=$2", feed.0.prefix());
     let rows=sqlx::query_as::<_,Event>(&format!(
         "SELECT e.id,e.author,a.api_id AS user_id,e.created_at,e.action,e.milestone_state,
