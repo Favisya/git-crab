@@ -247,3 +247,29 @@ fn private_drafts_only_become_notes_on_publication() {
         assert_eq!(api.get(&drafts), json!([]));
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn merge_request_note_reactions_are_separate_from_parent_reactions() {
+    with_project(|api, other, project| {
+        let mr = merge_request(api, project, "");
+        let notes = format!("{mr}/notes");
+        let note = api.post(&notes, json!({"body":"React"}));
+        let path = format!("{notes}/{}/award_emoji", note["id"]);
+        let parent = format!("{mr}/award_emoji");
+        let heart = json!({"name":"heart"});
+        api.post(&parent, heart.clone());
+        assert_eq!(api.get(&path), json!([]));
+        other.expect("POST", &path, Some(heart.clone()), 404);
+        let award = api.post(&path, heart);
+        assert_eq!(award["awardable_id"], note["id"]);
+        assert_eq!(award["awardable_type"], "Note");
+        assert_eq!(api.get(&path), json!([award]));
+        let item = format!("{path}/{}", award["id"]);
+        assert_eq!(api.get(&item)["name"], "heart");
+        other.expect("DELETE", &item, None, 404);
+        api.expect("DELETE", &item, None, 204);
+        assert_eq!(api.get(&path), json!([]));
+        assert_eq!(api.get(&parent).as_array().unwrap().len(), 1);
+    });
+}
