@@ -269,3 +269,45 @@ fn branch_picker_pages_match_patterns_and_prefer_default() {
         },
     )
 }
+
+#[test]
+#[ignore = "requires PostgreSQL, Git and curl or a disposable CE with two users"]
+fn png_rich_viewer_requires_a_png_header_and_has_a_raw_image() {
+    with_project(
+        json!({"visibility":"public","default_branch":"main"}),
+        |base, owner, _, p| {
+            api(
+                base,
+                &format!("/api/v4/projects/{}/repository/commits", p["id"]),
+                owner,
+                "POST",
+                Some(json!({
+                    "branch":"main","commit_message":"Images","actions":[
+                        {"action":"create","file_path":"demo.png","encoding":"base64","content":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="},
+                        {"action":"create","file_path":"fake.png","content":"<script>broken</script>"}
+                    ]
+                })),
+                201,
+            );
+            let reply = project_query(
+                base,
+                owner,
+                p,
+                r#"repository{blobs(paths:["demo.png","fake.png"],ref:"main"){nodes{path simpleViewer{fileType} richViewer{fileType tooLarge}}}}"#,
+            );
+            let nodes = &reply["data"]["project"]["repository"]["blobs"]["nodes"];
+            assert_eq!(nodes[0]["simpleViewer"]["fileType"], "download");
+            assert_eq!(
+                nodes[0]["richViewer"],
+                json!({"fileType":"image","tooLarge":false})
+            );
+            assert_eq!(nodes[1].get("richViewer"), Some(&Value::Null));
+            let path = format!(
+                "/{}/-/blob/main/demo.png?format=json&viewer=rich",
+                p["path_with_namespace"].as_str().unwrap()
+            );
+            let reply = api(base, &path, owner, "GET", None, 200);
+            assert!(reply["html"].as_str().unwrap().contains("/-/raw/"));
+        },
+    )
+}
