@@ -145,10 +145,11 @@ impl Scope {
     ) -> WebResult<Uuid> {
         self.editable(id, actor).await?;
         sqlx::query_scalar(
-            "UPDATE wiki_notes SET body=$1,updated_at=now() WHERE id=$2 RETURNING discussion_id",
+            "UPDATE wiki_notes SET body=$1,updated_at=now(),last_edited_by=$3 WHERE id=$2 RETURNING discussion_id",
         )
         .bind(body)
         .bind(id)
+        .bind(actor)
         .fetch_one(&mut *self.tx)
         .await
         .map_err(internal)

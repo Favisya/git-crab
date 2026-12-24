@@ -35,6 +35,9 @@ struct Row {
     updated_at: DateTime<Utc>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by: Option<String>,
+    last_edited_by: Option<String>,
+    editor_id: Option<i64>,
+    editor_name: Option<String>,
     resolver_id: Option<i64>,
     resolver_name: Option<String>,
 }
@@ -77,8 +80,7 @@ impl Scope {
             system_note_icon_name: None,
             created_at: Time::millis(row.created_at),
             updated_at: Time::millis(row.updated_at),
-            last_edited_at: (row.created_at != row.updated_at)
-                .then_some(Time::millis(row.updated_at)),
+            last_edited_at: Some(Time::millis(row.updated_at)),
             url: format!(
                 "{}{}#note_{}",
                 req.app.origin,
@@ -88,7 +90,14 @@ impl Scope {
             author_is_contributor: None,
             max_access_level_of_author: None,
             external_author: None,
-            last_edited_by: None,
+            last_edited_by: row.editor_id.map(|id| {
+                PipelineUser::account(
+                    &req.app,
+                    id,
+                    row.last_edited_by.clone().unwrap_or_default(),
+                    row.editor_name.clone().unwrap_or_default(),
+                )
+            }),
             author: PipelineUser::account(
                 &req.app,
                 row.author_id,
@@ -150,8 +159,10 @@ impl Scope {
         }
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT n.*,a.api_id AS author_id,coalesce(a.display_name,a.username) AS display_name,
+                    e.api_id AS editor_id,coalesce(e.display_name,e.username) AS editor_name,
                     r.api_id AS resolver_id,coalesce(r.display_name,r.username) AS resolver_name
              FROM wiki_notes n JOIN accounts a ON a.username=n.author
+             LEFT JOIN accounts e ON e.username=n.last_edited_by
              LEFT JOIN accounts r ON r.username=n.resolved_by
              WHERE n.page_id=$1 AND (NOT n.internal OR $2)
                AND ($3::uuid IS NULL OR n.discussion_id=$3)

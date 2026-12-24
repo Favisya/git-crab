@@ -98,3 +98,40 @@ fn rest_wiki_notes_share_threads_and_permissions_with_graphql() {
         }
     });
 }
+
+#[test]
+#[ignore = "requires local PostgreSQL executables, Git and curl"]
+fn editing_a_wiki_comment_exposes_the_editor_and_preserves_the_author() {
+    wiki(|owner, member, project| {
+        let p = format!("/api/v4/projects/{}", project["id"]);
+        owner.post(
+            &format!("{p}/wikis"),
+            json!({"title":"Home","content":"Text"}),
+        );
+        for (author, username) in [(owner, "owner"), (member, "member")] {
+            let created = comment(author, &home(author, &project));
+            assert!(created["lastEditedAt"].is_string());
+            assert!(created["lastEditedBy"].is_null());
+            let response = graphql(
+                owner,
+                r#"mutation updateWikiPageNote($input: UpdateNoteInput!) {
+                updateNote(input:$input){note {id body author {username} lastEditedAt lastEditedBy {username}} errors}
+            }"#,
+                json!({"input":{"id":created["id"],"body":"Revised note"}}),
+            );
+            let edited = &response["updateNote"]["note"];
+            assert_eq!(edited["body"], "Revised note");
+            assert!(edited["lastEditedAt"].is_string());
+            assert_eq!(edited["author"]["username"], username);
+            assert_eq!(edited["lastEditedBy"]["username"], "owner");
+            let page = home(owner, &project);
+            assert!(
+                page["discussions"]["nodes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| &d["notes"]["nodes"][0] == edited)
+            );
+        }
+    });
+}
